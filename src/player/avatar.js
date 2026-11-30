@@ -38,12 +38,20 @@ export class Avatar {
     this.handPos = new THREE.Vector3();
     this.suit = SUITS.courier;
 
-    // tether line: a unit cylinder stretched between hand and anchor
-    const rg = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).translate(0, 0.5, 0);
-    this.ropeMat = new THREE.MeshBasicMaterial({ color: 0xf6ead0, fog: false });
+    // tether line: a camera-facing ribbon, so it can hang slack, snap taut and ring like a plucked string
+    this.ropeN = 16;
+    const rg = new THREE.BufferGeometry();
+    this.ropePos = new Float32Array(this.ropeN * 2 * 3);
+    rg.setAttribute('position', new THREE.BufferAttribute(this.ropePos, 3));
+    const ri = [];
+    for (let i = 0; i < this.ropeN - 1; i++) { const a = i * 2; ri.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    rg.setIndex(ri);
+    this.ropeMat = new THREE.MeshBasicMaterial({ color: 0xf6ead0, fog: false, side: THREE.DoubleSide });
     this.rope = new THREE.Mesh(rg, this.ropeMat);
     this.rope.visible = false; this.rope.frustumCulled = false;
     scene.add(this.rope);
+    this.ropeColor = new THREE.Color(0xf6ead0); this.ropeGold = new THREE.Color(INK.gold);
+    this.ring = 0; this.ringT = 0; this.squash = 0; this.stretchY = 1; this.camera = null;
     this.ropeTo = new THREE.Vector3(); this.ropeShow = 0; this.ropeFade = 0;
     // anchor spark
     this.spark = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, fog: false }));
@@ -67,6 +75,7 @@ export class Avatar {
     const s = 1.82 / h;
     model.scale.setScalar(s);
     model.position.y = -box.min.y * s - this.player.radius;
+    model.rotation.y = Math.PI;          // glTF models face +Z; the game's forward is -Z
     this.tilt.add(model);
     this.model = model;
     this.mats = {};
@@ -152,7 +161,42 @@ export class Avatar {
     });
     p.on('release', (perfect) => { if (perfect && this.has('Swing_Release_Flip')) { this.once('Swing_Release_Flip', 0.7, 0.06); this.flipT = this.flipDur; } });
     p.on('launch', () => this.once('Point_Launch', 0.5, 0.04));
+    p.on('taut', (load) => { this.ring = 0.25 + load * 0.9; this.ringT = 0; });       // the line rings when it takes the weight
+    p.on('land', (impact) => { this.squash = clamp(impact * 0.011, 0, 0.28); });
     p.on('dash', () => this.once('NinjaJump_Start', 0.3, 0.05));
+  }
+
+  /** Rebuilds the tether ribbon: slack sag before the catch, a decaying ring after it, gold in the release window. */
+  _drawRope(dt, show) {
+    const p = this.player, cam = this.camera, N = this.ropeN, P = this.ropePos;
+    const ax = this.handPos.x, ay = this.handPos.y, az = this.handPos.z;
+    let bx = this.ropeTo.x, by = this.ropeTo.y, bz = this.ropeTo.z;
+    let sx = ax, sy = ay, sz = az;
+    if (show) { const k = this.ropeShow; bx = ax + (bx - ax) * k; by = ay + (by - ay) * k; bz = az + (bz - az) * k; }
+    else { const k = this.ropeFade; sx = bx + (ax - bx) * k; sy = by + (ay - by) * k; sz = bz + (az - bz) * k; }   // let go: the line whips up toward the anchor
+    const dx = bx - sx, dy = by - sy, dz = bz - sz, len = Math.hypot(dx, dy, dz) || 1;
+    // slack: how much spare line there is before it takes the weight
+    let sag = 0;
+    if (p.mode === 'swing' && !p.taut) { const d = p.pos.distanceTo(p.pivot); sag = Math.sqrt(Math.max(0, p.ropeLen - d) / Math.max(p.ropeLen, 1)) * len * 0.3; }
+    if (!show) sag = len * 0.12 * (1 - this.ropeFade);
+    this.ringT += dt; this.ring *= Math.exp(-5.5 * dt);
+    const wob = this.ring * Math.cos(this.ringT * 46);
+    const cx = cam ? cam.position.x : sx, cy = cam ? cam.position.y : sy + 5, cz = cam ? cam.position.z : sz + 8;
+    // horizontal axis the string rings along (perpendicular to the line)
+    let px = dz, pz = -dx; const pl = Math.hypot(px, pz) || 1; px /= pl; pz /= pl;
+    for (let i = 0; i < N; i++) {
+      const s = i / (N - 1), bow = 4 * s * (1 - s);
+      const x = sx + dx * s + px * wob * Math.sin(Math.PI * s), y = sy + dy * s - sag * bow + wob * 0.35 * Math.sin(2 * Math.PI * s), z = sz + dz * s + pz * wob * Math.sin(Math.PI * s);
+      // ribbon faces the camera; width holds about two pixels at any distance
+      const tx = cx - x, ty = cy - y, tz = cz - z, td = Math.hypot(tx, ty, tz) || 1;
+      let wx = dy * tz - dz * ty, wy = dz * tx - dx * tz, wz = dx * ty - dy * tx; const wl = Math.hypot(wx, wy, wz) || 1;
+      const w = Math.max(0.028, td * 0.0017) * (show ? 1 : this.ropeFade);
+      wx *= w / wl; wy *= w / wl; wz *= w / wl;
+      const o = i * 6;
+      P[o] = x + wx; P[o + 1] = y + wy; P[o + 2] = z + wz; P[o + 3] = x - wx; P[o + 4] = y - wy; P[o + 5] = z - wz;
+    }
+    this.rope.geometry.attributes.position.needsUpdate = true;
+    this.ropeMat.color.lerp(p.sweet ? this.ropeGold : this.ropeColor, 1 - Math.exp(-18 * dt));
   }
 
   /** Signed angle of the hero around the swing pivot: negative behind it, 0 at the bottom, positive on the upswing. */
@@ -190,6 +234,7 @@ export class Avatar {
         case 'zip': case 'strike': this.play(this.has('Zip_Loop') ? 'Zip_Loop' : 'NinjaJump_Idle_Loop', 0.1); break;
         default:
           if (p.diving) this.play(this.has('Dive_Loop') ? 'Dive_Loop' : 'NinjaJump_Idle_Loop', 0.22);
+          else if (p.tucking && this.has('Swing_' + this.grip)) { this.play('Swing_' + this.grip, 0.2, 0); this.current.time = this.current.getClip().duration * 0.999; }   // knees in, dropping toward a line
           else if (p.airTime < 0.3 && v.y > 3 && this.currentName !== 'Air_Fall_Loop') this.play('Jump_Loop', 0.15);
           else this.play(this.has('Air_Fall_Loop') ? 'Air_Fall_Loop' : 'Jump_Loop', 0.22);
       }
@@ -197,6 +242,12 @@ export class Avatar {
     if (p.mode !== 'ground') this.stillT = 0;
     // The swing clip is scrubbed by position on the arc instead of by time:
     // 0 = line just caught, 0.5 = bottom of the arc, 1 = release point.
+    // the body stretches along the line under load, floats long when weightless and squashes on landing
+    this.squash *= Math.exp(-9 * dt);
+    const sT = (p.mode === 'swing' ? 1 + clamp((p.gForce - 1) * 0.05, -0.03, 0.14) : p.mode === 'air' ? 1.025 : 1) - this.squash;
+    this.stretchY = damp(this.stretchY, sT, 14, dt);
+    const sXZ = 1 / Math.sqrt(this.stretchY);
+    this.tilt.scale.set(sXZ, this.stretchY, sXZ);
     if (!this.debugClip && p.mode === 'swing' && this.current && /^Swing_[RL]$/.test(this.currentName)) {
       const a = this._arcAngle();
       const ph = a <= 0 ? 0.5 * (1 - clamp(a / this.swingA0, 0, 1)) : 0.5 + 0.5 * clamp(a / 0.8, 0, 1);
@@ -257,13 +308,7 @@ export class Avatar {
     else { this.ropeFade -= dt * 7; }
     if (this.ropeFade > 0 && !p.hidden) {
       this.rope.visible = true;
-      _v.copy(this.ropeTo).sub(this.handPos);
-      const len = _v.length() * (show ? this.ropeShow : this.ropeFade);
-      _v.normalize();
-      this.rope.position.copy(show ? this.handPos : _v2.copy(this.ropeTo).addScaledVector(_v, -len));
-      this.rope.quaternion.setFromUnitVectors(UP, _v);
-      const w = 0.05 + 0.03 * (show ? 1 - this.ropeShow : 0);
-      this.rope.scale.set(w, len, w);
+      this._drawRope(dt, show);
     } else { this.rope.visible = false; this.ropeShow = 0; }
     if (this.sparkT > 0) {
       this.sparkT -= dt;

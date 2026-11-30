@@ -11,11 +11,16 @@ export class ChaseCamera {
     this.focus = new THREE.Vector3().copy(player.pos);
     this.orbit = null;       // {t, speed, radius, height} for menu / intro shots
     this.lookAhead = 0;
+    // physical follow: the camera has mass.  It is left behind by acceleration and catches up after.
+    this.prevVel = new THREE.Vector3(); this.acc = new THREE.Vector3(); this.bump = 0; this.bumpV = 0;
+    player.on('land', (impact) => { this.bumpV -= Math.min(impact, 60) * 0.075; });
+    player.on('taut', (load) => { this.bumpV -= load * 2.2; this.kick += load * 5; });
   }
 
   snap() {
     const p = this.player;
     this.yaw = p.heading; this.focus.copy(p.pos); this.pitch = -0.12; this.roll = 0;
+    this.prevVel.copy(p.vel); this.acc.set(0, 0, 0); this.bump = 0; this.bumpV = 0;
   }
 
   addShake(a) { this.shake = Math.min(1.2, this.shake + a); }
@@ -46,10 +51,11 @@ export class ChaseCamera {
     if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62;
     if (p.diving) tp -= 0.2;
     this.pitch = damp(this.pitch, tp, p.mode === 'wall' ? 5 : 2.6, dt);
-    const td = (portrait ? 8.2 : 7) + clamp(sp * 0.07, 0, 4.2) + (p.mode === 'wall' ? 2 : 0);
+    const g = p.gForce;
+    const td = (portrait ? 8.2 : 7) + clamp(sp * 0.07, 0, 4.2) + (p.mode === 'wall' ? 2 : 0) + clamp((g - 1) * 0.6, -0.5, 1.5);
     this.dist = damp(this.dist, td, 3, dt);
     this.kick = damp(this.kick, 0, 5, dt);
-    const tf = (portrait ? 74 : 56) + clamp((sp - 12) * 0.48, 0, 22) + this.kick;
+    const tf = (portrait ? 74 : 56) + clamp((sp - 12) * 0.48, 0, 22) + this.kick + clamp((g - 1) * 2.6, -2.5, 7);
     this.fov = damp(this.fov, tf, 4, dt);
     this.roll = damp(this.roll, clamp(-p.steer * (p.mode === 'swing' ? 0.16 : 0.07), -0.2, 0.2), 3.5, dt);
 
@@ -60,7 +66,20 @@ export class ChaseCamera {
     const cp = Math.cos(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     // forward vector of camera
     const fx = -sy * cp, fy = Math.sin(this.pitch), fz = -cy * cp;
-    const tx = this.focus.x, ty = this.focus.y + (portrait ? 2.5 : 1.7), tz = this.focus.z;
+    // acceleration pushes the hero around in the frame: he sinks as he drops into an arc, rises as the line hauls him up
+    if (dt > 0) {
+      const k = 1 - Math.exp(-7 * dt), inv = 1 / dt;
+      let axx = (v.x - this.prevVel.x) * inv, ayy = (v.y - this.prevVel.y) * inv, azz = (v.z - this.prevVel.z) * inv;
+      const al = Math.hypot(axx, ayy, azz);
+      if (al > 140) { axx *= 140 / al; ayy *= 140 / al; azz *= 140 / al; }      // ignore teleports and hard stops
+      this.acc.x += (axx - this.acc.x) * k; this.acc.y += (ayy - this.acc.y) * k; this.acc.z += (azz - this.acc.z) * k;
+      this.prevVel.copy(v);
+      // landing / catch bump: a damped spring on camera height
+      this.bumpV += (-150 * this.bump - 17 * this.bumpV) * dt; this.bump += this.bumpV * dt;
+    }
+    const lagK = 0.028;
+    const tx = this.focus.x - clamp(this.acc.x * lagK, -2, 2), ty = this.focus.y + (portrait ? 2.5 : 1.7) - clamp(this.acc.y * lagK, -2.2, 2.2) + this.bump, tz = this.focus.z - clamp(this.acc.z * lagK, -2, 2);
+    if (sp > 40) this.shake = Math.max(this.shake, (sp - 40) * 0.006);        // wind buffet at speed
     let d = this.dist;
     // keep the camera out of buildings
     if (this.city.raycast(tx, ty, tz, -fx, -fy, -fz, d + 0.6, _hit, true)) d = Math.max(1.2, _hit.t - 0.5);

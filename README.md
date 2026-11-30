@@ -38,7 +38,7 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap (mous
 ## What is in 1.0
 
 - **Manhattan from open data.** 45,171 real building footprints extruded to their surveyed roof heights, 12,779 named street segments, 277 parks and the real shoreline, all from NYC Open Data. Street names in the HUD are the real ones under you. The grid is rotated 29° so avenues run straight up a portrait screen.
-- **Movement.** Tethers attach to real geometry (no sky hooks), wall-running, vaulting, dives, air boosts, ledge zips, homing strikes.
+- **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line.
 - **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
 - **Builds.** 30 mods in four families drafted during a run; 16 gear items in 4 slots with 10 upgrade levels each.
 - **Collection.** 74 real landmarks to find as postcards, in six sets that grant permanent perks; 7 suits.
@@ -55,6 +55,7 @@ css/style.css               all UI styling
 src/main.js                 boot + loading screen
 src/core/util.js            math, seeded RNG, event emitter
 src/core/toon.js            toon materials, ink outlines, the fixed spot inks
+src/core/haptics.js         touch feedback (Android vibrate, iOS switch tick)
 src/world/                  the city
   citydata.js               parses city.bin; raycast / collision / height queries
   cityrender.js             tile streaming, skyline mesh, building window shader
@@ -127,6 +128,18 @@ node tools/blender/optimize_glb.mjs /tmp/hero_raw.glb assets/models/hero.glb
 ### Rebuilding models
 
 `tools/pack_models.mjs` trims the itch.io source packs into the small GLBs in `assets/models` (needs `@gltf-transform/core|functions|extensions` and `ffmpeg`). It rebuilds `hero.glb` without the swing set, so run the Blender step above afterwards.
+
+### Tests
+
+Headless checks that drive the real game at phone size (they need `playwright` with Chromium; no web server):
+
+```bash
+node tools/test/feel.js                 # a steering bot swings up 6th Ave: speeds, peak g, perfect releases, wall hits
+node tools/test/feel.js 40.7265 -73.9815 "Ave.A$" 12    # same on a low-rise avenue
+node tools/test/shift.js 0              # an autopilot plays a whole shift in district 1
+```
+
+The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
 
 ### After any change
 

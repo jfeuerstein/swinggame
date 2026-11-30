@@ -15,6 +15,7 @@ import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
 import { clamp, hashStr } from '../core/util.js';
 import { setOutlineViewport } from '../core/toon.js';
+import { Haptics } from '../core/haptics.js';
 
 const TUTORIAL = [
   { id: 'hold', g: 'hold', a: 'HOLD TO SWING', b: 'Press and hold anywhere. Your tether grabs a real building ahead.', done: (t) => t.attach >= 2 },
@@ -38,6 +39,7 @@ export class Game {
   async init(onProgress) {
     const { scene, world, save } = this;
     this.audio = new AudioEngine(save);
+    this.haptics = new Haptics(save);
     this.player = new Player(world);
     this.avatar = new Avatar(scene, this.player, world);
     this.entities = new Entities(scene, world, this.player);
@@ -48,6 +50,9 @@ export class Game {
     this.cam = new ChaseCamera(this.camera, this.player, world);
     this.input = new Input(document.getElementById('gl'));
     this.input.enabled = false;
+    // the thumb gets a click on press, release and flick, like a physical trigger
+    this.input.onGesture = (g) => { if (this.state === 'play') this.haptics.tick(g === 'flick' ? 'medium' : 'light'); };
+    this.avatar.camera = this.camera;
     const ui = document.getElementById('ui');
     this.hud = new Hud(ui, this);
     this.menus = new Menus(ui, this);
@@ -61,7 +66,17 @@ export class Game {
 
   _wireAudio() {
     const p = this.player, a = this.audio, t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, strike: 0, time: 0, step: -1 });
-    p.on('attach', () => { a.play('attach', 0.5, 0.9 + Math.random() * 0.25); a.play('twang', 0.18, 1.3 + Math.random() * 0.3); t.attach++; });
+    const hp = this.haptics;
+    p.on('attach', () => { a.play('attach', 0.5, 0.9 + Math.random() * 0.25); t.attach++; });
+    // the catch: the line takes the hero's weight.  A long line sounds lower, a hard catch hits harder.
+    p.on('taut', (load, len) => {
+      a.play('twang', 0.16 + Math.min(load, 1) * 0.5, clamp(Math.sqrt(34 / Math.max(len, 8)), 0.65, 1.7));
+      hp.tick(load > 0.55 ? 'heavy' : 'medium');
+      if (load > 0.6) this.hitStop(0.04);
+    });
+    p.on('bottom', (load) => { if (load > 1.6) { a.play('dive', clamp((load - 1.2) * 0.12, 0, 0.4), 1.6); hp.tick('light'); } });
+    p.on('sweet', () => { a.play('tab', 0.22, 2.0); hp.tick('light'); });
+    p.on('nearmiss', () => { a.play('release', 0.55, 1.55); this.cam.addShake(0.14); hp.tick('light'); });
     p.on('release', (perfect) => { a.play('release', 0.35, 0.9 + Math.random() * 0.2); t.release++; if (perfect) t.perfect++; });
     p.on('dash', () => { a.play('dash', 0.8); this.cam.kick = 9; this.haptic(15); t.dash++; });
     p.on('dive', () => { a.play('dive', 0.5); t.dive++; });
@@ -84,7 +99,7 @@ export class Game {
     this.entities.fx.burst(p.x, p.y - 0.4, p.z, 0xf6ead0, Math.min(24, 6 + impact * 0.5), 5 + impact * 0.1, 0.6, 0.5, 3);
   }
 
-  haptic(ms) { if (this.save.data.settings.haptics && navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) { /* unsupported */ } } }
+  haptic(ms) { this.haptics.tick(ms >= 25 ? 'heavy' : ms >= 14 ? 'medium' : 'light'); }
   hitStop(sec) { this.stop = sec; }
 
   applySettings() {
@@ -356,6 +371,7 @@ export class Game {
     this.traffic.update(playing || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);
     if (this.state !== 'hub' && this.state !== 'boot') this.hud.update(rawDt);
     this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
+    this.audio.strain(playing && p.mode === 'swing' ? p.gForce : 0);
     setOutlineViewport(innerWidth, innerHeight);
     this.world.env.uniforms.uPx.value = this.renderer.getPixelRatio();
     this._autoQuality(rawDt);

@@ -64,15 +64,28 @@ Rarity (common / rare / epic) weights the roll; holding a mod slightly raises th
 
 ## Movement model (the part that had to be right)
 
+What the research said. Insomniac's own accounts of their swinging (see sources below) come down to a few rules: start from real pendulum physics but let player control win; make momentum build and carry; make release timing the skill (let go late to launch forward, early to drop); have buildings push the hero gently back toward the middle of the street; when he is a little too high to attach, tuck and drop him into range; forgive wall hits instead of punishing them; and let the camera fall behind and catch up with speed. General game-feel practice adds: tie camera, sound and vibration to the same physical quantity so they agree, give impacts a few frames of pause, and stretch or squash the figure with the forces on it.
+
+How that is applied here:
+
 - A fan of raycasts ahead/above picks a real attachment point. The rope is drawn to that point.
 - The pendulum itself pivots in the *plane of travel* above the street. A pure pendulum on a side anchor drags you into the building you attached to; this keeps you in the canyon while still looking physically anchored.
-- When the line first goes taut, speed is redirected along the arc instead of discarded. Dives therefore convert into swing speed.
+- The line is elastic. It hangs slack until it takes the hero's weight, gives a little, then settles. That moment (the catch) redirects speed along the arc instead of discarding it, so dives convert into swing speed, and it is the anchor for feedback: the rope visibly snaps straight and rings, a twang plays lower for a long line and louder for a hard catch, the camera dips, the thumb gets a tick, and a heavy catch pauses the game for a couple of frames.
+- The pendulum gains speed the way a playground swing does: gravity is heavier falling into the arc and lighter rising out of it. Leaning on the stick adds only a little.
+- One number runs the feedback: the load on the line in g (about 3 g at the bottom of a fast swing, zero in freefall). It drives how far the camera pulls back and widens, a low strain hum, how much the body stretches along the line, and a tick as the hero passes under the pivot.
+- After a release there is a beat of hang time at the top, then gravity bites harder on the way down.
+- Holding with nothing in reach tucks the knees and drops faster toward attachable height.
+- Facades push back gently so a line down the middle of a street holds itself; skimming one at speed is a scored near miss.
 - The rope shortens automatically so the bottom of the arc clears whatever is below.
-- Releases add a kick; a release while rising at a good angle is a PERFECT with a larger kick.
+- Releases add a kick; a release while rising at a good angle is a PERFECT with a larger kick. The rope turns gold and a tick sounds while that window is open, so the timing can be learned by eye, ear or thumb.
 - Head-on wall hits become wall-runs; glancing hits slide and keep speed.
 - Speed is soft-capped by drag above ~36 m/s so a canyon 30 m wide stays controllable.
 
 The figure sells it. The swing clip is scrubbed by where the hero is on the arc rather than played on a clock, so the body always matches the physics: stretched out with legs trailing when the line catches, hips leading through the bottom, legs kicking up on the rise, knees tucked with the free hand already reaching at the release point. The whole figure is rotated to hang along the line, and the line is drawn from whichever hand is gripping.
+
+The camera has mass: it is left behind by acceleration and catches up, so the hero sinks in the frame dropping into an arc and rises as the line hauls him up; landings and catches bump it on a spring. On the thumb, every press, release and flick clicks like a trigger (`src/core/haptics.js`; Android vibrates, recent iOS uses the system switch tick, older devices get nothing).
+
+Sources: [The Ringer, "How Marvel's Spider-Man got its swing"](https://www.theringer.com/2018/9/24/17895602/marvels-spider-man-swing-success); [Game Developer, interview with Ryan Smith](https://www.gamedeveloper.com/design/making-insomniac-s-i-spider-man-i-do-what-a-spider-can); [GDC 2019, "Concrete Jungle Gym: Building Traversal in Marvel's Spider-Man"](https://gdcvault.com/play/1026422/Concrete-Jungle-Gym-Building-Traversal); [Wikipedia, "Game feel"](https://en.wikipedia.org/wiki/Game_feel). None of them publish tuning values; every number here was tuned against the probe in `tools/test/feel.js`.
 
 Numbers live at the top of `src/player/player.js` (`BASE_STATS`, gravity) and are all modifiable by gear and mods.
 
