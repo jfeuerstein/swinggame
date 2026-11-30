@@ -81,7 +81,7 @@ const { open } = require('./harness');
     ok('a swing feels the same at 30, 60 and 120 fps', spread < 0.1, { res, spread: +spread.toFixed(3) });
 
     // 7. climbing a wall all the way up vaults you onto the roof (at every frame rate, since the top-out band is thin)
-    const climbs = [];
+    const climbs = [], pushes = [];
     let tried = 0;
     for (const pr of city.prisms) {
       if (climbs.length >= 8 || tried > 4000) break;
@@ -98,9 +98,15 @@ const { open } = require('./harness');
         p.reset(mx + nx * 5, 0.56, mz + nz * 5, Math.atan2(nx, nz)); p.mode = 'ground'; p.vel.set(-nx * 9, 0, -nz * 9);
         for (let t = 0; t < (pr.y1 / 12 + 4); t += 1 / fps) { game.step(1 / fps, I({ hold: true })); if (p.mode === 'ground' && p.pos.y > pr.y1) break; }
         climbs.push({ top: +pr.y1.toFixed(1), fps, onRoof: p.mode === 'ground' && p.pos.y > pr.y1 - 0.1 });
+        // and from a standstill right against the wall, a held press climbs it (contact flickers between substeps)
+        p.reset(mx + nx * 1.2, 0.56, mz + nz * 1.2, Math.atan2(nx, nz)); p.mode = 'ground'; p.vel.set(0, 0, 0);
+        let up = false;
+        for (let t = 0; t < 1.5 && !up; t += 1 / fps) { game.step(1 / fps, I({ hold: true })); up = p.mode === 'wall'; }
+        pushes.push({ fps, climbed: up });
       }
     }
     ok('climbing a wall to the top lands you on the roof', climbs.length >= 4 && climbs.every((c) => c.onRoof), { climbs });
+    ok('pressing into a wall from a standstill climbs it', pushes.length >= 4 && pushes.every((c) => c.climbed), { stuck: pushes.filter((c) => !c.climbed).length, of: pushes.length });
 
     // 8. gestures through the real input: taps, slow flicks, flick then hold
     const inp = game.input, cv = game.renderer.domElement, sleep = (ms) => new Promise((r) => setTimeout(r, ms));

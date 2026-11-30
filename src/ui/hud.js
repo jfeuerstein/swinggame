@@ -78,9 +78,13 @@ export class Hud {
   _placeBanner() {
     const r = this.stack.getBoundingClientRect(), y = Math.max(innerHeight * 0.37, (this.stack.childElementCount ? r.bottom : 0) + 16);
     this.bannerEl.style.top = Math.min(y, innerHeight * 0.58) + 'px';
+    // remember where it sits, so score pops and the waypoint can keep clear of it
+    const b = this.bannerEl.getBoundingClientRect(); this.banTop = b.top; this.banBottom = b.bottom;
   }
   toast(a, b = '') { this.toastQ.push([a, b]); if (this.toastQ.length > 3) this.toastQ.shift(); }
   pop(text, color) {
+    // while a banner is up, pops rise from just under it instead of printing over it
+    this.pops.style.top = this.bannerT > 0 && this.banBottom ? Math.max(innerHeight * 0.44, this.banBottom + 14) + 'px' : '';
     const el = h('div', { class: 'pop', style: `color:${color};top:${(this.popN++ % 4) * 22}px` }, text);
     this.pops.append(el);
     setTimeout(() => el.remove(), 1100);
@@ -199,6 +203,8 @@ export class Hud {
       }
       this.way.classList.remove('hide');
       this.way.classList.toggle('edge', edge);
+      // a banner is being read: the waypoint steps back rather than printing across it
+      this.way.classList.toggle('dim', this.bannerT > 0 && this.banBottom > 0 && y > this.banTop - 24 && y < this.banBottom + 34);
       this.way.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`;
       if (this.cache.wayC !== wp.color) { this.cache.wayC = wp.color; this.wayD.style.background = wp.color; }
       this.set('wayM', this.wayM, Math.round(Math.hypot(wp.x - p.pos.x, wp.y - p.pos.y, wp.z - p.pos.z)) + ' m');

@@ -66,7 +66,7 @@ export class Player extends Emitter {
     this.invuln = 0;
     this.onRoof = false; this.steer = 0;
     this.speed = 0; this.noAnchorT = 0;
-    this.gliding = false; this.pushT = 0; this.strikeCd = 0;
+    this.gliding = false; this.pushT = 0; this.pushGrace = 0; this.strikeCd = 0;
     // physical read-outs used by the camera, audio, haptics and animation
     this.load = 0;          // tension in the line right now, in g
     this.gForce = 1;        // smoothed acceleration felt by the hero, in g (0 = weightless, 1 = standing)
@@ -616,7 +616,8 @@ export class Player extends Emitter {
         this.vel.set(0, st.climbSpeed * 0.8, 0);
         return;
       } else if (vn < 0) { v.x -= vn * _res.nx; v.z -= vn * _res.nz; }
-    } else this.pushT = 0;
+      this.pushGrace = 0.12;
+    } else if ((this.pushGrace -= h) <= 0) this.pushT = 0;      // pressing into a wall touches it only every few substeps: keep the push going between touches
     if (!_res.ground) {
       // a small drop (a lower roof tier, a step) is walked down, not fallen off
       const below = this.city.heightAt(p.x, p.z), drop = (y0 - R) - below;

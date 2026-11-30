@@ -101,6 +101,7 @@ h1,h2,h3,.k{font-family:Zerove,Jup,sans-serif;font-weight:400;letter-spacing:.03
 #speed{right:12px;text-align:right}#alt{left:12px}
 #speed small,#alt small{font-family:Napalm;font-size:12px;display:block;letter-spacing:.16em;margin-top:2px}
 #way{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
+#way{transition:opacity .15s}#way.dim{opacity:.18}
 #way .d{position:absolute;left:-12px;top:-12px;width:24px;height:24px;background:var(--tealb);transform:rotate(45deg);border:3px solid var(--ink);box-shadow:0 0 0 2px var(--paper)}
 #way .m{position:absolute;left:-40px;width:80px;top:20px;text-align:center;font-family:Zerove;font-size:14px}
 #way.edge .d{border-radius:50% 50% 50% 0}
