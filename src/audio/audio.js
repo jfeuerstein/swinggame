@@ -12,11 +12,10 @@ export class AudioEngine {
     this.current = null; this.currentName = null; this.wantMusic = null;
     this.lastPlay = {};
     const unlock = () => { this.init(); if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); };
-    addEventListener('pointerdown', unlock, { passive: true });
-    addEventListener('keydown', unlock, { passive: true });
+    for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock, { passive: true });
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
-      if (document.hidden) this.ctx.suspend(); else this.ctx.resume();
+      if (document.hidden) this.ctx.suspend(); else this.ctx.resume().catch(() => {});
     });
   }
 

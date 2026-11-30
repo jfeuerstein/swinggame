@@ -65,7 +65,7 @@ export class Entities extends Emitter {
     this.enemies = []; this.shots = []; this.pickups = []; this.rings = []; this.beacons = [];
     this.fx = new Particles(scene);
     this.models = {};
-    this.time = 0;
+    this.time = 0; this.fireGate = 0;
     this.level = 1;
     // shared geometry / materials
     this.coinGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.12, 12).rotateX(Math.PI / 2);
@@ -277,13 +277,13 @@ export class Entities extends Emitter {
     const mesh = new THREE.Mesh(this.shotGeo, this.shotMat);
     mesh.position.copy(e.pos);
     this.group.add(mesh);
-    this.shots.push({ mesh, pos: mesh.position, vel: _v.clone().multiplyScalar(speed), speed, life: 4.5, age: 0, turn: 1.1 + this.level * 0.22, dmg: 9 + this.level * 2.5 });
+    this.shots.push({ mesh, pos: mesh.position, vel: _v.clone().multiplyScalar(speed), speed, life: 4.5, age: 0, turn: 0.8 + this.level * 0.14, dmg: 9 + this.level * 2.5 });
     this.emit('shot', e);
   }
 
   // ------------------------------------------------------------------ update
   update(dt) {
-    this.time += dt;
+    this.time += dt; this.fireGate -= dt;
     const p = this.player, pp = p.pos;
     // --- enemies
     for (const e of this.enemies) {
@@ -313,9 +313,10 @@ export class Entities extends Emitter {
       // weapons
       if (e.type === 'drone' && !e.passive && e.kind !== 'thief') {
         e.cool -= dt;
-        if (e.cool <= 0 && dist < 110 && e.charge <= 0) {
+        // only one drone winds up at a time, so a patrol reads as a rhythm of shots rather than a wall of them
+        if (e.cool <= 0 && dist < 110 && e.charge <= 0 && this.fireGate <= 0) {
           if (!this.city.raycast(e.pos.x, e.pos.y, e.pos.z, dx / dist, dy / dist, dz / dist, dist, _hit, false)) {
-            e.charge = 0.75;
+            e.charge = 0.75; this.fireGate = Math.max(0.55, 1.5 - this.level * 0.15);
             if (e.actions.Charging) e.actions.Charging.reset().setLoop(THREE.LoopOnce, 1).play();
             this.emit('charge', e);
           } else e.cool = 0.6;
@@ -346,7 +347,7 @@ export class Entities extends Emitter {
     for (const s of this.shots) {
       s.life -= dt; s.age += dt;
       const d = Math.hypot(s.pos.x - pp.x, s.pos.y - pp.y, s.pos.z - pp.z);
-      if (s.age < 1.6 && d > 3) {
+      if (s.age < 1.2 && d > 3) {
         // bolts curve toward the hero for a moment: break line of sight or change direction to shake them
         _v.set(pp.x - s.pos.x, pp.y - s.pos.y, pp.z - s.pos.z).multiplyScalar(s.speed / d);
         s.vel.lerp(_v, Math.min(1, s.turn * dt)).setLength(s.speed);

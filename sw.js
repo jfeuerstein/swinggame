@@ -2,7 +2,7 @@
 // Code is stale-while-revalidate (updates land on the next launch); the big
 // immutable assets are cache-first.  Run `python3 tools/gen_sw.py` after adding
 // or changing files so the precache list and version stamp stay current.
-const VERSION = 'de6cc0e7d5';
+const VERSION = '3f0489d0b3';
 const PRECACHE = [
   './',
   './assets/audio/sfx/attach.mp3',

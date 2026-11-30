@@ -25,10 +25,16 @@ export class ChaseCamera {
     const portrait = cam.aspect < 1;
     const sp = p.speed;
     if (this.orbit) {
-      const o = this.orbit; o.t += dt * o.speed;
-      const cx = o.center ? o.center.x : p.pos.x, cy = o.center ? o.center.y : p.pos.y, cz = o.center ? o.center.z : p.pos.z;
-      cam.position.set(cx + Math.sin(o.t) * o.radius, cy + o.height, cz + Math.cos(o.t) * o.radius);
-      cam.lookAt(cx, cy + (o.lookUp || 0), cz);
+      // menu / showcase shot: sway (or spin) around the hero, never clipping into a neighbouring building
+      const o = this.orbit; o.clock = (o.clock || 0) + dt;
+      const t = o.sweep ? o.base + Math.sin(o.clock * o.speed) * o.sweep : (o.t += dt * o.speed);
+      const cx = p.pos.x, cy = p.pos.y, cz = p.pos.z;
+      const dx = Math.sin(t), dz = Math.cos(t), dl = Math.hypot(o.radius, o.height);
+      let k = 1;
+      if (this.city.raycast(cx, cy + 0.6, cz, (dx * o.radius) / dl, o.height / dl, (dz * o.radius) / dl, dl + 0.8, _hit, true)) k = Math.max(0.25, (_hit.t - 0.6) / dl);
+      o.k = o.k === undefined ? k : k < o.k ? k : damp(o.k, k, 2, dt);
+      cam.position.set(cx + dx * o.radius * o.k, cy + 0.6 + (o.height - 0.6) * o.k + 0.0, cz + dz * o.radius * o.k);
+      cam.lookAt(cx, cy + (o.lookUp || 0) * o.k, cz);
       cam.fov = portrait ? 70 : 50; cam.updateProjectionMatrix();
       return;
     }

@@ -91,7 +91,7 @@ export class Game {
     this.baseRatio = q === 'low' ? Math.min(dpr, 1.25) : q === 'high' ? Math.min(dpr, 3) : Math.min(dpr, 2);
     this.fps.scale = 1;
     this.renderer.setPixelRatio(this.baseRatio);
-    this.world.render.radius = q === 'low' ? 800 : q === 'high' ? 1250 : 1000;
+    this.world.render.radius = q === 'low' ? 900 : q === 'high' ? 1700 : 1300;
     this.traffic.max = q === 'low' ? 26 : 46;
     this.audio.applyVolumes();
   }
@@ -112,15 +112,15 @@ export class Game {
   /** A sensible rooftop near a lat/lon to stand the hero on. */
   spawnPoint(lat, lon) {
     const c = this.world.project(lat, lon), city = this.world.city;
-    let best = null;
-    for (let r = 0; r <= 140; r += 14) for (let a = 0; a < 8; a++) {
-      const x = c.x + Math.cos(a * 0.785 + r) * r, z = c.z + Math.sin(a * 0.785 + r) * r;
-      const h = city.heightAt(x, z);
-      if (h > 18 && h < 75 && city.heightAt(x + 3, z + 3) === h && city.heightAt(x - 3, z - 3) === h) { best = { x, y: h + 0.56, z }; break; }
-      if (best) break;
+    // prefer a tall-ish flat roof (a good view and a good first dive), then settle for any roof
+    for (const [lo, hi] of [[42, 125], [18, 80]]) {
+      for (let r = 0; r <= 170; r += 14) for (let a = 0; a < 8; a++) {
+        const x = c.x + Math.cos(a * 0.785 + r) * r, z = c.z + Math.sin(a * 0.785 + r) * r;
+        const h = city.heightAt(x, z);
+        if (h > lo && h < hi && city.heightAt(x + 4, z + 4) === h && city.heightAt(x - 4, z - 4) === h && city.heightAt(x + 4, z - 4) === h) return { x, y: h + 0.56, z };
+      }
     }
-    if (!best) best = { x: c.x, y: city.heightAt(c.x, c.z) + 0.56, z: c.z };
-    return best;
+    return { x: c.x, y: city.heightAt(c.x, c.z) + 0.56, z: c.z };
   }
 
   _place(ch, heading = 0) {
@@ -158,13 +158,25 @@ export class Game {
   }
   onHubTab(tab) { if (tab !== 'shift') { if (this._previewed < 0) this.previewChapter(0); this.previewSuit(); } }
   previewChapter(i) {
-    if (this._previewed === i) { this.cam.orbit = { t: this.cam.orbit ? this.cam.orbit.t : 0.6, speed: 0.12, radius: 9, height: 1.5, lookUp: -2.4 }; return; }
-    this._previewed = i;
-    this._place(CHAPTERS[i], 0.6);
-    this.player.frozen = true;
-    this.cam.orbit = { t: 0.6, speed: 0.12, radius: 9, height: 1.5, lookUp: -2.4 };
+    if (this._previewed !== i) {
+      this._previewed = i;
+      this._heading = this._place(CHAPTERS[i], 0.6);
+      this.player.frozen = true;
+    }
+    // park the camera where it has room behind the hero and open skyline beyond, then sway gently
+    const p = this.player.pos, city = this.world.city, hit = {};
+    let best = -1, base = this._heading;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a);
+      const camFree = city.raycast(p.x, p.y + 1.2, p.z, dx, 0.12, dz, 14, hit, false) ? hit.t : 14;
+      const viewFree = city.raycast(p.x, p.y + 1.2, p.z, -dx, 0.03, -dz, 400, hit, false) ? hit.t : 400;
+      const score = Math.min(camFree, 11) * 30 + viewFree;
+      if (score > best) { best = score; base = a; }
+    }
+    this.player.heading = base; this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), base);
+    this.cam.orbit = { base, sweep: 0.32, speed: 0.25, radius: 9, height: 1.5, lookUp: -2.4 };
   }
-  previewSuit() { this.cam.orbit = { t: this.cam.orbit ? this.cam.orbit.t : 0, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 }; }
+  previewSuit() { this.cam.orbit = { t: this.player.heading + 2.6, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 }; }
 
   // ------------------------------------------------------------------ runs
   _begin(ch, opts) {
@@ -208,7 +220,7 @@ export class Game {
     this.audio.play('tab', 0.5);
     this.menus.pause(this.run, {
       onResume: () => { this.state = 'play'; this.input.enabled = true; },
-      onQuit: () => { if (this.run.roam) { this.save.addCoins(Math.round(this.run.coins)); this.save.commit(); this.toHub(); } else this.run.end(false, 'Shift ended early'); },
+      onQuit: () => { if (this.run.roam) { this.save.addCoins(Math.round(this.run.coins)); this.save.addXp(this.run.score / 150); this.save.commit(); this.toHub(); } else this.run.end(false, 'Shift ended early'); },
       onRestart: () => this._begin(this.lastStart.ch, this.lastStart.opts),
     });
   }

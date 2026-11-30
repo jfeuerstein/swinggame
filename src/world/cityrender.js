@@ -35,6 +35,7 @@ void main(){
     // roofs: tar / gravel / pale membrane
     col = mix(vec3(.20,.20,.22), vec3(.42,.40,.38), s2);
     if (s3 > .8) col = vec3(.62,.63,.64);
+    if (style > 5.5) col = style < 6.5 ? vec3(.30,.22,.16) : vec3(.34,.33,.33);
     if (style > 3.5 && style < 4.5) col = vec3(.55,.57,.6);
     float n = hash(floor(vW.xz * .5));
     col *= .92 + .16 * n;
@@ -59,6 +60,9 @@ void main(){
     } else if (style < 3.5) {     // modern low-rise
       wall = s2 < .5 ? mix(vec3(.70,.69,.66), vec3(.80,.78,.74), s3) : mix(vec3(.50,.32,.26), vec3(.36,.38,.42), s3);
       cs = vec2(3.2, 3.3); w0 = vec2(.16,.24); w1 = vec2(.84,.82);
+    } else if (style > 5.5) {     // rooftop clutter: 6 = wooden water tank, 7 = stair / lift bulkhead
+      wall = style < 6.5 ? mix(vec3(.36,.25,.17), vec3(.46,.33,.22), s3) * (.86 + .14 * step(.5, fract(vUv.x * 2.2))) : mix(vec3(.44,.42,.40), vec3(.58,.50,.44), s3);
+      cs = vec2(50.0, 50.0); w0 = vec2(2.0); w1 = vec2(2.0);
     } else if (style < 4.5) {     // spires / crowns
       wall = vec3(.62,.66,.70); cs = vec2(50.0, 50.0); w0 = vec2(2.0); w1 = vec2(2.0);
       spec = .6;
@@ -75,7 +79,7 @@ void main(){
     float avgW = max(0.0, (w1.x - w0.x) * (w1.y - w0.y));
     win = mix(win, avgW, lod);
     // street level: storefront band
-    float shop = (1.0 - smoothstep(4.2, 4.6, vUv.y)) * step(style, 3.5);
+    float shop = (1.0 - smoothstep(4.2, 4.6, vUv.y)) * step(style, 3.5) * step(vW.y, 6.0);
     float h = hash(id + seed * 71.0);
     float litP = mix(.0, mix(.22, .34, glassy), uNight);
     float lit = mix(step(1.0 - litP, h), litP, lod);
@@ -197,6 +201,38 @@ export function buildPrismGeometry(prisms) {
   return g;
 }
 
+const _rect = (x, z, w, d, y0, y1, style, seed) => ({ pts: Float32Array.from([x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d]), n: 4, y0, y1, style, seed, minx: x - w, maxx: x + w, minz: z - d, maxz: z + d });
+function _oct(x, z, r, y0, y1, style, seed) {
+  const pts = new Float32Array(16);
+  for (let i = 0; i < 8; i++) { pts[i * 2] = x + Math.cos(i * 0.7854 + 0.39) * r; pts[i * 2 + 1] = z + Math.sin(i * 0.7854 + 0.39) * r; }
+  return { pts, n: 8, y0, y1, style, seed, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r };
+}
+/**
+ * Decorative rooftop furniture for a tile: stair bulkheads and the wooden
+ * water tanks that define the New York roofscape.  Deterministic per building.
+ */
+export function roofClutter(prisms, city) {
+  const out = [];
+  for (const p of prisms) {
+    if (p.style > 1 || p.y1 < 12 || p.y1 > 75 || p.y0 > 0) continue;
+    const w = p.maxx - p.minx, d = p.maxz - p.minz;
+    if (w < 9 || d < 9) continue;
+    const s = p.seed, a = (s % 97) / 97, b = ((s >> 4) % 89) / 89;
+    const x = p.cx + (a - 0.5) * w * 0.3, z = p.cz + (b - 0.5) * d * 0.3;
+    if (city.heightAt(x - 2.4, z - 2.4) !== p.y1 || city.heightAt(x + 2.4, z + 2.4) !== p.y1 || city.heightAt(x + 2.4, z - 2.4) !== p.y1 || city.heightAt(x - 2.4, z + 2.4) !== p.y1) continue;
+    out.push(_rect(x, z, 1.9, 2.3, p.y1, p.y1 + 2.9, 7, s));
+    if (p.style === 0 && p.y1 > 17 && s % 5 < 3) {
+      const tx = x + (s % 2 ? 4.6 : -4.6), tz = z + (((s >> 3) % 3) - 1) * 1.5;
+      if (city.heightAt(tx - 1.8, tz - 1.8) === p.y1 && city.heightAt(tx + 1.8, tz + 1.8) === p.y1) {
+        out.push(_rect(tx, tz, 1.25, 1.25, p.y1, p.y1 + 3.0, 4, s));          // steel stand
+        out.push(_oct(tx, tz, 1.75, p.y1 + 3.0, p.y1 + 6.4, 6, s));         // cedar tank
+        out.push(_oct(tx, tz, 1.15, p.y1 + 6.4, p.y1 + 7.0, 6, s));         // conical cap
+      }
+    }
+  }
+  return out;
+}
+
 export class CityRenderer {
   constructor(city, scene, env) {
     this.city = city; this.scene = scene;
@@ -205,7 +241,7 @@ export class CityRenderer {
     scene.add(this.group);
     this.live = new Map();      // key -> mesh
     this.queue = [];
-    this.radius = 1000;
+    this.radius = 1300;
     this._lastTx = 1e9; this._lastTz = 1e9;
     this._buildSkyline();
   }
@@ -259,7 +295,7 @@ export class CityRenderer {
       const tile = this.city.tiles.get(key);
       const low = tile.prisms.filter((p) => p.y1 <= TALL);
       if (!low.length) { this.live.set(key, Object.assign(new THREE.Object3D(), { userData: tile, geometry: { dispose() {} } })); continue; }
-      const mesh = new THREE.Mesh(buildPrismGeometry(low), this.material);
+      const mesh = new THREE.Mesh(buildPrismGeometry(low.concat(roofClutter(low, this.city))), this.material);
       mesh.matrixAutoUpdate = false;
       mesh.userData = tile;
       this.group.add(mesh);

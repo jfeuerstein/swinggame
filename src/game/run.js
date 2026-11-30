@@ -98,7 +98,7 @@ export class Run {
     on(e, 'enemyDown', (en, why) => {
       if (why === 'boss' || why === 'cleanup') return;
       this.stat.drones++;
-      this.addFlow(6); this.addScore(en.type === 'boss' ? 3000 : 260, en.type === 'boss' ? 'BOSS DOWN' : 'DRONE DOWN', '#ff9a4d');
+      this.addFlow(6); this.addScore(en.type === 'boss' ? 1500 : 260, en.type === 'boss' ? 'BOSS DOWN' : 'DRONE DOWN', '#ff9a4d');
       g.audio.play('explode'); g.cam.addShake(en.type === 'boss' ? 1.2 : 0.4);
     });
     on(e, 'pickup', (k) => {

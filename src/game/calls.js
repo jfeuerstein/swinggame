@@ -191,7 +191,7 @@ export class SignalsCall extends Call {
       this.items.push(run.ents.spawnPickup('signal', x, y, z, 1));
     }
     this.total = this.items.length; this.got = 0;
-    this.setTimer(run, 30 + this.total * 3.1);
+    this.setTimer(run, 40 + this.total * 4.4);
     this.off = run.ents.on('pickup', (k) => { if (k.type === 'signal') { this.got++; run.addScore(90, null); run.addFlow(3); } });
   }
   update(run, dt) {
@@ -338,7 +338,7 @@ export class BossCall extends Call {
     this.off = run.ents.on('bossShield', (b, up) => run.toast(up ? '🛡️ Shields restored' : '⚡ Core exposed!', up ? 'Take out the shield drones again' : 'Strike it now'));
   }
   update(run) {
-    if (this.boss.dead) return run.finishCall(true, 5000 + run.level * 600, 'District liberated');
+    if (this.boss.dead) return run.finishCall(true, 2500 + run.level * 400, 'District liberated');
     const b = this.boss;
     if (b.vulnerable > 0) this.target = b.pos;
     else {

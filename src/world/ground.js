@@ -307,12 +307,15 @@ export class Ground {
     // Density is boosted around the real high-rise clusters (Downtown Brooklyn,
     // Long Island City, Jersey City, Williamsburg waterfront, Hoboken).
     const rnd = mulberry32(77);
+    const o = world.origin, rot = (o.rotDeg * Math.PI) / 180, cr = Math.cos(rot), sr = Math.sin(rot);
+    const at = (lat, lon, r, h) => { const e = (lon - o.lon) * o.mLon, n = (lat - o.lat) * o.mLat; return { x: e * cr - n * sr, z: -(e * sr + n * cr), r, h }; };
     const clusters = [
-      { x: 2100, z: 6900, r: 900, h: 150 },    // Downtown Brooklyn
-      { x: 3600, z: 1100, r: 700, h: 170 },    // Long Island City
-      { x: -4300, z: 3300, r: 800, h: 190 },   // Jersey City
-      { x: 3000, z: 4300, r: 600, h: 110 },    // Williamsburg
-      { x: -3900, z: 1200, r: 500, h: 70 },    // Hoboken
+      at(40.6925, -73.9860, 850, 170),   // Downtown Brooklyn
+      at(40.7475, -73.9420, 700, 190),   // Long Island City
+      at(40.7180, -74.0370, 800, 210),   // Jersey City waterfront
+      at(40.7190, -73.9630, 550, 110),   // Williamsburg waterfront
+      at(40.7400, -74.0290, 500, 60),    // Hoboken
+      at(40.8540, -73.9680, 500, 100),   // Fort Lee
     ];
     const polys = world.land.filter((l) => !l.m).map((l) => ({ p: Float32Array.from(l.p), n: l.p.length / 2 }));
     const inFar = (x, z) => polys.some((k) => pointInPoly(x, z, k.p, k.n));

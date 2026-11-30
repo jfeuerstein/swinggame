@@ -57,6 +57,11 @@ async function boot() {
   if (q.has('autostart')) go();
 
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'play') game.pause(); last = performance.now(); });
+  // iOS Safari: no pinch / double-tap zoom, no rubber-band scrolling outside menus
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (!(e.target.closest && e.target.closest('.body'))) e.preventDefault(); }, { passive: false });
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', (e) => { const now = Date.now(); if (now - lastTouchEnd < 320 && !(e.target.closest && e.target.closest('button,input'))) e.preventDefault(); lastTouchEnd = now; }, { passive: false });
 }
 
 boot().catch(fail);
