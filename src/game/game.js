@@ -14,15 +14,16 @@ import { Hud } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
 import { clamp, hashStr } from '../core/util.js';
+import { setOutlineViewport } from '../core/toon.js';
 
 const TUTORIAL = [
-  { id: 'hold', g: '👆', a: 'HOLD TO SWING', b: 'Press and hold anywhere. Your tether grabs a real building ahead.', done: (t) => t.attach >= 2 },
-  { id: 'steer', g: '↔️', a: 'DRAG TO STEER', b: 'Keep holding and slide your thumb left or right to follow the street.', done: (t) => t.steer > 1.2 },
-  { id: 'release', g: '🖐️', a: 'LET GO ON THE UPSWING', b: 'Release as you rise for a PERFECT — more speed, more Flow.', done: (t) => t.perfect >= 1 || t.release >= 7 },
-  { id: 'boost', g: '⬆️', a: 'FLICK UP TO BOOST', b: 'A quick upward flick fires an air boost (or a jump on the ground).', done: (t) => t.dash >= 1 },
-  { id: 'dive', g: '⬇️', a: 'FLICK DOWN TO DIVE', b: 'Dive to build speed, then hold to catch a line out of it.', done: (t) => t.dive >= 1 },
-  { id: 'wall', g: '🧗', a: 'RUN UP WALLS', b: 'Swing into a building and keep holding — you sprint straight up it.', done: (t) => t.wall >= 1 || t.time > 14 },
-  { id: 'tap', g: '👉', a: 'TAP FOR ACTION', b: 'Tap to strike a marked drone, or to zip to a ledge when nothing is marked.', done: (t) => t.zip >= 1 || t.strike >= 1 || t.time > 12 },
+  { id: 'hold', g: 'hold', a: 'HOLD TO SWING', b: 'Press and hold anywhere. Your tether grabs a real building ahead.', done: (t) => t.attach >= 2 },
+  { id: 'steer', g: 'drag', a: 'DRAG TO STEER', b: 'Keep holding and slide your thumb left or right to follow the street.', done: (t) => t.steer > 1.2 },
+  { id: 'release', g: 'release', a: 'LET GO ON THE UPSWING', b: 'Release as you rise for a PERFECT — more speed, more Flow.', done: (t) => t.perfect >= 1 || t.release >= 7 },
+  { id: 'boost', g: 'up', a: 'FLICK UP TO BOOST', b: 'A quick upward flick fires an air boost (or a jump on the ground).', done: (t) => t.dash >= 1 },
+  { id: 'dive', g: 'down', a: 'FLICK DOWN TO DIVE', b: 'Dive to build speed, then hold to catch a line out of it.', done: (t) => t.dive >= 1 },
+  { id: 'wall', g: 'climb', a: 'RUN UP WALLS', b: 'Swing into a building and keep holding — you sprint straight up it.', done: (t) => t.wall >= 1 || t.time > 14 },
+  { id: 'tap', g: 'tap', a: 'TAP FOR ACTION', b: 'Tap to strike a marked drone, or to zip to a ledge when nothing is marked.', done: (t) => t.zip >= 1 || t.strike >= 1 || t.time > 12 },
 ];
 
 export class Game {
@@ -80,7 +81,7 @@ export class Game {
   _dust(impact) {
     if (impact < 8) return;
     const p = this.player.pos;
-    this.entities.fx.burst(p.x, p.y - 0.4, p.z, 0xcfc8bb, Math.min(24, 6 + impact * 0.5), 5 + impact * 0.1, 0.6, 0.5, 3);
+    this.entities.fx.burst(p.x, p.y - 0.4, p.z, 0xf6ead0, Math.min(24, 6 + impact * 0.5), 5 + impact * 0.1, 0.6, 0.5, 3);
   }
 
   haptic(ms) { if (this.save.data.settings.haptics && navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) { /* unsupported */ } } }
@@ -211,7 +212,7 @@ export class Game {
   }
   startRoam(index) {
     this._begin(CHAPTERS[index] || CHAPTERS[0], { roam: true });
-    this.hud.toast('🗽 Free Roam', 'No clock. Hunt for postcards — gold dots on the minimap.');
+    this.hud.toast('Free Roam', 'No clock. Hunt for postcards — gold dots on the minimap.');
   }
 
   pause() {
@@ -229,7 +230,7 @@ export class Game {
     this.state = 'draft'; this.input.enabled = false; this.input.reset();
     this.menus.draft(choices, this.run, (mod) => {
       this.run.pickMod(mod);
-      this.hud.toast(mod.icon + ' ' + mod.name, mod.desc);
+      this.hud.toast(mod.name, mod.desc);
       this.state = 'play'; this.input.enabled = true;
     });
   }
@@ -264,7 +265,7 @@ export class Game {
     for (const l of LANDMARKS) {
       if (found[l.id]) continue;
       const d = Math.hypot(l.x - p.x, l.z - p.z);
-      if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xffd34d, 5, 120));
+      if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xf5b83d, 5, 120));
       const py = p.y - 0.55;
       const near = d < 34 || (d < 62 && Math.abs(py - l.top) < 70) || (d < 90 && l.top > 150 && py > l.top * 0.5);
       if (!near || settle) continue;
@@ -278,10 +279,10 @@ export class Game {
       const b = this.lmBeacons.get(l.id);
       if (b) { this.entities.removeBeacon(b); this.lmBeacons.delete(l.id); }
       for (const u of [...unlocked, ...xpUnl]) {
-        if (u.type === 'set') this.hud.toast('🗽 Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
-        else if (u.type === 'gear') this.hud.toast(u.gear.icon + ' New gear: ' + u.gear.name, 'Equip it from the hub');
-        else if (u.type === 'suit') this.hud.toast('🎨 New suit unlocked', 'Find it in the Suits tab');
-        else if (u.type === 'level') this.hud.toast('🎖️ Courier level ' + u.level, '');
+        if (u.type === 'set') this.hud.toast('Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
+        else if (u.type === 'gear') this.hud.toast('New gear: ' + u.gear.name, 'Equip it from the hub');
+        else if (u.type === 'suit') this.hud.toast('New suit unlocked', 'Find it in the Suits tab');
+        else if (u.type === 'level') this.hud.toast('Courier level ' + u.level, '');
       }
       if (this.run) this.run.rebuild();
     }
@@ -320,7 +321,7 @@ export class Game {
     if (TUTORIAL[t.step].done(t)) {
       t.step++; this._tutReset();
       this.audio.play('perfect', 0.4);
-      if (t.step >= TUTORIAL.length) { this.hud.tutorial(null); this.save.data.settings.tutorialDone = true; this.save.commit(); this.hud.toast('✔ Training complete', 'Chain swings without touching the street to build Flow.'); }
+      if (t.step >= TUTORIAL.length) { this.hud.tutorial(null); this.save.data.settings.tutorialDone = true; this.save.commit(); this.hud.toast('Training complete', 'Chain swings without touching the street to build Flow.'); }
       else this.hud.tutorial(TUTORIAL[t.step]);
     }
   }
@@ -354,6 +355,8 @@ export class Game {
     this.traffic.update(playing || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);
     if (this.state !== 'hub' && this.state !== 'boot') this.hud.update(rawDt);
     this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
+    setOutlineViewport(innerWidth, innerHeight);
+    this.world.env.uniforms.uPx.value = this.renderer.getPixelRatio();
     this._autoQuality(rawDt);
   }
 

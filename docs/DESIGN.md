@@ -76,9 +76,34 @@ Numbers live at the top of `src/player/player.js` (`BASE_STATS`, gravity) and ar
 
 ## World
 
-Pipeline (`tools/build_city.py`): NYC Open Data → local metric projection → rotate 29° → simplify → quantise → 256 m tiles in one 1.8 MB binary. Towers over 60 m live in an always-loaded skyline mesh; everything else streams around the player. Buildings are drawn with one procedural shader (windows, storefronts, glass reflection, lit windows at night) so there are no building textures to download. Six time-of-day presets recolour the whole scene and give each district a mood.
+Pipeline (`tools/build_city.py`): NYC Open Data → local metric projection → rotate 29° → simplify → quantise → 256 m tiles in one 1.8 MB binary. Towers over 60 m live in an always-loaded skyline mesh; everything else streams around the player. Buildings are drawn with one procedural shader (stepped light, window patterns per building era, storefronts, lit windows) so there are no building textures to download. Six palettes re-ink the whole scene, one per district.
 
 Budget measured in Midtown at phone resolution: about 40 draw calls and 110k triangles, tiles build in under a millisecond.
+
+## Art direction: the screen-printed travel poster
+
+The whole game is drawn as an Art Deco travel poster for New York. It fits the fiction (a courier collecting postcards of real landmarks), it fits the city (the skyline people picture is a Deco skyline), and flat ink reads clearly at speed on a small screen while costing almost nothing to render.
+
+**Rules**
+
+1. **Each district is one print.** A palette is about a dozen flat inks with fixed roles (`TIMES` in `src/world/sky.js`): three sky bands, a sun or moon disc, three building tones (sunlit, glancing, shadow), a deepest ink, one accent, a haze ink and the ground inks. Nothing in the world uses a colour outside its district's palette.
+2. **Light is stepped, never smooth.** A wall is one of three inks depending on which way it faces. Roofs take the lightest ink so every block has a clean top edge.
+3. **Distance is layers.** Each building takes a single haze step from the distance of its footprint, so the skyline stacks up like cut paper instead of fading through fog.
+4. **One accent per print.** Lit windows, lamp light and highlights share the accent ink. After dark it carries the image.
+5. **Halftone only where a print would use it:** the edges between sky bands. Flat everywhere else, with a faint paper grain over the whole frame.
+6. **Figures are silhouettes.** Toon-shaded in two inks with a screen-space outline: the hero in ink (paper-coloured at night), anything hostile in vermilion. Gameplay objects use five fixed spot inks that never change with the district (`INK` in `src/core/toon.js`): paper, ink, vermilion, gold and teal.
+7. **The interface is the same poster.** Paper panels, navy ink, hard offset shadows like a mis-registered layer, a geometric display face (Zerove), a Deco stencil for labels (Operation Napalm), and one family of line glyphs (`src/ui/icons.js`). No emoji, no glow, no soft shadows.
+
+| District | Print | Mood |
+| --- | --- | --- |
+| Financial District | Brass Hour | apricot and plum under a teal sky |
+| Downtown Loop | Harbor Blue | cream buildings, salmon shade, bright blue |
+| Chelsea & Flatiron | Mint Morning | mint sky, cream and peach |
+| Midtown | Marquee | violet and magenta with gold windows |
+| Uptown | Slate & Signal | greys with taxi-yellow accents over the park |
+| Harlem & The Heights | Midnight Edition | indigo on indigo, gold windows, paper-cut hero |
+
+Adding a district means adding one palette; adding an object means picking from the spot inks; adding a screen means paper, ink and a glyph.
 
 ## What 1.0 deliberately leaves for later
 

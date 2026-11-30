@@ -11,7 +11,7 @@ const progress = (p, text) => { bar.style.width = Math.round(p * 100) + '%'; if 
 function fail(err) {
   console.error(err);
   msg.textContent = 'Could not start: ' + (err && err.message ? err.message : err);
-  msg.style.color = '#ff8a7a';
+  msg.style.color = '#e8452c';
 }
 
 async function boot() {

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Skyhook NYC</title>
 <meta name="description" content="Swing through a real, to-scale Manhattan. A one-thumb roguelite traversal game.">
-<meta name="theme-color" content="#0b0e1a">
+<meta name="theme-color" content="#161c36">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
 <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
-<link rel="preload" href="assets/fonts/Kaph-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/Zerove-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
@@ -21,7 +21,11 @@
 <canvas id="gl"></canvas>
 <div id="ui"></div>
 <div id="loading">
-  <div class="logo">SKYHOOK<small>NEW YORK</small></div>
+  <div class="sun"></div>
+  <svg class="sky" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <path d="M0 300V190h22v-30h30v50h14V120h10V96h8V70h4V40h3v30h4v26h8v24h10v90h16v-56h34v40h12V150h8v-22h20v22h8v84h14v-64h30v34h10V110h6V84h18v26h6v94h12v-50h26v60h12v-90h34v70h14v-40h28v60H400v110z"/>
+  </svg>
+  <div class="logo">SKYHOOK<small>NEW YORK</small><i>A swinging tour of Manhattan</i></div>
   <div class="bar"><i></i></div>
   <div class="msg">Loading…</div>
 </div>

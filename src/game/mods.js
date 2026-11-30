@@ -6,9 +6,9 @@
 // player stats object, the run modifier bag and the stack count.
 
 export const RARITY = {
-  common: { name: 'Common', color: '#9fb4c7', weight: 62 },
-  rare: { name: 'Rare', color: '#4db2ff', weight: 28 },
-  epic: { name: 'Epic', color: '#c77dff', weight: 10 },
+  common: { name: 'Common', color: '#3a4470', weight: 62 },
+  rare: { name: 'Rare', color: '#e8452c', weight: 28 },
+  epic: { name: 'Epic', color: '#b97d08', weight: 10 },
 };
 
 export const TAGS = { swing: 'Traversal', strike: 'Combat', guard: 'Survival', flow: 'Flow' };
@@ -25,39 +25,39 @@ export function baseRunMods() {
 
 export const MODS = [
   // ---- traversal
-  { id: 'longline', name: 'Long Line', tag: 'swing', rarity: 'common', max: 3, icon: '🪢', desc: '+18% tether reach.', apply: (s, m, n) => { s.tether *= 1 + 0.18 * n; s.zipRange *= 1 + 0.12 * n; } },
-  { id: 'whiplash', name: 'Whiplash', tag: 'swing', rarity: 'common', max: 3, icon: '💫', desc: 'Perfect releases kick 35% harder.', apply: (s, m, n) => { s.perfectBoost *= 1 + 0.35 * n; } },
-  { id: 'pump', name: 'Pump Action', tag: 'swing', rarity: 'common', max: 3, icon: '⚙️', desc: '+15% swing acceleration, +3 m/s top swing speed.', apply: (s, m, n) => { s.swingAccel *= 1 + 0.15 * n; s.swingSpeed += 3 * n; } },
-  { id: 'afterburner', name: 'Afterburner', tag: 'swing', rarity: 'rare', max: 2, icon: '🔥', desc: '+1 boost charge.', apply: (s, m, n) => { s.dashCharges += n; } },
-  { id: 'quickcharge', name: 'Quick Charge', tag: 'swing', rarity: 'common', max: 3, icon: '🔋', desc: 'Boost recharges 28% faster.', apply: (s, m, n) => { s.dashCooldown *= Math.pow(0.72, n); } },
-  { id: 'springheels', name: 'Spring Heels', tag: 'swing', rarity: 'rare', max: 2, icon: '🦘', desc: '+1 mid-air jump (tap with no target).', apply: (s, m, n) => { s.doubleJump += n; } },
-  { id: 'wingsuit', name: 'Wingsuit', tag: 'swing', rarity: 'epic', max: 1, icon: '🪂', desc: 'Hold with no anchor in reach to glide.', apply: (s) => { s.glide = 1; } },
-  { id: 'gecko', name: 'Gecko Grip', tag: 'swing', rarity: 'common', max: 3, icon: '🦎', desc: '+30% wall-run speed.', apply: (s, m, n) => { s.climbSpeed *= 1 + 0.3 * n; } },
-  { id: 'slipstream', name: 'Slipstream', tag: 'swing', rarity: 'common', max: 2, icon: '🌬️', desc: '+35% air steering.', apply: (s, m, n) => { s.airControl *= 1 + 0.35 * n; } },
-  { id: 'meteor', name: 'Meteor', tag: 'swing', rarity: 'rare', max: 2, icon: '☄️', desc: 'Dives fall faster and catching a line out of a dive gives a speed burst.', apply: (s, m, n) => { s.diveGravity *= 1 + 0.2 * n; m.meteor += n; } },
+  { id: 'longline', name: 'Long Line', tag: 'swing', rarity: 'common', max: 3, desc: '+18% tether reach.', apply: (s, m, n) => { s.tether *= 1 + 0.18 * n; s.zipRange *= 1 + 0.12 * n; } },
+  { id: 'whiplash', name: 'Whiplash', tag: 'swing', rarity: 'common', max: 3, desc: 'Perfect releases kick 35% harder.', apply: (s, m, n) => { s.perfectBoost *= 1 + 0.35 * n; } },
+  { id: 'pump', name: 'Pump Action', tag: 'swing', rarity: 'common', max: 3, desc: '+15% swing acceleration, +3 m/s top swing speed.', apply: (s, m, n) => { s.swingAccel *= 1 + 0.15 * n; s.swingSpeed += 3 * n; } },
+  { id: 'afterburner', name: 'Afterburner', tag: 'swing', rarity: 'rare', max: 2, desc: '+1 boost charge.', apply: (s, m, n) => { s.dashCharges += n; } },
+  { id: 'quickcharge', name: 'Quick Charge', tag: 'swing', rarity: 'common', max: 3, desc: 'Boost recharges 28% faster.', apply: (s, m, n) => { s.dashCooldown *= Math.pow(0.72, n); } },
+  { id: 'springheels', name: 'Spring Heels', tag: 'swing', rarity: 'rare', max: 2, desc: '+1 mid-air jump (tap with no target).', apply: (s, m, n) => { s.doubleJump += n; } },
+  { id: 'wingsuit', name: 'Wingsuit', tag: 'swing', rarity: 'epic', max: 1, desc: 'Hold with no anchor in reach to glide.', apply: (s) => { s.glide = 1; } },
+  { id: 'gecko', name: 'Gecko Grip', tag: 'swing', rarity: 'common', max: 3, desc: '+30% wall-run speed.', apply: (s, m, n) => { s.climbSpeed *= 1 + 0.3 * n; } },
+  { id: 'slipstream', name: 'Slipstream', tag: 'swing', rarity: 'common', max: 2, desc: '+35% air steering.', apply: (s, m, n) => { s.airControl *= 1 + 0.35 * n; } },
+  { id: 'meteor', name: 'Meteor', tag: 'swing', rarity: 'rare', max: 2, desc: 'Dives fall faster and catching a line out of a dive gives a speed burst.', apply: (s, m, n) => { s.diveGravity *= 1 + 0.2 * n; m.meteor += n; } },
   // ---- combat
-  { id: 'heavy', name: 'Heavy Hitter', tag: 'strike', rarity: 'rare', max: 3, icon: '🥊', desc: '+1 strike damage.', apply: (s, m, n) => { s.strikeDamage += n; } },
-  { id: 'longarm', name: 'Long Arm', tag: 'strike', rarity: 'common', max: 3, icon: '🎯', desc: '+30% strike lock-on range.', apply: (s, m, n) => { s.strikeRange *= 1 + 0.3 * n; } },
-  { id: 'chain', name: 'Chain Lightning', tag: 'strike', rarity: 'epic', max: 2, icon: '⚡', desc: 'Strikes arc to another enemy nearby.', apply: (s, m, n) => { m.chain += n; } },
-  { id: 'shockwave', name: 'Shockwave', tag: 'strike', rarity: 'rare', max: 2, icon: '💥', desc: 'Landing from a dive blasts nearby enemies.', apply: (s, m, n) => { m.shockwave += n; } },
-  { id: 'static', name: 'Static Field', tag: 'strike', rarity: 'rare', max: 1, icon: '🌩️', desc: 'Buzzing an enemy at high speed damages it.', apply: (s, m) => { m.staticField = 1; } },
-  { id: 'wingman', name: 'Wingman', tag: 'strike', rarity: 'epic', max: 2, icon: '🛸', desc: 'A sidekick drone zaps the nearest enemy.', apply: (s, m, n) => { m.wingman += n; } },
+  { id: 'heavy', name: 'Heavy Hitter', tag: 'strike', rarity: 'rare', max: 3, desc: '+1 strike damage.', apply: (s, m, n) => { s.strikeDamage += n; } },
+  { id: 'longarm', name: 'Long Arm', tag: 'strike', rarity: 'common', max: 3, desc: '+30% strike lock-on range.', apply: (s, m, n) => { s.strikeRange *= 1 + 0.3 * n; } },
+  { id: 'chain', name: 'Chain Lightning', tag: 'strike', rarity: 'epic', max: 2, desc: 'Strikes arc to another enemy nearby.', apply: (s, m, n) => { m.chain += n; } },
+  { id: 'shockwave', name: 'Shockwave', tag: 'strike', rarity: 'rare', max: 2, desc: 'Landing from a dive blasts nearby enemies.', apply: (s, m, n) => { m.shockwave += n; } },
+  { id: 'static', name: 'Static Field', tag: 'strike', rarity: 'rare', max: 1, desc: 'Buzzing an enemy at high speed damages it.', apply: (s, m) => { m.staticField = 1; } },
+  { id: 'wingman', name: 'Wingman', tag: 'strike', rarity: 'epic', max: 2, desc: 'A sidekick drone zaps the nearest enemy.', apply: (s, m, n) => { m.wingman += n; } },
   // ---- survival
-  { id: 'plating', name: 'Plating', tag: 'guard', rarity: 'common', max: 3, icon: '🛡️', desc: '+25 max integrity and patch up 25.', apply: (s, m, n) => { s.maxHp += 25 * n; }, onPick: (run) => run.heal(25) },
-  { id: 'medic', name: 'Field Medic', tag: 'guard', rarity: 'rare', max: 2, icon: '🩹', desc: 'Perfect releases and pickups restore integrity.', apply: (s, m, n) => { m.perfectHeal += 2 * n; m.pickupHeal += 1 * n; } },
-  { id: 'secondwind', name: 'Second Wind', tag: 'guard', rarity: 'epic', max: 1, icon: '🕊️', desc: 'Once per shift, get back up at half integrity.', apply: (s, m) => { m.revive = 1; } },
-  { id: 'phase', name: 'Phase Shift', tag: 'guard', rarity: 'rare', max: 1, icon: '👻', desc: 'Boosting makes you briefly untouchable.', apply: (s, m) => { m.dashInvuln = 0.7; } },
+  { id: 'plating', name: 'Plating', tag: 'guard', rarity: 'common', max: 3, desc: '+25 max integrity and patch up 25.', apply: (s, m, n) => { s.maxHp += 25 * n; }, onPick: (run) => run.heal(25) },
+  { id: 'medic', name: 'Field Medic', tag: 'guard', rarity: 'rare', max: 2, desc: 'Perfect releases and pickups restore integrity.', apply: (s, m, n) => { m.perfectHeal += 2 * n; m.pickupHeal += 1 * n; } },
+  { id: 'secondwind', name: 'Second Wind', tag: 'guard', rarity: 'epic', max: 1, desc: 'Once per shift, get back up at half integrity.', apply: (s, m) => { m.revive = 1; } },
+  { id: 'phase', name: 'Phase Shift', tag: 'guard', rarity: 'rare', max: 1, desc: 'Boosting makes you briefly untouchable.', apply: (s, m) => { m.dashInvuln = 0.7; } },
   // ---- flow / economy
-  { id: 'showoff', name: 'Show-off', tag: 'flow', rarity: 'common', max: 3, icon: '✨', desc: '+25% Flow gain.', apply: (s, m, n) => { m.flowGain *= 1 + 0.25 * n; } },
-  { id: 'unbroken', name: 'Unbroken', tag: 'flow', rarity: 'common', max: 2, icon: '♾️', desc: 'Flow drains 40% slower.', apply: (s, m, n) => { m.flowDecay *= Math.pow(0.6, n); } },
-  { id: 'tipjar', name: 'Tip Jar', tag: 'flow', rarity: 'common', max: 3, icon: '🪙', desc: '+20% tips.', apply: (s, m, n) => { m.coinMult *= 1 + 0.2 * n; } },
-  { id: 'overtime', name: 'Overtime', tag: 'flow', rarity: 'common', max: 3, icon: '⏱️', desc: '+12% time on every call.', apply: (s, m, n) => { m.timeMult *= 1 + 0.12 * n; } },
-  { id: 'magnet', name: 'Magnet', tag: 'flow', rarity: 'common', max: 2, icon: '🧲', desc: '+70% pickup radius.', apply: (s, m, n) => { s.magnet *= 1 + 0.7 * n; } },
-  { id: 'highroller', name: 'High Roller', tag: 'flow', rarity: 'rare', max: 1, icon: '🎰', desc: 'At max Flow, all score is worth 50% more.', apply: (s, m) => { m.highRoller = 1; } },
-  { id: 'hotstreak', name: 'Hot Streak', tag: 'flow', rarity: 'rare', max: 1, icon: '🌶️', desc: 'Each call finished without taking damage adds +10% score for the shift.', apply: (s, m) => { m.hotStreak = 1; } },
-  { id: 'jackpot', name: 'Jackpot', tag: 'flow', rarity: 'rare', max: 2, icon: '💰', desc: 'Enemies drop twice the tips.', apply: (s, m, n) => { m.dropMult *= 1 + n; } },
-  { id: 'adrenaline', name: 'Adrenaline', tag: 'flow', rarity: 'rare', max: 1, icon: '❤️‍🔥', desc: 'Below 35% integrity: +20% swing speed and +50% Flow gain.', apply: (s, m) => { m.adrenaline = 1; } },
-  { id: 'tailwind', name: 'Tailwind', tag: 'flow', rarity: 'common', max: 2, icon: '🍃', desc: 'Staying above 35 m/s steadily builds Flow.', apply: (s, m, n) => { m.tailwind += n; } },
+  { id: 'showoff', name: 'Show-off', tag: 'flow', rarity: 'common', max: 3, desc: '+25% Flow gain.', apply: (s, m, n) => { m.flowGain *= 1 + 0.25 * n; } },
+  { id: 'unbroken', name: 'Unbroken', tag: 'flow', rarity: 'common', max: 2, desc: 'Flow drains 40% slower.', apply: (s, m, n) => { m.flowDecay *= Math.pow(0.6, n); } },
+  { id: 'tipjar', name: 'Tip Jar', tag: 'flow', rarity: 'common', max: 3, desc: '+20% tips.', apply: (s, m, n) => { m.coinMult *= 1 + 0.2 * n; } },
+  { id: 'overtime', name: 'Overtime', tag: 'flow', rarity: 'common', max: 3, desc: '+12% time on every call.', apply: (s, m, n) => { m.timeMult *= 1 + 0.12 * n; } },
+  { id: 'magnet', name: 'Magnet', tag: 'flow', rarity: 'common', max: 2, desc: '+70% pickup radius.', apply: (s, m, n) => { s.magnet *= 1 + 0.7 * n; } },
+  { id: 'highroller', name: 'High Roller', tag: 'flow', rarity: 'rare', max: 1, desc: 'At max Flow, all score is worth 50% more.', apply: (s, m) => { m.highRoller = 1; } },
+  { id: 'hotstreak', name: 'Hot Streak', tag: 'flow', rarity: 'rare', max: 1, desc: 'Each call finished without taking damage adds +10% score for the shift.', apply: (s, m) => { m.hotStreak = 1; } },
+  { id: 'jackpot', name: 'Jackpot', tag: 'flow', rarity: 'rare', max: 2, desc: 'Enemies drop twice the tips.', apply: (s, m, n) => { m.dropMult *= 1 + n; } },
+  { id: 'adrenaline', name: 'Adrenaline', tag: 'flow', rarity: 'rare', max: 1, desc: 'Below 35% integrity: +20% swing speed and +50% Flow gain.', apply: (s, m) => { m.adrenaline = 1; } },
+  { id: 'tailwind', name: 'Tailwind', tag: 'flow', rarity: 'common', max: 2, desc: 'Staying above 35 m/s steadily builds Flow.', apply: (s, m, n) => { m.tailwind += n; } },
 ];
 export const MOD_BY_ID = Object.fromEntries(MODS.map((m) => [m.id, m]));
 

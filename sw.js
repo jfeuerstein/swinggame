@@ -2,7 +2,7 @@
 // Code is stale-while-revalidate (updates land on the next launch); the big
 // immutable assets are cache-first.  Run `python3 tools/gen_sw.py` after adding
 // or changing files so the precache list and version stamp stay current.
-const VERSION = '3f0489d0b3';
+const VERSION = 'ecdedd2c28';
 const PRECACHE = [
   './',
   './assets/audio/sfx/attach.mp3',
@@ -47,7 +47,8 @@ const PRECACHE = [
   './assets/data/world.json',
   './assets/fonts/Jupiteroid-Bold.woff2',
   './assets/fonts/Jupiteroid-Regular.woff2',
-  './assets/fonts/Kaph-Regular.woff2',
+  './assets/fonts/OperationNapalm-Regular.woff2',
+  './assets/fonts/Zerove-Regular.woff2',
   './assets/icons/apple-touch-icon.png',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
@@ -67,6 +68,7 @@ const PRECACHE = [
   './index.html',
   './manifest.webmanifest',
   './src/audio/audio.js',
+  './src/core/toon.js',
   './src/core/util.js',
   './src/game/calls.js',
   './src/game/chapters.js',
@@ -83,6 +85,7 @@ const PRECACHE = [
   './src/player/input.js',
   './src/player/player.js',
   './src/ui/hud.js',
+  './src/ui/icons.js',
   './src/ui/menus.js',
   './src/world/citydata.js',
   './src/world/cityrender.js',

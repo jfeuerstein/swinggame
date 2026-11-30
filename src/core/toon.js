@@ -1,0 +1,63 @@
+// Poster-style materials for everything that is not a building: three-step
+// toon shading, a screen-space ink outline, and the fixed "spot inks" used by
+// gameplay objects and the UI (these do not change with the district palette).
+import * as THREE from 'three';
+
+export const INK = { paper: '#f6ead0', ink: '#161c36', red: '#e8452c', gold: '#f5b83d', orange: '#f08a3c', teal: '#39c9bd', mint: '#7fdca4' };
+export const inkHex = (name) => parseInt(INK[name].slice(1), 16);
+
+let grad = null;
+function gradient() {
+  if (grad) return grad;
+  grad = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 200, 200, 200, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
+  grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.generateMipmaps = false; grad.needsUpdate = true;
+  return grad;
+}
+export function toonMaterial(opts = {}) { return new THREE.MeshToonMaterial({ gradientMap: gradient(), ...opts }); }
+
+// outline width is set in screen space so figures stay readable at any distance
+export const outlineUniforms = { uW: { value: 0.006 }, uAspect: { value: 0.5 } };
+export function setOutlineViewport(w, h, px = 2.4) { outlineUniforms.uW.value = (2 * px) / h; outlineUniforms.uAspect.value = w / h; }
+
+export function outlineMaterial(color) {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide, fog: false,
+    uniforms: { uW: outlineUniforms.uW, uAspect: outlineUniforms.uAspect, uColor: { value: new THREE.Color(color) }, uScale: { value: 1 } },
+    vertexShader: `
+      #include <common>
+      #include <skinning_pars_vertex>
+      uniform float uW, uAspect, uScale;
+      void main(){
+        #include <beginnormal_vertex>
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        #include <defaultnormal_vertex>
+        #include <begin_vertex>
+        #include <skinning_vertex>
+        #include <project_vertex>
+        vec2 n = normalize(transformedNormal.xy + vec2(1e-5));
+        float w = uW * uScale * clamp(14.0 / max(gl_Position.w, 0.1), 0.45, 1.6);
+        gl_Position.xy += n * vec2(w / uAspect, w) * gl_Position.w;
+      }`,
+    fragmentShader: `uniform vec3 uColor; void main(){ gl_FragColor = vec4(uColor, 1.0);
+      #include <colorspace_fragment>
+    }`,
+  });
+}
+
+/** Adds an inverted-hull ink outline to every mesh under `root`. Returns the shared material. */
+export function addOutline(root, color = INK.ink, scale = 1) {
+  const mat = outlineMaterial(color);
+  mat.uniforms.uScale.value = scale;
+  const list = [];
+  root.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && !o.userData.outline) list.push(o); });
+  for (const m of list) {
+    let twin;
+    if (m.isSkinnedMesh) { twin = new THREE.SkinnedMesh(m.geometry, mat); twin.bind(m.skeleton, m.bindMatrix); }
+    else twin = new THREE.Mesh(m.geometry, mat);
+    twin.position.copy(m.position); twin.quaternion.copy(m.quaternion); twin.scale.copy(m.scale);
+    twin.frustumCulled = false; twin.userData.outline = true;
+    m.parent.add(twin);
+  }
+  return mat;
+}

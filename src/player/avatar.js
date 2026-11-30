@@ -4,15 +4,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { damp, clamp } from '../core/util.js';
+import { toonMaterial, addOutline, INK } from '../core/toon.js';
 
+// Suits are two-ink figures: a body ink and one accent, like a poster silhouette.
 export const SUITS = {
-  courier: { name: 'Night Courier', main: '#262f4a', accent: '#27e0ff', glow: '#27e0ff', rope: '#bff6ff' },
-  ember: { name: 'Ember', main: '#2a1418', accent: '#ff6a2b', glow: '#ff7a3a', rope: '#ffd9b8' },
-  taxi: { name: 'Checker Cab', main: '#f2b90f', accent: '#1a1a1a', glow: '#ffe27a', rope: '#fff3c4' },
-  liberty: { name: 'Liberty Patina', main: '#3f8f80', accent: '#d9f2e6', glow: '#7fffd4', rope: '#d9fff3' },
-  midnight: { name: 'Midnight Violet', main: '#221a3a', accent: '#b56cff', glow: '#b56cff', rope: '#e6d0ff' },
-  subway: { name: 'Express Line', main: '#e8e8ea', accent: '#e23a2e', glow: '#ff5a4a', rope: '#ffd2cc' },
-  gold: { name: 'Gilded Age', main: '#14110c', accent: '#f5c542', glow: '#ffd76a', rope: '#fff0b8' },
+  courier: { name: 'Night Courier', main: '#1f2a52', accent: '#e8452c', glow: '#e8452c', rope: '#f6ead0' },
+  ember: { name: 'Ember', main: '#8a2f24', accent: '#f5b83d', glow: '#f5b83d', rope: '#f6ead0' },
+  taxi: { name: 'Checker Cab', main: '#f2b632', accent: '#161c36', glow: '#161c36', rope: '#f6ead0' },
+  liberty: { name: 'Liberty Patina', main: '#3f9a8a', accent: '#f6ead0', glow: '#f6ead0', rope: '#f6ead0' },
+  midnight: { name: 'Midnight Violet', main: '#43307a', accent: '#39c9bd', glow: '#39c9bd', rope: '#f6ead0' },
+  subway: { name: 'Express Line', main: '#f1e6cf', accent: '#e8452c', glow: '#e8452c', rope: '#f6ead0' },
+  gold: { name: 'Gilded Age', main: '#161c36', accent: '#f5b83d', glow: '#f5b83d', rope: '#f6ead0' },
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -34,7 +36,7 @@ export class Avatar {
 
     // tether line: a unit cylinder stretched between hand and anchor
     const rg = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).translate(0, 0.5, 0);
-    this.ropeMat = new THREE.MeshBasicMaterial({ color: 0xbff6ff, fog: false });
+    this.ropeMat = new THREE.MeshBasicMaterial({ color: 0xf6ead0, fog: false });
     this.rope = new THREE.Mesh(rg, this.ropeMat);
     this.rope.visible = false; this.rope.frustumCulled = false;
     scene.add(this.rope);
@@ -45,7 +47,7 @@ export class Avatar {
     scene.add(this.spark);
     // blob shadow
     const sg = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
-    this.shadow = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
+    this.shadow = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x161c36, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
     this.shadow.renderOrder = 5;
     scene.add(this.shadow);
     this.lean = 0; this.pitch = 0; this.yaw = 0;
@@ -69,7 +71,7 @@ export class Avatar {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         const out = mats.map((mm) => {
           const key = /joint/i.test(mm.name) ? 'accent' : 'main';
-          const nm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: key === 'main' ? 0.55 : 0.35, metalness: key === 'main' ? 0.15 : 0.3 });
+          const nm = toonMaterial({ color: 0xffffff });
           this.mats[key] = nm;
           return nm;
         });
@@ -81,6 +83,9 @@ export class Avatar {
         if (/^head$/i.test(o.name)) this.head = o;
       }
     });
+    // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out
+    this.outline = addOutline(model, INK.ink, 1);
+    this.world.env.onChange((t) => this.outline.uniforms.uColor.value.set(t.night > 0.6 ? INK.paper : INK.ink));
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of gltf.animations) {
       const a = this.mixer.clipAction(clip);
@@ -100,7 +105,7 @@ export class Avatar {
     this.suit = suit;
     if (this.mats) {
       if (this.mats.main) this.mats.main.color.set(suit.main);
-      if (this.mats.accent) { this.mats.accent.color.set(suit.accent); this.mats.accent.emissive.set(suit.glow); this.mats.accent.emissiveIntensity = 0.45; }
+      if (this.mats.accent) { this.mats.accent.color.set(suit.accent); this.mats.accent.emissive.set(suit.glow); this.mats.accent.emissiveIntensity = 0.35; }
     }
     this.ropeMat.color.set(suit.rope);
     this.spark.material.color.set(suit.glow);
@@ -214,7 +219,7 @@ export class Avatar {
       _v.normalize();
       this.rope.position.copy(show ? this.handPos : _v2.copy(this.ropeTo).addScaledVector(_v, -len));
       this.rope.quaternion.setFromUnitVectors(UP, _v);
-      const w = 0.035 + 0.03 * (show ? 1 - this.ropeShow : 0);
+      const w = 0.05 + 0.03 * (show ? 1 - this.ropeShow : 0);
       this.rope.scale.set(w, len, w);
     } else { this.rope.visible = false; this.ropeShow = 0; }
     if (this.sparkT > 0) {

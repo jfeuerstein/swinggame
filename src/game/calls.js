@@ -98,7 +98,7 @@ class Call {
 
 // ---------------------------------------------------------------- delivery
 export class DeliveryCall extends Call {
-  constructor() { super(); this.type = 'delivery'; this.title = 'Express Delivery'; this.icon = '📦'; this.brief = 'Grab the package and get it across town before the clock runs out.'; }
+  constructor() { super(); this.type = 'delivery'; this.title = 'Express Delivery'; this.brief = 'Grab the package and get it across town before the clock runs out.'; }
   prepare(run) { this.start = run.pickSpot(160, 360, 'any'); return !!this.start; }
   begin(run) {
     const lvl = run.level;
@@ -110,16 +110,16 @@ export class DeliveryCall extends Call {
     this.fragile = lvl >= 2 && run.rnd() < 0.4;
     if (this.fragile) { this.title = 'Fragile Delivery'; this.brief = 'Handle with care — every hit costs you 6 seconds.'; }
     this.setTimer(run, d / (15 + lvl * 0.6) + 15 + dest.y / 9);
-    this.beacons = [run.ents.spawnBeacon(dest.x, dest.y, dest.z, 0x53ff9a, 7)];
+    this.beacons = [run.ents.spawnBeacon(dest.x, dest.y, dest.z, 0x7fdca4, 7)];
     this.target = { x: dest.x, y: dest.y + 1.5, z: dest.z };
     this.where = run.game.world.streets.describe(dest.x, dest.z);
     this.hp0 = run.player.hp;
-    run.toast('📦 Package secured', 'Deliver to ' + (this.where || 'the drop point'));
+    run.toast('Package secured', 'Deliver to ' + (this.where || 'the drop point'));
   }
   update(run, dt) {
     if (this.tick(run, dt)) return;
     const p = run.player;
-    if (this.fragile && p.hp < this.hp0) { this.timer -= 6; run.toast('💔 Package rattled', '-6 s'); }
+    if (this.fragile && p.hp < this.hp0) { this.timer -= 6; run.toast('Package rattled', '-6 s'); }
     this.hp0 = p.hp;
     const d = Math.hypot(p.pos.x - this.dest.x, p.pos.z - this.dest.z), dy = p.pos.y - 0.55 - this.dest.y;
     if (d < 11 && dy > -4 && dy < 40) run.finishCall(true, 900 + Math.round(this.timer * 55), 'Delivered');
@@ -129,7 +129,7 @@ export class DeliveryCall extends Call {
 
 // ---------------------------------------------------------------- ring rush
 export class RingsCall extends Call {
-  constructor() { super(); this.type = 'rings'; this.title = 'Ring Rush'; this.icon = '⭕'; this.brief = 'Thread every ring in order. Each one adds a little time.'; }
+  constructor() { super(); this.type = 'rings'; this.title = 'Ring Rush'; this.brief = 'Thread every ring in order. Each one adds a little time.'; }
   prepare(run) {
     for (let i = 0; i < 12; i++) {
       const s = run.pickSpot(150, 340, 'street');
@@ -169,7 +169,7 @@ export class RingsCall extends Call {
 
 // ---------------------------------------------------------------- signal sweep
 export class SignalsCall extends Call {
-  constructor() { super(); this.type = 'signals'; this.title = 'Signal Sweep'; this.icon = '📡'; this.brief = 'Halcyon scattered tracker beacons over these blocks. Collect them all.'; }
+  constructor() { super(); this.type = 'signals'; this.title = 'Signal Sweep'; this.brief = 'Halcyon scattered tracker beacons over these blocks. Collect them all.'; }
   begin(run) {
     const n = 9 + run.level * 2, city = run.game.world.city, streets = run.game.world.streets;
     this.items = [];
@@ -208,7 +208,7 @@ export class SignalsCall extends Call {
 
 // ---------------------------------------------------------------- drone sweep
 export class HuntCall extends Call {
-  constructor() { super(); this.type = 'hunt'; this.title = 'Drone Sweep'; this.icon = '🛸'; this.brief = 'A Halcyon patrol is shaking down the block. Tap to strike them out of the sky.'; }
+  constructor() { super(); this.type = 'hunt'; this.title = 'Drone Sweep'; this.brief = 'A Halcyon patrol is shaking down the block. Tap to strike them out of the sky.'; }
   begin(run) {
     const n = 3 + Math.ceil(run.level * 0.9), city = run.game.world.city;
     this.drones = [];
@@ -240,7 +240,7 @@ export class HuntCall extends Call {
 
 // ---------------------------------------------------------------- hot pursuit
 export class ChaseCall extends Call {
-  constructor() { super(); this.type = 'chase'; this.title = 'Hot Pursuit'; this.icon = '🚨'; this.brief = 'A courier drone just lifted a package. Run it down and strike it three times.'; }
+  constructor() { super(); this.type = 'chase'; this.title = 'Hot Pursuit'; this.brief = 'A courier drone just lifted a package. Run it down and strike it three times.'; }
   prepare(run) {
     for (let i = 0; i < 12; i++) {
       const s = run.pickSpot(120, 300, 'street');
@@ -255,7 +255,7 @@ export class ChaseCall extends Call {
   }
   begin(run) {
     const pts = samplePath(this.path, 24).map((q, i) => ({ x: q.x, y: 26 + Math.sin(i * 0.35) * 9, z: q.z }));
-    this.thief = run.ents.spawnDrone(pts[0].x, pts[0].y, pts[0].z, { kind: 'thief', hp: 3, path: pts, speed: 19.5 + run.level * 1.3, tint: '#ffcf5a', coins: 8, scale: 1.25 });
+    this.thief = run.ents.spawnDrone(pts[0].x, pts[0].y, pts[0].z, { kind: 'thief', hp: 3, path: pts, speed: 19.5 + run.level * 1.3, tint: '#f5b83d', coins: 8, scale: 1.25 });
     this.setTimer(run, this.path.length / (19.5 + run.level * 1.3) - 3);
     this.off = run.ents.on('pathEnd', (e) => { if (e === this.thief) run.finishCall(false, 0, 'It got away'); });
     this.off2 = run.ents.on('enemyHit', (e) => { if (e === this.thief && !e.dead) { e.speed *= 1.07; run.ents.dropCoins(e.pos.x, e.pos.y, e.pos.z, 3); } });
@@ -271,7 +271,7 @@ export class ChaseCall extends Call {
 
 // ---------------------------------------------------------------- high ground
 export class ClimbCall extends Call {
-  constructor() { super(); this.type = 'climb'; this.title = 'High Ground'; this.icon = '🏙️'; this.brief = 'Dispatch needs a relay planted on the tallest roof around. Get up there.'; }
+  constructor() { super(); this.type = 'climb'; this.title = 'High Ground'; this.brief = 'Dispatch needs a relay planted on the tallest roof around. Get up there.'; }
   prepare(run) {
     const p = run.player.pos, city = run.game.world.city;
     let best = null;
@@ -300,12 +300,12 @@ export class ClimbCall extends Call {
     const p = run.player.pos, t = this.top;
     const d = Math.hypot(t.x - p.x, t.z - p.z);
     this.setTimer(run, d / 15 + Math.max(0, t.y - p.y) / 9 + 16);
-    this.beacons = [run.ents.spawnBeacon(t.x, t.y, t.z, 0xffd34d, 7, 160)];
+    this.beacons = [run.ents.spawnBeacon(t.x, t.y, t.z, 0xf5b83d, 7, 160)];
     this.target = { x: t.x, y: t.y + 1.5, z: t.z };
     const named = run.game.nearestNamed(t.x, t.z, 60);
     this.name = named ? named.n : null;
     this.h = Math.round(t.y);
-    run.toast('🏙️ ' + (this.name || 'Tower') + ' — ' + this.h + ' m', 'Wall-run straight up the side');
+    run.toast((this.name || 'Tower') + ' — ' + this.h + ' m', 'Wall-run straight up the side');
   }
   update(run, dt) {
     if (this.tick(run, dt)) return;
@@ -317,7 +317,7 @@ export class ClimbCall extends Call {
 
 // ---------------------------------------------------------------- boss
 export class BossCall extends Call {
-  constructor() { super(); this.type = 'boss'; this.title = 'District Boss'; this.icon = '☠️'; this.brief = 'Break its shield drones, then strike the core while it is exposed.'; this.isBoss = true; }
+  constructor() { super(); this.type = 'boss'; this.title = 'District Boss'; this.brief = 'Break its shield drones, then strike the core while it is exposed.'; this.isBoss = true; }
   prepare(run) {
     const spec = run.chapter.boss;
     this.title = spec.name; this.brief = spec.title + ' — break the shield drones, then strike the core.';
@@ -335,7 +335,7 @@ export class BossCall extends Call {
     this.boss = run.ents.spawnBoss(run.chapter.boss, s.x, y, s.z, run.level);
     run.game.hud.showBoss(this.boss);
     run.game.audio.music('boss');
-    this.off = run.ents.on('bossShield', (b, up) => run.toast(up ? '🛡️ Shields restored' : '⚡ Core exposed!', up ? 'Take out the shield drones again' : 'Strike it now'));
+    this.off = run.ents.on('bossShield', (b, up) => run.toast(up ? 'Shields restored' : 'Core exposed!', up ? 'Take out the shield drones again' : 'Strike it now'));
   }
   update(run) {
     if (this.boss.dead) return run.finishCall(true, 2500 + run.level * 400, 'District liberated');

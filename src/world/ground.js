@@ -1,7 +1,7 @@
 // Everything at street level: the island itself (real shoreline), rivers,
 // parks, road surfaces with lane markings, park trees and the far shores.
 import * as THREE from 'three';
-import { FOG_GLSL } from './sky.js';
+import { INK_GLSL } from './sky.js';
 import { mulberry32, pointInPoly } from '../core/util.js';
 import { buildPrismGeometry } from './cityrender.js';
 
@@ -15,13 +15,10 @@ void main(){ vUv = uv;
   #endif
   vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
 const HEAD_F = /* glsl */ `precision highp float;
-uniform vec3 uSunDir, uSunCol, uSkyCol, uGndCol; uniform float uNight, uTime;
 varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol;
-${FOG_GLSL}
-float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
-  return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
-vec3 flatLight(vec3 c){ return c * (uSkyCol * .62 + uSunCol * max(uSunDir.y, 0.0) * .75); }`;
+${INK_GLSL}
+// ground inks fade smoothly into the haze layer (buildings step, the ground does not)
+vec4 ink(vec3 c){ return vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0); }`;
 
 function mat(env, frag, opts = {}) {
   return new THREE.ShaderMaterial({ uniforms: env.uniforms, vertexShader: COMMON_V, fragmentShader: HEAD_F + frag, ...opts });
@@ -77,18 +74,17 @@ export class Ground {
     // --- water
     const water = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), mat(env, /* glsl */ `
       void main(){
-        vec2 p = vW.xz * .05; float t = uTime * .6;
-        float w = noise(p + vec2(t, t * .7)) * .5 + noise(p * 2.3 - vec2(t * .8, t)) * .3 + noise(p * 6.0 + t) * .2;
-        float lod = smoothstep(900.0, 150.0, vDepth);
-        w = mix(.5, w, lod);
-        vec3 deep = mix(vec3(.05,.13,.20), uSkyCol * .5, .35);
-        vec3 c = mix(deep, uSkyCol * 1.05, smoothstep(.45, .9, w) * .5);
-        vec3 V = normalize(cameraPosition - vW);
-        vec3 N = normalize(vec3((w - .5) * .7, 1.0, (noise(p * 3.0 + t) - .5) * .7));
-        float sp = pow(max(dot(reflect(-V, N), uSunDir), 0.0), 60.0);
-        c += uSunCol * sp * 1.4 * lod;
-        c += uFogCol2 * pow(1.0 - max(V.y, 0.0), 4.0) * .35;
-        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+        // flat ink with rows of short wave dashes, the way a poster draws a river
+        float lod = smoothstep(1100.0, 120.0, vDepth);
+        float row = vW.z / 7.0 + sin(vW.x * .02 + uTime * .25) * .22;
+        float line = 1.0 - smoothstep(.05, .09, abs(fract(row) - .5));
+        float gap = step(.52, noise(vec2(vW.x * .045 + uTime * .12 + floor(row) * 3.7, floor(row) * 1.9)));
+        vec3 c = mix(uWater, uWaterLine, line * gap * lod * .85);
+        // a broken column of light under the sun or moon
+        vec2 sd = normalize(uSunDir.xz + vec2(1e-4)); vec2 tc = normalize(vW.xz - cameraPosition.xz);
+        float glit = smoothstep(.965, .995, dot(sd, tc)) * step(.35, noise(vW.xz * vec2(.03, .5)));
+        c = mix(c, uDisc, glit * .55 * step(.5, fract(vW.z / 3.5)));
+        gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`));
     water.position.y = -1.6; water.renderOrder = -10; water.matrixAutoUpdate = false; water.updateMatrix();
@@ -96,8 +92,7 @@ export class Ground {
 
     // --- far shores (other boroughs + NJ): flat, hazy
     const far = polyMesh(world.land.filter((l) => !l.m).map((l) => l.p), -0.4, mat(env, /* glsl */ `
-      void main(){ float n = noise(vW.xz * .02); vec3 c = flatLight(mix(vec3(.30,.31,.30), vec3(.36,.36,.33), n));
-        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+      void main(){ gl_FragColor = ink(mix(uShade, uWalk, .45));
         #include <colorspace_fragment>
       }`), 2.5);
     this.group.add(far);
@@ -105,15 +100,12 @@ export class Ground {
     // --- Manhattan land: sidewalk concrete
     const land = polyMesh(world.land.filter((l) => l.m).map((l) => l.p), 0, mat(env, /* glsl */ `
       void main(){
-        vec2 g = vW.xz / 1.5; vec2 f = abs(fract(g) - .5);
-        float lod = smoothstep(90.0, 20.0, vDepth);
-        float line = smoothstep(.47, .5, max(f.x, f.y)) * lod;
-        float n = noise(vW.xz * .35) * .5 + noise(vW.xz * .04) * .5;
-        vec3 c = mix(vec3(.50,.50,.49), vec3(.60,.59,.57), n);
-        c = mix(c, vec3(.36), line * .5);
-        if (vW.y < -0.05) c = vec3(.30,.29,.28);
-        c = flatLight(c) * mix(.78, 1.0, smoothstep(0.0, 1.0, uSunDir.y + .4));
-        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+        // pavement: one flat ink with scored flagstones up close
+        vec2 f = abs(fract(vW.xz / 1.6) - .5);
+        float line = smoothstep(.465, .5, max(f.x, f.y)) * smoothstep(70.0, 14.0, vDepth);
+        vec3 c = mix(uWalk, uShade, line * .45);
+        if (vW.y < -0.05) c = uDeep;                      // sea wall
+        gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`), 3.2);
     this.group.add(land);
@@ -121,12 +113,13 @@ export class Ground {
     // --- parks
     const park = polyMesh(this.parks.map((p) => p.p), 0, mat(env, /* glsl */ `
       void main(){
-        float n = noise(vW.xz * .08) * .6 + noise(vW.xz * .9) * .4;
-        vec3 c = mix(vec3(.20,.36,.16), vec3(.36,.50,.22), n);
-        float path = smoothstep(.47, .5, abs(noise(vW.xz * .012) - .5) * 2.0 + .44) ;
-        c = mix(c, vec3(.56,.52,.44), path * .0);
-        c = flatLight(c);
-        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+        // lawns: flat green with big soft patches and a stipple of lighter ink
+        float lawn = step(.5, noise(vW.xz * .016));
+        vec2 g = vW.xz / 2.4; vec2 id = floor(g);
+        float dot_ = (1.0 - smoothstep(.16, .22, length(fract(g) - .5 - (vec2(hash(id), hash(id + 7.0)) - .5) * .5))) * smoothstep(120.0, 25.0, vDepth);
+        vec3 c = mix(uPark, uParkLit, lawn * .55);
+        c = mix(c, uParkLit, dot_ * .8);
+        gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }));
     park.renderOrder = 1;
@@ -169,36 +162,31 @@ export class Ground {
       void main(){
         // vUv.x: metres from centreline, vUv.y: metres along; vCol: (halfWidth, length, kind)
         float hw = vCol.x * 40.0, len = vCol.y * 1000.0, kind = vCol.z * 4.0;
-        float lod = smoothstep(260.0, 60.0, vDepth);
-        float n = noise(vW.xz * .7) * .5 + noise(vW.xz * .06) * .5;
-        vec3 c = mix(vec3(.13,.13,.14), vec3(.20,.20,.21), n);
+        float lod = smoothstep(240.0, 50.0, vDepth);
+        vec3 c = uStreet;
         float fromEnd = min(vUv.y, len - vUv.y);
         float mid = smoothstep(7.0, 10.0, fromEnd);
         float ax = abs(vUv.x);
-        // kerb shadow
-        c *= mix(.72, 1.0, smoothstep(hw, hw - .7, ax));
-        if (kind > 2.5) {          // two-way: double yellow
-          float l = smoothstep(.34, .26, abs(ax - .22)) * 0.0 + smoothstep(.12, .06, abs(ax - .2));
-          c = mix(c, vec3(.85,.66,.12), l * mid * lod);
-        }
+        // kerb line in the deepest ink
+        c = mix(c, uDeep, smoothstep(hw - .55, hw - .25, ax) * .8);
+        if (kind > 2.5) c = mix(c, uAccent, smoothstep(.13, .07, abs(ax - .2)) * mid * lod);        // two-way: double centre line
         float lanes = max(1.0, floor((hw * 2.0 - 4.4) / 3.2 + .5));
         if (lanes > 1.5) {
           float lw = (hw * 2.0 - 4.4) / lanes;
           float lx = (vUv.x + hw - 2.2) / lw;
           float inner = step(.5, lx) * step(lx, lanes - .5);
-          float ln = smoothstep(.07, .03, abs(fract(lx + .5) - .5) * lw) ;
+          float ln = smoothstep(.08, .04, abs(fract(lx + .5) - .5) * lw);
           float dash = step(.5, fract(vUv.y / 9.0));
           if (kind > 2.5 && abs(lx - lanes * .5) < .3) ln = 0.0;
-          c = mix(c, vec3(.82), ln * dash * inner * mid * lod * .85);
+          c = mix(c, uLow, ln * dash * inner * mid * lod * .8);
         }
-        // crosswalk zebra + stop line near intersections
+        // zebra crossings near intersections
         float zeb = step(3.0, fromEnd) * step(fromEnd, 6.2) * step(.5, fract(vUv.x / 1.2)) * step(ax, hw - .6);
-        c = mix(c, vec3(.80), zeb * lod * .8 * step(14.0, len) * step(kind, 3.5) * step(.5, kind));
-        c = flatLight(c);
-        // street lamps pool a little warm light on the asphalt at night
-        float lamp = smoothstep(9.0, 0.0, abs(fract(vUv.y / 30.0) - .5) * 30.0) * smoothstep(hw + 1.0, hw - 4.0, ax);
-        c += vec3(1.0,.72,.38) * lamp * uNight * .16;
-        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+        c = mix(c, uLow, zeb * lod * .8 * step(14.0, len) * step(kind, 3.5) * step(.5, kind));
+        // after dark the street lamps print discs of accent ink on the asphalt
+        float lamp = step(length(vec2((fract(vUv.y / 32.0) - .5) * 32.0, ax - (hw - 1.6))), 2.3);
+        c = mix(c, uAccent, lamp * uNight * .3 * lod);
+        gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false });
     for (const list of buckets.values()) {
@@ -249,7 +237,7 @@ export class Ground {
       g2.deleteAttribute('uv');
       return g2;
     };
-    parts.push(paint(trunk, 0.30, 0.22, 0.16), paint(b1, 0.24, 0.46, 0.18), paint(b2, 0.30, 0.52, 0.20));
+    parts.push(paint(trunk, 0, 0, 0), paint(b1, 0.8, 0.8, 0.8), paint(b2, 0.8, 0.8, 0.8));      // black = trunk, grey = foliage (inked in the shader)
     let total = 0;
     for (const p of parts) total += p.attributes.position.count;
     const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
@@ -263,7 +251,33 @@ export class Ground {
     tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     tg.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const tm = new THREE.MeshLambertMaterial({ vertexColors: true });
+    // paper-cut trees: every facet is one of two park inks, trunks in the deepest ink
+    const tm = new THREE.ShaderMaterial({
+      uniforms: env.uniforms, vertexColors: true,
+      vertexShader: `varying vec3 vN; varying float vDepth; varying float vTrunk; varying float vVar;
+        void main(){
+          vec4 lp = vec4(position, 1.0); vec3 n = normal;
+          #ifdef USE_INSTANCING
+          lp = instanceMatrix * lp; n = mat3(instanceMatrix) * n;
+          #endif
+          #ifdef USE_INSTANCING_COLOR
+          vVar = instanceColor.g;
+          #else
+          vVar = .5;
+          #endif
+          vN = normalize(n); vTrunk = step(color.g, .3);
+          vec4 mv = viewMatrix * modelMatrix * lp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `precision highp float; varying vec3 vN; varying float vDepth; varying float vTrunk; varying float vVar;
+        ${INK_GLSL}
+        void main(){
+          float l = dot(normalize(vN), uSunDir);
+          vec3 c = l > .15 ? uParkLit : mix(uPark, uDeep, .28);
+          c = mix(c, uPark, step(.62, vVar) * .5);
+          c = mix(c, uDeep, vTrunk);
+          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
 
     const rnd = mulberry32(1811);
     const CH = 640;

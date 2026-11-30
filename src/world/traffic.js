@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/util.js';
+import { toonMaterial } from '../core/toon.js';
 
 const TYPES = [['taxi', 4.7, 5], ['sedan', 4.6, 2], ['suv', 4.8, 2], ['van', 5.2, 1], ['police', 4.8, 0.5], ['truck', 6.2, 0.7], ['delivery', 6.0, 0.8]];
 const PER_TYPE = 22;
@@ -32,7 +33,7 @@ export class Traffic {
         const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
         for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
         geos.push(g.index ? g.toNonIndexed() : g);
-        if (!material) { material = new THREE.MeshLambertMaterial({ map: o.material.map }); }
+        if (!material) { material = toonMaterial({ map: o.material.map }); }
       });
       const geo = mergeGeometries(geos);
       geo.computeBoundingBox();

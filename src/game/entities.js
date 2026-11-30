@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Emitter, clamp, TAU, damp, angDiff } from '../core/util.js';
+import { toonMaterial, addOutline, INK } from '../core/toon.js';
 
 const _hit = {};
 const _v = new THREE.Vector3(), _c = new THREE.Color();
@@ -21,9 +22,11 @@ class Particles {
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
     g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
     this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
+      transparent: true, depthWrite: false, vertexColors: true,
       vertexShader: `attribute float aSize; varying vec3 vC; void main(){ vC = color; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = aSize * 420.0 / max(1.0, -mv.z); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec3 vC; void main(){ float d = length(gl_PointCoord - .5); float a = smoothstep(.5, .1, d); gl_FragColor = vec4(vC * a, a); }`,
+      fragmentShader: `varying vec3 vC; void main(){ vec2 q = abs(gl_PointCoord - .5); float a = step(q.x + q.y, .5); if (a < .5) discard; gl_FragColor = vec4(vC, 1.0);
+        #include <colorspace_fragment>
+      }`,
     }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 20;
     scene.add(this.mesh);
@@ -69,18 +72,18 @@ export class Entities extends Emitter {
     this.level = 1;
     // shared geometry / materials
     this.coinGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.12, 12).rotateX(Math.PI / 2);
-    this.coinMat = new THREE.MeshStandardMaterial({ color: 0xffc83a, emissive: 0xb07000, emissiveIntensity: 0.7, metalness: 0.6, roughness: 0.3 });
+    this.coinMat = toonMaterial({ color: 0xf5b83d, emissive: 0xf5b83d, emissiveIntensity: 0.35 });
     this.healthGeo = new THREE.OctahedronGeometry(0.7);
-    this.healthMat = new THREE.MeshStandardMaterial({ color: 0x53ff9a, emissive: 0x18c060, emissiveIntensity: 0.9, roughness: 0.4 });
+    this.healthMat = toonMaterial({ color: 0x7fdca4, emissive: 0x7fdca4, emissiveIntensity: 0.4 });
     this.signalGeo = new THREE.IcosahedronGeometry(0.8, 0);
-    this.signalMat = new THREE.MeshBasicMaterial({ color: 0x7fe9ff, fog: false });
+    this.signalMat = new THREE.MeshBasicMaterial({ color: 0x39c9bd, fog: false });
     this.shotGeo = new THREE.SphereGeometry(0.45, 10, 8);
-    this.shotMat = new THREE.MeshBasicMaterial({ color: 0xff4a3a, fog: false });
+    this.shotMat = new THREE.MeshBasicMaterial({ color: 0xe8452c, fog: false });
     this.ringGeo = new THREE.TorusGeometry(1, 0.055, 8, 40);
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
     this.discGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
     this.crateGeo = new THREE.BoxGeometry(0.9, 0.9, 0.9);
-    this.crateMat = new THREE.MeshStandardMaterial({ color: 0xd9a25a, roughness: 0.7, emissive: 0x402000, emissiveIntensity: 0.4 });
+    this.crateMat = toonMaterial({ color: 0xd9a25a });
   }
 
   async load() {
@@ -94,7 +97,7 @@ export class Entities extends Emitter {
     const box = new THREE.Box3().setFromObject(gltf.scene);
     const s = size / Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z);
     const c = box.getCenter(new THREE.Vector3());
-    gltf.scene.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; if (o.material) { o.material.metalness = 0.25; o.material.roughness = 0.55; } } });
+    gltf.scene.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; if (o.material) o.material = toonMaterial({ map: o.material.map || null, color: 0xffffff }); } });
     return { scene: gltf.scene, clips: gltf.animations, scale: s, center: c };
   }
 
@@ -107,6 +110,7 @@ export class Entities extends Emitter {
     // each instance gets its own material so it can flash when hit
     inst.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); } });
     holder.add(inst);
+    addOutline(inst, INK.red, kind === 'boss' ? 1.3 : 1);       // hostile things are always ringed in vermilion
     const mixer = new THREE.AnimationMixer(inst);
     const actions = {};
     for (const clip of m.clips) actions[clip.name] = mixer.clipAction(clip);
@@ -122,7 +126,7 @@ export class Entities extends Emitter {
       speed: opts.speed || 9, path: opts.path || null, pathI: 0, orbit: opts.orbit || null, phase: Math.random() * TAU, flash: 0, yaw: 0,
       coins: opts.coins === undefined ? 3 : opts.coins, passive: !!opts.passive, staticCd: 0, ...vis,
     };
-    if (opts.tint) e.inst.traverse((o) => { if (o.isMesh) o.material.color.set(opts.tint); });
+    if (opts.tint) e.inst.traverse((o) => { if (o.isMesh && !o.userData.outline) o.material.color.set(opts.tint); });
     if (opts.scale) e.holder.scale.setScalar(opts.scale), (e.radius *= opts.scale);
     e.actions.Idle && e.actions.Idle.play();
     e.holder.position.copy(e.pos);
@@ -140,7 +144,7 @@ export class Entities extends Emitter {
     };
     (e.actions.Idle || e.actions.Walk) && (e.actions.Idle || e.actions.Walk).play();
     // shield bubble
-    e.bubble = new THREE.Mesh(new THREE.IcosahedronGeometry(8.2, 2), new THREE.MeshBasicMaterial({ color: 0x66d9ff, transparent: true, opacity: 0.22, wireframe: true, fog: false }));
+    e.bubble = new THREE.Mesh(new THREE.IcosahedronGeometry(8.2, 2), new THREE.MeshBasicMaterial({ color: 0x39c9bd, transparent: true, opacity: 0.22, wireframe: true, fog: false }));
     e.holder.add(e.bubble);
     e.holder.position.copy(e.pos);
     this.group.add(e.holder);
@@ -152,7 +156,7 @@ export class Entities extends Emitter {
   _raiseShields(b) {
     const n = b.spec.shields + Math.min(2, b.stage);
     for (let i = 0; i < n; i++) {
-      const d = this.spawnDrone(b.pos.x, b.pos.y, b.pos.z, { kind: 'shield', hp: 1 + (b.level > 3 ? 1 : 0), orbit: { boss: b, a: (i / n) * TAU, r: 20 + (i % 2) * 7, h: (i % 3 - 1) * 6 }, tint: '#8fe6ff', coins: 2, fireRate: 5 + Math.random() * 2 });
+      const d = this.spawnDrone(b.pos.x, b.pos.y, b.pos.z, { kind: 'shield', hp: 1 + (b.level > 3 ? 1 : 0), orbit: { boss: b, a: (i / n) * TAU, r: 20 + (i % 2) * 7, h: (i % 3 - 1) * 6 }, tint: '#39c9bd', coins: 2, fireRate: 5 + Math.random() * 2 });
       b.shields.push(d);
     }
     b.vulnerable = 0;
@@ -179,7 +183,7 @@ export class Entities extends Emitter {
     }
   }
 
-  spawnRing(x, y, z, yaw, radius = 7, color = 0xffd34d) {
+  spawnRing(x, y, z, yaw, radius = 7, color = 0xf5b83d) {
     const mat = new THREE.MeshBasicMaterial({ color, fog: false, transparent: true, opacity: 0.95 });
     const mesh = new THREE.Mesh(this.ringGeo, mat);
     mesh.position.set(x, y, z); mesh.rotation.y = yaw; mesh.scale.setScalar(radius);
@@ -189,11 +193,11 @@ export class Entities extends Emitter {
     return r;
   }
 
-  spawnBeacon(x, y, z, color = 0x4dd9ff, radius = 6, height = 220) {
+  spawnBeacon(x, y, z, color = 0x39c9bd, radius = 6, height = 220) {
     const g = new THREE.Group();
-    const beam = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
+    const beam = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide, fog: false }));
     beam.scale.set(radius * 0.55, height, radius * 0.55);
-    const core = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    const core = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, depthWrite: false, fog: false }));
     core.scale.set(0.35, height, 0.35);
     const disc = new THREE.Mesh(this.discGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, fog: false }));
     disc.scale.setScalar(radius); disc.position.y = 0.25;
@@ -243,14 +247,14 @@ export class Entities extends Emitter {
 
   damage(e, amount, why = 'strike') {
     if (e.dead) return false;
-    if (e.type === 'boss' && e.vulnerable <= 0) { this.fx.burst(e.pos.x, e.pos.y, e.pos.z, 0x66d9ff, 10, 14, 0.5, 0.4, 0); this.emit('blocked', e); return false; }
+    if (e.type === 'boss' && e.vulnerable <= 0) { this.fx.burst(e.pos.x, e.pos.y, e.pos.z, 0x39c9bd, 10, 14, 0.5, 0.4, 0); this.emit('blocked', e); return false; }
     e.hp -= amount; e.flash = 0.25;
     if (e.type === 'boss' && e.hp > 0) {
       // the core only takes so much per opening, so every boss is a multi-phase fight
       e.windowDmg += amount;
       if (e.windowDmg >= Math.ceil(e.maxHp / 3)) e.vulnerable = Math.min(e.vulnerable, 0.6);
     }
-    this.fx.burst(e.pos.x, e.pos.y, e.pos.z, 0xffb347, 14, 13, 0.55, 0.5, 8);
+    this.fx.burst(e.pos.x, e.pos.y, e.pos.z, 0xf5b83d, 14, 13, 0.55, 0.5, 8);
     if (e.actions.Hit) { e.actions.Hit.reset().setLoop(THREE.LoopOnce, 1).play(); }
     this.emit('enemyHit', e, amount, why);
     if (e.hp <= 0) this.kill(e, why);
@@ -260,7 +264,7 @@ export class Entities extends Emitter {
   kill(e, why) {
     if (e.dead) return;
     const { x, y, z } = e.pos;
-    this.fx.burst(x, y, z, 0xff7a2a, e.type === 'boss' ? 90 : 34, e.type === 'boss' ? 30 : 16, e.type === 'boss' ? 1.6 : 0.8, 0.9, 6);
+    this.fx.burst(x, y, z, 0xf08a3c, e.type === 'boss' ? 90 : 34, e.type === 'boss' ? 30 : 16, e.type === 'boss' ? 1.6 : 0.8, 0.9, 6);
     this.fx.burst(x, y, z, 0xffffff, 12, 22, 0.5, 0.3, 0);
     if (e.coins) this.dropCoins(x, y, z, e.coins);
     if (e.type === 'boss') for (const s of e.shields) if (!s.dead) this.kill(s, 'boss');
@@ -268,7 +272,7 @@ export class Entities extends Emitter {
     this.emit('enemyDown', e, why);
   }
 
-  fire(e, speed = 30, spread = 0, color = 0xff4a3a) {
+  fire(e, speed = 30, spread = 0, color = 0xe8452c) {
     const p = this.player;
     // lead the target a little
     const d0 = e.pos.distanceTo(p.pos), tt = Math.min(1.2, d0 / speed) * 0.7;
@@ -356,9 +360,9 @@ export class Entities extends Emitter {
       if (d < 1.9) {
         s.life = 0;
         const l = Math.hypot(s.vel.x, s.vel.z) || 1;
-        if (p.hurt(s.dmg, s.vel.x / l, s.vel.z / l)) this.fx.burst(pp.x, pp.y, pp.z, 0xff5040, 14, 10, 0.5, 0.4, 4);
-      } else if (s.pos.y < 0.3 || this.city.solidAt(s.pos.x, s.pos.y, s.pos.z)) { s.life = 0; this.fx.burst(s.pos.x, s.pos.y, s.pos.z, 0xff5040, 5, 6, 0.35, 0.3, 4); }
-      if (Math.random() < 0.5) this.fx.emit(s.pos.x, s.pos.y, s.pos.z, 0, 0, 0, 0xff3a2a, 0.45, 0.25, 0);
+        if (p.hurt(s.dmg, s.vel.x / l, s.vel.z / l)) this.fx.burst(pp.x, pp.y, pp.z, 0xe8452c, 14, 10, 0.5, 0.4, 4);
+      } else if (s.pos.y < 0.3 || this.city.solidAt(s.pos.x, s.pos.y, s.pos.z)) { s.life = 0; this.fx.burst(s.pos.x, s.pos.y, s.pos.z, 0xe8452c, 5, 6, 0.35, 0.3, 4); }
+      if (Math.random() < 0.5) this.fx.emit(s.pos.x, s.pos.y, s.pos.z, 0, 0, 0, 0xe8452c, 0.45, 0.25, 0);
       if (s.life <= 0) this.group.remove(s.mesh);
     }
     if (this.shots.some((s) => s.life <= 0)) this.shots = this.shots.filter((s) => s.life > 0);
@@ -383,7 +387,7 @@ export class Entities extends Emitter {
         const sp = Math.max(30, p.speed * 1.5) * dt;
         if (d > 0.01) k.pos.addScaledVector(_v.set(dx, dy, dz), Math.min(1, sp / d));
       }
-      if (d < 1.8) { this.removePickup(k); this.emit('pickup', k); this.fx.burst(pp.x, pp.y, pp.z, k.type === 'coin' ? 0xffd34d : k.type === 'health' ? 0x53ff9a : 0x7fe9ff, 6, 6, 0.4, 0.35, 0); }
+      if (d < 1.8) { this.removePickup(k); this.emit('pickup', k); this.fx.burst(pp.x, pp.y, pp.z, k.type === 'coin' ? 0xf5b83d : k.type === 'health' ? 0x7fdca4 : 0x39c9bd, 6, 6, 0.4, 0.35, 0); }
     }
     if (this.pickups.some((k) => k.taken)) this.pickups = this.pickups.filter((k) => !k.taken);
 
@@ -394,7 +398,7 @@ export class Entities extends Emitter {
       r.mesh.scale.setScalar(s);
       r.mat.opacity = r.active ? 0.95 : 0.35;
       if (r.active && !r.done && Math.hypot(pp.x - r.pos.x, pp.y - r.pos.y, pp.z - r.pos.z) < r.radius + 1.2) {
-        r.done = true; this.fx.burst(r.pos.x, r.pos.y, r.pos.z, 0xffd34d, 24, 16, 0.6, 0.5, 0);
+        r.done = true; this.fx.burst(r.pos.x, r.pos.y, r.pos.z, 0xf5b83d, 24, 16, 0.6, 0.5, 0);
         this.emit('ring', r);
       }
     }
@@ -402,7 +406,7 @@ export class Entities extends Emitter {
     for (const b of this.beacons) {
       b.t += dt;
       b.disc.scale.setScalar(b.radius * (1 + Math.sin(b.t * 4) * 0.06));
-      b.beam.material.opacity = 0.16 + Math.sin(b.t * 3) * 0.05;
+      b.beam.material.opacity = 0.24 + Math.sin(b.t * 3) * 0.05;
     }
     this.fx.update(dt);
   }
@@ -415,7 +419,7 @@ export class Entities extends Emitter {
       if (b.vulnerable <= 0) { b.stage++; this._raiseShields(b); this.emit('bossShield', b, true); }
     } else if (!b.shields.length) {
       b.vulnerable = 11; b.windowDmg = 0; b.bubble.visible = false;
-      this.fx.burst(b.pos.x, b.pos.y, b.pos.z, 0x66d9ff, 40, 22, 0.8, 0.7, 0);
+      this.fx.burst(b.pos.x, b.pos.y, b.pos.z, 0x39c9bd, 40, 22, 0.8, 0.7, 0);
       this.emit('bossShield', b, false);
     }
     // drift between points around home
@@ -434,7 +438,7 @@ export class Entities extends Emitter {
     b.cool -= dt;
     if (b.cool <= 0 && b.vulnerable <= 0 && dist < 170) {
       const n = 3 + Math.min(4, b.stage + Math.floor(b.level / 2));
-      for (let i = 0; i < n; i++) this.fire(b, 36 + b.level * 2, 0.22, 0xff4a3a);
+      for (let i = 0; i < n; i++) this.fire(b, 36 + b.level * 2, 0.22, 0xe8452c);
       b.cool = b.fireRate * (0.9 + Math.random() * 0.4);
       if (b.actions.Attack) b.actions.Attack.reset().setLoop(THREE.LoopOnce, 1).play();
     }

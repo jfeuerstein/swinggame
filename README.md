@@ -6,6 +6,10 @@ You are a rooftop courier with a pair of tether reels. Hold to fire a line at a 
 
 > **About the brief.** The request was for a "Spider-Man PS4 style" game. Skyhook is an original game in that genre: the same kind of physically anchored swinging and open-city traversal, with its own hero, world fiction, name and look. It does not use Marvel's character, suit, names or art.
 
+## The look
+
+Skyhook is drawn as a screen-printed Art Deco travel poster: every district is one print in a dozen flat inks, light falls in three steps, the skyline stacks up in paper layers, and the interface is paper and ink to match. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-the-screen-printed-travel-poster) so new content stays on-style.
+
 ## Play it
 
 It is a static site. Serve the repo root over HTTP and open it:
@@ -50,13 +54,14 @@ index.html, sw.js, manifest.webmanifest
 css/style.css               all UI styling
 src/main.js                 boot + loading screen
 src/core/util.js            math, seeded RNG, event emitter
+src/core/toon.js            toon materials, ink outlines, the fixed spot inks
 src/world/                  the city
   citydata.js               parses city.bin; raycast / collision / height queries
   cityrender.js             tile streaming, skyline mesh, building window shader
   ground.js                 land, rivers, parks, roads, trees, far shores
   streets.js                street graph, names, spatial lookup
   traffic.js                instanced cars on the street graph
-  sky.js                    time-of-day presets, sky dome, shared fog
+  sky.js                    district palettes (the art direction), sky dome, shared ink shader code
 src/player/                 player.js (movement model), avatar.js, camera.js, input.js
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
@@ -66,7 +71,7 @@ src/game/
   mods.js gear.js           in-run mods / permanent gear   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
   save.js                   localStorage profile + stat builder
-src/ui/                     hud.js, menus.js
+src/ui/                     hud.js, menus.js, icons.js (the line-glyph family)
 src/audio/audio.js          SFX, music crossfades, synthesised wind
 assets/                     data (city), models, audio, fonts, icons
 tools/                      data + asset pipelines (not needed at runtime)
@@ -83,7 +88,7 @@ Everything content-like is a data table, so most expansions are one entry:
 - **New landmark:** append to `LANDMARKS` in `landmarks.js` with a real lat/lon; it is placed on the nearest roof automatically.
 - **New call type:** add a class in `calls.js` with `prepare / begin / update / cleanup / progress`, register it in `CALLS`, add its key to a district's `pool`.
 - **New enemy:** add a spawn function and behaviour branch in `entities.js`.
-- **New time of day:** add a preset to `TIMES` in `world/sky.js`.
+- **New palette:** add a print to `TIMES` in `src/world/sky.js` (a dozen inks with fixed roles) and name it in a district's `time`.
 
 ### Rebuilding the city
 

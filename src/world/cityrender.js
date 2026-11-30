@@ -1,137 +1,105 @@
 // Turns building prisms into merged meshes.  Tall buildings (the skyline) are
 // built once in big chunks and are always visible; everything else streams in
 // around the player one 256 m tile at a time.
+//
+// The look is a screen print: every face is one of three flat inks (sunlit,
+// glancing, shadow), and each building takes a single haze step from its
+// distance, so the skyline reads as stacked paper layers.
 import * as THREE from 'three';
 import { TALL } from './citydata.js';
+import { INK_GLSL } from './sky.js';
 
 const VERT = /* glsl */ `
-attribute vec4 aInfo;
-varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vDepth;
+attribute vec4 aInfo; attribute vec2 aCenter;
+uniform float uFogDensity;
+varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vHaze;
 void main(){
   vUv = uv; vN = normal; vInfo = aInfo;
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vW = wp.xyz;
-  vec4 mv = viewMatrix * wp;
-  vDepth = -mv.z;
-  gl_Position = projectionMatrix * mv;
+  // one haze value for the whole building, measured from its footprint centre
+  float fd = distance(cameraPosition.xz, aCenter) * uFogDensity;
+  vHaze = 1.0 - exp(-fd * fd);
+  gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
 const FRAG = /* glsl */ `
 precision highp float;
-uniform vec3 uSunDir, uSunCol, uSkyCol, uGndCol, uFogCol, uFogCol2;
-uniform float uFogDensity, uNight, uTime;
-varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vDepth;
-float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vHaze;
+${INK_GLSL}
 void main(){
   // per-building constants are rounded so interpolation jitter cannot leak into the hashes
   float style = floor(vInfo.x + .5);
   float seed = (floor(vInfo.y + .5) + floor(vInfo.z + .5) * 256.0) / 65535.0;
   float s2 = fract(seed * 37.73), s3 = fract(seed * 91.17);
   vec3 N = normalize(vN);
-  vec3 V = normalize(cameraPosition - vW);
-  vec3 col; float emis = 0.0; vec3 emisCol = vec3(1.0, .78, .45);
-  float spec = 0.0; float lodE = 0.0;
+  float haze = layered(vHaze);
+  float detail = 1.0 - smoothstep(.12, .55, vHaze);      // far layers print as plain silhouettes
+  vec3 col;
   if (N.y > 0.5) {
-    // roofs: tar / gravel / pale membrane
-    col = mix(vec3(.20,.20,.22), vec3(.42,.40,.38), s2);
-    if (s3 > .8) col = vec3(.62,.63,.64);
-    if (style > 5.5) col = style < 6.5 ? vec3(.30,.22,.16) : vec3(.34,.33,.33);
-    if (style > 3.5 && style < 4.5) col = vec3(.55,.57,.6);
-    float n = hash(floor(vW.xz * .5));
-    col *= .92 + .16 * n;
+    // roofs: the lightest ink, so every block has a crisp top edge
+    col = mix(uLit, uLow, .45 + .25 * s2);
+    if (style > 5.5) col = style < 6.5 ? mix(uHalf, uDeep, .45) : mix(uHalf, uLow, .3);
+    if (style > 3.5 && style < 4.5) col = mix(uLow, uAccent, .35);
   } else {
-    vec3 wall; vec3 glass = vec3(.07,.10,.14);
-    vec2 cs; vec2 w0; vec2 w1; float glassy = 0.0;
-    if (style < 0.5) {            // pre-war masonry
-      wall = s2 < .30 ? mix(vec3(.47,.24,.18), vec3(.58,.33,.24), s3)
-           : s2 < .55 ? mix(vec3(.62,.54,.42), vec3(.74,.67,.55), s3)
-           : s2 < .78 ? mix(vec3(.38,.30,.26), vec3(.50,.42,.36), s3)
-           : mix(vec3(.72,.70,.66), vec3(.82,.79,.72), s3);
-      cs = vec2(2.5 + seed * 1.3, 3.5); w0 = vec2(.26,.22); w1 = vec2(.74,.80);
-    } else if (style < 1.5) {     // mid-century
-      wall = s2 < .4 ? mix(vec3(.66,.63,.58), vec3(.78,.76,.72), s3)
-           : s2 < .7 ? mix(vec3(.55,.36,.28), vec3(.66,.48,.38), s3)
-           : mix(vec3(.42,.44,.47), vec3(.56,.58,.60), s3);
-      cs = vec2(3.0 + seed * 1.6, 3.3); w0 = vec2(.14,.28); w1 = vec2(.86,.78);
-    } else if (style < 2.5) {     // modern glass curtain wall
-      wall = s2 < .5 ? vec3(.16,.19,.23) : mix(vec3(.55,.58,.62), vec3(.25,.3,.34), s3);
-      glass = s2 < .33 ? vec3(.10,.22,.32) : s2 < .66 ? vec3(.08,.20,.24) : vec3(.12,.16,.24);
-      cs = vec2(1.5 + s3 * 1.5, 3.9); w0 = vec2(.06,.10); w1 = vec2(.94,.93); glassy = 1.0;
-    } else if (style < 3.5) {     // modern low-rise
-      wall = s2 < .5 ? mix(vec3(.70,.69,.66), vec3(.80,.78,.74), s3) : mix(vec3(.50,.32,.26), vec3(.36,.38,.42), s3);
-      cs = vec2(3.2, 3.3); w0 = vec2(.16,.24); w1 = vec2(.84,.82);
-    } else if (style > 5.5) {     // rooftop clutter: 6 = wooden water tank, 7 = stair / lift bulkhead
-      wall = style < 6.5 ? mix(vec3(.36,.25,.17), vec3(.46,.33,.22), s3) * (.86 + .14 * step(.5, fract(vUv.x * 2.2))) : mix(vec3(.44,.42,.40), vec3(.58,.50,.44), s3);
-      cs = vec2(50.0, 50.0); w0 = vec2(2.0); w1 = vec2(2.0);
-    } else if (style < 4.5) {     // spires / crowns
-      wall = vec3(.62,.66,.70); cs = vec2(50.0, 50.0); w0 = vec2(2.0); w1 = vec2(2.0);
-      spec = .6;
-    } else {                      // art-deco limestone landmarks
-      wall = vec3(.74,.71,.64);
-      cs = vec2(2.6, 3.7); w0 = vec2(.30,.14); w1 = vec2(.70,.90);
+    // three-step light: which ink this face prints in
+    float ndl = dot(N, uSunDir);
+    float band = ndl > .42 ? 2.0 : ndl > -.05 ? 1.0 : 0.0;
+    vec3 tone = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
+    vec3 under = band > 1.5 ? uHalf : band > .5 ? uShade : uDeep;   // the next ink down, for windows
+    // families of buildings lean toward different inks so neighbours separate
+    if (style < .5) tone = mix(tone, under, .10 + .22 * s2);                       // pre-war masonry
+    else if (style < 1.5) tone = mix(tone, uLow, .18 * s2);                        // mid-century
+    else if (style < 2.5) { tone = mix(tone, uZen, .30 + .2 * s2); under = mix(under, uZen, .35); }   // glass
+    else if (style < 3.5) tone = mix(tone, uLow, .10 + .15 * s3);                  // modern low-rise
+    else if (style < 4.5) tone = mix(tone, uAccent, .45);                          // spires and crowns
+    else if (style < 5.5) tone = mix(tone, uLow, .30);                             // deco landmarks
+    else tone = style < 6.5 ? mix(uHalf, uDeep, .35 + .2 * step(.5, fract(vUv.x * 2.2))) : mix(tone, under, .35);
+    tone *= .95 + .1 * s3;
+    col = tone;
+
+    if (style < 3.5 || (style > 4.5 && style < 5.5)) {
+      vec2 cs; vec2 w0; vec2 w1;
+      if (style < .5 || style > 4.5) { cs = vec2(2.6 + seed * 1.2, 3.6); w0 = vec2(.30, .10); w1 = vec2(.70, .92); }      // tall slots: reads as deco piers
+      else if (style < 1.5) { cs = vec2(3.2 + seed * 1.4, 3.3); w0 = vec2(.16, .30); w1 = vec2(.84, .78); }
+      else if (style < 2.5) { cs = vec2(1.7 + s3 * 1.3, 3.9); w0 = vec2(.07, .16); w1 = vec2(.93, .86); }                   // ribbon glazing
+      else { cs = vec2(3.2, 3.3); w0 = vec2(.2, .26); w1 = vec2(.8, .8); }
+      vec2 g = vUv / cs; vec2 id = floor(g); vec2 f = fract(g);
+      vec2 fw = fwidth(g);
+      float lod = smoothstep(.10, .5, max(fw.x, fw.y));
+      vec2 aa = fw * .75 + .001;
+      float win = smoothstep(w0.x - aa.x, w0.x + aa.x, f.x) * smoothstep(w1.x + aa.x, w1.x - aa.x, f.x)
+                * smoothstep(w0.y - aa.y, w0.y + aa.y, f.y) * smoothstep(w1.y + aa.y, w1.y - aa.y, f.y);
+      float cover = max(0.0, (w1.x - w0.x) * (w1.y - w0.y));
+      win = mix(win, cover, lod);
+      float hsh = hash(id + seed * 71.0);
+      // lit windows are the one accent ink of the print
+      float litP = uNight * mix(.13, .22, step(1.5, style) * step(style, 2.5));
+      float lit = mix(step(1.0 - litP, hsh), litP, lod);
+      col = mix(tone, mix(under, tone, .25), win * detail * .9);
+      col = mix(col, uAccent, win * lit * mix(1.0, .55, haze));
+      // street level: a band of shopfronts, glowing after dark
+      float shop = (1.0 - smoothstep(4.3, 4.5, vUv.y)) * step(vW.y, 6.0) * detail;
+      if (shop > 0.0) {
+        vec2 sg = vec2(vUv.x / 4.6, vUv.y / 4.4); vec2 sf = fract(sg);
+        float sw = step(.1, sf.x) * step(sf.x, .9) * step(.14, sf.y) * step(sf.y, .74);
+        sw = mix(sw, .5, lod);
+        float sh = hash(floor(sg) + seed * 13.0);
+        vec3 glassC = mix(uDeep, uAccent, uNight * .85 * step(.55, sh));
+        vec3 awn = sf.y > .74 ? mix(uDeep, uAccent, step(.72, sh) * .8) : uDeep;
+        col = mix(col, mix(awn, glassC, sw), shop);
+      }
     }
-    vec2 g = vUv / cs; vec2 id = floor(g); vec2 f = fract(g);
-    vec2 fw = fwidth(g);
-    float lod = smoothstep(.10, .55, max(fw.x, fw.y)); lodE = lod;
-    vec2 aa = fw * .75 + .001;
-    float win = smoothstep(w0.x - aa.x, w0.x + aa.x, f.x) * smoothstep(w1.x + aa.x, w1.x - aa.x, f.x)
-              * smoothstep(w0.y - aa.y, w0.y + aa.y, f.y) * smoothstep(w1.y + aa.y, w1.y - aa.y, f.y);
-    float avgW = max(0.0, (w1.x - w0.x) * (w1.y - w0.y));
-    win = mix(win, avgW, lod);
-    // street level: storefront band
-    float shop = (1.0 - smoothstep(4.2, 4.6, vUv.y)) * step(style, 3.5) * step(vW.y, 6.0);
-    float h = hash(id + seed * 71.0);
-    float litP = mix(.0, mix(.22, .34, glassy), uNight);
-    float lit = mix(step(1.0 - litP, h), litP, lod);
-    // glass: fake sky reflection, brighter toward the top and at grazing angles
-    float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    vec3 refl = mix(uFogCol2, uSkyCol * 1.25, clamp(.35 + V.y * -.6 + vUv.y * .0012, 0.0, 1.0));
-    vec3 gcol = mix(glass, refl, .28 + fres * .55 + glassy * .12);
-    gcol *= .85 + .3 * mix(h, .5, lod);
-    // sun glint on glass facing the sun
-    vec3 R = reflect(-V, N);
-    float gl = pow(max(dot(R, uSunDir), 0.0), 24.0);
-    spec += win * gl * (.5 + glassy);
-    col = mix(wall, gcol, win);
-    // floor / mullion lines for curtain walls
-    if (glassy > .5) col = mix(col, wall, (1.0 - lod) * (1.0 - smoothstep(.0, .06, f.y)) * .8);
-    vec3 warm = mix(vec3(1.0,.74,.42), vec3(.80,.90,1.0), step(.82, fract(h * 7.3)));
-    emis = win * lit * (.55 + .6 * fract(h * 3.1));
-    emisCol = warm;
-    if (shop > 0.0) {
-      vec2 sg = vec2(vUv.x / 4.5, vUv.y / 4.4); vec2 sf = fract(sg);
-      float sw = step(.08, sf.x) * step(sf.x, .92) * step(.12, sf.y) * step(sf.y, .78);
-      sw = mix(sw, .55, lod);
-      float sh = hash(floor(sg) + seed * 13.0);
-      vec3 shopCol = mix(vec3(.10,.12,.14), vec3(.95,.80,.55) * (.35 + .65 * sh), .25 + .75 * uNight);
-      vec3 awn = mix(wall * .55, vec3(.50,.14,.12), step(.6, sh) * .7);
-      col = mix(col, mix(awn, shopCol, sw), shop);
-      emis = mix(emis, sw * (.25 + .75 * sh) * uNight, shop);
-    }
+    // a flat band of shadow at the foot of the canyon grounds every block
+    col = mix(col, uDeep, (1.0 - smoothstep(0.0, 9.0, vW.y)) * .22 * detail);
   }
-  // lighting: warm key + sky/ground hemisphere + canyon occlusion near street level
-  float ndl = max(dot(N, uSunDir), 0.0);
-  float hemi = N.y * .5 + .5;
-  float occ = mix(.50, 1.0, smoothstep(0.0, 42.0, vW.y));
-  vec3 amb = mix(uGndCol, uSkyCol, hemi) * occ;
-  vec3 lit = col * (amb + uSunCol * ndl * mix(.72, 1.0, occ));
-  lit += uSunCol * spec * .9;
-  lit += emisCol * emis * mix(1.3, .8, lodE);
-  // distance + height fog
-  float fd = vDepth * uFogDensity;
-  float fog = 1.0 - exp(-fd * fd);
-  fog *= mix(1.0, .55, smoothstep(60.0, 420.0, vW.y));
-  vec3 fc = mix(uFogCol, uFogCol2, smoothstep(0.0, 300.0, vW.y));
-  // lit windows punch through the haze a little so the night skyline sparkles
-  lit = mix(lit, fc, clamp(fog, 0.0, 1.0) * (1.0 - .35 * emis * uNight));
-  gl_FragColor = vec4(lit, 1.0);
+  col = mix(col, uHaze, haze * .94);
+  gl_FragColor = vec4(printGrain(col), 1.0);
   #include <colorspace_fragment>
 }`;
 
 export function makeBuildingMaterial(env) {
-  return new THREE.ShaderMaterial({
-    vertexShader: VERT, fragmentShader: FRAG, uniforms: env.uniforms,
-  });
+  return new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: env.uniforms });
 }
 
 const _v2pool = [];
@@ -142,13 +110,14 @@ export function buildPrismGeometry(prisms) {
   let nv = 0, ni = 0;
   for (const p of prisms) { nv += p.n * 4 + p.n; ni += p.n * 6 + (p.n - 2) * 3; }
   const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
-  const nrm = new Int8Array(nv * 3), info = new Uint8Array(nv * 4);
+  const nrm = new Int8Array(nv * 3), info = new Uint8Array(nv * 4), ctr = new Float32Array(nv * 2);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let v = 0, ii = 0;
   let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
   for (const p of prisms) {
     const { pts, n, y0, y1, style, seed } = p;
-    const s0 = seed & 255, s1 = seed >> 8;
+    const s0 = seed & 255, s1 = seed >> 8, v0 = v;
+    const ccx = p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2, ccz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
     if (p.minx < minx) minx = p.minx; if (p.maxx > maxx) maxx = p.maxx;
     if (p.minz < minz) minz = p.minz; if (p.maxz > maxz) maxz = p.maxz;
     if (y1 > maxy) maxy = y1;
@@ -189,12 +158,14 @@ export function buildPrismGeometry(prisms) {
       v++;
     }
     for (const fc of faces) { idx[ii++] = rv + fc[0]; idx[ii++] = rv + fc[2]; idx[ii++] = rv + fc[1]; }
+    for (let k = v0; k < v; k++) { ctr[k * 2] = ccx; ctr[k * 2 + 1] = ccz; }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));
   g.setAttribute('aInfo', new THREE.BufferAttribute(info, 4, false));
+  g.setAttribute('aCenter', new THREE.BufferAttribute(ctr, 2));
   g.setIndex(new THREE.BufferAttribute(ii === ni ? idx : idx.subarray(0, ii), 1));
   const cx = (minx + maxx) / 2, cz = (minz + maxz) / 2;
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, maxy / 2, cz), Math.hypot(maxx - minx, maxy, maxz - minz) / 2 + 1);

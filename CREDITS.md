@@ -25,14 +25,14 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 | Sound effects | 400 Sounds Pack | Chequered Ink | CC0 | <https://ci.itch.io/400-sounds-pack> |
 | Sound effects | 200 Free SFX | Kronbits | CC0 | <https://kronbits.itch.io/freesfx> |
 | Whooshes | Whoosh Sound Effects | Tagirijus | **CC BY 4.0** | <https://tagirijus.itch.io/whoosh-sound-effects> |
-| Headline font | Kaph | GGBotNet | SIL OFL 1.1 (`assets/fonts/Kaph-OFL.txt`) | <https://ggbot.itch.io/kaph-font> |
+| Display fonts | Zerove, Operation Napalm (GGBotNet Fonts CC0) | GGBotNet | CC0 | <https://ggbot.itch.io/ggbotnet-fonts-cc0> |
 | Body font | Jupiteroid (GGBotNet Fonts CC0) | GGBotNet | CC0 | <https://ggbot.itch.io/ggbotnet-fonts-cc0> |
 
 **Required attribution:** "Whoosh Sound Effects" by Tagirijus, CC BY 4.0 (also shown in-game under More → Credits).
 
 Music tracks used: "Patreon Challenge 02" (menu), "Patreon Challenge 03" and "Sketchbook 2024-10-23" (shifts), "Sketchbook 2025-12-14" (boss).
 
-Models were trimmed and re-packed with `tools/pack_models.mjs`; audio was transcoded to MP3. The app icon and all shaders are original to this project.
+Models were trimmed and re-packed with `tools/pack_models.mjs`; audio was transcoded to MP3. The app icon, the UI line icons and all shaders are original to this project.
 
 ## Code
 

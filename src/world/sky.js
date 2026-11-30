@@ -1,75 +1,103 @@
-// Shared lighting/fog environment + sky dome.  Every custom shader reads the
-// same uniforms so one "time of day" preset recolours the whole city.
+// Art direction lives here.  The game is drawn as a screen-printed Art Deco
+// travel poster: every district is one "print" made from a handful of flat
+// inks.  All custom shaders read the same ink uniforms, so swapping a palette
+// re-inks the whole city.
+//
+// Ink roles
+//   zen / mid / low   sky bands, zenith to horizon (low doubles as the paper)
+//   disc              sun or moon
+//   lit / half / shade   building faces: sunlit, glancing, in shadow
+//   deep              darkest ink: street-level shadow, outlines
+//   accent            lit windows, highlights
+//   haze              colour distant layers print in (atmospheric perspective)
+//   street / walk / park / parkLit / water / waterLine   ground inks
 import * as THREE from 'three';
 
 const C = (h) => new THREE.Color(h);
+const P = (label, sun, night, inks) => { const o = { label, sun, night }; for (const k in inks) o[k] = C(inks[k]); return o; };
+
 export const TIMES = {
-  golden: { label: 'Golden Hour', sun: [-0.62, 0.34, 0.45], sunCol: C('#ffc58a').multiplyScalar(1.25), sky: C('#6f8fc4'), gnd: C('#5a4a4a'),
-            zenith: C('#3b63b0'), horizon: C('#ffb98a'), fog: C('#e8b08e'), fog2: C('#b89bb4'), density: 0.00030, night: 0.10, exposure: 1.0 },
-  day: { label: 'Clear Day', sun: [0.35, 0.82, 0.42], sunCol: C('#fff4e0').multiplyScalar(1.15), sky: C('#9cc0ee'), gnd: C('#6a6a66'),
-         zenith: C('#2f6fd0'), horizon: C('#bfe0ff'), fog: C('#c4dcf2'), fog2: C('#a9cdf2'), density: 0.00034, night: 0.0, exposure: 1.0 },
-  morning: { label: 'Morning Haze', sun: [0.7, 0.3, -0.35], sunCol: C('#ffe2b8').multiplyScalar(1.1), sky: C('#a8b8d0'), gnd: C('#6b6460'),
-             zenith: C('#6f9ad8'), horizon: C('#ffe6c8'), fog: C('#f1dfc9'), fog2: C('#d6dbe6'), density: 0.00062, night: 0.03, exposure: 1.0 },
-  dusk: { label: 'Dusk', sun: [-0.75, 0.12, -0.2], sunCol: C('#ff8a5c').multiplyScalar(0.9), sky: C('#5a5fa8'), gnd: C('#3a3048'),
-          zenith: C('#1d2466'), horizon: C('#ff8f6b'), fog: C('#c9708a'), fog2: C('#6a5aa0'), density: 0.00046, night: 0.62, exposure: 1.0 },
-  night: { label: 'Night', sun: [0.3, 0.55, 0.5], sunCol: C('#8fa8ff').multiplyScalar(0.30), sky: C('#1c2650'), gnd: C('#241c2c'),
-           zenith: C('#060a1e'), horizon: C('#3a2a5a'), fog: C('#241c40'), fog2: C('#141a3c'), density: 0.0004, night: 1.0, exposure: 1.0 },
-  storm: { label: 'Overcast', sun: [0.2, 0.7, 0.3], sunCol: C('#cfd6e0').multiplyScalar(0.55), sky: C('#8a94a6'), gnd: C('#55585e'),
-           zenith: C('#59647a'), horizon: C('#a9b2c0'), fog: C('#9aa4b4'), fog2: C('#8791a4'), density: 0.00085, night: 0.25, exposure: 1.0 },
+  golden: P('Brass Hour', [-0.62, 0.36, 0.48], 0.12, { zen: '#2f7186', mid: '#f3b77c', low: '#fbe7c0', disc: '#fff3d2', lit: '#f2ac6b', half: '#cf6d4b', shade: '#7a3f52', deep: '#2b2142',
+    accent: '#ffd866', haze: '#f1cf9e', street: '#3b2c45', walk: '#c2907a', park: '#5c8f68', parkLit: '#8fb878', water: '#3d8190', waterLine: '#f6d9a8' }),
+  day: P('Harbor Blue', [0.42, 0.74, 0.46], 0.0, { zen: '#2d7cb6', mid: '#84c6e2', low: '#eef4e2', disc: '#fffbe6', lit: '#f7ebd2', half: '#e59c6c', shade: '#3f7198', deep: '#173a5c',
+    accent: '#ff6b4a', haze: '#cfe5e8', street: '#2b4763', walk: '#cfd5c8', park: '#57a069', parkLit: '#93c97a', water: '#2a78a8', waterLine: '#c6e9f0' }),
+  morning: P('Mint Morning', [0.68, 0.34, -0.38], 0.04, { zen: '#58ad9f', mid: '#bfe2c6', low: '#fdf2d4', disc: '#ffffff', lit: '#fff0cf', half: '#f1b47a', shade: '#4e8d88', deep: '#1f4a52',
+    accent: '#e8503a', haze: '#e3eed4', street: '#2f5661', walk: '#d9d3b9', park: '#63a765', parkLit: '#a3cf7e', water: '#3c9896', waterLine: '#e0f5e8' }),
+  dusk: P('Marquee', [-0.74, 0.16, -0.22], 0.8, { zen: '#281d5a', mid: '#a03c85', low: '#ff9c5c', disc: '#ffdc8f', lit: '#ff916c', half: '#b7467e', shade: '#4b2a79', deep: '#1a1240',
+    accent: '#ffe066', haze: '#d6658a', street: '#211740', walk: '#5b3b79', park: '#2e6a5b', parkLit: '#4f9478', water: '#3b2f7b', waterLine: '#ff9cb0' }),
+  storm: P('Slate & Signal', [0.25, 0.7, 0.32], 0.22, { zen: '#4d5d71', mid: '#8d9aa6', low: '#dcdbce', disc: '#f0f1e6', lit: '#d8d4c4', half: '#9ca59d', shade: '#586670', deep: '#26303a',
+    accent: '#f4c22e', haze: '#c3c8c2', street: '#2c3641', walk: '#a8aca2', park: '#4c8757', parkLit: '#7fb06c', water: '#4b6b7b', waterLine: '#c2d0d2' }),
+  night: P('Midnight Edition', [0.34, 0.5, 0.52], 1.0, { zen: '#0b0f2e', mid: '#1b2964', low: '#3a4e98', disc: '#f5edd2', lit: '#4460b0', half: '#2c3d86', shade: '#1b265c', deep: '#090d26',
+    accent: '#ffd866', haze: '#33468c', street: '#0c1230', walk: '#243068', park: '#1d4848', parkLit: '#2f6e62', water: '#131f56', waterLine: '#5c7ad2' }),
 };
 
-export const FOG_GLSL = /* glsl */ `
-uniform vec3 uFogCol, uFogCol2; uniform float uFogDensity;
-vec3 applyFog(vec3 c, float depth, float y){
-  float fd = depth * uFogDensity; float fog = 1.0 - exp(-fd * fd);
-  fog *= mix(1.0, .55, smoothstep(60.0, 420.0, y));
-  return mix(c, mix(uFogCol, uFogCol2, smoothstep(0.0, 300.0, y)), clamp(fog, 0.0, 1.0));
-}`;
+/** Shared GLSL: ink uniforms, print grain, halftone screen, layered haze. */
+export const INK_GLSL = /* glsl */ `
+uniform vec3 uSunDir, uZen, uMid, uLow, uDisc, uLit, uHalf, uShade, uDeep, uAccent, uHaze, uStreet, uWalk, uPark, uParkLit, uWater, uWaterLine;
+uniform float uFogDensity, uNight, uTime, uPx;
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+// paper tooth: a little uneven ink lay-down, locked to the screen like a print
+vec3 printGrain(vec3 c){ float g = hash(floor(gl_FragCoord.xy / uPx)); return c * (0.965 + 0.07 * g); }
+// 45 degree halftone screen; v is ink coverage 0..1
+float halftone(float v){ vec2 p = gl_FragCoord.xy / (uPx * 4.5); p = vec2(p.x + p.y, p.x - p.y) * .7071; vec2 f = fract(p) - .5;
+  return 1.0 - smoothstep(-.06, .06, length(f) - .72 * sqrt(clamp(v, 0.0, 1.0))); }
+// distance haze, used un-banded for the ground and banded per building for the skyline layers
+float hazeAmount(float depth){ float fd = depth * uFogDensity; return clamp(1.0 - exp(-fd * fd), 0.0, 1.0); }
+float layered(float f){ float x = f * 6.0; return (floor(x) + smoothstep(.3, .7, fract(x))) / 6.0; }
+`;
 
 export class Environment {
   constructor(scene) {
     this.scene = scene;
-    this.uniforms = {
-      uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() },
-      uSkyCol: { value: new THREE.Color() }, uGndCol: { value: new THREE.Color() },
-      uFogCol: { value: new THREE.Color() }, uFogCol2: { value: new THREE.Color() },
-      uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
-      uFogDensity: { value: 0.0004 }, uNight: { value: 0 }, uTime: { value: 0 },
-    };
+    const u = (this.uniforms = { uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uFogDensity: { value: 0.00036 }, uNight: { value: 0 }, uTime: { value: 0 }, uPx: { value: 1 } });
+    for (const k of ['Zen', 'Mid', 'Low', 'Disc', 'Lit', 'Half', 'Shade', 'Deep', 'Accent', 'Haze', 'Street', 'Walk', 'Park', 'ParkLit', 'Water', 'WaterLine']) u['u' + k] = { value: new THREE.Color() };
+    // real lights only drive the toon-shaded characters, drones and cars
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
     this.sun = new THREE.DirectionalLight(0xffffff, 1.0);
     scene.add(this.hemi, this.sun, this.sun.target);
-    scene.fog = new THREE.FogExp2(0xffffff, 0.0004);
+    scene.fog = new THREE.FogExp2(0xffffff, 0.00036);
 
-    const geo = new THREE.SphereGeometry(1, 24, 14);
-    this.dome = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-      uniforms: this.uniforms,
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 18), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: u,
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position * 100.0, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: `precision highp float;
-        uniform vec3 uZenith, uHorizon, uFogCol, uSunDir, uSunCol; uniform float uNight, uTime; varying vec3 vDir;
-        float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
-          return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+        varying vec3 vDir;
+        ${INK_GLSL}
         void main(){
           vec3 d = normalize(vDir);
-          float h = clamp(d.y, -0.2, 1.0);
-          vec3 col = mix(uHorizon, uZenith, pow(smoothstep(0.0, 1.0, max(h, 0.0)), .55));
-          col = mix(col, uFogCol, smoothstep(.12, -.04, h));
-          float sd = max(dot(d, uSunDir), 0.0);
-          col += uSunCol * (pow(sd, 350.0) * 2.2 + pow(sd, 18.0) * .28 + pow(sd, 3.0) * .12);
-          // soft cloud bands
-          if (d.y > 0.02) {
-            vec2 cp = d.xz / (d.y + .25) * 1.6 + vec2(uTime * .004, 0.0);
-            float c = noise(cp * 1.3) * .6 + noise(cp * 3.1) * .3 + noise(cp * 7.0) * .1;
-            c = smoothstep(.52, .82, c) * smoothstep(.02, .25, d.y);
-            vec3 cc = mix(uHorizon, vec3(1.0), .55) * (.55 + .45 * (1.0 - uNight)) + uSunCol * .15 * pow(sd, 2.0);
-            col = mix(col, cc, c * .55);
-            // stars
-            float st = step(.9975, hash(floor(d.xz / (d.y + .4) * 220.0))) * uNight * smoothstep(.1, .5, d.y);
-            col += vec3(st) * (1.0 - c);
+          float h = d.y;
+          // three flat bands whose edges break up into halftone dots
+          vec3 col = mix(uLow, uMid, halftone(smoothstep(.03, .17, h)));
+          col = mix(col, uZen, halftone(smoothstep(.30, .52, h)));
+          // sunburst: alternating rays fanned out from the disc
+          vec3 s = normalize(uSunDir);
+          vec3 sx = normalize(cross(vec3(0.0, 1.0, 0.0), s)), sy = cross(s, sx);
+          float cs = dot(d, s), ang = atan(dot(d, sy), dot(d, sx));
+          float sd = acos(clamp(cs, -1.0, 1.0));
+          float ray = step(.5, fract(ang * 2.8648 + .25));                       // 18 rays
+          col = mix(col, uDisc, ray * .13 * smoothstep(1.25, .12, sd) * smoothstep(-.02, .1, h) * (1.0 - .6 * uNight));
+          // deco clouds: long flat lozenges stacked in bands
+          if (h > 0.04 && h < 0.46) {
+            float az = atan(d.z, d.x);
+            float e = asin(h) * 24.0;                               // even bands in elevation angle
+            float row = floor(e), fy = fract(e);
+            float n = noise(vec2(az * 2.4 + row * 7.3 + uTime * .006, row * 3.1));
+            float c = step(.6, n) * step(.3, fy) * step(fy, .7) * step(.5, hash(vec2(row, 4.0)));
+            col = mix(col, mix(uLow, uDisc, .5), c * (.8 - .5 * uNight) * smoothstep(.46, .3, h));
           }
-          gl_FragColor = vec4(col, 1.0);
+          // concentric rings and the disc itself
+          col = mix(col, uDisc, .22 * step(sd, .26) * smoothstep(-.02, .06, h));
+          col = mix(col, uDisc, .32 * step(sd, .165) * smoothstep(-.02, .06, h));
+          col = mix(col, uDisc, step(sd, .085));
+          // stars: small crisp dots
+          vec2 sc = vec2(atan(d.z, d.x) * 46.0, asin(clamp(h, -1.0, 1.0)) * 46.0), sf = fract(sc) - .5;
+          float st = step(.93, hash(floor(sc))) * step(abs(sf.x) + abs(sf.y), .16) * uNight * smoothstep(.1, .3, h) * step(.2, sd);
+          col = mix(col, uDisc, st);
+          // below the horizon everything is haze
+          col = mix(col, uHaze, smoothstep(.03, -.03, h));
+          gl_FragColor = vec4(printGrain(col), 1.0);
           #include <colorspace_fragment>
         }`,
     }));
@@ -83,19 +111,22 @@ export class Environment {
     this.name = name; this.preset = t;
     const u = this.uniforms;
     u.uSunDir.value.set(...t.sun).normalize();
-    u.uSunCol.value.copy(t.sunCol); u.uSkyCol.value.copy(t.sky); u.uGndCol.value.copy(t.gnd);
-    u.uFogCol.value.copy(t.fog); u.uFogCol2.value.copy(t.fog2);
-    u.uZenith.value.copy(t.zenith); u.uHorizon.value.copy(t.horizon);
-    u.uFogDensity.value = t.density; u.uNight.value = t.night;
-    this.hemi.color.copy(t.sky).multiplyScalar(2.4); this.hemi.groundColor.copy(t.gnd).multiplyScalar(2.0);
-    this.sun.color.copy(t.sunCol).multiplyScalar(2.6);
-    this.scene.fog.color.copy(t.fog); this.scene.fog.density = t.density;
+    for (const k of ['zen', 'mid', 'low', 'disc', 'lit', 'half', 'shade', 'deep', 'accent', 'haze', 'street', 'walk', 'park', 'parkLit', 'water', 'waterLine']) u['u' + k[0].toUpperCase() + k.slice(1)].value.copy(t[k]);
+    u.uNight.value = t.night;
+    // toon lighting: a clean key so character inks stay close to their swatch colours
+    const dark = t.night > 0.6;
+    this.hemi.color.copy(t.low).lerp(C('#ffffff'), 0.5).multiplyScalar(dark ? 1.7 : 1.5);
+    this.hemi.groundColor.copy(t.shade).lerp(C('#ffffff'), 0.3).multiplyScalar(dark ? 1.5 : 1.2);
+    this.sun.color.copy(t.disc).lerp(C('#ffffff'), 0.5).multiplyScalar(dark ? 1.5 : 2.1);
+    this.scene.fog.color.copy(t.haze); this.scene.fog.density = u.uFogDensity.value;
     this.scene.background = null;
+    for (const fn of this.listeners || []) fn(t);
   }
+
+  onChange(fn) { (this.listeners ||= []).push(fn); fn(this.preset); }
 
   update(dt, camera) {
     this.uniforms.uTime.value += dt;
-    this.dome.position.copy(camera.position);
     this.sun.position.copy(camera.position).addScaledVector(this.uniforms.uSunDir.value, 100);
     this.sun.target.position.copy(camera.position);
   }

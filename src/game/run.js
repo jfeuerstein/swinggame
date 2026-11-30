@@ -53,25 +53,25 @@ export class Run {
       this.stat.swings++;
       if (perfect) {
         this.stat.perfects++;
-        this.addFlow(9); this.addScore(110, 'PERFECT', '#7fe9ff');
+        this.addFlow(9); this.addScore(110, 'PERFECT', '#39c9bd');
         if (this.mods.perfectHeal) this.heal(this.mods.perfectHeal);
         g.audio.play('perfect', 0.7); g.cam.kick = 5; g.haptic(12);
       } else this.addFlow(auto ? 1 : 2);
     });
     on(p, 'attach', (diveTime) => {
       if (diveTime > 0.7) {
-        this.addFlow(4 + Math.min(8, diveTime * 3)); this.addScore(60 + Math.round(diveTime * 70), 'DIVE CATCH', '#ffd34d');
+        this.addFlow(4 + Math.min(8, diveTime * 3)); this.addScore(60 + Math.round(diveTime * 70), 'DIVE CATCH', '#f5b83d');
         if (this.mods.meteor) { const v = p.vel, s = 1 + 0.12 * this.mods.meteor; v.x *= s; v.z *= s; }
       }
     });
     on(p, 'wallrun', () => { this.addFlow(3); this.addScore(40, null); });
-    on(p, 'vault', () => { this.addFlow(3); this.addScore(50, 'VAULT', '#cfe8ff'); });
-    on(p, 'launch', () => { this.addFlow(5); this.addScore(80, 'POINT LAUNCH', '#cfe8ff'); });
+    on(p, 'vault', () => { this.addFlow(3); this.addScore(50, 'VAULT', '#f6ead0'); });
+    on(p, 'launch', () => { this.addFlow(5); this.addScore(80, 'POINT LAUNCH', '#f6ead0'); });
     on(p, 'dash', () => { if (this.mods.dashInvuln) p.invuln = Math.max(p.invuln, this.mods.dashInvuln); });
     on(p, 'land', (impact, roof, diveTime) => {
       if (diveTime > 0.6 && this.mods.shockwave) {
         const r = 13 + 4 * this.mods.shockwave;
-        e.fx.burst(p.pos.x, p.pos.y, p.pos.z, 0x9fe8ff, 40, 24, 0.7, 0.5, 2);
+        e.fx.burst(p.pos.x, p.pos.y, p.pos.z, 0xf6ead0, 40, 24, 0.7, 0.5, 2);
         for (const en of [...e.enemies]) if (!en.dead && en.pos.distanceTo(p.pos) < r + en.radius) e.damage(en, this.mods.shockwave, 'shockwave');
         g.cam.addShake(0.6);
       }
@@ -79,7 +79,7 @@ export class Run {
     on(p, 'strikeHit', (t) => {
       if (!t || t.dead) return;
       e.damage(t, p.stats.strikeDamage, 'strike');
-      this.addFlow(8); this.addScore(140, 'STRIKE', '#ffb347');
+      this.addFlow(8); this.addScore(140, 'STRIKE', '#f5b83d');
       g.cam.addShake(0.5); g.haptic(20); g.hitStop(0.07);
       if (this.mods.chain) {
         let n = this.mods.chain;
@@ -87,7 +87,7 @@ export class Run {
           if (n <= 0) break;
           if (o === t || o.dead || o.pos.distanceTo(t.pos) > 30) continue;
           if (o.type === 'boss' && o.vulnerable <= 0) continue;
-          e.fx.burst(o.pos.x, o.pos.y, o.pos.z, 0x9fd8ff, 18, 14, 0.5, 0.4, 0);
+          e.fx.burst(o.pos.x, o.pos.y, o.pos.z, 0xf6ead0, 18, 14, 0.5, 0.4, 0);
           e.damage(o, 1, 'chain'); n--;
         }
       }
@@ -98,17 +98,17 @@ export class Run {
     on(e, 'enemyDown', (en, why) => {
       if (why === 'boss' || why === 'cleanup') return;
       this.stat.drones++;
-      this.addFlow(6); this.addScore(en.type === 'boss' ? 1500 : 260, en.type === 'boss' ? 'BOSS DOWN' : 'DRONE DOWN', '#ff9a4d');
+      this.addFlow(6); this.addScore(en.type === 'boss' ? 1500 : 260, en.type === 'boss' ? 'BOSS DOWN' : 'DRONE DOWN', '#f08a3c');
       g.audio.play('explode'); g.cam.addShake(en.type === 'boss' ? 1.2 : 0.4);
     });
     on(e, 'pickup', (k) => {
       if (k.type === 'coin') { this.addCoins(k.loose !== undefined ? k.value * this.mods.dropMult : k.value); g.audio.play('coin', 0.5, 0.95 + Math.random() * 0.15); }
-      else if (k.type === 'health') { this.heal(22); g.audio.play('heal'); this.pop('+22 INTEGRITY', '#53ff9a'); }
+      else if (k.type === 'health') { this.heal(22); g.audio.play('heal'); this.pop('+22 INTEGRITY', '#7fdca4'); }
       else if (k.type === 'signal') g.audio.play('signal', 0.7);
       if (this.mods.pickupHeal && k.type !== 'health') this.heal(this.mods.pickupHeal * 0.5);
     });
     on(e, 'shot', () => g.audio.play('shot', 0.35));
-    on(e, 'blocked', () => { this.pop('SHIELDED', '#66d9ff'); g.audio.play('deny'); });
+    on(e, 'blocked', () => { this.pop('SHIELDED', '#39c9bd'); g.audio.play('deny'); });
   }
 
   dispose() { for (const off of this._hooks) off(); this._hooks = []; if (this.call) this.call.cleanup(this); this.ents.clear(); }
@@ -202,8 +202,8 @@ export class Run {
     if (call.instant || !call.start) { this._begin(); return; }
     this.state = 'travel';
     const s = call.start;
-    this.startBeacon = this.ents.spawnBeacon(s.x, s.y, s.z, call.isBoss ? 0xff4a3a : 0x4dd9ff, 8);
-    g.hud.toast((call.isBoss ? '☠️ ' : '📟 ') + (call.isBoss ? 'Boss inbound: ' : 'Incoming call: ') + call.title, call.brief);
+    this.startBeacon = this.ents.spawnBeacon(s.x, s.y, s.z, call.isBoss ? 0xe8452c : 0x39c9bd, 8);
+    g.hud.toast((call.isBoss ? 'Boss inbound: ' : 'Incoming call: ') + call.title, call.brief);
     g.audio.play('call');
     this._coinTrail(s);
   }
@@ -223,7 +223,7 @@ export class Run {
     if (this.startBeacon) { this.ents.removeBeacon(this.startBeacon); this.startBeacon = null; }
     this.state = 'call';
     c.begin(this);
-    this.game.hud.banner(c.icon + ' ' + c.title.toUpperCase(), c.isBoss ? this.chapter.boss.title : 'Call ' + (this.callIndex + 1) + ' of ' + this.chapter.calls);
+    this.game.hud.banner(c.title.toUpperCase(), c.isBoss ? this.chapter.boss.title : 'Call ' + (this.callIndex + 1) + ' of ' + this.chapter.calls);
     this.game.audio.play('start');
   }
 
@@ -238,7 +238,7 @@ export class Run {
       if (this.player.hp >= this.hpAtCall) this.cleanCalls++;
       const pts = this.addScore(bonus, null);
       const tips = Math.round(this.addCoins(30 + this.level * 10 + bonus / 80));
-      g.hud.banner('✔ ' + (label || 'CALL COMPLETE').toUpperCase(), '+' + pts.toLocaleString() + ' pts · +' + tips + ' tips', 'good');
+      g.hud.banner('' + (label || 'CALL COMPLETE').toUpperCase(), '+' + pts.toLocaleString() + ' pts · +' + tips + ' tips', 'good');
       g.audio.play('success');
       this.addFlow(10);
       if (c.isBoss) return this.end(true);
@@ -246,7 +246,7 @@ export class Run {
       if (this.player.hp < this.player.stats.maxHp * 0.6) { const p = this.player.pos; this.ents.spawnPickup('health', p.x + this.player.fx * 10, p.y + 3, p.z + this.player.fz * 10); }
     } else {
       this.strikes++;
-      g.hud.banner('✖ ' + (label || 'CALL FAILED').toUpperCase(), 'Strike ' + this.strikes + ' of ' + MAX_STRIKES, 'bad');
+      g.hud.banner('' + (label || 'CALL FAILED').toUpperCase(), 'Strike ' + this.strikes + ' of ' + MAX_STRIKES, 'bad');
       g.audio.play('fail');
       this.addFlow(-30, true);
       if (c.isBoss || this.strikes >= MAX_STRIKES) return this.end(false, this.strikes >= MAX_STRIKES ? 'Three strikes — dispatch pulled you off shift' : 'The boss got away');
@@ -288,7 +288,7 @@ export class Run {
       if (this.wingmanT >= this.mods.wingmanRate / this.mods.wingman) {
         let best = null, bd = 60;
         for (const e of this.ents.enemies) { if (e.dead || (e.type === 'boss' && e.vulnerable <= 0)) continue; const d = e.pos.distanceTo(p.pos); if (d < bd) { bd = d; best = e; } }
-        if (best) { this.wingmanT = 0; this.ents.fx.burst(best.pos.x, best.pos.y, best.pos.z, 0xb0f0ff, 14, 10, 0.5, 0.3, 0); this.ents.damage(best, 1, 'wingman'); g.audio.play('zap', 0.5); }
+        if (best) { this.wingmanT = 0; this.ents.fx.burst(best.pos.x, best.pos.y, best.pos.z, 0xf6ead0, 14, 10, 0.5, 0.3, 0); this.ents.damage(best, 1, 'wingman'); g.audio.play('zap', 0.5); }
       }
     }
 
@@ -296,9 +296,9 @@ export class Run {
     this.safeT += dt;
     if (p.mode === 'ground' && this.safeT > 0.5 && w.isLand(p.pos.x, p.pos.z)) { this.safeT = 0; this.lastSafe.copy(p.pos); }
     if ((p.mode === 'ground' && p.pos.y < 1.5 && !w.isLand(p.pos.x, p.pos.z)) || p.pos.y < -5) {
-      g.audio.play('splash'); this.ents.fx.burst(p.pos.x, 0.5, p.pos.z, 0xbfe8ff, 40, 12, 0.7, 0.8, 14);
+      g.audio.play('splash'); this.ents.fx.burst(p.pos.x, 0.5, p.pos.z, 0xf6ead0, 40, 12, 0.7, 0.8, 14);
       p.pos.copy(this.lastSafe); p.pos.y += 1.5; p.vel.set(0, 0, 0); p.mode = 'air'; p.invuln = 0;
-      p.hurt(12); this.toast('🌊 Splash!', 'Fished out — stay over the island');
+      p.hurt(12); this.toast('Splash!', 'Fished out — stay over the island');
       g.cam.snap();
     }
 
@@ -306,7 +306,7 @@ export class Run {
     if (p.hp <= 0) {
       if (this.mods.revive && !this.usedRevive) {
         this.usedRevive = true; p.hp = p.stats.maxHp * 0.5; p.invuln = 2.5;
-        this.toast('🕊️ Second Wind', 'Back in the fight'); g.audio.play('heal');
+        this.toast('Second Wind', 'Back in the fight'); g.audio.play('heal');
       } else if (this.roam) { p.hp = p.stats.maxHp; p.invuln = 2; }
       else return this.end(false, 'Suit integrity failed');
     }
@@ -337,8 +337,8 @@ export class Run {
 
   /** Current waypoint for the HUD. */
   waypoint() {
-    if (this.state === 'travel' && this.call && this.call.start) return { x: this.call.start.x, y: this.call.start.y + 1.5, z: this.call.start.z, color: this.call.isBoss ? '#ff6a5a' : '#4dd9ff' };
-    if (this.state === 'call' && this.call && this.call.target) return { x: this.call.target.x, y: this.call.target.y, z: this.call.target.z, color: '#ffd34d' };
+    if (this.state === 'travel' && this.call && this.call.start) return { x: this.call.start.x, y: this.call.start.y + 1.5, z: this.call.start.z, color: this.call.isBoss ? '#e8452c' : '#39c9bd' };
+    if (this.state === 'call' && this.call && this.call.target) return { x: this.call.target.x, y: this.call.target.y, z: this.call.target.z, color: '#f5b83d' };
     return null;
   }
 

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { fmtNum, fmtTime, clamp } from '../core/util.js';
 import { MAX_STRIKES } from '../game/run.js';
 import { LANDMARKS } from '../game/landmarks.js';
+import { icon } from './icons.js';
 
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -27,18 +28,18 @@ export class Hud {
       h('div', { class: 'top' },
         h('div', { class: 'vitals' },
           (this.hp = h('div', { class: 'bar', id: 'hp' }, h('i'))),
-          h('div', { class: 'pips' }, (this.pips = h('div', { class: 'pips', style: 'margin:0' })), (this.strikes = h('span', { class: 'strikes' })))),
+          h('div', { class: 'pips' }, (this.pips = h('div', { class: 'pips', style: 'margin:0' })), (this.strikes = h('span', { class: 'strikes' }, h('i'), h('i'), h('i'))))),
         h('div', { class: 'scorebox' },
           (this.score = h('div', { id: 'score' }, '0')),
           h('div', { class: 'flow' }, (this.mult = h('span', { id: 'mult' }, 'x1')), (this.flow = h('div', { class: 'bar', id: 'flow' }, h('i'))))),
         h('div', { class: 'right' },
-          h('div', { class: 'row', style: 'gap:8px' }, (this.coins = h('span', { class: 'coins' }, '0')), h('button', { class: 'ibtn', 'data-ui': true, onclick: () => game.pause() }, '⏸')),
+          h('div', { class: 'row', style: 'gap:7px' }, h('div', { class: 'pill' }, icon('coin'), (this.coins = h('span', {}, '0'))), h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause'))),
           (this.mini = h('canvas', { id: 'mini', width: 184, height: 184 })))),
-      (this.objective = h('div', { id: 'objective', class: 'hide' }, (this.objT = h('div', { class: 't' })), (this.objTime = h('div', { class: 'time' })), (this.objP = h('div', { class: 'p' })))),
+      (this.objective = h('div', { id: 'objective', class: 'hide' }, (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))), (this.objTime = h('div', { class: 'time' })), (this.objP = h('div', { class: 'p' })))),
       (this.bossbar = h('div', { id: 'bossbar', class: 'hide' }, (this.bossName = h('div', { class: 'n' })), (this.bossHp = h('div', { class: 'bar' }, h('i'))))),
       (this.bannerEl = h('div', { id: 'banner' }, (this.banA = h('div', { class: 'a' })), (this.banB = h('div', { class: 'b' })))),
       (this.pops = h('div', { id: 'pops' })),
-      (this.hint = h('div', { id: 'hint' }, 'NO ANCHOR IN REACH')),
+      (this.hint = h('div', { id: 'hint' }, 'No anchor in reach')),
       (this.way = h('div', { id: 'way', class: 'hide' }, (this.wayD = h('div', { class: 'd' })), (this.wayM = h('div', { class: 'm' })))),
       (this.ret = h('div', { id: 'ret', class: 'hide' }, h('i'), h('b', {}, 'TAP'))),
       (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
@@ -74,13 +75,13 @@ export class Hud {
   showBoss(b) { this.boss = b; this.bossbar.classList.toggle('hide', !b); if (b) this.bossName.textContent = b.spec.name; }
   postcard(lm, extra) {
     this.post.innerHTML = '';
-    this.post.append(h('div', { class: 'h' }, 'GREETINGS FROM NEW YORK'), h('div', { class: 'n' }, lm.name), h('div', { class: 'f' }, lm.fact), h('div', { class: 'c' }, extra));
+    this.post.append(h('div', { class: 'stamp' }, icon('shift')), h('div', { class: 'h' }, 'Greetings from New York'), h('div', { class: 'n' }, lm.name), h('div', { class: 'f' }, lm.fact), h('div', { class: 'c' }, extra));
     this.post.classList.add('on'); this.postT = 4;
   }
   tutorial(step) {
     if (!step) { this.tut.classList.add('hide'); return; }
     this.tut.classList.remove('hide'); this.tut.innerHTML = '';
-    this.tut.append(h('div', { class: 'g' }, step.g), h('div', { class: 'a' }, step.a), h('div', { class: 'b' }, step.b));
+    this.tut.append(h('div', { class: 'g' }, icon(step.g)), h('div', { class: 'a' }, step.a), h('div', { class: 'b' }, step.b));
   }
 
   /** world position -> screen px; returns false when behind the camera */
@@ -101,24 +102,29 @@ export class Hud {
     if (this.pips.children.length !== p.stats.dashCharges) { this.pips.innerHTML = ''; for (let i = 0; i < p.stats.dashCharges; i++) this.pips.append(h('div', { class: 'pip' }, h('i'))); }
     for (let i = 0; i < this.pips.children.length; i++) this.pips.children[i].firstChild.style.width = (i < p.dash ? 100 : i === p.dash ? (p.dashTimer / p.stats.dashCooldown) * 100 : 0) + '%';
     this.set('score', this.score, fmtNum(run.score));
-    this.set('coins', this.coins, '🪙 ' + fmtNum(run.coins));
+    this.set('coins', this.coins, fmtNum(run.coins));
     this.set('mult', this.mult, 'x' + run.tier);
     if (this.cache.tier !== run.tier) { this.cache.tier = run.tier; this.mult.className = 't' + run.tier; }
     this.flow.firstChild.style.width = (run.tier >= 5 ? 100 : ((run.flow % 20) / 20) * 100).toFixed(0) + '%';
-    if (this.cache.strikes !== run.strikes + (run.roam ? 'r' : '')) { this.cache.strikes = run.strikes + (run.roam ? 'r' : ''); this.strikes.innerHTML = run.roam ? '' : '<b>' + '✖'.repeat(run.strikes) + '</b>' + '✖'.repeat(MAX_STRIKES - run.strikes); }
+    if (this.cache.strikes !== run.strikes + (run.roam ? 'r' : '')) {
+      this.cache.strikes = run.strikes + (run.roam ? 'r' : '');
+      this.strikes.style.display = run.roam ? 'none' : '';
+      for (let i = 0; i < MAX_STRIKES; i++) this.strikes.children[i].className = i < run.strikes ? 'on' : '';
+    }
 
     // --- objective
     const call = run.call;
     const showObj = !run.roam && call && (run.state === 'call' || run.state === 'travel');
     this.objective.classList.toggle('hide', !showObj);
     if (showObj) {
+      if (this.cache.objI !== call.type) { this.cache.objI = call.type; this.objI.innerHTML = ''; this.objI.append(icon(call.type)); }
       if (run.state === 'travel') {
         const s = call.start, d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z);
-        this.set('objT', this.objT, call.icon + ' ' + call.title);
+        this.set('objT', this.objT, call.title);
         this.set('objTime', this.objTime, ''); this.objTime.classList.remove('low');
         this.set('objP', this.objP, 'Head to the marker · ' + Math.round(d) + ' m');
       } else {
-        this.set('objT', this.objT, call.icon + ' ' + call.title);
+        this.set('objT', this.objT, call.title);
         if (call.timed) {
           this.set('objTime', this.objTime, fmtTime(call.timer + 0.99));
           const low = call.timer < 6;
@@ -151,7 +157,7 @@ export class Hud {
       this.way.classList.remove('hide');
       this.way.classList.toggle('edge', edge);
       this.way.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`;
-      if (this.cache.wayC !== wp.color) { this.cache.wayC = wp.color; this.wayD.style.borderColor = wp.color; this.wayD.style.color = wp.color; }
+      if (this.cache.wayC !== wp.color) { this.cache.wayC = wp.color; this.wayD.style.background = wp.color; }
       this.set('wayM', this.wayM, Math.round(Math.hypot(wp.x - p.pos.x, wp.y - p.pos.y, wp.z - p.pos.z)) + ' m');
     } else this.way.classList.add('hide');
 
@@ -203,7 +209,7 @@ export class Hud {
     c.clearRect(0, 0, S, S);
     c.save();
     c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip();
-    c.fillStyle = g.world.isLand(p.pos.x, p.pos.z) ? '#1a2238' : '#12304a';
+    c.fillStyle = g.world.isLand(p.pos.x, p.pos.z) ? '#1f2a52' : '#1f6f7c';
     c.fillRect(0, 0, S, S);
     // rotate so the camera's forward is up
     c.translate(S / 2, S / 2); c.rotate(g.cam.yaw); c.scale(k, k); c.translate(-p.pos.x, -p.pos.z);
@@ -211,7 +217,7 @@ export class Hud {
     const st = g.world.streets, cell = 96;
     const seen = this._seen || (this._seen = new Set());
     seen.clear();
-    c.strokeStyle = '#5f7399';
+    c.strokeStyle = 'rgba(246,234,208,.5)';
     for (let a = Math.floor((p.pos.x - R) / cell); a <= Math.floor((p.pos.x + R) / cell); a++) for (let b = Math.floor((p.pos.z - R) / cell); b <= Math.floor((p.pos.z + R) / cell); b++) {
       const list = st.grid.get((a + 1024) * 4096 + (b + 1024));
       if (!list) continue;
@@ -228,25 +234,25 @@ export class Hud {
     const found = g.save.data.landmarks;
     for (const l of LANDMARKS) {
       if (Math.abs(l.x - p.pos.x) > R || Math.abs(l.z - p.pos.z) > R) continue;
-      c.fillStyle = found[l.id] ? 'rgba(255,255,255,.35)' : '#ffd34d';
+      c.fillStyle = found[l.id] ? 'rgba(246,234,208,.35)' : '#f5b83d';
       c.beginPath(); c.arc(l.x, l.z, found[l.id] ? 7 : 11, 0, 7); c.fill();
     }
-    for (const e of g.entities.enemies) { if (e.dead) continue; c.fillStyle = '#ff5a4a'; c.beginPath(); c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : 9, 0, 7); c.fill(); }
+    for (const e of g.entities.enemies) { if (e.dead) continue; c.fillStyle = '#e8452c'; c.beginPath(); c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : 9, 0, 7); c.fill(); }
     if (wp) {
       let dx = wp.x - p.pos.x, dz = wp.z - p.pos.z; const d = Math.hypot(dx, dz);
       if (d > R - 16) { dx *= (R - 16) / d; dz *= (R - 16) / d; }
-      c.fillStyle = wp.color; c.strokeStyle = '#fff'; c.lineWidth = 3;
+      c.fillStyle = wp.color; c.strokeStyle = '#f6ead0'; c.lineWidth = 4;
       c.beginPath(); c.arc(p.pos.x + dx, p.pos.z + dz, 13, 0, 7); c.fill(); c.stroke();
     }
     c.restore();
     // player arrow (always pointing along the heading relative to the camera)
     c.save(); c.translate(S / 2, S / 2); c.rotate(g.cam.yaw - p.heading);
-    c.fillStyle = '#27e0ff'; c.strokeStyle = '#04121c'; c.lineWidth = 2;
+    c.fillStyle = '#e8452c'; c.strokeStyle = '#f6ead0'; c.lineWidth = 2.5;
     c.beginPath(); c.moveTo(0, -11); c.lineTo(7, 8); c.lineTo(0, 4); c.lineTo(-7, 8); c.closePath(); c.fill(); c.stroke();
     c.restore();
     // north tick: the street grid is rotated 29 degrees from true north
     c.save(); c.translate(S / 2, S / 2); c.rotate(g.cam.yaw - g.world.gridRot);
-    c.fillStyle = '#ff6a5a'; c.font = 'bold 15px sans-serif'; c.textAlign = 'center'; c.fillText('N', 0, -S / 2 + 17);
+    c.fillStyle = '#f5b83d'; c.font = 'bold 16px sans-serif'; c.textAlign = 'center'; c.fillText('N', 0, -S / 2 + 17);
     c.restore();
   }
 }
