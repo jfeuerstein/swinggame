@@ -18,6 +18,8 @@ for f in files:
     if f == 'src/version.js':
         continue                      # the stamp itself is not part of what it identifies
     h.update(f.encode()); h.update(open(f, 'rb').read())
+# the worker's own logic is part of the build too (minus the parts this script writes into it)
+h.update(re.sub(r"const (VERSION = '[^']*'|PRECACHE = \{[^}]*\});", '', open('sw.js').read(), flags=re.S).encode())
 ver = h.hexdigest()[:8]
 open('src/version.js', 'w').write("// Written by tools/gen_sw.py.  Identifies the build that is running.\nexport const BUILD = '%s';\n" % ver)
 if 'src/version.js' not in files:

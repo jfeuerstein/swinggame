@@ -11,6 +11,8 @@ const sha12 = (b) => crypto.createHash('sha1').update(b).digest('hex').slice(0, 
   const net = { offline: false, overlay: new Map(), log: [] };
   const { browser, page, errors } = await open('autostart&noquality', { origin: 'https://game.local', net });
   const rows = [], ok = (check, pass, info = {}) => rows.push({ check, pass: !!pass, ...info });
+  // a cache left by the first service worker (before builds were scoped and hash-checked)
+  await page.evaluate(async () => { const c = await caches.open('skyhook-0123abcd'); await c.put('/legacy', new Response('x')); });
   const waitController = () => page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 120000 });
   await waitController();
   const cached = await page.evaluate(async () => { const k = (await caches.keys()).filter((n) => n.startsWith('skyhook:')); const c = await caches.open(k[0]); return { caches: k, entries: (await c.keys()).length }; });
@@ -40,6 +42,7 @@ const sha12 = (b) => crypto.createHash('sha1').update(b).digest('hex').slice(0, 
   await page.waitForTimeout(500);
   const now = await page.evaluate(async () => ({ css: (await fetch('css/style.css').then((r) => r.text())).includes('build two'), caches: (await caches.keys()).filter((n) => n.startsWith('skyhook:')) }));
   ok('tapping the chip restarts into the new build and drops the old cache', now.css && now.caches.length === 1 && now.caches[0].endsWith('test0002'), now);
+  ok('the old service worker\'s cache is cleared out too', await page.evaluate(async () => !(await caches.has('skyhook-0123abcd'))));
 
   // a broken deploy (a file missing): the install fails and the working build stays
   const sw3 = sw2.replace(/const VERSION = '[^']*'/, "const VERSION = 'test0003'").replace(/('\.\/src\/ui\/map\.js': ')[0-9a-f]+'/, "$1000000000000'");
