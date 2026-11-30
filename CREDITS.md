@@ -1,0 +1,51 @@
+# Credits and licences
+
+## City data
+
+NYC Open Data (<https://opendata.cityofnewyork.us>), used under the NYC Open Data terms of use:
+
+| Dataset | Id | Publisher |
+| --- | --- | --- |
+| Building Footprints | `5zhs-2jue` | Office of Technology and Innovation |
+| Centerline (streets) | `inkn-q76z` | Office of Technology and Innovation |
+| Borough Boundaries | `gthc-hcne` | Department of City Planning |
+| Parks Properties | `enfh-gkve` | Department of Parks and Recreation |
+
+The New Jersey shoreline and the skylines across the rivers are hand-approximated decoration, not data.
+
+## Assets (all from itch.io, all free tiers)
+
+| Used for | Pack | Author | Licence | Link |
+| --- | --- | --- | --- | --- |
+| Hero model + animations | Universal Animation Library (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/universal-animation-library> |
+| Extra hero animations | Universal Animation Library 2 (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/universal-animation-library-2> |
+| Drones and boss | Sci-Fi Essentials Kit (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/sci-fi-essentials-kit> |
+| Traffic | Car Kit | Kenney | CC0 | <https://kenney-assets.itch.io/car-kit> |
+| Music | Music Loop Bundle | Abstraction / Tallbeard Studios | CC0 | <https://tallbeard.itch.io/music-loop-bundle> |
+| Sound effects | 400 Sounds Pack | Chequered Ink | CC0 | <https://ci.itch.io/400-sounds-pack> |
+| Sound effects | 200 Free SFX | Kronbits | CC0 | <https://kronbits.itch.io/freesfx> |
+| Whooshes | Whoosh Sound Effects | Tagirijus | **CC BY 4.0** | <https://tagirijus.itch.io/whoosh-sound-effects> |
+| Headline font | Kaph | GGBotNet | SIL OFL 1.1 (`assets/fonts/Kaph-OFL.txt`) | <https://ggbot.itch.io/kaph-font> |
+| Body font | Jupiteroid (GGBotNet Fonts CC0) | GGBotNet | CC0 | <https://ggbot.itch.io/ggbotnet-fonts-cc0> |
+
+**Required attribution:** "Whoosh Sound Effects" by Tagirijus, CC BY 4.0 (also shown in-game under More → Credits).
+
+Music tracks used: "Patreon Challenge 02" (menu), "Patreon Challenge 03" and "Sketchbook 2024-10-23" (shifts), "Sketchbook 2025-12-14" (boss).
+
+Models were trimmed and re-packed with `tools/pack_models.mjs`; audio was transcoded to MP3. The app icon and all shaders are original to this project.
+
+## Code
+
+three.js r170, MIT licence (`vendor/three/LICENSE`).
+
+## Paid options considered (not purchased, not included)
+
+Prices as listed on itch.io on 2026-11-30. Contents of paid tiers are taken from the store pages; they could not be inspected without buying.
+
+| Option | Price | Licence | What it would add |
+| --- | --- | --- | --- |
+| **Quaternius — Universal Animation Library 2 [Source]** (recommended) | $14.99 | CC0 | Wall-run L/R, wall-run jumps, double jump, jog-to-flip, vaults, air-fall loops, melee combos — on the hero's existing rig. <https://quaternius.itch.io/universal-animation-library-2> |
+| Quaternius — Universal Animation Library [Pro] + KayKit — City Builder Bits [Extra] | $9.99 + $3.95 = $13.94 | CC0 | Climb up/down/idle/sideways, ledge climb, backflip, kick, dodges; plus park and street props. <https://quaternius.itch.io/universal-animation-library>, <https://kaylousberg.itch.io/city-builder-bits> |
+| Quaternius — Downtown City MegaKit [Source] | $14.99 | CC0 | 310+ modular NYC-style facade and street pieces (heavier PBR assets; only useful if street-level set dressing is added). <https://quaternius.itch.io/downtown-city-megakit> |
+
+Looked at and not recommended because the store page gives no clear redistribution licence for a public repository: POLY New York City (Animpic Studio), Synthwave Game Music Pack (Lufus), Future Action Music Pack (Sef).

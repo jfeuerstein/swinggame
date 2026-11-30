@@ -7,7 +7,7 @@ import { clamp, Emitter, angDiff } from '../core/util.js';
 export const BASE_STATS = {
   tether: 92,            // max tether length (m)
   swingAccel: 10.5,      // forward pump while swinging (m/s^2)
-  swingSpeed: 35,        // pumping stops above this speed
+  swingSpeed: 31,        // pumping stops above this speed
   releaseBoost: 3,       // forward kick on any release
   perfectBoost: 7,       // extra kick on a well timed release
   airControl: 1,
@@ -26,14 +26,14 @@ const R = 0.55;
 const _hit = { t: 0, nx: 0, ny: 0, nz: 0, prism: null, x: 0, y: 0, z: 0 };
 const _res = { ground: false, wall: false, roof: false, ceil: false, prism: null, wallPrism: null, nx: 0, nz: 0 };
 const D2R = Math.PI / 180;
-const FAN = [[16, 54], [30, 46], [46, 40], [8, 64], [28, 68], [62, 38], [78, 36], [0, 58], [20, 30]];
+const FAN = [[16, 54], [30, 46], [46, 40], [8, 64], [28, 68], [62, 38], [78, 36], [0, 58], [20, 30], [36, 17], [56, 14], [22, 22]];
 
 export class Player extends Emitter {
   constructor(world) {
     super();
     this.world = world; this.city = world.city;
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
-    this.anchor = new THREE.Vector3();
+    this.anchor = new THREE.Vector3(); this.pivot = new THREE.Vector3();
     this.stats = { ...BASE_STATS };
     this.radius = R;
     this.getStrikeTarget = null;      // (player) => target | null, supplied by the game
@@ -57,7 +57,7 @@ export class Player extends Emitter {
     this.invuln = 0; this.stun = 0;
     this.onRoof = false; this.steer = 0;
     this.speed = 0; this.noAnchorT = 0;
-    this.gliding = false; this.pushT = 0;
+    this.gliding = false; this.pushT = 0; this.strikeCd = 0;
     this.frozen = false;
   }
 
@@ -87,7 +87,7 @@ export class Player extends Emitter {
     if (ev === 'tap') {
       if (this.mode === 'zip' || this.mode === 'strike') return;
       const tgt = this.getStrikeTarget ? this.getStrikeTarget(this) : null;
-      if (tgt) return this._startStrike(tgt);
+      if (tgt) { if (this.strikeCd <= 0) this._startStrike(tgt); return; }
       if (this.mode === 'ground') return this._jump(1);
       if (this.mode === 'wall') return this._wallJump();
       const perch = this.findPerch();
@@ -155,42 +155,32 @@ export class Player extends Emitter {
         const ce = Math.cos(el), dx = (fx * Math.cos(az) + rx * Math.sin(az)) * ce, dz = (fz * Math.cos(az) + rz * Math.sin(az)) * ce, dy = Math.sin(el);
         if (!city.raycast(p.x, oy, p.z, dx, dy, dz, st.tether, _hit, false)) continue;
         const gain = _hit.y - p.y;
-        if (gain < 9 || _hit.t < 10) continue;
+        if (gain < 3.5 || _hit.t < 9) continue;
         let score = Math.min(gain, 48) / 48 * 2 - Math.abs(_hit.t - 52) / 52 - (FAN[i][0] / 90) * 1.3 + (s === 0 ? 0.55 : 0);
         if (_hit.ny > 0.5) score -= 0.4;
         if (score > best) { best = score; bx = _hit.x; by = _hit.y; bz = _hit.z; bside = side; }
       }
     }
-    if (best === -1e9) {
-      // nothing in the ray fan: grab the nearest roof edge that is still above us
-      const tx = p.x + fx * 26, tz = p.z + fz * 26;
-      let bd = 1e9;
-      city.forNear(tx, tz, 70, (pr) => {
-        if (pr.y1 < p.y + 7) return;
-        const pts = pr.pts, n = pr.n;
-        for (let a = 0, b = n - 1; a < n; b = a++) {
-          const ax = pts[b * 2], az = pts[b * 2 + 1], ex = pts[a * 2] - ax, ez = pts[a * 2 + 1] - az;
-          let t = ((tx - ax) * ex + (tz - az) * ez) / (ex * ex + ez * ez || 1);
-          t = clamp(t, 0, 1);
-          const qx = ax + ex * t, qz = az + ez * t;
-          const ay = Math.min(pr.y1 - 0.5, p.y + 55);
-          const d3 = Math.hypot(qx - p.x, ay - p.y, qz - p.z);
-          if (d3 > st.tether || d3 < 9) continue;
-          if ((qx - p.x) * fx + (qz - p.z) * fz < -4) continue;
-          const d = Math.hypot(qx - tx, qz - tz) - (ay - p.y) * 0.3;
-          if (d < bd) { bd = d; bx = qx; by = ay; bz = qz; best = 0; bside = (qx - p.x) * rx + (qz - p.z) * rz > 0 ? 1 : -1; }
-        }
-      });
-    }
     if (best === -1e9) return false;
-    // keep the arc clear of whatever is underneath
-    const mx = (p.x + bx) / 2, mz = (p.z + bz) / 2;
-    const clear = Math.max(city.heightAt(p.x, p.z), city.heightAt(mx, mz), city.heightAt(p.x + fx * 14, p.z + fz * 14));
-    const dist = Math.hypot(bx - p.x, by - p.y, bz - p.z);
-    let L = Math.min(dist, by - (Math.min(clear, by - 12) + 3.2));
-    if (L < 9) { if (by - p.y < 12) return false; L = 9; }
+    // The rope is drawn to that real point, but the pendulum itself pivots in
+    // the plane of travel.  A pure pendulum on a side anchor would drag the
+    // hero into the very building they attached to.
+    const ox = bx - p.x, oz = bz - p.z;
+    // (over low-rise blocks the pivot floats a little above the roofline so short buildings stay swingable)
+    const H = clamp(by - p.y, 10, 62);
+    const Fd = clamp(ox * fx + oz * fz, 0.38 * H, 0.95 * H);
+    const lat = clamp((ox * rx + oz * rz) * 0.08, -0.1 * H, 0.1 * H);
+    const px = p.x + fx * Fd + rx * lat, pz = p.z + fz * Fd + rz * lat, py = p.y + H;
+    let L = Math.hypot(Fd, lat, H);
+    // keep the bottom of the arc clear of whatever is underneath
+    // (anything taller than the hero is a wall to run up, not a floor to clear)
+    let clear = 0;
+    for (const k of [0, 0.5, 1, 1.6]) { const hh = city.heightAt(p.x + fx * Fd * k, p.z + fz * Fd * k); if (hh > clear && hh < p.y + 1.5) clear = hh; }
+    const maxL = py - (clear + 3.4);
+    if (maxL < 8) return false;
     this.anchor.set(bx, by, bz);
-    this.ropeLen = dist; this.ropeTarget = L;
+    this.pivot.set(px, py, pz);
+    this.ropeLen = L; this.ropeTarget = Math.min(L, maxL);
     this.lastSide = bside;
     return true;
   }
@@ -200,7 +190,7 @@ export class Player extends Emitter {
       if (this.noAnchorT <= 0) { this.emit('noanchor'); this.noAnchorT = 0.8; }
       return false;
     }
-    this.mode = 'swing'; this.swingTime = 0; this.modeTime = 0; this.gliding = false;
+    this.mode = 'swing'; this.swingTime = 0; this.modeTime = 0; this.gliding = false; this.taut = false;
     const wasDive = this.diving; this.diving = false;
     this.emit('attach', wasDive ? this.diveTime : 0);
     return true;
@@ -266,7 +256,7 @@ export class Player extends Emitter {
   step(dt, inp) {
     if (this.frozen) return;
     this.steer = inp.steer;
-    this.swingLock -= dt; this.wallCooldown -= dt; this.noAnchorT -= dt; this.invuln -= dt; this.modeTime += dt;
+    this.swingLock -= dt; this.wallCooldown -= dt; this.noAnchorT -= dt; this.invuln -= dt; this.strikeCd -= dt; this.modeTime += dt;
     if (this.stun > 0) this.stun -= dt;
     // dash recharge
     if (this.dash < this.stats.dashCharges) {
@@ -331,11 +321,19 @@ export class Player extends Emitter {
         const pr = _res.wallPrism;
         const tall = pr && pr.y1 - p.y > 1.6;
         const hsp = Math.hypot(v.x, v.z);
-        if (tall && this.wallCooldown <= 0 && (this.mode === 'air' || this.mode === 'swing') && (hsp > 7 || v.y > 3) && !this.diving) {
+        // head-on hits become a wall-run; glancing touches just slide past so the flow is not broken
+        const into = hsp > 0.5 ? -vn / hsp : 1;
+        const minInto = this.mode === 'swing' ? 0.62 : 0.34;
+        if (tall && this.wallCooldown <= 0 && (this.mode === 'air' || this.mode === 'swing') && (hsp > 7 || v.y > 3) && !this.diving && into > minInto) {
           this._enterWall(_res.nx, _res.nz, pr, vn);
           return;
         }
-        v.x -= vn * _res.nx; v.z -= vn * _res.nz;
+        v.x -= vn * _res.nx * 1.15; v.z -= vn * _res.nz * 1.15;
+        if (into <= minInto && hsp > 6) {
+          // keep the speed and turn to follow the wall, so a brushed corner never becomes a dead stop
+          const k = hsp / (Math.hypot(v.x, v.z) || 1); v.x *= k; v.z *= k;
+          if (this.mode !== 'ground') this.heading += angDiff(this.heading, Math.atan2(-v.x, -v.z)) * 0.5;
+        }
       }
     }
     if (_res.ground && this.mode !== 'ground' && v.y <= 0.5) {
@@ -356,7 +354,7 @@ export class Player extends Emitter {
     const tx = -nz, tz = nx;
     const vt = v.x * tx + v.z * tz;
     this.wallN.x = nx; this.wallN.z = nz; this.wallPrism = prism;
-    this.wallKind = Math.abs(vt) > Math.abs(vn) * 1.25 && Math.abs(vt) > 9 ? 'side' : 'up';
+    this.wallKind = Math.abs(vt) > Math.abs(vn) * 1.1 && Math.abs(vt) > 10 ? 'side' : 'up';
     this.wallDir = vt >= 0 ? 1 : -1;
     v.x -= vn * nx; v.z -= vn * nz;
     this.mode = 'wall'; this.modeTime = 0; this.diving = false;
@@ -382,22 +380,22 @@ export class Player extends Emitter {
     this._alignVelToHeading(h, 1.4 * this.stats.airControl);
     // light drag at very high horizontal speed
     const hs = Math.hypot(v.x, v.z);
-    if (hs > 46) { const k = 1 - 0.35 * h; v.x *= k; v.z *= k; }
+    if (hs > 36) { const k = 1 - Math.min(0.9, 0.04 * (hs - 36)) * h; v.x *= k; v.z *= k; }
     p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
     this._contacts(h, prevVy);
   }
 
   _swing(h, inp) {
-    const v = this.vel, p = this.pos, a = this.anchor, st = this.stats, prevVy = v.y;
+    const v = this.vel, p = this.pos, a = this.pivot, st = this.stats, prevVy = v.y;
     v.y -= G * h;
     // reel the line in to its working length
-    if (this.ropeLen > this.ropeTarget) this.ropeLen = Math.max(this.ropeTarget, this.ropeLen - 34 * h);
+    if (this.ropeLen > this.ropeTarget) this.ropeLen = Math.max(this.ropeTarget, this.ropeLen - 30 * h);
     let dx = p.x - a.x, dy = p.y - a.y, dz = p.z - a.z;
     let d = Math.hypot(dx, dy, dz) || 1;
     dx /= d; dy /= d; dz /= d;
     // pump along the heading, projected on the swing sphere
     const sp = v.length();
-    if (sp < st.swingSpeed && d >= this.ropeLen - 0.6) {
+    if (sp < st.swingSpeed && this.taut) {
       let tx = this.fx, ty = 0, tz = this.fz;
       const dot = tx * dx + tz * dz;
       tx -= dx * dot; ty -= dy * dot; tz -= dz * dot;
@@ -405,23 +403,36 @@ export class Player extends Emitter {
       const acc = st.swingAccel * (dy < 0 ? 1 : 0.4);
       v.x += (tx / tl) * acc * h; v.y += (ty / tl) * acc * h; v.z += (tz / tl) * acc * h;
     }
-    this._alignVelToHeading(h, 1.9);
+    this._alignVelToHeading(h, 2.2);
+    if (sp > st.swingSpeed + 6) { const k = 1 - Math.min(0.8, 0.035 * (sp - st.swingSpeed - 6)) * h; v.x *= k; v.y *= k; v.z *= k; }
     p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
     dx = p.x - a.x; dy = p.y - a.y; dz = p.z - a.z;
     d = Math.hypot(dx, dy, dz) || 1;
     if (d > this.ropeLen) {
-      const k = this.ropeLen / d;
       dx /= d; dy /= d; dz /= d;
       p.x = a.x + dx * this.ropeLen; p.y = a.y + dy * this.ropeLen; p.z = a.z + dz * this.ropeLen;
       const vr = v.x * dx + v.y * dy + v.z * dz;
-      if (vr > 0) { v.x -= vr * dx; v.y -= vr * dy; v.z -= vr * dz; }
+      if (!this.taut) {
+        // the moment the line goes tight, momentum is redirected along the arc
+        // instead of being thrown away: this is what makes a dive pay off
+        this.taut = true;
+        const s0 = v.length();
+        let tx = v.x - vr * dx, ty = v.y - vr * dy, tz = v.z - vr * dz;
+        let tl = Math.hypot(tx, ty, tz);
+        if (tl < s0 * 0.25 || tx * this.fx + tz * this.fz < 0) {
+          const dot = this.fx * dx + this.fz * dz;
+          tx = this.fx - dx * dot; ty = -dy * dot; tz = this.fz - dz * dot; tl = Math.hypot(tx, ty, tz) || 1;
+        }
+        const keep = Math.max(tl > 0 ? Math.min(s0, Math.hypot(v.x - vr * dx, v.y - vr * dy, v.z - vr * dz)) : 0, s0 * 0.86);
+        v.x = (tx / tl) * keep; v.y = (ty / tl) * keep; v.z = (tz / tl) * keep;
+      } else if (vr > 0) { v.x -= vr * dx; v.y -= vr * dy; v.z -= vr * dz; }
     } else { dx /= d; dy /= d; dz /= d; }
     this._contacts(h, prevVy);
     if (this.mode !== 'swing') return;
     // let go automatically near the top of the arc
-    if (this.swingTime > 0.25 && v.y > 0 && (dy > -0.34 || p.y > a.y - 2.5)) this._release(true);
-    else if (this.swingTime > 0.5 && v.y > 0 && v.length() < 6) this._release(true);
-    else if (this.swingTime > 5) this._release(true);
+    if (this.swingTime > 0.25 && v.y > 0 && (dy > -0.42 || p.y > a.y - 2.5)) this._release(true);
+    else if (this.swingTime > 0.6 && v.y > 0 && v.length() < 7) this._release(true);
+    else if (this.swingTime > 4) this._release(true);
   }
 
   _ground(h, hold, inp) {
@@ -444,6 +455,18 @@ export class Player extends Emitter {
         return;
       } else if (vn < 0) { v.x -= vn * _res.nx; v.z -= vn * _res.nz; }
     } else this.pushT = 0;
+    // Sprinting down a street with a building in reach flows straight into a swing:
+    // on a phone there is no reason to make the player jump by hand first.
+    if (hold && _res.ground && !_res.roof && p.y < 2.5 && this.groundTime > 0.4 && Math.hypot(v.x, v.z) > 9 && this.stun <= 0) {
+      this.hopT = (this.hopT || 0) - h;
+      if (this.hopT <= 0) {
+        this.hopT = 0.3;
+        const y1 = p.y; p.y += 4.5;
+        const ok = this.findAnchor(inp.steer);
+        p.y = y1;
+        if (ok) { this.hopT = 0; this._jump(0.9); this.swingLock = 0.22; return; }
+      }
+    }
     if (!_res.ground) {
       // ran off an edge
       p.y = y0; this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
@@ -527,7 +550,7 @@ export class Player extends Emitter {
       v.set((dx / (d || 1)) * 9, 13.5, (dz / (d || 1)) * 9);
       this.dash = Math.min(this.stats.dashCharges, this.dash + 1);
       this.jumpsLeft = this.stats.doubleJump;
-      this.invuln = Math.max(this.invuln, 0.35);
+      this.invuln = Math.max(this.invuln, 0.35); this.strikeCd = 0.38;
       this.emit('strikeHit', t);
       return;
     }

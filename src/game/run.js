@@ -237,7 +237,7 @@ export class Run {
       this.callsDone++;
       if (this.player.hp >= this.hpAtCall) this.cleanCalls++;
       const pts = this.addScore(bonus, null);
-      const tips = Math.round(this.addCoins(18 + this.level * 6 + bonus / 110));
+      const tips = Math.round(this.addCoins(30 + this.level * 10 + bonus / 80));
       g.hud.banner('✔ ' + (label || 'CALL COMPLETE').toUpperCase(), '+' + pts.toLocaleString() + ' pts · +' + tips + ' tips', 'good');
       g.audio.play('success');
       this.addFlow(10);
@@ -349,7 +349,7 @@ export class Run {
     const d = this.save.data, ch = this.chapter;
     const score = Math.round(this.score);
     const coins = Math.round(this.coins + (victory ? 60 + this.level * 30 : 0));
-    const xp = Math.round(score / 45 + this.callsDone * 45 + (victory ? 250 + this.level * 60 : 0));
+    const xp = Math.round(score / 90 + this.callsDone * 40 + (victory ? 200 + this.level * 60 : 0));
     let stars = 0;
     if (victory) { stars = 1; if (score >= ch.stars[1]) stars = 2; if (score >= ch.stars[2] && this.strikes === 0) stars = 3; }
     const rec = d.chapters[ch.id] || { stars: 0, best: 0, clears: 0 };

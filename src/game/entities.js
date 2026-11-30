@@ -136,7 +136,7 @@ export class Entities extends Emitter {
     const e = {
       type: 'boss', kind: 'boss', spec, pos: new THREE.Vector3(x, y, z), home: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(),
       hp: spec.hp, maxHp: spec.hp, radius: 5.5, dead: false, fireRate: spec.fire, cool: 3, charge: 0, shields: [], vulnerable: 0, phase: 0, stage: 0,
-      flash: 0, yaw: 0, coins: 40, level, wander: 0, target: new THREE.Vector3(x, y, z), ...vis,
+      flash: 0, yaw: 0, coins: 40, level, wander: 0, windowDmg: 0, target: new THREE.Vector3(x, y, z), ...vis,
     };
     (e.actions.Idle || e.actions.Walk) && (e.actions.Idle || e.actions.Walk).play();
     // shield bubble
@@ -245,6 +245,11 @@ export class Entities extends Emitter {
     if (e.dead) return false;
     if (e.type === 'boss' && e.vulnerable <= 0) { this.fx.burst(e.pos.x, e.pos.y, e.pos.z, 0x66d9ff, 10, 14, 0.5, 0.4, 0); this.emit('blocked', e); return false; }
     e.hp -= amount; e.flash = 0.25;
+    if (e.type === 'boss' && e.hp > 0) {
+      // the core only takes so much per opening, so every boss is a multi-phase fight
+      e.windowDmg += amount;
+      if (e.windowDmg >= Math.ceil(e.maxHp / 3)) e.vulnerable = Math.min(e.vulnerable, 0.6);
+    }
     this.fx.burst(e.pos.x, e.pos.y, e.pos.z, 0xffb347, 14, 13, 0.55, 0.5, 8);
     if (e.actions.Hit) { e.actions.Hit.reset().setLoop(THREE.LoopOnce, 1).play(); }
     this.emit('enemyHit', e, amount, why);
@@ -272,7 +277,7 @@ export class Entities extends Emitter {
     const mesh = new THREE.Mesh(this.shotGeo, this.shotMat);
     mesh.position.copy(e.pos);
     this.group.add(mesh);
-    this.shots.push({ mesh, pos: mesh.position, vel: _v.clone().multiplyScalar(speed), life: 5, dmg: 9 + this.level * 2.5 });
+    this.shots.push({ mesh, pos: mesh.position, vel: _v.clone().multiplyScalar(speed), speed, life: 4.5, age: 0, turn: 1.1 + this.level * 0.22, dmg: 9 + this.level * 2.5 });
     this.emit('shot', e);
   }
 
@@ -317,7 +322,7 @@ export class Entities extends Emitter {
         }
         if (e.charge > 0) {
           e.charge -= dt;
-          if (e.charge <= 0) { this.fire(e, 30 + this.level * 1.5); e.cool = e.fireRate * (0.8 + Math.random() * 0.5); }
+          if (e.charge <= 0) { this.fire(e, 40 + this.level * 2); e.cool = e.fireRate * (0.8 + Math.random() * 0.5); }
         }
       }
       // static field mod: buzzing an enemy at speed hurts it
@@ -339,10 +344,15 @@ export class Entities extends Emitter {
 
     // --- shots
     for (const s of this.shots) {
-      s.life -= dt;
-      s.pos.addScaledVector(s.vel, dt);
+      s.life -= dt; s.age += dt;
       const d = Math.hypot(s.pos.x - pp.x, s.pos.y - pp.y, s.pos.z - pp.z);
-      if (d < 1.5) {
+      if (s.age < 1.6 && d > 3) {
+        // bolts curve toward the hero for a moment: break line of sight or change direction to shake them
+        _v.set(pp.x - s.pos.x, pp.y - s.pos.y, pp.z - s.pos.z).multiplyScalar(s.speed / d);
+        s.vel.lerp(_v, Math.min(1, s.turn * dt)).setLength(s.speed);
+      }
+      s.pos.addScaledVector(s.vel, dt);
+      if (d < 1.9) {
         s.life = 0;
         const l = Math.hypot(s.vel.x, s.vel.z) || 1;
         if (p.hurt(s.dmg, s.vel.x / l, s.vel.z / l)) this.fx.burst(pp.x, pp.y, pp.z, 0xff5040, 14, 10, 0.5, 0.4, 4);
@@ -403,7 +413,7 @@ export class Entities extends Emitter {
       b.vulnerable -= dt;
       if (b.vulnerable <= 0) { b.stage++; this._raiseShields(b); this.emit('bossShield', b, true); }
     } else if (!b.shields.length) {
-      b.vulnerable = 11; b.bubble.visible = false;
+      b.vulnerable = 11; b.windowDmg = 0; b.bubble.visible = false;
       this.fx.burst(b.pos.x, b.pos.y, b.pos.z, 0x66d9ff, 40, 22, 0.8, 0.7, 0);
       this.emit('bossShield', b, false);
     }
@@ -423,7 +433,7 @@ export class Entities extends Emitter {
     b.cool -= dt;
     if (b.cool <= 0 && b.vulnerable <= 0 && dist < 170) {
       const n = 3 + Math.min(4, b.stage + Math.floor(b.level / 2));
-      for (let i = 0; i < n; i++) this.fire(b, 26 + b.level * 1.5, 0.16, 0xff4a3a);
+      for (let i = 0; i < n; i++) this.fire(b, 36 + b.level * 2, 0.22, 0xff4a3a);
       b.cool = b.fireRate * (0.9 + Math.random() * 0.4);
       if (b.actions.Attack) b.actions.Attack.reset().setLoop(THREE.LoopOnce, 1).play();
     }

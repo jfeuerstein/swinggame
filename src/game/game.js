@@ -125,6 +125,14 @@ export class Game {
 
   _place(ch, heading = 0) {
     const s = this.spawnPoint(ch.start[0], ch.start[1]), p = this.player;
+    // face the most open direction so a run never starts staring at a wall
+    const hit = {}; let bestD = -1;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const d = this.world.city.raycast(s.x, s.y + 1.2, s.z, -Math.sin(a), 0.05, -Math.cos(a), 260, hit, false) ? hit.t : 260;
+      const score = d + Math.cos(a) * 12;
+      if (score > bestD) { bestD = score; heading = a; }
+    }
     p.reset(s.x, s.y, s.z, heading);
     p.mode = 'ground'; p.onRoof = true;
     this.world.env.set(ch.time);
@@ -132,6 +140,7 @@ export class Game {
     this.cam.dcur = undefined;
     this.cam.snap();
     this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+    return heading;
   }
 
   // ------------------------------------------------------------------ hub
@@ -231,6 +240,7 @@ export class Game {
     if (this.lmT > 0) return;
     this.lmT = 0.25;
     const p = this.player.pos, found = this.save.data.landmarks, roam = this.run && this.run.roam;
+    const settle = this.run && this.run.stat.time < 6;      // let the shift intro breathe before any postcard pops
     // district label
     let name = '', bd = 1e9;
     for (const ch of CHAPTERS) {
@@ -245,7 +255,7 @@ export class Game {
       if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xffd34d, 5, 120));
       const py = p.y - 0.55;
       const near = d < 34 || (d < 62 && Math.abs(py - l.top) < 70) || (d < 90 && l.top > 150 && py > l.top * 0.5);
-      if (!near) continue;
+      if (!near || settle) continue;
       const unlocked = this.save.tagLandmark(l.id) || [];
       this.save.addCoins(40);
       const xpUnl = this.save.addXp(60);

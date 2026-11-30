@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { damp, clamp } from '../core/util.js';
 
 export const SUITS = {
-  courier: { name: 'Night Courier', main: '#1b2130', accent: '#27e0ff', glow: '#27e0ff', rope: '#bff6ff' },
+  courier: { name: 'Night Courier', main: '#262f4a', accent: '#27e0ff', glow: '#27e0ff', rope: '#bff6ff' },
   ember: { name: 'Ember', main: '#2a1418', accent: '#ff6a2b', glow: '#ff7a3a', rope: '#ffd9b8' },
   taxi: { name: 'Checker Cab', main: '#f2b90f', accent: '#1a1a1a', glow: '#ffe27a', rope: '#fff3c4' },
   liberty: { name: 'Liberty Patina', main: '#3f8f80', accent: '#d9f2e6', glow: '#7fffd4', rope: '#d9fff3' },
@@ -106,6 +106,8 @@ export class Avatar {
     this.spark.material.color.set(suit.glow);
   }
 
+  has(name) { return !!this.actions[name]; }
+
   play(name, fade = 0.16, timeScale = 1) {
     const a = this.actions[name];
     if (!a) return;
@@ -127,7 +129,7 @@ export class Avatar {
   _bindEvents() {
     const p = this.player;
     p.on('land', (impact) => { if (impact > 22) this.once('Roll', 0.55); else if (impact > 6) this.once('Jump_Land', 0.25); });
-    p.on('jump', () => this.once('Jump_Start', 0.22));
+    p.on('jump', (kind) => this.once(kind === 'double' && this.has('DoubleJump') ? 'DoubleJump' : 'Jump_Start', 0.22));
     p.on('strikeStart', () => this.once('Melee_Hook', 0.5, 0.05));
     p.on('strikeHit', () => this.once('Punch_Cross', 0.3, 0.04));
     p.on('hurt', () => this.once('Hit_Chest', 0.4, 0.05));
@@ -149,11 +151,16 @@ export class Avatar {
           else if (hs < 7) this.play('Jog_Fwd_Loop', 0.15, clamp(hs / 4.5, 0.6, 1.6));
           else this.play('Sprint_Loop', 0.15, clamp(hs / 9.5, 0.9, 1.9));
           break;
-        case 'wall': this.play('Sprint_Loop', 0.1, 1.6); break;
+        // optional clips (WallRun_*, LiftAir_*) come from the paid UAL2 Source tier and are used when present
+        case 'wall':
+          if (p.wallKind === 'side' && this.has(p.wallDir > 0 ? 'WallRun_R' : 'WallRun_L')) this.play(p.wallDir > 0 ? 'WallRun_R' : 'WallRun_L', 0.1, 1.2);
+          else this.play('Sprint_Loop', 0.1, 1.6);
+          break;
         case 'swing': this.play('Jump_Loop', 0.18, 0.7); break;
         case 'zip': case 'strike': this.play('NinjaJump_Idle_Loop', 0.08); break;
         default:
           if (p.diving || p.gliding) this.play('NinjaJump_Idle_Loop', 0.2);
+          else if (v.y < -14 && this.has('LiftAir_Fall_Loop')) this.play('LiftAir_Fall_Loop', 0.25);
           else this.play('Jump_Loop', 0.2, 1);
       }
     }

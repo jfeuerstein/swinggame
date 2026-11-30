@@ -1,0 +1,123 @@
+# Skyhook NYC
+
+A one-thumb, portrait, 3D tether-swinging roguelite set in a **real, to-scale Manhattan**. Installable as a PWA, built with three.js, no build step.
+
+You are a rooftop courier with a pair of tether reels. Hold to fire a line at a real building and swing; let go on the upswing; run up skyscrapers; dive off them. Work "shifts" across six districts: each shift is a chain of randomly drawn calls (deliveries, ring runs, drone fights, chases, tower climbs) with a mod draft after every success and a boss at the end.
+
+> **About the brief.** The request was for a "Spider-Man PS4 style" game. Skyhook is an original game in that genre: the same kind of physically anchored swinging and open-city traversal, with its own hero, world fiction, name and look. It does not use Marvel's character, suit, names or art.
+
+## Play it
+
+It is a static site. Serve the repo root over HTTP and open it:
+
+```bash
+python3 -m http.server 8080        # then open http://localhost:8080
+```
+
+**On an iPhone:** host it on any HTTPS static host (GitHub Pages works: see below), open the URL in Safari, then Share → **Add to Home Screen**. It launches fullscreen in portrait and plays offline after the first load.
+
+**GitHub Pages:** `.github/workflows/pages.yml` publishes the repo root. In the repository settings choose *Pages → Build and deployment → Source: GitHub Actions*; it then deploys on every push to `main` (or run it by hand from the Actions tab).
+
+### Controls
+
+| Gesture | Action |
+| --- | --- |
+| **Hold** | Swing in the air · sprint on the ground · run up a wall |
+| **Drag sideways** | Steer (the stick appears wherever your thumb lands) |
+| **Release on the upswing** | PERFECT release: extra speed and Flow |
+| **Flick up** | Air boost · jump from ground or wall |
+| **Flick down** | Dive (catch a line out of a dive for a speed burst) |
+| **Tap** | Strike the marked drone · otherwise zip to a ledge |
+
+Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap (mouse works as a thumb).
+
+## What is in 1.0
+
+- **Manhattan from open data.** 45,171 real building footprints extruded to their surveyed roof heights, 12,779 named street segments, 277 parks and the real shoreline, all from NYC Open Data. Street names in the HUD are the real ones under you. The grid is rotated 29° so avenues run straight up a portrait screen.
+- **Movement.** Tethers attach to real geometry (no sky hooks), wall-running, vaulting, dives, air boosts, ledge zips, homing strikes.
+- **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
+- **Builds.** 30 mods in four families drafted during a run; 16 gear items in 4 slots with 10 upgrade levels each.
+- **Collection.** 74 real landmarks to find as postcards, in six sets that grant permanent perks; 7 suits.
+- **Modes.** District shifts, a seeded Daily Shift, Free Roam.
+- **PWA.** Manifest, icons, offline service worker, safe-area aware portrait UI, adaptive resolution.
+
+Design rationale and tuning numbers are in [`docs/DESIGN.md`](docs/DESIGN.md). Asset sources and licences are in [`CREDITS.md`](CREDITS.md).
+
+## Project layout
+
+```
+index.html, sw.js, manifest.webmanifest
+css/style.css               all UI styling
+src/main.js                 boot + loading screen
+src/core/util.js            math, seeded RNG, event emitter
+src/world/                  the city
+  citydata.js               parses city.bin; raycast / collision / height queries
+  cityrender.js             tile streaming, skyline mesh, building window shader
+  ground.js                 land, rivers, parks, roads, trees, far shores
+  streets.js                street graph, names, spatial lookup
+  traffic.js                instanced cars on the street graph
+  sky.js                    time-of-day presets, sky dome, shared fog
+src/player/                 player.js (movement model), avatar.js, camera.js, input.js
+src/game/
+  game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
+  run.js                    one shift: call sequencing, Flow, score, rewards
+  calls.js                  mission types          ← add new ones here
+  entities.js               drones, boss, shots, pickups, rings, beacons, particles
+  mods.js gear.js           in-run mods / permanent gear   ← data tables
+  chapters.js landmarks.js  districts / postcards          ← data tables
+  save.js                   localStorage profile + stat builder
+src/ui/                     hud.js, menus.js
+src/audio/audio.js          SFX, music crossfades, synthesised wind
+assets/                     data (city), models, audio, fonts, icons
+tools/                      data + asset pipelines (not needed at runtime)
+vendor/three/               three.js r170 (MIT)
+```
+
+## Extending it
+
+Everything content-like is a data table, so most expansions are one entry:
+
+- **New mod:** append to `MODS` in `src/game/mods.js` (`apply(stats, runMods, stacks)`), add its unlock level to `MOD_UNLOCK_LEVEL`.
+- **New gear / suit:** append to `GEAR` in `gear.js` / `SUITS` in `src/player/avatar.js`.
+- **New district:** append to `CHAPTERS` in `chapters.js` (real lat/lon centre, radius, time of day, call pool, boss spec).
+- **New landmark:** append to `LANDMARKS` in `landmarks.js` with a real lat/lon; it is placed on the nearest roof automatically.
+- **New call type:** add a class in `calls.js` with `prepare / begin / update / cleanup / progress`, register it in `CALLS`, add its key to a district's `pool`.
+- **New enemy:** add a spawn function and behaviour branch in `entities.js`.
+- **New time of day:** add a preset to `TIMES` in `world/sky.js`.
+
+### Rebuilding the city
+
+```bash
+tools/fetch_nyc_data.sh raw            # ~35 MB of raw NYC Open Data into ./raw (git-ignored)
+python3 tools/build_city.py raw assets/data
+python3 tools/gen_sw.py                # refresh the offline precache list
+```
+
+`build_city.py` is where to add other boroughs (change the `bin` filter and bounds), terrain, or hand-authored massing for more landmark towers (`LANDMARK_TIERS`).
+
+### Rebuilding models
+
+`tools/pack_models.mjs` trims the itch.io source packs into the small GLBs in `assets/models` (needs `@gltf-transform/core|functions|extensions` and `ffmpeg`).
+
+### After any change
+
+Run `python3 tools/gen_sw.py` before deploying so installed copies pick up the new files.
+
+## Suggested paid upgrade (≤ $15, itch.io)
+
+Nothing paid is required or bundled. If you want to spend the $15, the best single purchase is:
+
+- **Quaternius — Universal Animation Library 2 [Source], $14.99, CC0** — <https://quaternius.itch.io/universal-animation-library-2>.
+  Same rig as the hero already in the game, and it adds real wall-run, double-jump, vault and air-fall clips. `src/player/avatar.js` already looks for `WallRun_L`, `WallRun_R`, `LiftAir_Fall_Loop` and `DoubleJump` and uses them when present; point `tools/pack_models.mjs` at the Source GLB and re-run it.
+
+Alternatives are listed in [`CREDITS.md`](CREDITS.md).
+
+## Known limits / roadmap
+
+- Ground is flat (Manhattan's real elevation is not modelled), and only Manhattan's buildings are real: the far shores are decorative.
+- Footprint data has one height per lot, so most towers are straight extrusions; the Empire State, Chrysler and One WTC have hand-authored setbacks and spires, and pre-1961 towers get generic "wedding cake" setbacks.
+- Bridges and tunnels are not built yet.
+- No hang/rope animation exists in the free animation set; the swing pose is a blended jump loop.
+- Tested here in headless desktop Chromium at phone size; it has not been run on a physical iPhone in this session, so on-device tuning (thumb sensitivity, resolution) is the first thing to check.
+
+Ideas that slot into the existing structure: more call types (rescue catches, timed photo ops, stealth tails), elite drone variants, district-specific modifiers, weekly challenge seeds, ghost replays for the Daily, bridges and outer boroughs, ground elevation, pedestrians.

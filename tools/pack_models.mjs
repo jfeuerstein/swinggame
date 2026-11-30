@@ -12,7 +12,8 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // ---- hero: Quaternius Universal Animation Library 1 + 2 (CC0), trimmed to the clips the game uses
 const KEEP1 = ['Idle_Loop', 'Sprint_Loop', 'Jog_Fwd_Loop', 'Jump_Start', 'Jump_Loop', 'Jump_Land', 'Roll', 'Punch_Cross', 'Hit_Chest', 'Dance_Loop', 'Death01', 'Swim_Idle_Loop', 'Crouch_Idle_Loop'];
-const KEEP2 = ['NinjaJump_Idle_Loop', 'NinjaJump_Start', 'Slide_Loop', 'ClimbUp_1m', 'Hit_Knockback', 'Melee_Hook'];
+// The last four only exist in the paid UAL2 [Source] tier; they are picked up automatically if you point this at that file.
+const KEEP2 = ['NinjaJump_Idle_Loop', 'NinjaJump_Start', 'Slide_Loop', 'ClimbUp_1m', 'Hit_Knockback', 'Melee_Hook', 'WallRun_L', 'WallRun_R', 'LiftAir_Fall_Loop', 'DoubleJump'];
 {
   const doc = await io.read(path.join(A, 'quaternius-ual/Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb'));
   const root = doc.getRoot();

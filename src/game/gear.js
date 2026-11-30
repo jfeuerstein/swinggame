@@ -32,5 +32,5 @@ export const LEVEL_GEAR = { 5: 'c_regen', 10: 'b_rocket', 15: 'g_longshot', 20: 
 export const LANDMARK_GEAR = { 20: 'x_wing', 40: 'c_flow' };
 
 export function upgradeCost(item, level) {
-  return Math.round((90 + 70 * level * level * 0.55) * RM[item.rarity] / 10) * 10;
+  return Math.round((60 + 22 * level * level) * RM[item.rarity] / 10) * 10;
 }
