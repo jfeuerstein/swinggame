@@ -1,0 +1,375 @@
+// A "shift": one roguelite run through a district.  Sequences calls, keeps the
+// Flow meter and score, hands out mod drafts and resolves into a summary.
+import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
+import { CALLS } from './calls.js';
+import { rollDraft, MOD_BY_ID } from './mods.js';
+import { xpForLevel } from './chapters.js';
+
+export const FLOW_TIERS = [0, 20, 40, 60, 80];
+export const MAX_STRIKES = 3;
+
+export class Run {
+  constructor(game, chapter, opts = {}) {
+    this.game = game; this.chapter = chapter; this.opts = opts;
+    this.player = game.player; this.ents = game.entities; this.save = game.save;
+    this.roam = !!opts.roam; this.daily = opts.daily || null;
+    this.seed = opts.seed !== undefined ? opts.seed : (Math.random() * 2 ** 31) | 0;
+    this.rnd = mulberry32(this.seed);
+    this.level = chapter ? chapter.level : 1;
+    this.center = chapter ? game.world.project(chapter.lat, chapter.lon) : { x: 0, z: 0 };
+    this.held = {};
+    this.score = 0; this.coins = 0; this.flow = 0; this.tier = 1; this.strikes = 0;
+    this.callIndex = 0; this.callsDone = 0; this.call = null; this.state = 'intro'; this.stateT = 0;
+    this.lastType = null; this.cleanCalls = 0; this.hpAtCall = 0; this.usedRevive = false;
+    this.stat = { perfects: 0, drones: 0, maxFlow: 0, topSpeed: 0, distance: 0, time: 0, swings: 0 };
+    this.groundT = 0; this.lastSafe = this.player.pos.clone(); this.safeT = 0;
+    this.wingmanT = 0; this.over = false; this.result = null;
+    this.popQueue = [];
+    this.rebuild(true);
+    this._hooks = [];
+    this._wire();
+    if (this.daily) {
+      // the daily shift hands everyone the same two starting mods
+      for (const m of rollDraft(this.rnd, 99, {}, 2, 1)) this.held[m.id] = 1;
+      this.rebuild(true);
+    }
+  }
+
+  // ------------------------------------------------------------------ build
+  rebuild(full = false) {
+    const { stats, mods } = this.save.build(this.held);
+    const p = this.player, hpPct = p.stats ? p.hp / p.stats.maxHp : 1;
+    this.mods = mods;
+    p.stats = stats;
+    p.hp = full ? stats.maxHp : Math.min(stats.maxHp, Math.max(p.hp, 1));
+    if (full) p.dash = stats.dashCharges;
+    this.ents.staticField = mods.staticField;
+    this.baseSwingSpeed = stats.swingSpeed;
+  }
+
+  _wire() {
+    const p = this.player, e = this.ents, g = this.game, on = (em, ev, fn) => this._hooks.push(em.on(ev, fn));
+    on(p, 'release', (perfect, auto) => {
+      this.stat.swings++;
+      if (perfect) {
+        this.stat.perfects++;
+        this.addFlow(9); this.addScore(110, 'PERFECT', '#7fe9ff');
+        if (this.mods.perfectHeal) this.heal(this.mods.perfectHeal);
+        g.audio.play('perfect', 0.7); g.cam.kick = 5; g.haptic(12);
+      } else this.addFlow(auto ? 1 : 2);
+    });
+    on(p, 'attach', (diveTime) => {
+      if (diveTime > 0.7) {
+        this.addFlow(4 + Math.min(8, diveTime * 3)); this.addScore(60 + Math.round(diveTime * 70), 'DIVE CATCH', '#ffd34d');
+        if (this.mods.meteor) { const v = p.vel, s = 1 + 0.12 * this.mods.meteor; v.x *= s; v.z *= s; }
+      }
+    });
+    on(p, 'wallrun', () => { this.addFlow(3); this.addScore(40, null); });
+    on(p, 'vault', () => { this.addFlow(3); this.addScore(50, 'VAULT', '#cfe8ff'); });
+    on(p, 'launch', () => { this.addFlow(5); this.addScore(80, 'POINT LAUNCH', '#cfe8ff'); });
+    on(p, 'dash', () => { if (this.mods.dashInvuln) p.invuln = Math.max(p.invuln, this.mods.dashInvuln); });
+    on(p, 'land', (impact, roof, diveTime) => {
+      if (diveTime > 0.6 && this.mods.shockwave) {
+        const r = 13 + 4 * this.mods.shockwave;
+        e.fx.burst(p.pos.x, p.pos.y, p.pos.z, 0x9fe8ff, 40, 24, 0.7, 0.5, 2);
+        for (const en of [...e.enemies]) if (!en.dead && en.pos.distanceTo(p.pos) < r + en.radius) e.damage(en, this.mods.shockwave, 'shockwave');
+        g.cam.addShake(0.6);
+      }
+    });
+    on(p, 'strikeHit', (t) => {
+      if (!t || t.dead) return;
+      e.damage(t, p.stats.strikeDamage, 'strike');
+      this.addFlow(8); this.addScore(140, 'STRIKE', '#ffb347');
+      g.cam.addShake(0.5); g.haptic(20); g.hitStop(0.07);
+      if (this.mods.chain) {
+        let n = this.mods.chain;
+        for (const o of [...e.enemies]) {
+          if (n <= 0) break;
+          if (o === t || o.dead || o.pos.distanceTo(t.pos) > 30) continue;
+          if (o.type === 'boss' && o.vulnerable <= 0) continue;
+          e.fx.burst(o.pos.x, o.pos.y, o.pos.z, 0x9fd8ff, 18, 14, 0.5, 0.4, 0);
+          e.damage(o, 1, 'chain'); n--;
+        }
+      }
+    });
+    on(p, 'hurt', (amount) => {
+      this.addFlow(-22, true); g.cam.addShake(0.8); g.hud.flashDamage(); g.audio.play('hurt'); g.haptic(40);
+    });
+    on(e, 'enemyDown', (en, why) => {
+      if (why === 'boss' || why === 'cleanup') return;
+      this.stat.drones++;
+      this.addFlow(6); this.addScore(en.type === 'boss' ? 3000 : 260, en.type === 'boss' ? 'BOSS DOWN' : 'DRONE DOWN', '#ff9a4d');
+      g.audio.play('explode'); g.cam.addShake(en.type === 'boss' ? 1.2 : 0.4);
+    });
+    on(e, 'pickup', (k) => {
+      if (k.type === 'coin') { this.addCoins(k.loose !== undefined ? k.value * this.mods.dropMult : k.value); g.audio.play('coin', 0.5, 0.95 + Math.random() * 0.15); }
+      else if (k.type === 'health') { this.heal(22); g.audio.play('heal'); this.pop('+22 INTEGRITY', '#53ff9a'); }
+      else if (k.type === 'signal') g.audio.play('signal', 0.7);
+      if (this.mods.pickupHeal && k.type !== 'health') this.heal(this.mods.pickupHeal * 0.5);
+    });
+    on(e, 'shot', () => g.audio.play('shot', 0.35));
+    on(e, 'blocked', () => { this.pop('SHIELDED', '#66d9ff'); g.audio.play('deny'); });
+  }
+
+  dispose() { for (const off of this._hooks) off(); this._hooks = []; if (this.call) this.call.cleanup(this); this.ents.clear(); }
+
+  // ------------------------------------------------------------------ helpers
+  get mult() { return this.tier; }
+
+  addFlow(n, raw = false) {
+    if (n > 0 && !raw) { n *= this.mods.flowGain; if (this.mods.adrenaline && this.player.hp < this.player.stats.maxHp * 0.35) n *= 1.5; }
+    this.flow = clamp(this.flow + n, 0, 100);
+    const t = 1 + Math.min(4, Math.floor(this.flow / 20));
+    if (t !== this.tier) {
+      if (t > this.tier) { this.game.audio.play('tierUp', 0.6, 0.9 + t * 0.08); this.game.hud.pulseFlow(); }
+      this.tier = t;
+    }
+    if (this.flow > this.stat.maxFlow) this.stat.maxFlow = this.flow;
+  }
+
+  addScore(n, label, color) {
+    let k = this.tier * this.mods.scoreMult;
+    if (this.mods.highRoller && this.tier >= 5) k *= 1.5;
+    if (this.mods.hotStreak) k *= 1 + 0.1 * this.cleanCalls;
+    const v = Math.round(n * k);
+    this.score += v;
+    if (label) this.pop(label + ' +' + v, color);
+    return v;
+  }
+  addCoins(n) { const v = n * this.mods.coinMult; this.coins += v; return v; }
+  heal(n) { const p = this.player; p.hp = Math.min(p.stats.maxHp, p.hp + n); }
+  pop(text, color = '#fff') { this.game.hud.pop(text, color); }
+  toast(title, sub) { this.game.hud.toast(title, sub); }
+
+  /**
+   * A reachable spot inside the district, between minD and maxD metres from
+   * `from` (default: the player).  kind: 'street' | 'roof' | 'any'.
+   */
+  pickSpot(minD, maxD, kind = 'any', from = null) {
+    const w = this.game.world, c = this.center, R = this.chapter ? this.chapter.radius : 1e9;
+    const o = from || this.player.pos;
+    for (let i = 0; i < 60; i++) {
+      const a = this.rnd() * TAU, d = minD + this.rnd() * (maxD - minD);
+      let x = o.x + Math.cos(a) * d, z = o.z + Math.sin(a) * d;
+      if (Math.hypot(x - c.x, z - c.z) > R) {
+        // bias back toward the district centre
+        const bx = c.x - o.x, bz = c.z - o.z, bl = Math.hypot(bx, bz) || 1;
+        x = o.x + (Math.cos(a) * 0.5 + (bx / bl) * 0.8) * d; z = o.z + (Math.sin(a) * 0.5 + (bz / bl) * 0.8) * d;
+        if (Math.hypot(x - c.x, z - c.z) > R * 1.15) continue;
+      }
+      if (!w.isLand(x, z)) continue;
+      const h = w.city.heightAt(x, z);
+      const want = kind === 'any' ? (this.rnd() < 0.5 ? 'roof' : 'street') : kind;
+      if (want === 'roof') {
+        if (h < 8 || h > 110) continue;
+        return { x, y: h, z };
+      }
+      const s = w.streets.nearest(x, z, 90);
+      if (!s || s.seg.type !== 1) continue;
+      if (w.city.heightAt(s.x, s.z) > 0 || !w.isLand(s.x, s.z)) continue;
+      return { x: s.x, y: 0, z: s.z };
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------------ flow of a shift
+  start() {
+    const g = this.game;
+    if (this.roam) { this.state = 'roam'; return; }
+    this.state = 'intro'; this.stateT = 0;
+    g.hud.banner(this.chapter.name.toUpperCase(), this.daily ? 'Daily Shift' : 'Shift ' + (this.save.data.stats.shifts + 1) + ' · ' + this.chapter.calls + ' calls + boss');
+  }
+
+  _offer() {
+    const ch = this.chapter;
+    const isBoss = this.callIndex >= ch.calls;
+    let call = null;
+    if (isBoss) { call = new CALLS.boss(); call.prepare(this); }
+    else {
+      for (let tries = 0; tries < 12 && !call; tries++) {
+        let pool = ch.pool.filter((t) => t !== this.lastType);
+        // a gentle first call on every shift
+        if (this.callIndex === 0) pool = pool.filter((t) => t === 'delivery' || t === 'rings' || t === 'signals');
+        const type = pool[Math.floor(this.rnd() * pool.length)];
+        const c = new CALLS[type]();
+        if (c.prepare(this)) call = c;
+      }
+      if (!call) { call = new CALLS.signals(); call.start = { x: this.player.pos.x, y: 0, z: this.player.pos.z }; }
+    }
+    this.call = call; this.lastType = call.type;
+    this.hpAtCall = this.player.hp;
+    const g = this.game;
+    if (call.instant || !call.start) { this._begin(); return; }
+    this.state = 'travel';
+    const s = call.start;
+    this.startBeacon = this.ents.spawnBeacon(s.x, s.y, s.z, call.isBoss ? 0xff4a3a : 0x4dd9ff, 8);
+    g.hud.toast((call.isBoss ? '☠️ ' : '📟 ') + (call.isBoss ? 'Boss inbound: ' : 'Incoming call: ') + call.title, call.brief);
+    g.audio.play('call');
+    this._coinTrail(s);
+  }
+
+  _coinTrail(s) {
+    const p = this.player.pos, city = this.game.world.city;
+    const d = Math.hypot(s.x - p.x, s.z - p.z), n = Math.min(10, Math.floor(d / 34));
+    for (let i = 1; i < n; i++) {
+      const x = p.x + ((s.x - p.x) * i) / n, z = p.z + ((s.z - p.z) * i) / n, h = city.heightAt(x, z);
+      if (h > 95) continue;
+      this.ents.spawnPickup('coin', x, Math.max(h + 3.5, 20 + Math.sin(i) * 6), z, 2);
+    }
+  }
+
+  _begin() {
+    const c = this.call;
+    if (this.startBeacon) { this.ents.removeBeacon(this.startBeacon); this.startBeacon = null; }
+    this.state = 'call';
+    c.begin(this);
+    this.game.hud.banner(c.icon + ' ' + c.title.toUpperCase(), c.isBoss ? this.chapter.boss.title : 'Call ' + (this.callIndex + 1) + ' of ' + this.chapter.calls);
+    this.game.audio.play('start');
+  }
+
+  finishCall(ok, bonus = 0, label = '') {
+    if (this.state !== 'call') return;
+    const c = this.call, g = this.game;
+    c.cleanup(this);
+    this.callIndex++;
+    this.state = 'outro'; this.stateT = 0; this.lastOk = ok;
+    if (ok) {
+      this.callsDone++;
+      if (this.player.hp >= this.hpAtCall) this.cleanCalls++;
+      const pts = this.addScore(bonus, null);
+      const tips = Math.round(this.addCoins(18 + this.level * 6 + bonus / 110));
+      g.hud.banner('✔ ' + (label || 'CALL COMPLETE').toUpperCase(), '+' + pts.toLocaleString() + ' pts · +' + tips + ' tips', 'good');
+      g.audio.play('success');
+      this.addFlow(10);
+      if (c.isBoss) return this.end(true);
+      // patch-up drop between calls
+      if (this.player.hp < this.player.stats.maxHp * 0.6) { const p = this.player.pos; this.ents.spawnPickup('health', p.x + this.player.fx * 10, p.y + 3, p.z + this.player.fz * 10); }
+    } else {
+      this.strikes++;
+      g.hud.banner('✖ ' + (label || 'CALL FAILED').toUpperCase(), 'Strike ' + this.strikes + ' of ' + MAX_STRIKES, 'bad');
+      g.audio.play('fail');
+      this.addFlow(-30, true);
+      if (c.isBoss || this.strikes >= MAX_STRIKES) return this.end(false, this.strikes >= MAX_STRIKES ? 'Three strikes — dispatch pulled you off shift' : 'The boss got away');
+    }
+    this.call = null;
+  }
+
+  pickMod(mod) {
+    this.held[mod.id] = (this.held[mod.id] || 0) + 1;
+    this.rebuild();
+    if (mod.onPick) mod.onPick(this);
+    this.game.audio.play('mod');
+    this.state = 'between'; this.stateT = 0;
+  }
+
+  // ------------------------------------------------------------------ update
+  update(dt) {
+    if (this.over) return;
+    const p = this.player, g = this.game, w = g.world;
+    this.stateT += dt; this.stat.time += dt;
+    this.stat.distance += p.speed * dt;
+    if (p.speed > this.stat.topSpeed) this.stat.topSpeed = p.speed;
+
+    // --- Flow upkeep
+    const moving = p.mode !== 'ground' && p.speed > 16;
+    if (moving) this.addFlow(2.0 * dt);
+    if (this.mods.tailwind && p.speed > 35) this.addFlow(2.2 * this.mods.tailwind * dt);
+    let decay = 1.0;
+    if (p.mode === 'ground') { this.groundT += dt; if (this.groundT > (p.onRoof ? 1.6 : 0.8)) decay += p.onRoof ? 4 : 9; } else this.groundT = 0;
+    if (this.state === 'draft' || this.state === 'outro') decay = 0;
+    this.addFlow(-decay * this.mods.flowDecay * dt, true);
+    if (moving) this.score += p.speed * dt * 0.35 * this.tier;
+    if (this.mods.regen && this.tier >= 3) this.heal(this.mods.regen * dt);
+    p.stats.swingSpeed = this.baseSwingSpeed * (this.mods.adrenaline && p.hp < p.stats.maxHp * 0.35 ? 1.2 : 1) + (this.tier - 1) * 1.2;
+
+    // --- wingman drone
+    if (this.mods.wingman) {
+      this.wingmanT += dt;
+      if (this.wingmanT >= this.mods.wingmanRate / this.mods.wingman) {
+        let best = null, bd = 60;
+        for (const e of this.ents.enemies) { if (e.dead || (e.type === 'boss' && e.vulnerable <= 0)) continue; const d = e.pos.distanceTo(p.pos); if (d < bd) { bd = d; best = e; } }
+        if (best) { this.wingmanT = 0; this.ents.fx.burst(best.pos.x, best.pos.y, best.pos.z, 0xb0f0ff, 14, 10, 0.5, 0.3, 0); this.ents.damage(best, 1, 'wingman'); g.audio.play('zap', 0.5); }
+      }
+    }
+
+    // --- safety net: water and falling out of the world
+    this.safeT += dt;
+    if (p.mode === 'ground' && this.safeT > 0.5 && w.isLand(p.pos.x, p.pos.z)) { this.safeT = 0; this.lastSafe.copy(p.pos); }
+    if ((p.mode === 'ground' && p.pos.y < 1.5 && !w.isLand(p.pos.x, p.pos.z)) || p.pos.y < -5) {
+      g.audio.play('splash'); this.ents.fx.burst(p.pos.x, 0.5, p.pos.z, 0xbfe8ff, 40, 12, 0.7, 0.8, 14);
+      p.pos.copy(this.lastSafe); p.pos.y += 1.5; p.vel.set(0, 0, 0); p.mode = 'air'; p.invuln = 0;
+      p.hurt(12); this.toast('🌊 Splash!', 'Fished out — stay over the island');
+      g.cam.snap();
+    }
+
+    // --- death
+    if (p.hp <= 0) {
+      if (this.mods.revive && !this.usedRevive) {
+        this.usedRevive = true; p.hp = p.stats.maxHp * 0.5; p.invuln = 2.5;
+        this.toast('🕊️ Second Wind', 'Back in the fight'); g.audio.play('heal');
+      } else if (this.roam) { p.hp = p.stats.maxHp; p.invuln = 2; }
+      else return this.end(false, 'Suit integrity failed');
+    }
+
+    // --- shift state machine
+    switch (this.state) {
+      case 'intro': if (this.stateT > 2.2) this._offer(); break;
+      case 'travel': {
+        // flying through the light pillar counts — no need to land on the marker
+        const s = this.call.start, d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z), dy = p.pos.y - 0.55 - s.y;
+        if (d < 13 && dy > -4 && dy < 55) this._begin();
+        break;
+      }
+      case 'call': this.call.update(this, dt); break;
+      case 'outro':
+        if (this.stateT > 1.7) {
+          if (this.lastOk) {
+            this.state = 'draft';
+            const choices = rollDraft(this.rnd, this.save.data.level, this.held, 3, this.cleanCalls * 0.08);
+            if (choices.length) g.openDraft(choices); else { this.state = 'between'; this.stateT = 0; }
+          } else { this.state = 'between'; this.stateT = 0; }
+        }
+        break;
+      case 'between': if (this.stateT > 0.9) this._offer(); break;
+      default: break;
+    }
+  }
+
+  /** Current waypoint for the HUD. */
+  waypoint() {
+    if (this.state === 'travel' && this.call && this.call.start) return { x: this.call.start.x, y: this.call.start.y + 1.5, z: this.call.start.z, color: this.call.isBoss ? '#ff6a5a' : '#4dd9ff' };
+    if (this.state === 'call' && this.call && this.call.target) return { x: this.call.target.x, y: this.call.target.y, z: this.call.target.z, color: '#ffd34d' };
+    return null;
+  }
+
+  // ------------------------------------------------------------------ end
+  end(victory, reason = '') {
+    if (this.over) return;
+    this.over = true;
+    const d = this.save.data, ch = this.chapter;
+    const score = Math.round(this.score);
+    const coins = Math.round(this.coins + (victory ? 60 + this.level * 30 : 0));
+    const xp = Math.round(score / 45 + this.callsDone * 45 + (victory ? 250 + this.level * 60 : 0));
+    let stars = 0;
+    if (victory) { stars = 1; if (score >= ch.stars[1]) stars = 2; if (score >= ch.stars[2] && this.strikes === 0) stars = 3; }
+    const rec = d.chapters[ch.id] || { stars: 0, best: 0, clears: 0 };
+    const firstClear = victory && rec.clears === 0;
+    const newBest = score > rec.best;
+    rec.best = Math.max(rec.best, score); rec.stars = Math.max(rec.stars, stars); if (victory) rec.clears++;
+    if (!this.daily) d.chapters[ch.id] = rec;
+    else { const prev = d.daily[this.daily] || 0; d.daily[this.daily] = Math.max(prev, score); d.chapters[ch.id] = { ...(d.chapters[ch.id] || { stars: 0, best: 0, clears: 0 }) }; }
+    this.save.addCoins(coins);
+    const unlocked = this.save.addXp(xp);
+    if (firstClear && !this.daily) this.save.grantGear(ch.reward, unlocked);
+    const s = d.stats;
+    s.shifts++; s.calls += this.callsDone; s.drones += this.stat.drones; s.distance += this.stat.distance; s.perfects += this.stat.perfects;
+    s.bestFlow = Math.max(s.bestFlow, this.stat.maxFlow); s.topSpeed = Math.max(s.topSpeed, this.stat.topSpeed); s.playTime += this.stat.time;
+    this.save.commit();
+    this.result = { victory, reason, score, coins, xp, stars, newBest, firstClear, unlocked, calls: this.callsDone, total: ch.calls + 1, stat: this.stat,
+      held: { ...this.held }, chapter: ch, daily: this.daily, level: d.level, xpNow: d.xp, xpNeed: xpForLevel(d.level), dailyBest: this.daily ? d.daily[this.daily] : 0 };
+    this.game.onRunEnd(this);
+  }
+}
+
+export function dailySeed(dateStr) { return hashStr('skyhook-daily-' + dateStr); }
+export function todayStr() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }

@@ -1,0 +1,537 @@
+// The hero's movement model: tether swinging with real anchor points on real
+// buildings, wall running, sprinting, air dashes, dives, ledge zips and homing
+// strikes.  Pure simulation — rendering lives in avatar.js.
+import * as THREE from 'three';
+import { clamp, Emitter, angDiff } from '../core/util.js';
+
+export const BASE_STATS = {
+  tether: 92,            // max tether length (m)
+  swingAccel: 10.5,      // forward pump while swinging (m/s^2)
+  swingSpeed: 35,        // pumping stops above this speed
+  releaseBoost: 3,       // forward kick on any release
+  perfectBoost: 7,       // extra kick on a well timed release
+  airControl: 1,
+  dashCharges: 1, dashPower: 32, dashCooldown: 3.2,
+  runSpeed: 13.5, jump: 11.5, climbSpeed: 16,
+  maxHp: 100, armor: 0,
+  magnet: 6,
+  strikeRange: 40, strikeDamage: 1,
+  zipRange: 95,
+  diveGravity: 1.9,
+  doubleJump: 0, glide: 0,
+};
+
+const G = 27;
+const R = 0.55;
+const _hit = { t: 0, nx: 0, ny: 0, nz: 0, prism: null, x: 0, y: 0, z: 0 };
+const _res = { ground: false, wall: false, roof: false, ceil: false, prism: null, wallPrism: null, nx: 0, nz: 0 };
+const D2R = Math.PI / 180;
+const FAN = [[16, 54], [30, 46], [46, 40], [8, 64], [28, 68], [62, 38], [78, 36], [0, 58], [20, 30]];
+
+export class Player extends Emitter {
+  constructor(world) {
+    super();
+    this.world = world; this.city = world.city;
+    this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
+    this.anchor = new THREE.Vector3();
+    this.stats = { ...BASE_STATS };
+    this.radius = R;
+    this.getStrikeTarget = null;      // (player) => target | null, supplied by the game
+    this.reset(0, 40, 0, 0);
+  }
+
+  reset(x, y, z, heading = 0) {
+    this.pos.set(x, y, z); this.vel.set(0, 0, 0);
+    this.heading = heading;
+    this.mode = 'air';
+    this.hp = this.stats.maxHp;
+    this.airTime = 0; this.groundTime = 0; this.swingTime = 0; this.modeTime = 0;
+    this.ropeLen = 0; this.ropeTarget = 0; this.swingLock = 0; this.wallCooldown = 0;
+    this.diving = false; this.diveTime = 0;
+    this.dash = this.stats.dashCharges; this.dashTimer = 0;
+    this.jumpsLeft = this.stats.doubleJump;
+    this.lastSide = 1;
+    this.wallN = { x: 0, z: 0 }; this.wallPrism = null; this.wallKind = 'up'; this.wallDir = 1;
+    this.zipTarget = new THREE.Vector3(); this.zipLaunch = false;
+    this.strike = null;
+    this.invuln = 0; this.stun = 0;
+    this.onRoof = false; this.steer = 0;
+    this.speed = 0; this.noAnchorT = 0;
+    this.gliding = false; this.pushT = 0;
+    this.frozen = false;
+  }
+
+  get fx() { return -Math.sin(this.heading); }
+  get fz() { return -Math.cos(this.heading); }
+  get feetY() { return this.pos.y - R; }
+
+  // ------------------------------------------------------------------ intents
+  _intent(ev, inp) {
+    if (this.stun > 0 || this.frozen) return;
+    if (ev === 'boost') {
+      if (this.mode === 'ground') return this._jump(1);
+      if (this.mode === 'wall') return this._wallJump();
+      if (this.mode === 'zip' || this.mode === 'strike') return;
+      if (this.mode === 'air' && this.jumpsLeft > 0 && this.dash <= 0) { this.jumpsLeft--; this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump; this.emit('jump', 'double'); return; }
+      return this._dash();
+    }
+    if (ev === 'dive') {
+      if (this.mode === 'air' || this.mode === 'swing') {
+        if (this.mode === 'swing') this._release(false, true);
+        this.diving = true; this.diveTime = 0; this.gliding = false;
+        this.vel.y = Math.min(this.vel.y, -6);
+        this.emit('dive');
+      } else if (this.mode === 'wall') { this.mode = 'air'; this.wallCooldown = 0.4; this.vel.x += this.wallN.x * 5; this.vel.z += this.wallN.z * 5; }
+      return;
+    }
+    if (ev === 'tap') {
+      if (this.mode === 'zip' || this.mode === 'strike') return;
+      const tgt = this.getStrikeTarget ? this.getStrikeTarget(this) : null;
+      if (tgt) return this._startStrike(tgt);
+      if (this.mode === 'ground') return this._jump(1);
+      if (this.mode === 'wall') return this._wallJump();
+      const perch = this.findPerch();
+      if (perch) return this._startZip(perch, inp.hold);
+      if (this.jumpsLeft > 0) { this.jumpsLeft--; this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump; this.emit('jump', 'double'); }
+    }
+  }
+
+  _jump(k) {
+    this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    this.vel.y = this.stats.jump * k + Math.min(4, sp * 0.18);
+    this.vel.x += this.fx * 2.5; this.vel.z += this.fz * 2.5;
+    this.swingLock = 0.16;
+    this.emit('jump', 'ground');
+  }
+
+  _wallJump() {
+    const n = this.wallN, sp = Math.max(12, this.speed * 0.8);
+    // leap away from the wall, turning to face outward
+    this.heading = Math.atan2(-n.x, -n.z);
+    if (this.wallKind === 'side') {
+      const tx = -n.z * this.wallDir, tz = n.x * this.wallDir;
+      this.vel.set(n.x * 8 + tx * sp, 11, n.z * 8 + tz * sp);
+      this.heading = Math.atan2(-(tx + n.x * 0.5), -(tz + n.z * 0.5));
+    } else this.vel.set(n.x * sp, 12, n.z * sp);
+    this.mode = 'air'; this.airTime = 0; this.wallCooldown = 0.35; this.swingLock = 0.12;
+    this.emit('jump', 'wall');
+  }
+
+  _dash() {
+    if (this.dash <= 0) { this.emit('denied', 'dash'); return; }
+    this.dash--;
+    if (this.mode === 'swing') this._release(false, true);
+    const sp = Math.max(this.stats.dashPower, Math.hypot(this.vel.x, this.vel.z) + 9);
+    this.vel.set(this.fx * sp, Math.max(this.vel.y * 0.3, 0) + 7.5, this.fz * sp);
+    this.diving = false; this.mode = 'air'; this.swingLock = 0.14;
+    this.emit('dash');
+  }
+
+  hurt(amount, dx = 0, dz = 0) {
+    if (this.invuln > 0 || this.frozen) return false;
+    amount = Math.max(1, amount * (1 - this.stats.armor));
+    this.hp = Math.max(0, this.hp - amount);
+    this.invuln = 1.1;
+    if (this.mode === 'swing') this._release(false, true);
+    if (this.mode === 'zip' || this.mode === 'strike') this.mode = 'air';
+    this.vel.x += dx * 9; this.vel.z += dz * 9; this.vel.y += 4;
+    this.emit('hurt', amount);
+    return true;
+  }
+
+  // ------------------------------------------------------------------ tether
+  /** Picks a real attachment point on a building ahead/above. Returns true on success. */
+  findAnchor(steer) {
+    const p = this.pos, city = this.city, st = this.stats;
+    const fx = this.fx, fz = this.fz, rx = -fz, rz = fx;
+    const side0 = steer > 0.2 ? 1 : steer < -0.2 ? -1 : -this.lastSide;
+    let best = -1e9, bx = 0, by = 0, bz = 0, bside = side0;
+    const oy = p.y + 0.6;
+    for (let s = 0; s < 2; s++) {
+      const side = s === 0 ? side0 : -side0;
+      for (let i = 0; i < FAN.length; i++) {
+        const az = FAN[i][0] * D2R * side, el = FAN[i][1] * D2R;
+        const ce = Math.cos(el), dx = (fx * Math.cos(az) + rx * Math.sin(az)) * ce, dz = (fz * Math.cos(az) + rz * Math.sin(az)) * ce, dy = Math.sin(el);
+        if (!city.raycast(p.x, oy, p.z, dx, dy, dz, st.tether, _hit, false)) continue;
+        const gain = _hit.y - p.y;
+        if (gain < 9 || _hit.t < 10) continue;
+        let score = Math.min(gain, 48) / 48 * 2 - Math.abs(_hit.t - 52) / 52 - (FAN[i][0] / 90) * 1.3 + (s === 0 ? 0.55 : 0);
+        if (_hit.ny > 0.5) score -= 0.4;
+        if (score > best) { best = score; bx = _hit.x; by = _hit.y; bz = _hit.z; bside = side; }
+      }
+    }
+    if (best === -1e9) {
+      // nothing in the ray fan: grab the nearest roof edge that is still above us
+      const tx = p.x + fx * 26, tz = p.z + fz * 26;
+      let bd = 1e9;
+      city.forNear(tx, tz, 70, (pr) => {
+        if (pr.y1 < p.y + 7) return;
+        const pts = pr.pts, n = pr.n;
+        for (let a = 0, b = n - 1; a < n; b = a++) {
+          const ax = pts[b * 2], az = pts[b * 2 + 1], ex = pts[a * 2] - ax, ez = pts[a * 2 + 1] - az;
+          let t = ((tx - ax) * ex + (tz - az) * ez) / (ex * ex + ez * ez || 1);
+          t = clamp(t, 0, 1);
+          const qx = ax + ex * t, qz = az + ez * t;
+          const ay = Math.min(pr.y1 - 0.5, p.y + 55);
+          const d3 = Math.hypot(qx - p.x, ay - p.y, qz - p.z);
+          if (d3 > st.tether || d3 < 9) continue;
+          if ((qx - p.x) * fx + (qz - p.z) * fz < -4) continue;
+          const d = Math.hypot(qx - tx, qz - tz) - (ay - p.y) * 0.3;
+          if (d < bd) { bd = d; bx = qx; by = ay; bz = qz; best = 0; bside = (qx - p.x) * rx + (qz - p.z) * rz > 0 ? 1 : -1; }
+        }
+      });
+    }
+    if (best === -1e9) return false;
+    // keep the arc clear of whatever is underneath
+    const mx = (p.x + bx) / 2, mz = (p.z + bz) / 2;
+    const clear = Math.max(city.heightAt(p.x, p.z), city.heightAt(mx, mz), city.heightAt(p.x + fx * 14, p.z + fz * 14));
+    const dist = Math.hypot(bx - p.x, by - p.y, bz - p.z);
+    let L = Math.min(dist, by - (Math.min(clear, by - 12) + 3.2));
+    if (L < 9) { if (by - p.y < 12) return false; L = 9; }
+    this.anchor.set(bx, by, bz);
+    this.ropeLen = dist; this.ropeTarget = L;
+    this.lastSide = bside;
+    return true;
+  }
+
+  _attach(steer) {
+    if (!this.findAnchor(steer)) {
+      if (this.noAnchorT <= 0) { this.emit('noanchor'); this.noAnchorT = 0.8; }
+      return false;
+    }
+    this.mode = 'swing'; this.swingTime = 0; this.modeTime = 0; this.gliding = false;
+    const wasDive = this.diving; this.diving = false;
+    this.emit('attach', wasDive ? this.diveTime : 0);
+    return true;
+  }
+
+  _release(auto, silent = false) {
+    if (this.mode !== 'swing') return;
+    this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
+    const v = this.vel, sp = v.length();
+    const up = sp > 1 ? v.y / sp : 0;
+    const st = this.stats;
+    let perfect = false;
+    if (!silent) {
+      perfect = !auto && up > 0.2 && up < 0.82 && this.swingTime > 0.35 && sp > 14;
+      const k = st.releaseBoost + (perfect ? st.perfectBoost : 0);
+      const hs = Math.hypot(v.x, v.z) || 1;
+      v.x += (v.x / hs) * k; v.z += (v.z / hs) * k;
+      v.y += perfect ? 4.5 : up > 0 ? 2.2 : 0.6;
+    }
+    this.swingLock = silent ? 0.2 : 0.3;
+    this.emit('release', perfect, auto);
+  }
+
+  /** A ledge or rooftop to zip to, roughly where the player is looking. */
+  findPerch() {
+    const p = this.pos, city = this.city, range = this.stats.zipRange;
+    const fx = this.fx, fz = this.fz, rx = -fz, rz = fx;
+    let best = null, bs = 1e9;
+    for (const yawOff of [0, -0.22, 0.22]) for (const pitch of [0.2, 0.42, 0.02, -0.25, 0.7, -0.6]) {
+      const cp = Math.cos(pitch), c = Math.cos(yawOff), s = Math.sin(yawOff);
+      const dx = (fx * c + rx * s) * cp, dz = (fz * c + rz * s) * cp, dy = Math.sin(pitch);
+      if (!city.raycast(p.x, p.y + 0.5, p.z, dx, dy, dz, range, _hit, false) || !_hit.prism) continue;
+      const pr = _hit.prism;
+      let x, y, z;
+      if (_hit.ny > 0.5) { x = _hit.x; y = _hit.y + R; z = _hit.z; }
+      else {
+        if (pr.y1 - _hit.y > 46) continue;
+        x = _hit.x - _hit.nx * 1.1; z = _hit.z - _hit.nz * 1.1; y = pr.y1 + R;
+        if (city.heightAt(x, z) > pr.y1 + 0.5) continue;
+      }
+      const d = Math.hypot(x - p.x, y - p.y, z - p.z);
+      if (d < 7 || d > range * 1.1) continue;
+      const score = d * 0.02 + Math.abs(yawOff) * 2 + Math.abs(pitch - 0.2);
+      if (score < bs) { bs = score; best = { x, y, z }; }
+    }
+    return best;
+  }
+
+  _startZip(perch, launch) {
+    if (this.mode === 'swing') this._release(false, true);
+    this.zipTarget.set(perch.x, perch.y, perch.z);
+    this.mode = 'zip'; this.modeTime = 0; this.diving = false; this.zipLaunch = launch;
+    this.emit('zip');
+  }
+
+  _startStrike(tgt) {
+    if (this.mode === 'swing') this._release(false, true);
+    this.strike = tgt; this.mode = 'strike'; this.modeTime = 0; this.diving = false;
+    this.emit('strikeStart', tgt);
+  }
+
+  // ------------------------------------------------------------------ step
+  step(dt, inp) {
+    if (this.frozen) return;
+    this.steer = inp.steer;
+    this.swingLock -= dt; this.wallCooldown -= dt; this.noAnchorT -= dt; this.invuln -= dt; this.modeTime += dt;
+    if (this.stun > 0) this.stun -= dt;
+    // dash recharge
+    if (this.dash < this.stats.dashCharges) {
+      this.dashTimer += dt * (this.mode === 'ground' ? 2.2 : 1);
+      if (this.dashTimer >= this.stats.dashCooldown) { this.dash++; this.dashTimer = 0; this.emit('dashReady'); }
+    } else this.dashTimer = 0;
+
+    for (const ev of inp.events) this._intent(ev, inp);
+    const hold = inp.hold && this.stun <= 0;
+
+    // steering
+    const m = this.mode;
+    const turn = m === 'ground' ? 2.7 : m === 'swing' ? 1.55 : m === 'air' ? 1.25 * this.stats.airControl : 0;
+    this.heading -= inp.steer * turn * dt;
+
+    if (m === 'air') {
+      this.gliding = this.stats.glide > 0 && hold && this.swingLock <= -0.25 && this.noAnchorT > 0;
+      if (hold && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding) this._attach(inp.steer);
+    } else if (m === 'swing' && !hold) this._release(false);
+
+    const sp = this.vel.length();
+    const n = clamp(Math.ceil((Math.max(sp, 20) * dt) / 0.42), 1, 10), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      switch (this.mode) {
+        case 'air': this._air(h, inp); break;
+        case 'swing': this._swing(h, inp); break;
+        case 'ground': this._ground(h, hold, inp); break;
+        case 'wall': this._wall(h, hold, inp); break;
+        case 'zip': this._zip(h, hold); break;
+        case 'strike': this._strike(h); break;
+      }
+    }
+    if (this.mode === 'air') { this.airTime += dt; if (this.diving) this.diveTime += dt; } else this.diving = false;
+    if (this.mode === 'swing') this.swingTime += dt;
+    this.speed = this.vel.length();
+    // world bounds: keep the player over the map
+    const b = this.city.bounds;
+    if (this.pos.x < b.minx - 900) { this.pos.x = b.minx - 900; this.vel.x = Math.abs(this.vel.x); }
+    if (this.pos.x > b.maxx + 900) { this.pos.x = b.maxx + 900; this.vel.x = -Math.abs(this.vel.x); }
+    if (this.pos.z < b.minz - 900) { this.pos.z = b.minz - 900; this.vel.z = Math.abs(this.vel.z); }
+    if (this.pos.z > b.maxz + 900) { this.pos.z = b.maxz + 900; this.vel.z = -Math.abs(this.vel.z); }
+  }
+
+  _alignVelToHeading(h, rate) {
+    // bleed off sideways velocity so the player follows the steering direction
+    const rx = -this.fz, rz = this.fx, v = this.vel;
+    const lat = v.x * rx + v.z * rz, k = 1 - Math.exp(-rate * h);
+    const before = Math.hypot(v.x, v.z);
+    v.x -= rx * lat * k; v.z -= rz * lat * k;
+    const after = Math.hypot(v.x, v.z);
+    // steering redirects momentum instead of destroying it
+    if (after > 0.01 && before > after && v.x * this.fx + v.z * this.fz > 0) { const s = before / after; v.x *= s; v.z *= s; }
+  }
+
+  _contacts(h, prevVy) {
+    const v = this.vel, p = this.pos;
+    this.city.collide(p, R, v.y, _res);
+    if (_res.ceil && v.y > 0) v.y = 0;
+    if (_res.wall) {
+      const vn = v.x * _res.nx + v.z * _res.nz;
+      if (vn < 0) {
+        const pr = _res.wallPrism;
+        const tall = pr && pr.y1 - p.y > 1.6;
+        const hsp = Math.hypot(v.x, v.z);
+        if (tall && this.wallCooldown <= 0 && (this.mode === 'air' || this.mode === 'swing') && (hsp > 7 || v.y > 3) && !this.diving) {
+          this._enterWall(_res.nx, _res.nz, pr, vn);
+          return;
+        }
+        v.x -= vn * _res.nx; v.z -= vn * _res.nz;
+      }
+    }
+    if (_res.ground && this.mode !== 'ground' && v.y <= 0.5) {
+      if (this.mode === 'swing') this._release(false, true);
+      const impact = -prevVy;
+      this.onRoof = _res.roof;
+      this.mode = 'ground'; this.groundTime = 0; this.modeTime = 0; v.y = 0;
+      this.jumpsLeft = this.stats.doubleJump;
+      if (impact > 30) { v.x *= 0.55; v.z *= 0.55; }
+      this.emit('land', impact, _res.roof, this.diving ? this.diveTime : 0);
+      this.diving = false;
+    }
+  }
+
+  _enterWall(nx, nz, prism, vn) {
+    const v = this.vel;
+    if (this.mode === 'swing') this._release(false, true);
+    const tx = -nz, tz = nx;
+    const vt = v.x * tx + v.z * tz;
+    this.wallN.x = nx; this.wallN.z = nz; this.wallPrism = prism;
+    this.wallKind = Math.abs(vt) > Math.abs(vn) * 1.25 && Math.abs(vt) > 9 ? 'side' : 'up';
+    this.wallDir = vt >= 0 ? 1 : -1;
+    v.x -= vn * nx; v.z -= vn * nz;
+    this.mode = 'wall'; this.modeTime = 0; this.diving = false;
+    this.jumpsLeft = this.stats.doubleJump;
+    if (this.wallKind === 'up') { this.heading = Math.atan2(nx, nz); v.x = 0; v.z = 0; v.y = Math.max(v.y, Math.min(this.stats.climbSpeed, this.speed * 0.7)); }
+    else this.heading = Math.atan2(-tx * this.wallDir, -tz * this.wallDir);
+    this.emit('wallrun', this.wallKind);
+  }
+
+  _air(h, inp) {
+    const v = this.vel, p = this.pos, prevVy = v.y;
+    let g = G;
+    if (this.diving) g *= this.stats.diveGravity;
+    if (this.gliding) {
+      // wingsuit: trade fall speed for forward speed
+      const hs = Math.hypot(v.x, v.z);
+      if (v.y < -4) { v.y += (-4 - v.y) * (1 - Math.exp(-3 * h)); const add = 9 * h; v.x += this.fx * add; v.z += this.fz * add; }
+      if (hs > 34) { v.x *= 1 - 0.4 * h; v.z *= 1 - 0.4 * h; }
+      g *= 0.35;
+    }
+    v.y -= g * h;
+    if (v.y < -78) v.y = -78;
+    this._alignVelToHeading(h, 1.4 * this.stats.airControl);
+    // light drag at very high horizontal speed
+    const hs = Math.hypot(v.x, v.z);
+    if (hs > 46) { const k = 1 - 0.35 * h; v.x *= k; v.z *= k; }
+    p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
+    this._contacts(h, prevVy);
+  }
+
+  _swing(h, inp) {
+    const v = this.vel, p = this.pos, a = this.anchor, st = this.stats, prevVy = v.y;
+    v.y -= G * h;
+    // reel the line in to its working length
+    if (this.ropeLen > this.ropeTarget) this.ropeLen = Math.max(this.ropeTarget, this.ropeLen - 34 * h);
+    let dx = p.x - a.x, dy = p.y - a.y, dz = p.z - a.z;
+    let d = Math.hypot(dx, dy, dz) || 1;
+    dx /= d; dy /= d; dz /= d;
+    // pump along the heading, projected on the swing sphere
+    const sp = v.length();
+    if (sp < st.swingSpeed && d >= this.ropeLen - 0.6) {
+      let tx = this.fx, ty = 0, tz = this.fz;
+      const dot = tx * dx + tz * dz;
+      tx -= dx * dot; ty -= dy * dot; tz -= dz * dot;
+      const tl = Math.hypot(tx, ty, tz) || 1;
+      const acc = st.swingAccel * (dy < 0 ? 1 : 0.4);
+      v.x += (tx / tl) * acc * h; v.y += (ty / tl) * acc * h; v.z += (tz / tl) * acc * h;
+    }
+    this._alignVelToHeading(h, 1.9);
+    p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
+    dx = p.x - a.x; dy = p.y - a.y; dz = p.z - a.z;
+    d = Math.hypot(dx, dy, dz) || 1;
+    if (d > this.ropeLen) {
+      const k = this.ropeLen / d;
+      dx /= d; dy /= d; dz /= d;
+      p.x = a.x + dx * this.ropeLen; p.y = a.y + dy * this.ropeLen; p.z = a.z + dz * this.ropeLen;
+      const vr = v.x * dx + v.y * dy + v.z * dz;
+      if (vr > 0) { v.x -= vr * dx; v.y -= vr * dy; v.z -= vr * dz; }
+    } else { dx /= d; dy /= d; dz /= d; }
+    this._contacts(h, prevVy);
+    if (this.mode !== 'swing') return;
+    // let go automatically near the top of the arc
+    if (this.swingTime > 0.25 && v.y > 0 && (dy > -0.34 || p.y > a.y - 2.5)) this._release(true);
+    else if (this.swingTime > 0.5 && v.y > 0 && v.length() < 6) this._release(true);
+    else if (this.swingTime > 5) this._release(true);
+  }
+
+  _ground(h, hold, inp) {
+    const v = this.vel, p = this.pos, st = this.stats;
+    this.groundTime += h;
+    const k = 1 - Math.exp(-(hold ? 7 : 9) * h);
+    const tx = hold ? this.fx * st.runSpeed : 0, tz = hold ? this.fz * st.runSpeed : 0;
+    v.x += (tx - v.x) * k; v.z += (tz - v.z) * k; v.y = 0;
+    const y0 = p.y;
+    p.x += v.x * h; p.z += v.z * h; p.y -= 0.25;
+    this.city.collide(p, R, -1, _res);
+    if (_res.wall) {
+      const pr = _res.wallPrism, vn = v.x * _res.nx + v.z * _res.nz;
+      if (pr && pr.y1 - (y0 - R) < 1.35 && pr.y1 > y0 - R) { p.y = pr.y1 + R; p.x -= _res.nx * 0.2; p.z -= _res.nz * 0.2; _res.ground = true; }
+      else if (hold && pr && pr.y1 - (y0 - R) >= 1.35 && this.wallCooldown <= 0 && (vn < -5 || (this.pushT += h) > 0.22) && this.fx * _res.nx + this.fz * _res.nz < -0.3) {
+        // sprinting (or leaning) into a wall turns into a wall-run
+        p.y = y0; this.speed = Math.hypot(v.x, v.z); this.pushT = 0;
+        this._enterWall(_res.nx, _res.nz, pr, Math.min(vn, -6)); this.wallKind = 'up'; this.heading = Math.atan2(_res.nx, _res.nz);
+        this.vel.set(0, st.climbSpeed * 0.8, 0);
+        return;
+      } else if (vn < 0) { v.x -= vn * _res.nx; v.z -= vn * _res.nz; }
+    } else this.pushT = 0;
+    if (!_res.ground) {
+      // ran off an edge
+      p.y = y0; this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
+      v.y = 1.5; this.swingLock = 0.1;
+      this.emit('ledge');
+    } else this.onRoof = _res.roof;
+  }
+
+  _wall(h, hold, inp) {
+    const v = this.vel, p = this.pos, n = this.wallN, st = this.stats, pr = this.wallPrism;
+    const tx = -n.z, tz = n.x;
+    if (this.wallKind === 'up') {
+      if (hold) {
+        const k = 1 - Math.exp(-6 * h);
+        v.y += (st.climbSpeed - v.y) * k;
+        const lat = -inp.steer * 7;     // steer right moves to the climber's right
+        v.x += (tx * lat - v.x) * k; v.z += (tz * lat - v.z) * k;
+      } else {
+        const k = 1 - Math.exp(-4 * h);
+        v.y += (-5 - v.y) * k; v.x *= 1 - k; v.z *= 1 - k;
+        if (this.modeTime > 1.4 && v.y < -3) { this.mode = 'air'; this.airTime = 0; this.wallCooldown = 0.5; v.x = n.x * 3; v.z = n.z * 3; return; }
+      }
+    } else {
+      if (!hold || this.modeTime > 2.2) { this.mode = 'air'; this.airTime = 0; this.wallCooldown = 0.45; v.x += n.x * 4; v.z += n.z * 4; return; }
+      const sp = Math.max(13, Math.min(this.speed, 30));
+      v.x = tx * this.wallDir * sp; v.z = tz * this.wallDir * sp;
+      v.y += ((this.modeTime < 1.2 ? 3.5 : -4) - v.y) * (1 - Math.exp(-4 * h));
+    }
+    p.x += v.x * h - n.x * 0.06; p.y += v.y * h; p.z += v.z * h - n.z * 0.06;
+    const top = pr.y1;
+    this.city.collide(p, R, 0, _res);
+    if (_res.ground && v.y <= 0) { this.mode = 'ground'; this.groundTime = 0; this.onRoof = _res.roof; v.y = 0; this.emit('land', 0, _res.roof, 0); return; }
+    if (p.y - R > top - 0.25) {
+      // vault over the parapet
+      this.mode = 'air'; this.airTime = 0; this.wallCooldown = 0.3; this.swingLock = 0.25;
+      const keep = this.wallKind === 'side' ? Math.hypot(v.x, v.z) : 0;
+      v.x = -n.x * 6 + (this.wallKind === 'side' ? tx * this.wallDir * keep : 0); v.z = -n.z * 6 + (this.wallKind === 'side' ? tz * this.wallDir * keep : 0);
+      v.y = Math.max(7.5, v.y * 0.6);
+      p.y = top + R + 0.3;
+      this.emit('vault');
+      return;
+    }
+    if (!_res.wall) {
+      // ran past the corner of the building
+      this.mode = 'air'; this.airTime = 0; this.wallCooldown = 0.25; this.swingLock = 0.1;
+      if (this.wallKind === 'up') { v.x += n.x * 2; v.z += n.z * 2; }
+      this.emit('ledge');
+    } else if (_res.wallPrism !== pr && _res.wallPrism) {
+      this.wallPrism = _res.wallPrism; n.x = _res.nx; n.z = _res.nz;
+    }
+  }
+
+  _zip(h, hold) {
+    const p = this.pos, t = this.zipTarget, v = this.vel;
+    const dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d = Math.hypot(dx, dy, dz);
+    const sp = 78;
+    if (d < sp * h + 0.3 || this.modeTime > 2.5) {
+      p.copy(t);
+      if (hold || this.zipLaunch) {
+        // point launch: spring off the ledge
+        this.mode = 'air'; this.airTime = 0; this.swingLock = 0.35;
+        v.set(this.fx * 24, 15, this.fz * 24);
+        this.emit('launch');
+      } else { this.mode = 'ground'; this.groundTime = 0; this.onRoof = true; v.set(0, 0, 0); this.emit('land', 0, true, 0); }
+      this.jumpsLeft = this.stats.doubleJump;
+      return;
+    }
+    v.set((dx / d) * sp, (dy / d) * sp, (dz / d) * sp);
+    this.heading += angDiff(this.heading, Math.atan2(-dx, -dz)) * Math.min(1, 10 * h);
+    p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
+  }
+
+  _strike(h) {
+    const p = this.pos, t = this.strike, v = this.vel;
+    if (!t || t.dead || this.modeTime > 1.3) { this.mode = 'air'; this.airTime = 0; this.strike = null; return; }
+    const dx = t.pos.x - p.x, dy = t.pos.y - p.y, dz = t.pos.z - p.z, d = Math.hypot(dx, dy, dz);
+    const sp = 88;
+    this.heading += angDiff(this.heading, Math.atan2(-dx, -dz)) * Math.min(1, 14 * h);
+    if (d < sp * h + (t.radius || 1.5) + 0.8) {
+      this.mode = 'air'; this.airTime = 0; this.strike = null; this.swingLock = 0.22;
+      v.set((dx / (d || 1)) * 9, 13.5, (dz / (d || 1)) * 9);
+      this.dash = Math.min(this.stats.dashCharges, this.dash + 1);
+      this.jumpsLeft = this.stats.doubleJump;
+      this.invuln = Math.max(this.invuln, 0.35);
+      this.emit('strikeHit', t);
+      return;
+    }
+    v.set((dx / d) * sp, (dy / d) * sp, (dz / d) * sp);
+    p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
+  }
+}

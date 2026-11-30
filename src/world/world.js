@@ -1,0 +1,72 @@
+// Loads the NYC data files and owns all static world objects.
+import { CityData } from './citydata.js';
+import { CityRenderer } from './cityrender.js';
+import { Environment } from './sky.js';
+import { Ground } from './ground.js';
+import { Streets } from './streets.js';
+
+async function fetchProgress(url, onProgress) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Failed to load ' + url);
+  const total = +res.headers.get('content-length') || 0;
+  if (!res.body || !total) return res.arrayBuffer();
+  const reader = res.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    onProgress(Math.min(1, got / total));
+  }
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out.buffer;
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+export class World {
+  static async load(scene, onProgress = () => {}) {
+    const w = new World();
+    onProgress(0.02, 'Surveying Manhattan');
+    const [buf, worldJson, streetsJson] = await Promise.all([
+      fetchProgress('assets/data/city.bin', (p) => onProgress(0.02 + p * 0.4, 'Surveying Manhattan')),
+      fetch('assets/data/world.json').then((r) => r.json()),
+      fetch('assets/data/streets.json').then((r) => r.json()),
+    ]);
+    await tick();
+    onProgress(0.45, 'Raising 45,000 buildings');
+    await tick();
+    w.meta = worldJson;
+    w.city = new CityData(buf);
+    onProgress(0.6, 'Paving the streets');
+    await tick();
+    w.streets = new Streets(streetsJson);
+    w.env = new Environment(scene);
+    onProgress(0.7, 'Planting Central Park');
+    await tick();
+    w.ground = new Ground(worldJson, w.streets, scene, w.env, w.city);
+    onProgress(0.82, 'Lighting the skyline');
+    await tick();
+    w.render = new CityRenderer(w.city, scene, w.env);
+    w.ground.attachFarSkyline(w.render.material);
+    w.named = worldJson.named;
+    const o = worldJson.origin;
+    const rot = (o.rotDeg * Math.PI) / 180, cr = Math.cos(rot), sr = Math.sin(rot);
+    w.gridRot = rot;
+    w.project = (lat, lon) => {
+      const e = (lon - o.lon) * o.mLon, n = (lat - o.lat) * o.mLat;
+      return { x: e * cr - n * sr, z: -(e * sr + n * cr) };
+    };
+    w.unproject = (x, z) => {
+      const u = x, v = -z;
+      const e = u * cr + v * sr, n = -u * sr + v * cr;
+      return { lat: o.lat + n / o.mLat, lon: o.lon + e / o.mLon };
+    };
+    onProgress(0.9, 'Almost there');
+    return w;
+  }
+
+  isLand(x, z) { return this.ground.isLand(x, z); }
+}

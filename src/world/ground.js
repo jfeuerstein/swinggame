@@ -1,0 +1,356 @@
+// Everything at street level: the island itself (real shoreline), rivers,
+// parks, road surfaces with lane markings, park trees and the far shores.
+import * as THREE from 'three';
+import { FOG_GLSL } from './sky.js';
+import { mulberry32, pointInPoly } from '../core/util.js';
+import { buildPrismGeometry } from './cityrender.js';
+
+const COMMON_V = /* glsl */ `
+varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol;
+void main(){ vUv = uv;
+  #ifdef USE_COLOR
+  vCol = color;
+  #else
+  vCol = vec3(1.0);
+  #endif
+  vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
+const HEAD_F = /* glsl */ `precision highp float;
+uniform vec3 uSunDir, uSunCol, uSkyCol, uGndCol; uniform float uNight, uTime;
+varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol;
+${FOG_GLSL}
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+vec3 flatLight(vec3 c){ return c * (uSkyCol * .62 + uSunCol * max(uSunDir.y, 0.0) * .75); }`;
+
+function mat(env, frag, opts = {}) {
+  return new THREE.ShaderMaterial({ uniforms: env.uniforms, vertexShader: COMMON_V, fragmentShader: HEAD_F + frag, ...opts });
+}
+
+function triangulate(flat) {
+  const n = flat.length / 2, contour = [];
+  for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(flat[i * 2], flat[i * 2 + 1]));
+  return THREE.ShapeUtils.triangulateShape(contour, []);
+}
+
+function polyMesh(polys, y, material, skirt = 0) {
+  const pos = [], idx = [];
+  for (const flat of polys) {
+    const base = pos.length / 3, n = flat.length / 2;
+    for (let i = 0; i < n; i++) pos.push(flat[i * 2], y, flat[i * 2 + 1]);
+    for (const f of triangulate(flat)) idx.push(base + f[0], base + f[2], base + f[1]);
+    if (skirt) {
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, b = pos.length / 3;
+        pos.push(flat[i * 2], y, flat[i * 2 + 1], flat[j * 2], y, flat[j * 2 + 1], flat[j * 2], y - skirt, flat[j * 2 + 1], flat[i * 2], y - skirt, flat[i * 2 + 1]);
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b, b + 2, b + 1, b, b + 3, b + 2);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, material);
+  m.matrixAutoUpdate = false;
+  return m;
+}
+
+export class Ground {
+  constructor(world, streets, scene, env, city) {
+    this.world = world;
+    this.group = new THREE.Group(); this.group.name = 'ground';
+    scene.add(this.group);
+    this.landPolys = world.land.filter((l) => l.m).map((l) => {
+      const p = Float32Array.from(l.p);
+      let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
+      for (let i = 0; i < p.length; i += 2) { minx = Math.min(minx, p[i]); maxx = Math.max(maxx, p[i]); minz = Math.min(minz, p[i + 1]); maxz = Math.max(maxz, p[i + 1]); }
+      return { p, n: p.length / 2, minx, maxx, minz, maxz };
+    });
+    this.parks = world.parks.map((k) => {
+      const p = Float32Array.from(k.p);
+      let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
+      for (let i = 0; i < p.length; i += 2) { minx = Math.min(minx, p[i]); maxx = Math.max(maxx, p[i]); minz = Math.min(minz, p[i + 1]); maxz = Math.max(maxz, p[i + 1]); }
+      return { name: k.n, area: k.a, p, n: p.length / 2, minx, maxx, minz, maxz };
+    });
+
+    // --- water
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), mat(env, /* glsl */ `
+      void main(){
+        vec2 p = vW.xz * .05; float t = uTime * .6;
+        float w = noise(p + vec2(t, t * .7)) * .5 + noise(p * 2.3 - vec2(t * .8, t)) * .3 + noise(p * 6.0 + t) * .2;
+        float lod = smoothstep(900.0, 150.0, vDepth);
+        w = mix(.5, w, lod);
+        vec3 deep = mix(vec3(.05,.13,.20), uSkyCol * .5, .35);
+        vec3 c = mix(deep, uSkyCol * 1.05, smoothstep(.45, .9, w) * .5);
+        vec3 V = normalize(cameraPosition - vW);
+        vec3 N = normalize(vec3((w - .5) * .7, 1.0, (noise(p * 3.0 + t) - .5) * .7));
+        float sp = pow(max(dot(reflect(-V, N), uSunDir), 0.0), 60.0);
+        c += uSunCol * sp * 1.4 * lod;
+        c += uFogCol2 * pow(1.0 - max(V.y, 0.0), 4.0) * .35;
+        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+        #include <colorspace_fragment>
+      }`));
+    water.position.y = -1.6; water.renderOrder = -10; water.matrixAutoUpdate = false; water.updateMatrix();
+    this.group.add(water);
+
+    // --- far shores (other boroughs + NJ): flat, hazy
+    const far = polyMesh(world.land.filter((l) => !l.m).map((l) => l.p), -0.4, mat(env, /* glsl */ `
+      void main(){ float n = noise(vW.xz * .02); vec3 c = flatLight(mix(vec3(.30,.31,.30), vec3(.36,.36,.33), n));
+        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+        #include <colorspace_fragment>
+      }`), 2.5);
+    this.group.add(far);
+
+    // --- Manhattan land: sidewalk concrete
+    const land = polyMesh(world.land.filter((l) => l.m).map((l) => l.p), 0, mat(env, /* glsl */ `
+      void main(){
+        vec2 g = vW.xz / 1.5; vec2 f = abs(fract(g) - .5);
+        float lod = smoothstep(90.0, 20.0, vDepth);
+        float line = smoothstep(.47, .5, max(f.x, f.y)) * lod;
+        float n = noise(vW.xz * .35) * .5 + noise(vW.xz * .04) * .5;
+        vec3 c = mix(vec3(.50,.50,.49), vec3(.60,.59,.57), n);
+        c = mix(c, vec3(.36), line * .5);
+        if (vW.y < -0.05) c = vec3(.30,.29,.28);
+        c = flatLight(c) * mix(.78, 1.0, smoothstep(0.0, 1.0, uSunDir.y + .4));
+        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+        #include <colorspace_fragment>
+      }`), 3.2);
+    this.group.add(land);
+
+    // --- parks
+    const park = polyMesh(this.parks.map((p) => p.p), 0, mat(env, /* glsl */ `
+      void main(){
+        float n = noise(vW.xz * .08) * .6 + noise(vW.xz * .9) * .4;
+        vec3 c = mix(vec3(.20,.36,.16), vec3(.36,.50,.22), n);
+        float path = smoothstep(.47, .5, abs(noise(vW.xz * .012) - .5) * 2.0 + .44) ;
+        c = mix(c, vec3(.56,.52,.44), path * .0);
+        c = flatLight(c);
+        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+        #include <colorspace_fragment>
+      }`, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }));
+    park.renderOrder = 1;
+    this.group.add(park);
+
+    // --- roads
+    this._buildRoads(streets, env);
+    // --- trees
+    this._buildTrees(env, city);
+    // --- far-shore skyline (procedural, purely decorative)
+    this._buildFarSkyline(world, env);
+  }
+
+  isLand(x, z) {
+    for (const l of this.landPolys) {
+      if (x < l.minx || x > l.maxx || z < l.minz || z > l.maxz) continue;
+      if (pointInPoly(x, z, l.p, l.n)) return true;
+    }
+    return false;
+  }
+
+  parkAt(x, z) {
+    for (const k of this.parks) {
+      if (x < k.minx || x > k.maxx || z < k.minz || z > k.maxz) continue;
+      if (pointInPoly(x, z, k.p, k.n)) return k;
+    }
+    return null;
+  }
+
+  _buildRoads(streets, env) {
+    const CH = 1536;
+    const buckets = new Map();
+    for (const s of streets.segs) {
+      const k = Math.floor(s.mx / CH) + ',' + Math.floor(s.mz / CH);
+      let b = buckets.get(k);
+      if (!b) buckets.set(k, (b = []));
+      b.push(s);
+    }
+    const material = mat(env, /* glsl */ `
+      void main(){
+        // vUv.x: metres from centreline, vUv.y: metres along; vCol: (halfWidth, length, kind)
+        float hw = vCol.x * 40.0, len = vCol.y * 1000.0, kind = vCol.z * 4.0;
+        float lod = smoothstep(260.0, 60.0, vDepth);
+        float n = noise(vW.xz * .7) * .5 + noise(vW.xz * .06) * .5;
+        vec3 c = mix(vec3(.13,.13,.14), vec3(.20,.20,.21), n);
+        float fromEnd = min(vUv.y, len - vUv.y);
+        float mid = smoothstep(7.0, 10.0, fromEnd);
+        float ax = abs(vUv.x);
+        // kerb shadow
+        c *= mix(.72, 1.0, smoothstep(hw, hw - .7, ax));
+        if (kind > 2.5) {          // two-way: double yellow
+          float l = smoothstep(.34, .26, abs(ax - .22)) * 0.0 + smoothstep(.12, .06, abs(ax - .2));
+          c = mix(c, vec3(.85,.66,.12), l * mid * lod);
+        }
+        float lanes = max(1.0, floor((hw * 2.0 - 4.4) / 3.2 + .5));
+        if (lanes > 1.5) {
+          float lw = (hw * 2.0 - 4.4) / lanes;
+          float lx = (vUv.x + hw - 2.2) / lw;
+          float inner = step(.5, lx) * step(lx, lanes - .5);
+          float ln = smoothstep(.07, .03, abs(fract(lx + .5) - .5) * lw) ;
+          float dash = step(.5, fract(vUv.y / 9.0));
+          if (kind > 2.5 && abs(lx - lanes * .5) < .3) ln = 0.0;
+          c = mix(c, vec3(.82), ln * dash * inner * mid * lod * .85);
+        }
+        // crosswalk zebra + stop line near intersections
+        float zeb = step(3.0, fromEnd) * step(fromEnd, 6.2) * step(.5, fract(vUv.x / 1.2)) * step(ax, hw - .6);
+        c = mix(c, vec3(.80), zeb * lod * .8 * step(14.0, len) * step(kind, 3.5) * step(.5, kind));
+        c = flatLight(c);
+        // street lamps pool a little warm light on the asphalt at night
+        float lamp = smoothstep(9.0, 0.0, abs(fract(vUv.y / 30.0) - .5) * 30.0) * smoothstep(hw + 1.0, hw - 4.0, ax);
+        c += vec3(1.0,.72,.38) * lamp * uNight * .16;
+        gl_FragColor = vec4(applyFog(c, vDepth, 0.0), 1.0);
+        #include <colorspace_fragment>
+      }`, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false });
+    for (const list of buckets.values()) {
+      const pos = [], uv = [], col = [], idx = [];
+      for (const s of list) {
+        const hw = s.w / 2, p = s.pts;
+        let along = 0;
+        for (let i = 0; i + 3 < p.length; i += 2) {
+          const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3];
+          const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+          if (L < 0.01) continue;
+          const nx = -dz / L, nz = dx / L;
+          // extend each piece slightly so intersections are filled
+          const e = i === 0 || i + 4 >= p.length ? Math.min(hw, 9) : 0.3;
+          const sx = ax - (dx / L) * (i === 0 ? e : 0.3), sz = az - (dz / L) * (i === 0 ? e : 0.3);
+          const ex = bx + (dx / L) * (i + 4 >= p.length ? e : 0.3), ez = bz + (dz / L) * (i + 4 >= p.length ? e : 0.3);
+          const b = pos.length / 3;
+          pos.push(sx + nx * hw, 0, sz + nz * hw, sx - nx * hw, 0, sz - nz * hw, ex - nx * hw, 0, ez - nz * hw, ex + nx * hw, 0, ez + nz * hw);
+          uv.push(hw, along, -hw, along, -hw, along + L, hw, along + L);
+          const kind = s.type === 2 ? 4 : s.dir === 3 ? 3 : s.dir === 0 ? 0 : 1;
+          for (let k = 0; k < 4; k++) col.push(hw / 40, s.len / 1000, kind / 4);
+          idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+          along += L;
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      const m = new THREE.Mesh(g, material);
+      m.renderOrder = 2; m.matrixAutoUpdate = false;
+      this.group.add(m);
+    }
+  }
+
+  _buildTrees(env, city) {
+    // one low-poly tree: trunk + two blobs, vertex coloured
+    const parts = [];
+    const trunk = new THREE.CylinderGeometry(0.28, 0.4, 3.2, 5).translate(0, 1.6, 0);
+    const b1 = new THREE.IcosahedronGeometry(2.6, 0).translate(0, 5.0, 0);
+    const b2 = new THREE.IcosahedronGeometry(1.9, 0).translate(0.9, 6.9, 0.4);
+    const paint = (g, r, gg, b) => {
+      const g2 = g.index ? g.toNonIndexed() : g;
+      const n = g2.attributes.position.count, c = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { const sh = 0.82 + 0.3 * ((i * 7919) % 13) / 13; c[i * 3] = r * sh; c[i * 3 + 1] = gg * sh; c[i * 3 + 2] = b * sh; }
+      g2.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      g2.deleteAttribute('uv');
+      return g2;
+    };
+    parts.push(paint(trunk, 0.30, 0.22, 0.16), paint(b1, 0.24, 0.46, 0.18), paint(b2, 0.30, 0.52, 0.20));
+    let total = 0;
+    for (const p of parts) total += p.attributes.position.count;
+    const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+    let o = 0;
+    for (const p of parts) {
+      p.computeVertexNormals();
+      pos.set(p.attributes.position.array, o); nor.set(p.attributes.normal.array, o); col.set(p.attributes.color.array, o);
+      o += p.attributes.position.count * 3;
+    }
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    tg.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const tm = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+    const rnd = mulberry32(1811);
+    const CH = 640;
+    const buckets = new Map();
+    this.treeCount = 0;
+    for (const k of this.parks) {
+      const want = Math.min(5200, Math.floor(k.area / 620));
+      let placed = 0, tries = 0;
+      while (placed < want && tries++ < want * 6) {
+        const x = k.minx + rnd() * (k.maxx - k.minx), z = k.minz + rnd() * (k.maxz - k.minz);
+        if (!pointInPoly(x, z, k.p, k.n)) continue;
+        if (city.heightAt(x, z) > 0) continue;
+        const key = Math.floor(x / CH) + ',' + Math.floor(z / CH);
+        let b = buckets.get(key);
+        if (!b) buckets.set(key, (b = []));
+        b.push(x, z, 0.7 + rnd() * 0.9, rnd() * 6.283);
+        placed++;
+      }
+    }
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), t = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const c = new THREE.Color();
+    for (const list of buckets.values()) {
+      const n = list.length / 4;
+      const im = new THREE.InstancedMesh(tg, tm, n);
+      for (let i = 0; i < n; i++) {
+        const sc = list[i * 4 + 2];
+        t.set(list[i * 4], 0, list[i * 4 + 1]); q.setFromAxisAngle(up, list[i * 4 + 3]); s.set(sc, sc * (0.9 + 0.3 * rnd()), sc);
+        im.setMatrixAt(i, m4.compose(t, q, s));
+        im.setColorAt(i, c.setHSL(0.26 + rnd() * 0.1, 0.5, 0.5 + rnd() * 0.25));
+      }
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+      im.matrixAutoUpdate = false;
+      this.group.add(im);
+      this.treeCount += n;
+    }
+  }
+
+  _buildFarSkyline(world, env) {
+    // Decorative only: boxes across the rivers so the horizon is not empty.
+    // Density is boosted around the real high-rise clusters (Downtown Brooklyn,
+    // Long Island City, Jersey City, Williamsburg waterfront, Hoboken).
+    const rnd = mulberry32(77);
+    const clusters = [
+      { x: 2100, z: 6900, r: 900, h: 150 },    // Downtown Brooklyn
+      { x: 3600, z: 1100, r: 700, h: 170 },    // Long Island City
+      { x: -4300, z: 3300, r: 800, h: 190 },   // Jersey City
+      { x: 3000, z: 4300, r: 600, h: 110 },    // Williamsburg
+      { x: -3900, z: 1200, r: 500, h: 70 },    // Hoboken
+    ];
+    const polys = world.land.filter((l) => !l.m).map((l) => ({ p: Float32Array.from(l.p), n: l.p.length / 2 }));
+    const inFar = (x, z) => polys.some((k) => pointInPoly(x, z, k.p, k.n));
+    const prisms = [];
+    const add = (x, z, w, d, h, style) => {
+      prisms.push({ pts: Float32Array.from([x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d]), n: 4, y0: 0, y1: h, style, seed: (rnd() * 65535) | 0,
+        minx: x - w, maxx: x + w, minz: z - d, maxz: z + d });
+    };
+    for (const c of clusters) {
+      for (let i = 0; i < 70; i++) {
+        const a = rnd() * 6.283, r = Math.sqrt(rnd()) * c.r;
+        const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+        if (!inFar(x, z)) continue;
+        const f = 1 - r / c.r;
+        add(x, z, 12 + rnd() * 16, 12 + rnd() * 16, 25 + rnd() * c.h * (0.3 + f), rnd() < 0.6 ? 2 : 1);
+      }
+    }
+    for (let i = 0; i < 2600; i++) {
+      const x = -6500 + rnd() * 14000, z = -16500 + rnd() * 25500;
+      if (!inFar(x, z)) continue;
+      add(x, z, 10 + rnd() * 26, 10 + rnd() * 26, 8 + rnd() * rnd() * 46, rnd() < 0.5 ? 0 : 1);
+    }
+    const CH = 4000, buckets = new Map();
+    for (const p of prisms) {
+      const k = Math.floor(p.minx / CH) + ',' + Math.floor(p.minz / CH);
+      let b = buckets.get(k); if (!b) buckets.set(k, (b = [])); b.push(p);
+    }
+    this.farMaterial = null;
+    this._farBuckets = [...buckets.values()];
+  }
+
+  /** Far skyline shares the building material, so it is attached after the city renderer exists. */
+  attachFarSkyline(material) {
+    for (const list of this._farBuckets) {
+      const m = new THREE.Mesh(buildPrismGeometry(list), material);
+      m.matrixAutoUpdate = false;
+      this.group.add(m);
+    }
+    this._farBuckets = null;
+  }
+}

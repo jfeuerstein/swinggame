@@ -1,0 +1,350 @@
+// Top-level game object: owns the player, entities, UI and the current run,
+// and moves between the hub, a shift, free roam, drafts and summaries.
+import * as THREE from 'three';
+import { Player } from '../player/player.js';
+import { Avatar } from '../player/avatar.js';
+import { ChaseCamera } from '../player/camera.js';
+import { Input } from '../player/input.js';
+import { Entities } from './entities.js';
+import { Traffic } from '../world/traffic.js';
+import { Run, dailySeed } from './run.js';
+import { CHAPTERS } from './chapters.js';
+import { LANDMARKS, placeLandmarks } from './landmarks.js';
+import { Hud } from '../ui/hud.js';
+import { Menus } from '../ui/menus.js';
+import { AudioEngine } from '../audio/audio.js';
+import { clamp, hashStr } from '../core/util.js';
+
+const TUTORIAL = [
+  { id: 'hold', g: '👆', a: 'HOLD TO SWING', b: 'Press and hold anywhere. Your tether grabs a real building ahead.', done: (t) => t.attach >= 2 },
+  { id: 'steer', g: '↔️', a: 'DRAG TO STEER', b: 'Keep holding and slide your thumb left or right to follow the street.', done: (t) => t.steer > 1.2 },
+  { id: 'release', g: '🖐️', a: 'LET GO ON THE UPSWING', b: 'Release as you rise for a PERFECT — more speed, more Flow.', done: (t) => t.perfect >= 1 || t.release >= 7 },
+  { id: 'boost', g: '⬆️', a: 'FLICK UP TO BOOST', b: 'A quick upward flick fires an air boost (or a jump on the ground).', done: (t) => t.dash >= 1 },
+  { id: 'dive', g: '⬇️', a: 'FLICK DOWN TO DIVE', b: 'Dive to build speed, then hold to catch a line out of it.', done: (t) => t.dive >= 1 },
+  { id: 'wall', g: '🧗', a: 'RUN UP WALLS', b: 'Swing into a building and keep holding — you sprint straight up it.', done: (t) => t.wall >= 1 || t.time > 14 },
+  { id: 'tap', g: '👉', a: 'TAP FOR ACTION', b: 'Tap to strike a marked drone, or to zip to a ledge when nothing is marked.', done: (t) => t.zip >= 1 || t.strike >= 1 || t.time > 12 },
+];
+
+export class Game {
+  constructor(renderer, scene, camera, world, save) {
+    this.renderer = renderer; this.scene = scene; this.camera = camera; this.world = world; this.save = save;
+    this.state = 'boot'; this.run = null; this.timeScale = 1; this.stop = 0;
+    this.districtName = ''; this.strikeTarget = null;
+    this.lmT = 0; this.roamT = 0; this.lmBeacons = new Map();
+    this.fps = { acc: 0, n: 0, scale: 1 };
+  }
+
+  async init(onProgress) {
+    const { scene, world, save } = this;
+    this.audio = new AudioEngine(save);
+    this.player = new Player(world);
+    this.avatar = new Avatar(scene, this.player, world);
+    this.entities = new Entities(scene, world, this.player);
+    this.traffic = new Traffic(scene, world);
+    onProgress(0.92, 'Suiting up');
+    await Promise.all([this.avatar.load(), this.entities.load(), this.traffic.load()]);
+    this.avatar.setSuit(save.data.suit);
+    this.cam = new ChaseCamera(this.camera, this.player, world);
+    this.input = new Input(document.getElementById('gl'));
+    this.input.enabled = false;
+    const ui = document.getElementById('ui');
+    this.hud = new Hud(ui, this);
+    this.menus = new Menus(ui, this);
+    placeLandmarks(world);
+    this.player.getStrikeTarget = () => this.strikeTarget;
+    this._wireAudio();
+    this.applySettings();
+    this.applyLoadout();
+    onProgress(1, 'Ready');
+  }
+
+  _wireAudio() {
+    const p = this.player, a = this.audio, t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, strike: 0, time: 0, step: -1 });
+    p.on('attach', () => { a.play('attach', 0.5, 0.9 + Math.random() * 0.25); a.play('twang', 0.18, 1.3 + Math.random() * 0.3); t.attach++; });
+    p.on('release', (perfect) => { a.play('release', 0.35, 0.9 + Math.random() * 0.2); t.release++; if (perfect) t.perfect++; });
+    p.on('dash', () => { a.play('dash', 0.8); this.cam.kick = 9; this.haptic(15); t.dash++; });
+    p.on('dive', () => { a.play('dive', 0.5); t.dive++; });
+    p.on('jump', () => a.play('jump', 0.5));
+    p.on('zip', () => { a.play('zip', 0.6); t.zip++; });
+    p.on('launch', () => { a.play('dash', 0.7, 1.2); this.cam.kick = 8; });
+    p.on('strikeStart', () => { a.play('zip', 0.6, 1.3); });
+    p.on('strikeHit', () => { a.play('strike', 0.9); a.play('impact', 0.7); t.strike++; });
+    p.on('wallrun', () => { a.play('land', 0.4, 1.3); t.wall++; });
+    p.on('vault', () => a.play('jump', 0.4, 1.2));
+    p.on('land', (impact) => { if (impact > 26) { a.play('slam', 0.8); this.cam.addShake(0.45); this.haptic(25); } else if (impact > 4) a.play('land', 0.5); this._dust(impact); });
+    p.on('noanchor', () => a.play('deny', 0.25, 1.4));
+    p.on('denied', () => a.play('deny', 0.3));
+    p.on('dashReady', () => a.play('tab', 0.3, 1.5));
+  }
+
+  _dust(impact) {
+    if (impact < 8) return;
+    const p = this.player.pos;
+    this.entities.fx.burst(p.x, p.y - 0.4, p.z, 0xcfc8bb, Math.min(24, 6 + impact * 0.5), 5 + impact * 0.1, 0.6, 0.5, 3);
+  }
+
+  haptic(ms) { if (this.save.data.settings.haptics && navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) { /* unsupported */ } } }
+  hitStop(sec) { this.stop = sec; }
+
+  applySettings() {
+    const q = this.save.data.settings.quality, dpr = window.devicePixelRatio || 1;
+    this.baseRatio = q === 'low' ? Math.min(dpr, 1.25) : q === 'high' ? Math.min(dpr, 3) : Math.min(dpr, 2);
+    this.fps.scale = 1;
+    this.renderer.setPixelRatio(this.baseRatio);
+    this.world.render.radius = q === 'low' ? 800 : q === 'high' ? 1250 : 1000;
+    this.traffic.max = q === 'low' ? 26 : 46;
+    this.audio.applyVolumes();
+  }
+
+  applyLoadout() {
+    const { stats } = this.save.build(this.run ? this.run.held : {});
+    this.player.stats = stats;
+    if (!this.run) { this.player.hp = stats.maxHp; this.player.dash = stats.dashCharges; }
+  }
+
+  nearestNamed(x, z, r) {
+    let best = null, bd = r;
+    for (const n of this.world.named) { const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = n; } }
+    return best;
+  }
+
+  // ------------------------------------------------------------------ placement
+  /** A sensible rooftop near a lat/lon to stand the hero on. */
+  spawnPoint(lat, lon) {
+    const c = this.world.project(lat, lon), city = this.world.city;
+    let best = null;
+    for (let r = 0; r <= 140; r += 14) for (let a = 0; a < 8; a++) {
+      const x = c.x + Math.cos(a * 0.785 + r) * r, z = c.z + Math.sin(a * 0.785 + r) * r;
+      const h = city.heightAt(x, z);
+      if (h > 18 && h < 75 && city.heightAt(x + 3, z + 3) === h && city.heightAt(x - 3, z - 3) === h) { best = { x, y: h + 0.56, z }; break; }
+      if (best) break;
+    }
+    if (!best) best = { x: c.x, y: city.heightAt(c.x, c.z) + 0.56, z: c.z };
+    return best;
+  }
+
+  _place(ch, heading = 0) {
+    const s = this.spawnPoint(ch.start[0], ch.start[1]), p = this.player;
+    p.reset(s.x, s.y, s.z, heading);
+    p.mode = 'ground'; p.onRoof = true;
+    this.world.env.set(ch.time);
+    this.world.render.warm(s.x, s.z);
+    this.cam.dcur = undefined;
+    this.cam.snap();
+    this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+  }
+
+  // ------------------------------------------------------------------ hub
+  toHub() {
+    if (this.run) { this.run.dispose(); this.run = null; }
+    this._clearLandmarkBeacons();
+    this.state = 'hub';
+    this.input.enabled = false; this.input.reset();
+    this.hud.show(false); this.hud.showBoss(null); this.hud.tutorial(null);
+    this.player.frozen = true;
+    this.applyLoadout();
+    this.audio.music('menu');
+    this._previewed = -1;
+    this.menus.showHub();
+  }
+  onHubTab(tab) { if (tab !== 'shift') { if (this._previewed < 0) this.previewChapter(0); this.previewSuit(); } }
+  previewChapter(i) {
+    if (this._previewed === i) { this.cam.orbit = { t: this.cam.orbit ? this.cam.orbit.t : 0.6, speed: 0.12, radius: 9, height: 1.5, lookUp: -2.4 }; return; }
+    this._previewed = i;
+    this._place(CHAPTERS[i], 0.6);
+    this.player.frozen = true;
+    this.cam.orbit = { t: 0.6, speed: 0.12, radius: 9, height: 1.5, lookUp: -2.4 };
+  }
+  previewSuit() { this.cam.orbit = { t: this.cam.orbit ? this.cam.orbit.t : 0, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 }; }
+
+  // ------------------------------------------------------------------ runs
+  _begin(ch, opts) {
+    this.menus.hideHub(); this.menus.closeOverlay();
+    if (this.run) this.run.dispose();
+    this.cam.orbit = null;
+    this._place(ch, Math.PI * 0.1);
+    this.player.frozen = false;
+    this.run = new Run(this, ch, opts);
+    this.lastStart = { ch, opts };
+    this.state = 'play';
+    this.input.enabled = true; this.input.reset();
+    this.hud.show(true); this.hud.cache = {}; this.hud.showBoss(null);
+    this.entities.level = ch.level;
+    this.run.start();
+    this.audio.music(opts.roam ? 'action1' : hashStr(ch.id) % 2 ? 'action1' : 'action2');
+    this.tut.step = this.save.data.settings.tutorialDone ? 99 : 0;
+    this._tutReset();
+    if (this.tut.step < TUTORIAL.length) this.hud.tutorial(TUTORIAL[this.tut.step]); else this.hud.tutorial(null);
+  }
+  _tutReset() { const t = this.tut; t.attach = t.steer = t.perfect = t.release = t.dash = t.dive = t.wall = t.zip = t.strike = t.time = 0; }
+
+  startShift(index, opts = {}) {
+    let ch = index === null ? null : CHAPTERS[index];
+    if (opts.daily) {
+      // the daily rotates through every district the player has unlocked
+      const open = CHAPTERS.filter((c, i) => this.save.chapterUnlocked(i));
+      ch = open[dailySeed(opts.daily) % open.length];
+      opts = { ...opts, seed: dailySeed(opts.daily) };
+    }
+    this._begin(ch, opts);
+  }
+  startRoam(index) {
+    this._begin(CHAPTERS[index] || CHAPTERS[0], { roam: true });
+    this.hud.toast('🗽 Free Roam', 'No clock. Hunt for postcards — gold dots on the minimap.');
+  }
+
+  pause() {
+    if (this.state !== 'play') return;
+    this.state = 'paused'; this.input.enabled = false; this.input.reset();
+    this.audio.play('tab', 0.5);
+    this.menus.pause(this.run, {
+      onResume: () => { this.state = 'play'; this.input.enabled = true; },
+      onQuit: () => { if (this.run.roam) { this.save.addCoins(Math.round(this.run.coins)); this.save.commit(); this.toHub(); } else this.run.end(false, 'Shift ended early'); },
+      onRestart: () => this._begin(this.lastStart.ch, this.lastStart.opts),
+    });
+  }
+
+  openDraft(choices) {
+    this.state = 'draft'; this.input.enabled = false; this.input.reset();
+    this.menus.draft(choices, this.run, (mod) => {
+      this.run.pickMod(mod);
+      this.hud.toast(mod.icon + ' ' + mod.name, mod.desc);
+      this.state = 'play'; this.input.enabled = true;
+    });
+  }
+
+  onRunEnd(run) {
+    this.state = 'summary'; this.input.enabled = false; this.input.reset();
+    this.hud.tutorial(null);
+    this.audio.music(null);
+    this.audio.play(run.result.victory ? 'success' : 'fail');
+    if (run.result.victory) this.audio.play('bigboom', 0.6);
+    setTimeout(() => {
+      this.hud.show(false);
+      this.menus.summary(run.result, () => this.toHub());
+    }, run.result.victory ? 1800 : 1200);
+  }
+
+  // ------------------------------------------------------------------ landmarks
+  _landmarks(dt) {
+    this.lmT -= dt;
+    if (this.lmT > 0) return;
+    this.lmT = 0.25;
+    const p = this.player.pos, found = this.save.data.landmarks, roam = this.run && this.run.roam;
+    // district label
+    let name = '', bd = 1e9;
+    for (const ch of CHAPTERS) {
+      const c = ch._c || (ch._c = this.world.project(ch.lat, ch.lon));
+      const d = Math.hypot(c.x - p.x, c.z - p.z) / ch.radius;
+      if (d < 1.35 && d < bd) { bd = d; name = ch.name.toUpperCase(); }
+    }
+    this.districtName = name || (this.world.isLand(p.x, p.z) ? 'MANHATTAN' : 'ON THE WATER');
+    for (const l of LANDMARKS) {
+      if (found[l.id]) continue;
+      const d = Math.hypot(l.x - p.x, l.z - p.z);
+      if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xffd34d, 5, 120));
+      const py = p.y - 0.55;
+      const near = d < 34 || (d < 62 && Math.abs(py - l.top) < 70) || (d < 90 && l.top > 150 && py > l.top * 0.5);
+      if (!near) continue;
+      const unlocked = this.save.tagLandmark(l.id) || [];
+      this.save.addCoins(40);
+      const xpUnl = this.save.addXp(60);
+      this.save.commit();
+      if (this.run) { this.run.addScore(400, null); this.run.addFlow(12); }
+      this.hud.postcard(l, 'POSTCARD ' + this.save.landmarkCount() + ' OF ' + LANDMARKS.length + ' · +40 TIPS');
+      this.audio.play('landmark', 0.8);
+      const b = this.lmBeacons.get(l.id);
+      if (b) { this.entities.removeBeacon(b); this.lmBeacons.delete(l.id); }
+      for (const u of [...unlocked, ...xpUnl]) {
+        if (u.type === 'set') this.hud.toast('🗽 Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
+        else if (u.type === 'gear') this.hud.toast(u.gear.icon + ' New gear: ' + u.gear.name, 'Equip it from the hub');
+        else if (u.type === 'suit') this.hud.toast('🎨 New suit unlocked', 'Find it in the Suits tab');
+        else if (u.type === 'level') this.hud.toast('🎖️ Courier level ' + u.level, '');
+      }
+      if (this.run) this.run.rebuild();
+    }
+  }
+  _clearLandmarkBeacons() { for (const b of this.lmBeacons.values()) this.entities.removeBeacon(b); this.lmBeacons.clear(); }
+
+  /** Free roam keeps the sky busy: coin lines to chase and the odd patrol to fight. */
+  _roam(dt) {
+    this.roamT -= dt;
+    if (this.roamT > 0) return;
+    this.roamT = 2.5;
+    const p = this.player, e = this.entities, city = this.world.city;
+    if (e.pickups.length < 26) {
+      const a = p.heading + (Math.random() - 0.5) * 1.6, d = 70 + Math.random() * 90;
+      const x = p.pos.x - Math.sin(a) * d, z = p.pos.z - Math.cos(a) * d;
+      const s = this.world.streets.nearest(x, z, 80);
+      if (s && this.world.isLand(s.x, s.z)) {
+        const L = Math.hypot(s.dx, s.dz) || 1, y = 16 + Math.random() * 30;
+        for (let i = -2; i <= 2; i++) { const cx = s.x + (s.dx / L) * i * 7, cz = s.z + (s.dz / L) * i * 7; if (city.heightAt(cx, cz) === 0) e.spawnPickup('coin', cx, y + Math.sin(i) * 2, cz, 1); }
+      }
+    }
+    e.pickups = e.pickups.filter((k) => { if (!k.taken && k.pos.distanceTo(p.pos) > 420) { e.removePickup(k); return false; } return true; });
+    if (!e.enemies.length && Math.random() < 0.12) {
+      const a = p.heading + (Math.random() - 0.5), d = 120;
+      const x = p.pos.x - Math.sin(a) * d, z = p.pos.z - Math.cos(a) * d, h = city.heightAt(x, z);
+      if (h < 80) for (let i = 0; i < 2; i++) e.spawnDrone(x + i * 12, Math.max(h + 8, 24), z + i * 5, { hp: 1, coins: 4 });
+    }
+    for (const en of e.enemies) if (!en.dead && en.pos.distanceTo(p.pos) > 500) e.removeEnemy(en);
+  }
+
+  _tutorial(dt) {
+    const t = this.tut;
+    if (t.step >= TUTORIAL.length) return;
+    t.time += dt;
+    if (this.player.mode === 'swing' && Math.abs(this.input.steer) > 0.4) t.steer += dt;
+    if (TUTORIAL[t.step].done(t)) {
+      t.step++; this._tutReset();
+      this.audio.play('perfect', 0.4);
+      if (t.step >= TUTORIAL.length) { this.hud.tutorial(null); this.save.data.settings.tutorialDone = true; this.save.commit(); this.hud.toast('✔ Training complete', 'Chain swings without touching the street to build Flow.'); }
+      else this.hud.tutorial(TUTORIAL[t.step]);
+    }
+  }
+
+  // ------------------------------------------------------------------ frame
+  /** Fixed-input simulation step (also used by headless tests). */
+  step(dt, inp) {
+    this.strikeTarget = this.entities.targetFor(this.player);
+    this.player.step(dt, inp);
+    this.entities.update(dt);
+    if (this.run) this.run.update(dt);
+  }
+
+  update(rawDt) {
+    let dt = rawDt;
+    if (this.stop > 0) { this.stop -= rawDt; dt = rawDt * 0.08; }
+    const playing = this.state === 'play';
+    if (playing) {
+      this.input.update();
+      this.step(dt, { hold: this.input.hold, steer: this.input.steer, lift: this.input.lift, events: this.input.take() });
+      if (this.state === 'play' || this.state === 'summary') { this._landmarks(dt); this._tutorial(dt); if (this.run && this.run.roam) this._roam(dt); }
+    } else if (this.state === 'summary') {
+      // let the world coast behind the result banner
+      this.entities.update(dt * 0.3);
+    } else if (this.state === 'hub') this.entities.fx.update(dt);
+    const p = this.player;
+    this.avatar.update(playing || this.state === 'hub' ? dt : 0);
+    this.cam.update(rawDt);
+    this.world.env.update(rawDt, this.camera);
+    this.world.render.update(p.pos.x, p.pos.z, 1);
+    this.traffic.update(playing || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);
+    if (this.state !== 'hub' && this.state !== 'boot') this.hud.update(rawDt);
+    this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
+    this._autoQuality(rawDt);
+  }
+
+  /** In "auto" quality, trade resolution for frame rate when the device struggles. */
+  _autoQuality(dt) {
+    if (this.save.data.settings.quality !== 'auto' || this.noAutoQuality) return;
+    const f = this.fps;
+    f.acc += dt; f.n++;
+    if (f.acc < 2) return;
+    const avg = f.acc / f.n; f.acc = 0; f.n = 0;
+    let s = f.scale;
+    if (avg > 1 / 44 && s > 0.6) s -= 0.1; else if (avg < 1 / 57 && s < 1) s += 0.05;
+    s = clamp(s, 0.6, 1);
+    if (s !== f.scale) { f.scale = s; this.renderer.setPixelRatio(this.baseRatio * s); }
+  }
+}

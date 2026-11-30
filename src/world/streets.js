@@ -1,0 +1,101 @@
+// Real street centrelines: names for the HUD ("5th Ave & W 34th St"), a node
+// graph for traffic, and spatial lookups.
+const CELL = 96;
+const key = (cx, cz) => (cx + 1024) * 4096 + (cz + 1024);
+
+export class Streets {
+  constructor(json) {
+    const u = json.unit;
+    this.names = json.names;
+    this.segs = [];
+    this.grid = new Map();
+    this.nodes = new Map();
+    for (const raw of json.segs) {
+      const n = (raw.length - 4) / 2;
+      const pts = new Float32Array(n * 2);
+      let len = 0;
+      for (let i = 0; i < n * 2; i++) pts[i] = raw[4 + i] * u;
+      for (let i = 0; i + 3 < pts.length; i += 2) len += Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]);
+      const m = (n >> 1) * 2;
+      const seg = { id: this.segs.length, name: this.names[raw[0]], w: raw[1], dir: raw[2], type: raw[3], pts, n, len,
+        mx: (pts[0] + pts[pts.length - 2]) / 2, mz: (pts[1] + pts[pts.length - 1]) / 2, cx: pts[m], cz: pts[m + 1] };
+      this.segs.push(seg);
+      // spatial index by sampling along the line
+      const seen = new Set();
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const L = Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]);
+        const steps = Math.max(1, Math.ceil(L / (CELL * 0.5)));
+        for (let s = 0; s <= steps; s++) {
+          const x = pts[i] + ((pts[i + 2] - pts[i]) * s) / steps, z = pts[i + 1] + ((pts[i + 3] - pts[i + 1]) * s) / steps;
+          const k = key(Math.floor(x / CELL), Math.floor(z / CELL));
+          if (seen.has(k)) continue;
+          seen.add(k);
+          let c = this.grid.get(k);
+          if (!c) this.grid.set(k, (c = []));
+          c.push(seg);
+        }
+      }
+      if (seg.type === 1 || seg.type === 2) {
+        this._node(pts[0], pts[1]).push({ seg, end: 0 });
+        this._node(pts[pts.length - 2], pts[pts.length - 1]).push({ seg, end: 1 });
+      }
+    }
+  }
+
+  _nk(x, z) { return Math.round(x / 2) + ',' + Math.round(z / 2); }
+  _node(x, z) {
+    const k = this._nk(x, z);
+    let n = this.nodes.get(k);
+    if (!n) this.nodes.set(k, (n = []));
+    return n;
+  }
+  nodeAt(x, z) { return this.nodes.get(this._nk(x, z)) || []; }
+
+  /** Nearest street segment within maxD (metres). Returns {seg,d,x,z} or null. */
+  nearest(x, z, maxD = 80, skipName = null) {
+    let best = null, bd = maxD * maxD;
+    const r = Math.ceil(maxD / CELL);
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+      const cell = this.grid.get(key(cx + a, cz + b));
+      if (!cell) continue;
+      for (const s of cell) {
+        if (skipName && s.name === skipName) continue;
+        const p = s.pts;
+        for (let i = 0; i + 3 < p.length; i += 2) {
+          const ex = p[i + 2] - p[i], ez = p[i + 3] - p[i + 1];
+          let t = ((x - p[i]) * ex + (z - p[i + 1]) * ez) / (ex * ex + ez * ez || 1);
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const qx = p[i] + ex * t, qz = p[i + 1] + ez * t;
+          const d = (x - qx) * (x - qx) + (z - qz) * (z - qz);
+          if (d < bd) { bd = d; best = { seg: s, d: 0, x: qx, z: qz, dx: ex, dz: ez }; }
+        }
+      }
+    }
+    if (best) best.d = Math.sqrt(bd);
+    return best;
+  }
+
+  /** Human readable location, e.g. "5th Ave & W 34th St". */
+  describe(x, z) {
+    const a = this.nearest(x, z, 110);
+    if (!a || !a.seg.name) return '';
+    const b = this.nearest(x, z, 75, a.seg.name);
+    if (b && b.seg.name && b.d < 70) {
+      const isAve = (n) => /Ave|Broadway|Bowery|Blvd|Pkwy|Dr$|Park W|Park Row/.test(n);
+      return isAve(b.seg.name) && !isAve(a.seg.name) ? b.seg.name + ' & ' + a.seg.name : a.seg.name + ' & ' + b.seg.name;
+    }
+    return a.seg.name;
+  }
+
+  /** Random drivable segment near a point (for traffic / mission spawns). */
+  randomNear(x, z, r, rnd, minLen = 30) {
+    const out = [];
+    const cr = Math.ceil(r / CELL), cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let a = -cr; a <= cr; a++) for (let b = -cr; b <= cr; b++) {
+      const cell = this.grid.get(key(cx + a, cz + b));
+      if (cell) for (const s of cell) if (s.type === 1 && s.dir !== 0 && s.len >= minLen) out.push(s);
+    }
+    return out.length ? out[Math.floor(rnd() * out.length)] : null;
+  }
+}

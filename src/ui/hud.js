@@ -1,0 +1,252 @@
+// In-game overlay.  Plain DOM on top of the canvas so text stays crisp.
+import * as THREE from 'three';
+import { fmtNum, fmtTime, clamp } from '../core/util.js';
+import { MAX_STRIKES } from '../game/run.js';
+import { LANDMARKS } from '../game/landmarks.js';
+
+export function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+
+const _v = new THREE.Vector3();
+
+export class Hud {
+  constructor(root, game) {
+    this.game = game;
+    const el = (this.el = h('div', { id: 'hud', class: 'hide' }));
+    el.append(
+      h('div', { id: 'speedfx' }),
+      h('div', { class: 'top' },
+        h('div', { class: 'vitals' },
+          (this.hp = h('div', { class: 'bar', id: 'hp' }, h('i'))),
+          h('div', { class: 'pips' }, (this.pips = h('div', { class: 'pips', style: 'margin:0' })), (this.strikes = h('span', { class: 'strikes' })))),
+        h('div', { class: 'scorebox' },
+          (this.score = h('div', { id: 'score' }, '0')),
+          h('div', { class: 'flow' }, (this.mult = h('span', { id: 'mult' }, 'x1')), (this.flow = h('div', { class: 'bar', id: 'flow' }, h('i'))))),
+        h('div', { class: 'right' },
+          h('div', { class: 'row', style: 'gap:8px' }, (this.coins = h('span', { class: 'coins' }, '0')), h('button', { class: 'ibtn', 'data-ui': true, onclick: () => game.pause() }, '⏸')),
+          (this.mini = h('canvas', { id: 'mini', width: 184, height: 184 })))),
+      (this.objective = h('div', { id: 'objective', class: 'hide' }, (this.objT = h('div', { class: 't' })), (this.objTime = h('div', { class: 'time' })), (this.objP = h('div', { class: 'p' })))),
+      (this.bossbar = h('div', { id: 'bossbar', class: 'hide' }, (this.bossName = h('div', { class: 'n' })), (this.bossHp = h('div', { class: 'bar' }, h('i'))))),
+      (this.bannerEl = h('div', { id: 'banner' }, (this.banA = h('div', { class: 'a' })), (this.banB = h('div', { class: 'b' })))),
+      (this.pops = h('div', { id: 'pops' })),
+      (this.hint = h('div', { id: 'hint' }, 'NO ANCHOR IN REACH')),
+      (this.way = h('div', { id: 'way', class: 'hide' }, (this.wayD = h('div', { class: 'd' })), (this.wayM = h('div', { class: 'm' })))),
+      (this.ret = h('div', { id: 'ret', class: 'hide' }, h('i'), h('b', {}, 'TAP'))),
+      (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
+      (this.toastEl = h('div', { id: 'toast' }, (this.toastA = h('div', { class: 'a' })), (this.toastB = h('div', { class: 'b' })))),
+      (this.tut = h('div', { id: 'tut', class: 'hide' })),
+      (this.alt = h('div', { id: 'alt' })),
+      (this.loc = h('div', { id: 'loc' })),
+      (this.speed = h('div', { id: 'speed' })),
+      (this.post = h('div', { id: 'post' })),
+      (this.dmg = h('div', { id: 'dmg' })),
+    );
+    root.append(el);
+    this.speedfx = el.firstChild;
+    this.mctx = this.mini.getContext('2d');
+    this.t = 0; this.slow = 0; this.popN = 0; this.lastBeep = 0;
+    this.boss = null; this.cache = {};
+    this.toastQ = []; this.toastT = 0; this.bannerT = 0; this.postT = 0;
+  }
+
+  show(on) { this.el.classList.toggle('hide', !on); }
+  set(key, el, value) { if (this.cache[key] !== value) { this.cache[key] = value; el.textContent = value; } }
+
+  banner(a, b = '', kind = '') { this.banA.textContent = a; this.banB.textContent = b; this.bannerEl.className = 'on ' + kind; this.bannerT = 2.4; }
+  toast(a, b = '') { this.toastQ.push([a, b]); if (this.toastQ.length > 3) this.toastQ.shift(); }
+  pop(text, color) {
+    const el = h('div', { class: 'pop', style: `color:${color};top:${(this.popN++ % 4) * 22}px` }, text);
+    this.pops.append(el);
+    setTimeout(() => el.remove(), 1100);
+    while (this.pops.children.length > 6) this.pops.firstChild.remove();
+  }
+  pulseFlow() { this.mult.classList.add('pulse'); setTimeout(() => this.mult.classList.remove('pulse'), 180); }
+  flashDamage() { this.dmg.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => this.dmg.classList.remove('on'))); }
+  showBoss(b) { this.boss = b; this.bossbar.classList.toggle('hide', !b); if (b) this.bossName.textContent = b.spec.name; }
+  postcard(lm, extra) {
+    this.post.innerHTML = '';
+    this.post.append(h('div', { class: 'h' }, 'GREETINGS FROM NEW YORK'), h('div', { class: 'n' }, lm.name), h('div', { class: 'f' }, lm.fact), h('div', { class: 'c' }, extra));
+    this.post.classList.add('on'); this.postT = 4;
+  }
+  tutorial(step) {
+    if (!step) { this.tut.classList.add('hide'); return; }
+    this.tut.classList.remove('hide'); this.tut.innerHTML = '';
+    this.tut.append(h('div', { class: 'g' }, step.g), h('div', { class: 'a' }, step.a), h('div', { class: 'b' }, step.b));
+  }
+
+  /** world position -> screen px; returns false when behind the camera */
+  project(x, y, z, out) {
+    _v.set(x, y, z).project(this.game.camera);
+    out.x = (_v.x * 0.5 + 0.5) * innerWidth; out.y = (-_v.y * 0.5 + 0.5) * innerHeight;
+    return _v.z < 1;
+  }
+
+  update(dt) {
+    const g = this.game, p = g.player, run = g.run;
+    if (!run) return;
+    this.t += dt; this.slow -= dt;
+    // --- vitals
+    const hpPct = clamp(p.hp / p.stats.maxHp, 0, 1);
+    this.hp.firstChild.style.width = (hpPct * 100).toFixed(1) + '%';
+    this.hp.classList.toggle('low', hpPct < 0.3);
+    if (this.pips.children.length !== p.stats.dashCharges) { this.pips.innerHTML = ''; for (let i = 0; i < p.stats.dashCharges; i++) this.pips.append(h('div', { class: 'pip' }, h('i'))); }
+    for (let i = 0; i < this.pips.children.length; i++) this.pips.children[i].firstChild.style.width = (i < p.dash ? 100 : i === p.dash ? (p.dashTimer / p.stats.dashCooldown) * 100 : 0) + '%';
+    this.set('score', this.score, fmtNum(run.score));
+    this.set('coins', this.coins, '🪙 ' + fmtNum(run.coins));
+    this.set('mult', this.mult, 'x' + run.tier);
+    if (this.cache.tier !== run.tier) { this.cache.tier = run.tier; this.mult.className = 't' + run.tier; }
+    this.flow.firstChild.style.width = (run.tier >= 5 ? 100 : ((run.flow % 20) / 20) * 100).toFixed(0) + '%';
+    if (this.cache.strikes !== run.strikes + (run.roam ? 'r' : '')) { this.cache.strikes = run.strikes + (run.roam ? 'r' : ''); this.strikes.innerHTML = run.roam ? '' : '<b>' + '✖'.repeat(run.strikes) + '</b>' + '✖'.repeat(MAX_STRIKES - run.strikes); }
+
+    // --- objective
+    const call = run.call;
+    const showObj = !run.roam && call && (run.state === 'call' || run.state === 'travel');
+    this.objective.classList.toggle('hide', !showObj);
+    if (showObj) {
+      if (run.state === 'travel') {
+        const s = call.start, d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z);
+        this.set('objT', this.objT, call.icon + ' ' + call.title);
+        this.set('objTime', this.objTime, ''); this.objTime.classList.remove('low');
+        this.set('objP', this.objP, 'Head to the marker · ' + Math.round(d) + ' m');
+      } else {
+        this.set('objT', this.objT, call.icon + ' ' + call.title);
+        if (call.timed) {
+          this.set('objTime', this.objTime, fmtTime(call.timer + 0.99));
+          const low = call.timer < 6;
+          this.objTime.classList.toggle('low', low);
+          if (low && Math.floor(call.timer) !== this.lastBeep) { this.lastBeep = Math.floor(call.timer); g.audio.play('beep', 0.5); }
+        } else this.set('objTime', this.objTime, '');
+        this.set('objP', this.objP, call.progress());
+      }
+    }
+    if (this.boss) {
+      const b = this.boss;
+      this.bossHp.firstChild.style.width = clamp(b.hp / b.maxHp, 0, 1) * 100 + '%';
+      this.bossbar.classList.toggle('shield', b.vulnerable <= 0);
+    }
+
+    // --- waypoint marker
+    const wp = run.waypoint ? run.waypoint() : null;
+    const o = this._o || (this._o = { x: 0, y: 0 });
+    if (wp) {
+      const front = this.project(wp.x, wp.y, wp.z, o);
+      const m = 34, W = innerWidth, H = innerHeight;
+      let x = o.x, y = o.y, edge = false;
+      if (!front) { x = W - x; y = H * 2; }
+      if (x < m || x > W - m || y < m + 150 || y > H - m - 70) {
+        edge = true;
+        const cx = W / 2, cy = H / 2, dx = x - cx, dy = y - cy;
+        const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (dy < 0 ? H / 2 - m - 150 : H / 2 - m - 70) / Math.abs(dy || 1e-3));
+        x = cx + dx * k; y = cy + dy * k;
+      }
+      this.way.classList.remove('hide');
+      this.way.classList.toggle('edge', edge);
+      this.way.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`;
+      if (this.cache.wayC !== wp.color) { this.cache.wayC = wp.color; this.wayD.style.borderColor = wp.color; this.wayD.style.color = wp.color; }
+      this.set('wayM', this.wayM, Math.round(Math.hypot(wp.x - p.pos.x, wp.y - p.pos.y, wp.z - p.pos.z)) + ' m');
+    } else this.way.classList.add('hide');
+
+    // --- strike reticle
+    const tgt = g.strikeTarget;
+    if (tgt && !tgt.dead && p.mode !== 'strike' && this.project(tgt.pos.x, tgt.pos.y, tgt.pos.z, o)) {
+      this.ret.classList.remove('hide');
+      this.ret.style.transform = `translate(${o.x.toFixed(0)}px,${o.y.toFixed(0)}px)`;
+    } else this.ret.classList.add('hide');
+
+    this.hint.classList.toggle('on', p.noAnchorT > 0.2 && p.mode === 'air');
+    this.speedfx.style.opacity = clamp((p.speed - 30) / 30, 0, 1).toFixed(2);
+
+    // --- thumb stick visual
+    const t = g.input.touch;
+    if (t && g.state === 'play') {
+      this.stick.classList.add('on');
+      this.stick.style.left = t.x0 + 'px'; this.stick.style.top = t.y0 + 'px';
+      this.stickKnob.style.transform = `translate(${clamp(t.x - t.x0, -70, 70)}px,${clamp(t.y - t.y0, -70, 70)}px)`;
+    } else this.stick.classList.remove('on');
+
+    // --- timers for banner / toast / postcard
+    if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.bannerEl.className = ''; }
+    if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toastEl.classList.remove('on'); }
+    else if (this.toastQ.length) { const [a, b] = this.toastQ.shift(); this.toastA.textContent = a; this.toastB.textContent = b; this.toastEl.classList.add('on'); this.toastT = 3.4; }
+    if (this.postT > 0) { this.postT -= dt; if (this.postT <= 0) this.post.classList.remove('on'); }
+
+    // --- slow updates: location text, minimap
+    if (this.slow <= 0) {
+      this.slow = 0.12;
+      const st = g.world.streets.describe(p.pos.x, p.pos.z);
+      const park = g.world.ground.parkAt(p.pos.x, p.pos.z);
+      const named = p.mode === 'ground' && p.onRoof ? g.nearestNamed(p.pos.x, p.pos.z, 45) : null;
+      const where = named ? named.n : park ? park.name : st;
+      if (this.cache.loc !== where + g.districtName) {
+        this.cache.loc = where + g.districtName;
+        this.loc.innerHTML = '';
+        this.loc.append(h('b', {}, g.districtName || 'MANHATTAN'), where || '');
+      }
+      this.speed.innerHTML = Math.round(p.speed * 2.237) + '<small>MPH</small>';
+      this.alt.innerHTML = Math.round(Math.max(0, p.pos.y - 0.55) * 3.281) + '<small>FT</small>';
+      this._minimap(wp);
+    }
+  }
+
+  _minimap(wp) {
+    const g = this.game, p = g.player, c = this.mctx, S = 184, R = 230, k = S / (R * 2);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, S, S);
+    c.save();
+    c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip();
+    c.fillStyle = g.world.isLand(p.pos.x, p.pos.z) ? '#1a2238' : '#12304a';
+    c.fillRect(0, 0, S, S);
+    // rotate so the camera's forward is up
+    c.translate(S / 2, S / 2); c.rotate(g.cam.yaw); c.scale(k, k); c.translate(-p.pos.x, -p.pos.z);
+    c.lineCap = 'round';
+    const st = g.world.streets, cell = 96;
+    const seen = this._seen || (this._seen = new Set());
+    seen.clear();
+    c.strokeStyle = '#5f7399';
+    for (let a = Math.floor((p.pos.x - R) / cell); a <= Math.floor((p.pos.x + R) / cell); a++) for (let b = Math.floor((p.pos.z - R) / cell); b <= Math.floor((p.pos.z + R) / cell); b++) {
+      const list = st.grid.get((a + 1024) * 4096 + (b + 1024));
+      if (!list) continue;
+      for (const s of list) {
+        if (seen.has(s.id)) continue;
+        seen.add(s.id);
+        c.lineWidth = Math.max(5, s.w * 0.7);
+        c.beginPath(); c.moveTo(s.pts[0], s.pts[1]);
+        for (let i = 2; i < s.pts.length; i += 2) c.lineTo(s.pts[i], s.pts[i + 1]);
+        c.stroke();
+      }
+    }
+    // landmarks not yet tagged
+    const found = g.save.data.landmarks;
+    for (const l of LANDMARKS) {
+      if (Math.abs(l.x - p.pos.x) > R || Math.abs(l.z - p.pos.z) > R) continue;
+      c.fillStyle = found[l.id] ? 'rgba(255,255,255,.35)' : '#ffd34d';
+      c.beginPath(); c.arc(l.x, l.z, found[l.id] ? 7 : 11, 0, 7); c.fill();
+    }
+    for (const e of g.entities.enemies) { if (e.dead) continue; c.fillStyle = '#ff5a4a'; c.beginPath(); c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : 9, 0, 7); c.fill(); }
+    if (wp) {
+      let dx = wp.x - p.pos.x, dz = wp.z - p.pos.z; const d = Math.hypot(dx, dz);
+      if (d > R - 16) { dx *= (R - 16) / d; dz *= (R - 16) / d; }
+      c.fillStyle = wp.color; c.strokeStyle = '#fff'; c.lineWidth = 3;
+      c.beginPath(); c.arc(p.pos.x + dx, p.pos.z + dz, 13, 0, 7); c.fill(); c.stroke();
+    }
+    c.restore();
+    // player arrow (always pointing along the heading relative to the camera)
+    c.save(); c.translate(S / 2, S / 2); c.rotate(g.cam.yaw - p.heading);
+    c.fillStyle = '#27e0ff'; c.strokeStyle = '#04121c'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(0, -11); c.lineTo(7, 8); c.lineTo(0, 4); c.lineTo(-7, 8); c.closePath(); c.fill(); c.stroke();
+    c.restore();
+    // north tick: the street grid is rotated 29 degrees from true north
+    c.save(); c.translate(S / 2, S / 2); c.rotate(g.cam.yaw - g.world.gridRot);
+    c.fillStyle = '#ff6a5a'; c.font = 'bold 15px sans-serif'; c.textAlign = 'center'; c.fillText('N', 0, -S / 2 + 17);
+    c.restore();
+  }
+}
