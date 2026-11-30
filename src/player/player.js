@@ -6,7 +6,7 @@ import { clamp, Emitter, angDiff } from '../core/util.js';
 
 export const BASE_STATS = {
   tether: 92,            // max tether length (m)
-  swingAccel: 10.5,      // forward pump while swinging (m/s^2)
+  swingAccel: 5.5,       // how hard the hero can lean into a swing (m/s^2); most speed comes from the arc itself
   swingSpeed: 31,        // pumping stops above this speed
   releaseBoost: 3,       // forward kick on any release
   perfectBoost: 7,       // extra kick on a well timed release
@@ -22,6 +22,8 @@ export const BASE_STATS = {
 };
 
 const G = 27;
+// The tether is slightly elastic: it gives when it takes the hero's weight, then settles.
+const ROPE_K = 150, ROPE_C = 17;       // spring and damping per unit mass (1/s^2, 1/s)
 const R = 0.55;
 const _hit = { t: 0, nx: 0, ny: 0, nz: 0, prism: null, x: 0, y: 0, z: 0 };
 const _res = { ground: false, wall: false, roof: false, ceil: false, prism: null, wallPrism: null, nx: 0, nz: 0 };
@@ -58,6 +60,11 @@ export class Player extends Emitter {
     this.onRoof = false; this.steer = 0;
     this.speed = 0; this.noAnchorT = 0;
     this.gliding = false; this.pushT = 0; this.strikeCd = 0;
+    // physical read-outs used by the camera, audio, haptics and animation
+    this.load = 0;          // tension in the line right now, in g
+    this.gForce = 1;        // smoothed acceleration felt by the hero, in g (0 = weightless, 1 = standing)
+    this.sweet = false;     // inside the release timing window
+    this.floatT = 0; this.tucking = false; this.nearCd = 0; this.sideRepelX = 0; this.sideRepelZ = 0; this.arcSide = -1;
     this.frozen = false;
   }
 
@@ -176,7 +183,7 @@ export class Player extends Emitter {
     // (anything taller than the hero is a wall to run up, not a floor to clear)
     let clear = 0;
     for (const k of [0, 0.5, 1, 1.6]) { const hh = city.heightAt(p.x + fx * Fd * k, p.z + fz * Fd * k); if (hh > clear && hh < p.y + 1.5) clear = hh; }
-    const maxL = py - (clear + 3.4);
+    const maxL = py - (clear + 4.6);          // (leaves room for the line to stretch at the bottom)
     if (maxL < 8) return false;
     this.anchor.set(bx, by, bz);
     this.pivot.set(px, py, pz);
@@ -190,7 +197,7 @@ export class Player extends Emitter {
       if (this.noAnchorT <= 0) { this.emit('noanchor'); this.noAnchorT = 0.8; }
       return false;
     }
-    this.mode = 'swing'; this.swingTime = 0; this.modeTime = 0; this.gliding = false; this.taut = false;
+    this.mode = 'swing'; this.swingTime = 0; this.modeTime = 0; this.gliding = false; this.taut = false; this.arcSide = -1; this.tucking = false;
     const wasDive = this.diving; this.diving = false;
     this.emit('attach', wasDive ? this.diveTime : 0);
     return true;
@@ -211,6 +218,8 @@ export class Player extends Emitter {
       v.y += perfect ? 4.5 : up > 0 ? 2.2 : 0.6;
     }
     this.swingLock = silent ? 0.2 : 0.3;
+    this.floatT = silent ? 0 : perfect ? 0.6 : 0.4;        // a beat of hang time at the top of the launch
+    this.sweet = false; this.load = 0;
     this.emit('release', perfect, auto);
   }
 
@@ -292,12 +301,43 @@ export class Player extends Emitter {
     if (this.mode === 'air') { this.airTime += dt; if (this.diving) this.diveTime += dt; } else this.diving = false;
     if (this.mode === 'swing') this.swingTime += dt;
     this.speed = this.vel.length();
+    this._feel(dt, hold);
     // world bounds: keep the player over the map
     const b = this.city.bounds;
     if (this.pos.x < b.minx - 900) { this.pos.x = b.minx - 900; this.vel.x = Math.abs(this.vel.x); }
     if (this.pos.x > b.maxx + 900) { this.pos.x = b.maxx + 900; this.vel.x = -Math.abs(this.vel.x); }
     if (this.pos.z < b.minz - 900) { this.pos.z = b.minz - 900; this.vel.z = Math.abs(this.vel.z); }
     if (this.pos.z > b.maxz + 900) { this.pos.z = b.maxz + 900; this.vel.z = -Math.abs(this.vel.z); }
+  }
+
+  /** Once per frame: what the hero's body is going through, and the cushion of air along the facades. */
+  _feel(dt, hold) {
+    const v = this.vel, p = this.pos, m = this.mode;
+    // felt acceleration: the line's pull while swinging, nothing in freefall, 1 g with feet down
+    const felt = m === 'swing' ? this.load : m === 'ground' || m === 'wall' ? 1 : m === 'zip' || m === 'strike' ? 1.6 : 0;
+    this.gForce += (felt - this.gForce) * (1 - Math.exp(-(felt > this.gForce ? 16 : 7) * dt));
+    // release timing window
+    const up = this.speed > 1 ? v.y / this.speed : 0;
+    const sweet = m === 'swing' && up > 0.2 && up < 0.82 && this.swingTime > 0.35 && this.speed > 14;
+    if (sweet && !this.sweet) this.emit('sweet');
+    this.sweet = sweet;
+    this.floatT -= dt; this.nearCd -= dt;
+    this.sideRepelX = 0; this.sideRepelZ = 0;
+    if (m !== 'air' && m !== 'swing') return;
+    // Facades push back gently, like the cushion of air off a wall, so a line
+    // down the middle of a street holds itself.  Skimming one is a near miss.
+    const hs = Math.hypot(v.x, v.z);
+    if (hs < 12) return;
+    const rx = -v.z / hs, rz = v.x / hs;
+    for (let side = -1; side <= 1; side += 2) {
+      if (!this.city.raycast(p.x, p.y, p.z, rx * side, 0, rz * side, 7, _hit, false)) continue;
+      const k = 1 - _hit.t / 7, push = k * k * 30;
+      this.sideRepelX -= rx * side * push; this.sideRepelZ -= rz * side * push;
+      if (_hit.t < 3.3 && hs > 24 && this.nearCd <= 0 && !this.diving) { this.nearCd = 0.9; this.emit('nearmiss', side, _hit.t); }
+    }
+    v.x += this.sideRepelX * dt; v.z += this.sideRepelZ * dt;
+    const hs2 = Math.hypot(v.x, v.z);
+    if (hs2 > 0.1) { v.x *= hs / hs2; v.z *= hs / hs2; }          // steer, do not slow
   }
 
   _alignVelToHeading(h, rate) {
@@ -375,6 +415,12 @@ export class Player extends Emitter {
       if (hs > 34) { v.x *= 1 - 0.4 * h; v.z *= 1 - 0.4 * h; }
       g *= 0.35;
     }
+    // hang time: gravity eases off around the top of a launch, then bites harder on the way down
+    if (this.floatT > 0 && Math.abs(v.y) < 8 && !this.diving) g *= 0.5;
+    else if (v.y < -4 && !this.diving && !this.gliding) g *= 1.12;
+    // holding with no line in reach pulls the knees in and drops toward attachable height
+    this.tucking = inp.hold && this.noAnchorT > 0 && !this.diving && !this.gliding && this.swingLock <= 0 && v.y > -34;
+    if (this.tucking) g *= 1.5;
     v.y -= g * h;
     if (v.y < -78) v.y = -78;
     this._alignVelToHeading(h, 1.4 * this.stats.airControl);
@@ -387,13 +433,15 @@ export class Player extends Emitter {
 
   _swing(h, inp) {
     const v = this.vel, p = this.pos, a = this.pivot, st = this.stats, prevVy = v.y;
-    v.y -= G * h;
+    // A pendulum that gains energy the way a playground swing does: it falls
+    // heavy into the arc and rises light out of it.
+    v.y -= G * (v.y < 0 ? 1.22 : 0.84) * h;
     // reel the line in to its working length
     if (this.ropeLen > this.ropeTarget) this.ropeLen = Math.max(this.ropeTarget, this.ropeLen - 30 * h);
     let dx = p.x - a.x, dy = p.y - a.y, dz = p.z - a.z;
     let d = Math.hypot(dx, dy, dz) || 1;
     dx /= d; dy /= d; dz /= d;
-    // pump along the heading, projected on the swing sphere
+    // lean into it: a modest push along the heading, on the swing sphere
     const sp = v.length();
     if (sp < st.swingSpeed && this.taut) {
       let tx = this.fx, ty = 0, tz = this.fz;
@@ -405,16 +453,16 @@ export class Player extends Emitter {
     }
     this._alignVelToHeading(h, 2.2);
     if (sp > st.swingSpeed + 6) { const k = 1 - Math.min(0.8, 0.035 * (sp - st.swingSpeed - 6)) * h; v.x *= k; v.y *= k; v.z *= k; }
-    p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
-    dx = p.x - a.x; dy = p.y - a.y; dz = p.z - a.z;
-    d = Math.hypot(dx, dy, dz) || 1;
-    if (d > this.ropeLen) {
-      dx /= d; dy /= d; dz /= d;
-      p.x = a.x + dx * this.ropeLen; p.y = a.y + dy * this.ropeLen; p.z = a.z + dz * this.ropeLen;
-      const vr = v.x * dx + v.y * dy + v.z * dz;
+
+    // --- the line itself: an elastic tether, not a rigid rod
+    const ext = d - this.ropeLen;
+    let load = 0;
+    if (ext > 0) {
+      let vr = v.x * dx + v.y * dy + v.z * dz;
       if (!this.taut) {
-        // the moment the line goes tight, momentum is redirected along the arc
-        // instead of being thrown away: this is what makes a dive pay off
+        // The catch.  Most of the speed is redirected along the arc instead of
+        // being thrown away (this is what makes a dive pay off); the rest goes
+        // into the line, which is what you feel as it takes your weight.
         this.taut = true;
         const s0 = v.length();
         let tx = v.x - vr * dx, ty = v.y - vr * dy, tz = v.z - vr * dz;
@@ -423,13 +471,34 @@ export class Player extends Emitter {
           const dot = this.fx * dx + this.fz * dz;
           tx = this.fx - dx * dot; ty = -dy * dot; tz = this.fz - dz * dot; tl = Math.hypot(tx, ty, tz) || 1;
         }
-        const keep = Math.max(tl > 0 ? Math.min(s0, Math.hypot(v.x - vr * dx, v.y - vr * dy, v.z - vr * dz)) : 0, s0 * 0.86);
-        v.x = (tx / tl) * keep; v.y = (ty / tl) * keep; v.z = (tz / tl) * keep;
-      } else if (vr > 0) { v.x -= vr * dx; v.y -= vr * dy; v.z -= vr * dz; }
-    } else { dx /= d; dy /= d; dz /= d; }
+        const keep = Math.max(Math.min(s0, tl), s0 * 0.86);
+        const give = clamp(vr * 0.3, 0, 7);
+        v.x = (tx / tl) * keep + dx * give; v.y = (ty / tl) * keep + dy * give; v.z = (tz / tl) * keep + dz * give;
+        vr = give;
+        this.emit('taut', Math.max(0, s0 - 10) / 40, this.ropeLen);
+      }
+      const pull = Math.max(0, ROPE_K * ext + ROPE_C * vr);
+      v.x -= dx * pull * h; v.y -= dy * pull * h; v.z -= dz * pull * h;
+      load = pull / G;
+      // it only stretches so far
+      const maxExt = 0.9 + this.ropeLen * 0.035;
+      if (ext > maxExt) {
+        const k = (this.ropeLen + maxExt) / d;
+        p.x = a.x + dx * d * k; p.y = a.y + dy * d * k; p.z = a.z + dz * d * k;
+        const vo = v.x * dx + v.y * dy + v.z * dz;
+        if (vo > 0) { v.x -= vo * dx; v.y -= vo * dy; v.z -= vo * dz; }
+      }
+    }
+    this.load = load;
+    p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
+    // passing under the pivot is the bottom of the arc: the heaviest moment of the swing
+    const side = (p.x - a.x) * this.fx + (p.z - a.z) * this.fz >= 0 ? 1 : -1;
+    if (side > 0 && this.arcSide < 0 && this.taut) this.emit('bottom', load, v.length());
+    this.arcSide = side;
     this._contacts(h, prevVy);
     if (this.mode !== 'swing') return;
     // let go automatically near the top of the arc
+    dy = (p.y - a.y) / (Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z) || 1);
     if (this.swingTime > 0.25 && v.y > 0 && (dy > -0.42 || p.y > a.y - 2.5)) this._release(true);
     else if (this.swingTime > 0.6 && v.y > 0 && v.length() < 7) this._release(true);
     else if (this.swingTime > 4) this._release(true);

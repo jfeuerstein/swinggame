@@ -39,6 +39,12 @@ export class AudioEngine {
     this.windGain = c.createGain(); this.windGain.gain.value = 0;
     src.connect(this.windFilter); this.windFilter.connect(this.windGain); this.windGain.connect(this.sfxGain);
     src.start();
+    // line strain: a low hum that rises with the load on the tether
+    this.strainOsc = c.createOscillator(); this.strainOsc.type = 'sawtooth'; this.strainOsc.frequency.value = 55;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 210; lp.Q.value = 2.5;
+    this.strainGain = c.createGain(); this.strainGain.gain.value = 0;
+    this.strainOsc.connect(lp); lp.connect(this.strainGain); this.strainGain.connect(this.sfxGain);
+    this.strainOsc.start();
     if (this.wantMusic) this.music(this.wantMusic);
   }
 
@@ -87,6 +93,14 @@ export class AudioEngine {
     const g = c.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(1, c.currentTime, 0.8);
     src.connect(g); g.connect(this.musicGain); src.start();
     this.current = { src, gain: g };
+  }
+
+  /** Per-frame: load on the tether in g (0 when not swinging) drives the strain hum. */
+  strain(g) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.strainGain.gain.setTargetAtTime(Math.min(0.2, Math.max(0, (g - 1.15) * 0.075)), t, 0.06);
+    this.strainOsc.frequency.setTargetAtTime(46 + g * 15, t, 0.08);
   }
 
   /** Per-frame: speed in m/s drives the wind bed. */

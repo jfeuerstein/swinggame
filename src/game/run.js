@@ -65,6 +65,7 @@ export class Run {
       }
     });
     on(p, 'wallrun', () => { this.addFlow(3); this.addScore(40, null); });
+    on(p, 'nearmiss', () => { this.addFlow(3); this.addScore(35, 'CLOSE', '#f6ead0'); });
     on(p, 'vault', () => { this.addFlow(3); this.addScore(50, 'VAULT', '#f6ead0'); });
     on(p, 'launch', () => { this.addFlow(5); this.addScore(80, 'POINT LAUNCH', '#f6ead0'); });
     on(p, 'dash', () => { if (this.mods.dashInvuln) p.invuln = Math.max(p.invuln, this.mods.dashInvuln); });
