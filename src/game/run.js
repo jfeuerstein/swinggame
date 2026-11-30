@@ -15,6 +15,7 @@ export class Run {
     this.roam = !!opts.roam; this.daily = opts.daily || null;
     this.seed = opts.seed !== undefined ? opts.seed : (Math.random() * 2 ** 31) | 0;
     this.rnd = mulberry32(this.seed);
+    this.draftRnd = mulberry32(this.seed ^ 0x5bd1e995);      // drafts roll their own dice, so where you went cannot change what you are offered
     this.level = chapter ? chapter.level : 1;
     this.center = chapter ? game.world.project(chapter.lat, chapter.lon) : { x: 0, z: 0 };
     this.areaRadius = chapter && !opts.roam ? chapter.radius : 1e9;      // where calls may place things
@@ -31,7 +32,7 @@ export class Run {
     this._wire();
     if (this.daily) {
       // the daily shift hands everyone the same two starting mods
-      for (const m of rollDraft(this.rnd, 99, {}, 2, 1)) this.held[m.id] = 1;
+      for (const m of rollDraft(this.draftRnd, 99, {}, 2, 1)) this.held[m.id] = 1;
       this.rebuild(true);
     }
   }
@@ -95,11 +96,13 @@ export class Run {
       }
     });
     on(p, 'hurt', (amount) => {
+      this.hurtThisCall = true;
       this.addFlow(-22, true); g.cam.addShake(0.8); g.hud.flashDamage(); g.audio.play('hurt'); g.haptic(40);
     });
     on(e, 'enemyDown', (en, why) => {
       if (why === 'boss' || why === 'cleanup') return;
       this.stat.drones++;
+      if (this.mods.droneBounty) this.addCoins(this.mods.droneBounty);
       this.addFlow(6); this.addScore(en.type === 'boss' ? 1500 : 260, en.type === 'boss' ? 'BOSS DOWN' : 'DRONE DOWN', '#f08a3c');
       g.audio.play('explode'); g.cam.addShake(en.type === 'boss' ? 1.2 : 0.4);
     });
@@ -130,7 +133,7 @@ export class Run {
   }
 
   addScore(n, label, color) {
-    let k = this.tier * this.mods.scoreMult;
+    let k = this.tier;
     if (this.mods.highRoller && this.tier >= 5) k *= 1.5;
     if (this.mods.hotStreak) k *= 1 + 0.1 * this.cleanCalls;
     const v = Math.round(n * k);
@@ -149,7 +152,8 @@ export class Run {
    */
   pickSpot(minD, maxD, kind = 'any', from = null) {
     const w = this.game.world, c = this.center, R = this.areaRadius;
-    const o = from || this.player.pos;
+    // the daily measures from the district centre, so every player's calls land in the same places
+    const o = from || (this.daily ? { x: c.x, z: c.z } : this.player.pos);
     for (let i = 0; i < 60; i++) {
       const a = this.rnd() * TAU, d = minD + this.rnd() * (maxD - minD);
       let x = o.x + Math.cos(a) * d, z = o.z + Math.sin(a) * d;
@@ -159,7 +163,7 @@ export class Run {
         x = o.x + (Math.cos(a) * 0.5 + (bx / bl) * 0.8) * d; z = o.z + (Math.sin(a) * 0.5 + (bz / bl) * 0.8) * d;
         if (Math.hypot(x - c.x, z - c.z) > R * 1.15) continue;
       }
-      if (!w.isLand(x, z)) continue;
+      if (!w.isMainland(x, z)) continue;
       const h = w.city.heightAt(x, z);
       const want = kind === 'any' ? (this.rnd() < 0.5 ? 'roof' : 'street') : kind;
       if (want === 'roof') {
@@ -168,7 +172,9 @@ export class Run {
       }
       const s = w.streets.nearest(x, z, 90);
       if (!s || s.seg.type !== 1) continue;
-      if (w.city.heightAt(s.x, s.z) > 0 || !w.isLand(s.x, s.z)) continue;
+      if (w.city.heightAt(s.x, s.z) > 0 || !w.isMainland(s.x, s.z)) continue;
+      // a street call needs buildings to swing from (the middle of Central Park has none)
+      if (w.city.maxHeightNear(s.x, s.z, 92) < 20) continue;
       return { x: s.x, y: 0, z: s.z };
     }
     return null;
@@ -185,6 +191,8 @@ export class Run {
   _offer() {
     const ch = this.chapter;
     const isBoss = this.callIndex >= ch.calls;
+    // the boss model streams in after boot; on the rare slow connection, hold the offer a moment until it lands
+    if (isBoss && !this.ents.models.boss) { this.state = 'between'; this.stateT = 0.4; return; }
     let call = null;
     if (isBoss) { call = new CALLS.boss(); call.prepare(this); }
     else {
@@ -199,7 +207,7 @@ export class Run {
       if (!call) { call = new CALLS.signals(); call.start = { x: this.player.pos.x, y: 0, z: this.player.pos.z }; }
     }
     this.call = call; this.lastType = call.type;
-    this.hpAtCall = this.player.hp;
+    this.hpAtCall = this.player.hp; this.hurtThisCall = false;
     const g = this.game;
     if (call.instant || !call.start) { this._begin(); return; }
     this.state = 'travel';
@@ -233,29 +241,38 @@ export class Run {
   startJob(site) {
     if (!this.roam || this.state !== 'roam') return false;
     const c = new CALLS[site.type]();
-    this.rnd = mulberry32(hashStr(site.id)); this.center = { x: site.x, z: site.z }; this.areaRadius = 1000; this.level = site.level; this.lastClimb = null;
+    // a job borrows the run's dice, area and level; they are handed back when it ends (or fails to start)
+    this._roamCtx = { rnd: this.rnd, center: this.center, areaRadius: this.areaRadius, level: this.level, entsLevel: this.ents.level };
+    this.rnd = mulberry32(hashStr(site.seed || site.id)); this.center = { x: site.x, z: site.z }; this.areaRadius = 1000; this.level = site.level; this.lastClimb = null;
     this.ents.level = site.level;
-    if (!c.prepare(this, site)) return false;
+    if (!c.prepare(this, site)) { this._restoreRoam(); return false; }
     if (!c.instant) c.start = { x: site.x, y: site.y, z: site.z };
-    c.site = site; this.call = c; this.hpAtCall = this.player.hp; this.state = 'call';
+    c.site = site; this.call = c; this.hpAtCall = this.player.hp; this.hurtThisCall = false; this.state = 'call';
     c.begin(this);
     this.game.hud.banner(c.title.toUpperCase(), c.brief);
     this.game.audio.play('start');
     return true;
   }
 
+  _restoreRoam() {
+    const k = this._roamCtx; if (!k) return;
+    this.rnd = k.rnd; this.center = k.center; this.areaRadius = k.areaRadius; this.level = k.level; this.ents.level = k.entsLevel; this._roamCtx = null;
+  }
+
   finishCall(ok, bonus = 0, label = '') {
     if (this.state !== 'call') return;
     const c = this.call, g = this.game;
     if (this.roam) {
-      // a street job: medal by how much of the clock was left, then straight back to roaming
+      // a street job: medal by the time it took against the job's target times, then straight back to roaming
       c.cleanup(this);
       for (const en of [...this.ents.enemies]) this.ents.removeEnemy(en);
-      this.call = null; this.state = 'roam'; this.areaRadius = 1e9;
-      const left = c.timed && c.timeMax ? clamp(c.timer / c.timeMax, 0, 1) : 0.3;
-      const medal = !ok ? 0 : left >= 0.36 ? 3 : left >= 0.18 ? 2 : 1;
-      if (ok) { this.addScore(bonus, null); this.addFlow(10); } else this.addFlow(-20, true);
-      g.open.jobDone(c.site, medal, label);
+      this.call = null; this.state = 'roam';
+      this._restoreRoam(); this.areaRadius = 1e9;
+      const t = c.elapsed || 0, par = c.par || { gold: 1e9, silver: 1e9 };
+      const medal = !ok ? 0 : t <= par.gold ? 3 : t <= par.silver ? 2 : 1;
+      if (ok) { this.addScore(bonus, null); this.addFlow(10); this.save.data.stats.calls++; } else this.addFlow(-20, true);
+      this.lastJob = c;
+      g.open.jobDone(c.site, medal, label, ok ? t : 0);
       return;
     }
     c.cleanup(this);
@@ -263,15 +280,19 @@ export class Run {
     this.state = 'outro'; this.stateT = 0; this.lastOk = ok;
     if (ok) {
       this.callsDone++;
-      if (this.player.hp >= this.hpAtCall) this.cleanCalls++;
+      if (this.player.hp >= this.hpAtCall && !this.hurtThisCall && this.mods.hotStreak) this.cleanCalls++;     // only clean calls since Hot Streak was picked count
       const pts = this.addScore(bonus, null);
       const tips = Math.round(this.addCoins(30 + this.level * 10 + bonus / 80));
       g.hud.banner('' + (label || 'CALL COMPLETE').toUpperCase(), '+' + pts.toLocaleString() + ' pts · +' + tips + ' tips', 'good');
       g.audio.play('success');
       this.addFlow(10);
       if (c.isBoss) return this.end(true);
-      // patch-up drop between calls
-      if (this.player.hp < this.player.stats.maxHp * 0.6) { const p = this.player.pos; this.ents.spawnPickup('health', p.x + this.player.fx * 10, p.y + 3, p.z + this.player.fz * 10); }
+      // patch-up drop between calls, a few metres ahead (but never inside a wall) and within reach
+      if (this.player.hp < this.player.stats.maxHp * 0.6) {
+        const p = this.player.pos, city = g.world.city; let x = p.x + this.player.fx * 5, z = p.z + this.player.fz * 5;
+        if (city.heightAt(x, z) > p.y - 0.5) { x = p.x; z = p.z; }
+        this.ents.spawnPickup('health', x, Math.max(p.y + 1.5, city.heightAt(x, z) + 1.5), z);
+      }
     } else {
       this.strikes++;
       g.hud.banner('' + (label || 'CALL FAILED').toUpperCase(), 'Strike ' + this.strikes + ' of ' + MAX_STRIKES, 'bad');
@@ -301,7 +322,7 @@ export class Run {
     // --- Flow upkeep
     const moving = p.mode !== 'ground' && p.speed > 16;
     if (moving) this.addFlow(2.0 * dt);
-    if (this.mods.tailwind && p.speed > 35) this.addFlow(2.2 * this.mods.tailwind * dt);
+    if (this.mods.tailwind && p.speed > 28) this.addFlow(2.2 * this.mods.tailwind * dt);
     let decay = 1.0;
     if (p.mode === 'ground') { this.groundT += dt; if (this.groundT > (p.onRoof ? 1.6 : 0.8)) decay += p.onRoof ? 4 : 9; } else this.groundT = 0;
     if (this.state === 'draft' || this.state === 'outro') decay = 0;
@@ -320,6 +341,12 @@ export class Run {
       }
     }
 
+    // --- tidy up coin lines left far behind (a long shift used to pile up hundreds of them)
+    if (!this.roam && (this.cullT = (this.cullT || 0) - dt) <= 0) {
+      this.cullT = 1;
+      for (const k of this.ents.pickups) if (k.type === 'coin' && !k.taken && k.pos.distanceTo(p.pos) > 450) this.ents.removePickup(k);
+    }
+
     // --- safety net: water and falling out of the world
     this.safeT += dt;
     if (p.mode === 'ground' && this.safeT > 0.5 && w.isLand(p.pos.x, p.pos.z)) { this.safeT = 0; this.lastSafe.copy(p.pos); }
@@ -335,7 +362,14 @@ export class Run {
       if (this.mods.revive && !this.usedRevive) {
         this.usedRevive = true; p.hp = p.stats.maxHp * 0.5; p.invuln = 2.5;
         this.toast('Second Wind', 'Back in the fight'); g.audio.play('heal');
-      } else if (this.roam) { p.hp = p.stats.maxHp; p.invuln = 2; if (this.state === 'call') this.finishCall(false, 0, 'Knocked out of the sky'); }
+      } else if (this.roam) {
+        // a knock-out in the city costs a little: the medics want paying (a hot dog beforehand is cheaper)
+        const fee = Math.min(60, Math.floor(this.save.data.coins * 0.1));
+        if (fee > 0) this.save.addCoins(-fee);
+        p.hp = p.stats.maxHp; p.invuln = 2;
+        if (this.state === 'call') this.finishCall(false, 0, 'Knocked out of the sky');
+        this.toast('Patched up', fee > 0 ? 'The medics charged ' + fee + ' tips' : 'Back on your feet');
+      }
       else return this.end(false, 'Suit integrity failed');
     }
 
@@ -353,7 +387,8 @@ export class Run {
         if (this.stateT > 1.7) {
           if (this.lastOk) {
             this.state = 'draft';
-            const choices = rollDraft(this.rnd, this.save.data.level, this.held, 3, this.cleanCalls * 0.08);
+            // the daily offers everyone the whole pool; a normal shift offers what your level has unlocked
+            const choices = rollDraft(this.draftRnd, this.daily ? 99 : this.save.data.level, this.held, 3, this.cleanCalls * 0.08, this.player.stats);
             if (choices.length) g.openDraft(choices); else { this.state = 'between'; this.stateT = 0; }
           } else { this.state = 'between'; this.stateT = 0; }
         }
@@ -375,18 +410,23 @@ export class Run {
   end(victory, reason = '') {
     if (this.over) return;
     this.over = true;
+    // the run is finished: nothing left in it may keep shooting, scoring or failing behind the summary
+    if (this.call) { this.call.cleanup(this); this.call = null; }
+    for (const en of [...this.ents.enemies]) this.ents.removeEnemy(en);
+    this.state = 'over';
     const d = this.save.data, ch = this.chapter;
     const score = Math.round(this.score);
-    const coins = Math.round(this.coins + (victory ? 60 + this.level * 30 : 0));
+    const coins = Math.round(this.coins + (victory ? (60 + this.level * 30) * this.mods.coinMult : 0));
     const xp = Math.round(score / 90 + this.callsDone * 40 + (victory ? 200 + this.level * 60 : 0));
     let stars = 0;
     if (victory) { stars = 1; if (score >= ch.stars[1]) stars = 2; if (score >= ch.stars[2] && this.strikes === 0) stars = 3; }
-    const rec = d.chapters[ch.id] || { stars: 0, best: 0, clears: 0 };
+    // work on a copy: the daily shift must never change a district's record (or its first-clear reward)
+    const rec = { stars: 0, best: 0, clears: 0, ...(d.chapters[ch.id] || {}) };
     const firstClear = victory && rec.clears === 0;
-    const newBest = score > rec.best;
+    const newBest = this.daily ? score > (d.daily[this.daily] || 0) : score > rec.best;
     rec.best = Math.max(rec.best, score); rec.stars = Math.max(rec.stars, stars); if (victory) rec.clears++;
     if (!this.daily) d.chapters[ch.id] = rec;
-    else { const prev = d.daily[this.daily] || 0; d.daily[this.daily] = Math.max(prev, score); d.chapters[ch.id] = { ...(d.chapters[ch.id] || { stars: 0, best: 0, clears: 0 }) }; }
+    else d.daily[this.daily] = Math.max(d.daily[this.daily] || 0, score);
     this.save.addCoins(coins);
     const unlocked = this.save.addXp(xp);
     if (firstClear && !this.daily) this.save.grantGear(ch.reward, unlocked);
@@ -401,4 +441,5 @@ export class Run {
 }
 
 export function dailySeed(dateStr) { return hashStr('skyhook-daily-' + dateStr); }
-export function todayStr() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+/** The daily changes at midnight UTC, so everyone everywhere plays the same shift on the same day. */
+export function todayStr() { return new Date().toISOString().slice(0, 10); }

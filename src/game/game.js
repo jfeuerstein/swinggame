@@ -34,7 +34,7 @@ const HUB_VIEWS = {
 };
 
 const TUTORIAL = [
-  { id: 'hold', g: 'hold', a: 'HOLD TO SWING', b: 'Press and hold. You run off the roof and your tether grabs a real building. From the street, tap to jump first.', done: (t) => t.attach >= 2 },
+  { id: 'hold', g: 'hold', a: 'HOLD TO SWING', b: 'Press and hold. You run off the roof and your tether grabs a real building. From the street, tap to jump first.', done: (t) => t.attach >= 1 && t.time > 1.2 },
   { id: 'steer', g: 'drag', a: 'DRAG TO STEER', b: 'Keep holding and slide your thumb left or right to follow the street.', done: (t) => t.steer > 1.2 },
   { id: 'release', g: 'release', a: 'LET GO ON THE UPSWING', b: 'Release as you rise for a PERFECT — more speed, more Flow.', done: (t) => t.perfect >= 1 || t.release >= 7 },
   { id: 'boost', g: 'up', a: 'FLICK UP TO BOOST', b: 'A quick upward flick fires an air boost (or a jump on the ground).', done: (t) => t.dash >= 1 },
@@ -50,7 +50,8 @@ export class Game {
     this.state = 'boot'; this.run = null; this.timeScale = 1; this.stop = 0;
     this.districtName = ''; this.strikeTarget = null;
     this.lmT = 0; this.roamT = 0; this.lmBeacons = new Map();
-    this.fps = { acc: 0, n: 0, scale: 1 };
+    this.fps = { acc: 0, n: 0, band: 0, scale: 1, trial: null, capped: 0, shed: 0 };
+    this.covered = { hub: false, over: false, map: false };      // opaque UI over the whole scene (set by menus and the map)
   }
 
   async init(onProgress) {
@@ -86,7 +87,32 @@ export class Game {
     this._wireAudio();
     this.applySettings();
     this.applyLoadout();
+    onProgress(0.97, 'Mixing inks');
+    await this.warmShaders();
     onProgress(1, 'Ready');
+  }
+
+  /**
+   * Compile every shader program up front (hidden things too: far tiles, markers, drones, the boss), so the first
+   * ring, drone or impact never stalls a frame while the GPU driver compiles.
+   */
+  async warmShaders() {
+    const r = this.renderer, extra = this.entities.warmGroup(), hidden = [];
+    extra.position.copy(this.camera.position);
+    this.scene.add(extra);
+    this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    try {
+      if (r.compileAsync) await r.compileAsync(this.scene, this.camera); else r.compile(this.scene, this.camera);
+      // the misprint flash draws the scene into an offscreen target, which needs its own variant of every program
+      this.misprint.warm();
+      r.setRenderTarget(this.misprint.rt);
+      if (r.compileAsync) await r.compileAsync(this.scene, this.camera); else r.compile(this.scene, this.camera);
+      r.setRenderTarget(null);
+    } catch (e) { console.warn('shader warm-up skipped', e); }
+    for (const o of hidden) o.visible = false;
+    this.scene.remove(extra);
+    // the boss arrives later: compile it as soon as it lands
+    if (this.entities.bossReady) this.entities.bossReady.then((ok) => { if (!ok) return; const b = this.entities._instance('boss').holder; b.traverse((o) => { o.frustumCulled = false; }); this.scene.add(b); try { r.compile(this.scene, this.camera); r.setRenderTarget(this.misprint.rt); r.compile(this.scene, this.camera); } catch (e) { /* not fatal */ } r.setRenderTarget(null); this.scene.remove(b); });
   }
 
   _wireAudio() {
@@ -114,6 +140,8 @@ export class Game {
     p.on('vault', () => a.play('jump', 0.4, 1.2));
     p.on('land', (impact) => { if (impact > 26) { a.play('slam', 0.8); this.cam.addShake(0.45); this.haptic(25); } else if (impact > 4) a.play('land', 0.5); this._dust(impact); });
     p.on('noanchor', () => a.play('deny', 0.25, 1.4));
+    p.on('lineBlocked', () => this.hud.hintOnce('Lift and press again to fire a line', 1.6));
+    p.on('bonk', () => { a.play('land', 0.5, 0.8); this.cam.addShake(0.2); });
     p.on('denied', () => a.play('deny', 0.3));
     p.on('dashReady', () => a.play('tab', 0.3, 1.5));
   }
@@ -129,7 +157,11 @@ export class Game {
   haptic(ms) { this.haptics.tick(ms >= 25 ? 'heavy' : ms >= 14 ? 'medium' : 'light'); }
   hitStop(sec) { this.stop = sec; }
   /** Draws the frame; during a misprint flash the frame goes through the misregistration pass. */
-  render(dt) { this.misprint.render(this.scene, this.camera, dt); }
+  render(dt) {
+    const c = this.covered;
+    if (c.hub || c.over || c.map) return;          // the last frame stays on the canvas under the paper; save the battery
+    this.misprint.render(this.scene, this.camera, dt);
+  }
   /** Tells the world shaders where the hero is on screen, so trees in front of the hero can open up. */
   _heroOnScreen() {
     const u = this.world.env.uniforms.uHero.value, p = this.player.pos, v = (this._hv ||= new THREE.Vector3());
@@ -142,11 +174,22 @@ export class Game {
   applySettings() {
     const q = this.save.data.settings.quality, dpr = window.devicePixelRatio || 1;
     this.baseRatio = q === 'low' ? Math.min(dpr, 1.25) : q === 'high' ? Math.min(dpr, 3) : Math.min(dpr, 2);
-    this.fps.scale = 1;
+    Object.assign(this.fps, { scale: 1, trial: null, capped: 0, shed: 0 });
     this.renderer.setPixelRatio(this.baseRatio);
     this.world.render.radius = q === 'low' ? 900 : q === 'high' ? 1700 : 1300;
     this.traffic.max = q === 'low' ? 26 : 46;
     this.audio.applyVolumes();
+    // accessibility and comfort
+    const st = this.save.data.settings;
+    const reduced = st.motion === 'reduced' || (st.motion === 'auto' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.reducedMotion = reduced;
+    if (this.cam) this.cam.motionScale = reduced ? 0.25 : 1;        // camera kick, FOV punch and shake
+    this.misprint.scale = reduced ? 0 : 1;                           // no print slip at all
+    this.speedLines.scale = reduced ? 0.35 : 1;
+    document.body.classList.toggle('reduced', reduced);
+    document.body.classList.toggle('lefty', !!st.lefty);
+    if (this.input) this.input.stickRadius = 70 / (st.sensitivity || 1);
+    this.fpsCap = st.fpsCap || 0;
   }
 
   applyLoadout() {
@@ -170,7 +213,11 @@ export class Game {
       for (let r = 0; r <= 170; r += 14) for (let a = 0; a < 8; a++) {
         const x = c.x + Math.cos(a * 0.785 + r) * r, z = c.z + Math.sin(a * 0.785 + r) * r;
         const h = city.heightAt(x, z);
-        if (h > lo && h < hi && city.heightAt(x + 4, z + 4) === h && city.heightAt(x - 4, z - 4) === h && city.heightAt(x + 4, z - 4) === h) return { x, y: h + 0.56, z };
+        if (!(h > lo && h < hi && city.heightAt(x + 4, z + 4) === h && city.heightAt(x - 4, z - 4) === h && city.heightAt(x + 4, z - 4) === h)) continue;
+        // not boxed in by taller neighbours: the chase camera and the first swing both need open sky around
+        let walls = 0;
+        for (let k = 0; k < 8; k++) if (city.heightAt(x + Math.cos(k * 0.785) * 9, z + Math.sin(k * 0.785) * 9) > h + 3) walls++;
+        if (walls <= 2) return { x, y: h + 0.56, z };
       }
     }
     return { x: c.x, y: city.heightAt(c.x, c.z) + 0.56, z: c.z };
@@ -183,13 +230,15 @@ export class Game {
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       const d = this.world.city.raycast(s.x, s.y + 1.2, s.z, -Math.sin(a), 0.05, -Math.cos(a), 260, hit, false) ? hit.t : 260;
-      const score = d + Math.cos(a) * 12;
+      // and leave the chase camera room behind (it sits about 8 m back and 3 m up)
+      const back = this.world.city.raycast(s.x, s.y + 2.5, s.z, Math.sin(a), 0.3, Math.cos(a), 10, hit, false) ? hit.t : 10;
+      const score = d + Math.cos(a) * 12 + Math.min(back, 9) * 14;
       if (score > bestD) { bestD = score; heading = a; }
     }
     p.reset(s.x, s.y, s.z, heading);
     p.mode = 'ground'; p.onRoof = true;
     this.world.env.set(ch.time);
-    this.world.render.warm(s.x, s.z);
+    this.world.render.warm(s.x, s.z, this.state === 'hub' ? 520 : undefined);      // the hub only needs the view; the rest streams in
     this.cam.dcur = undefined;
     this.cam.snap();
     this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
@@ -200,7 +249,6 @@ export class Game {
   toHub() {
     if (this.open.active) this.open.leave();
     this.map.close();
-    if (this.pendingReload) { location.reload(); return; }      // a new build arrived during the last shift
     if (this.run) { this.run.dispose(); this.run = null; }
     this._clearLandmarkBeacons();
     this.state = 'hub';
@@ -208,15 +256,20 @@ export class Game {
     this.hud.show(false); this.hud.showBoss(null); this.hud.tutorial(null);
     this.player.frozen = true;
     this.applyLoadout();
-    this.audio.music('menu');
+    this.audio.setScene('menu');
     this._previewed = -1;
     this.menus.showHub();
   }
   /** Covers the screen with an ink iris while `fn` swaps the scene underneath, then opens it again. */
   transition(fn) {
+    if (this._wiping) return;              // a second tap during the wipe must not start a second run
+    this._wiping = true;
     const w = (this._wipe ||= Object.assign(document.body.appendChild(document.createElement('div')), { id: 'wipe' }));
     w.classList.add('in');
-    setTimeout(() => { fn(); requestAnimationFrame(() => requestAnimationFrame(() => w.classList.remove('in'))); }, 300);
+    setTimeout(() => {
+      try { fn(); } catch (e) { console.error(e); this.toHub(); }     // never leave the iris closed
+      finally { requestAnimationFrame(() => requestAnimationFrame(() => { w.classList.remove('in'); this._wiping = false; })); }
+    }, 300);
   }
   onHubTab(tab) { if (tab !== 'shift') { if (this._previewed < 0) this.previewChapter(0); this.previewSuit(); } }
   previewChapter(i) {
@@ -266,7 +319,7 @@ export class Game {
     const heading = Math.atan2(-dx, -dz);
     p.reset(ex, s.y, ez, heading); p.mode = 'ground'; p.onRoof = true; p.heading = heading;
     this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
-    this.world.render.warm(ex, ez);
+    this.world.render.warm(ex, ez, 520);
     const sx = -dz, sz = dx;      // to the hero's right
     const camY = roof + 0.95;
     this.cam.orbit = null;
@@ -293,8 +346,9 @@ export class Game {
     this.hud.show(true); this.hud.cache = {}; this.hud.showBoss(null);
     this.entities.level = ch.level;
     this.run.start();
-    this.audio.music(opts.roam ? 'action1' : hashStr(ch.id) % 2 ? 'action1' : 'action2');
-    this.tut.step = this.save.data.settings.tutorialDone ? 99 : 0;
+    if (opts.roam) this.audio.setScene('roam'); else this.audio.setScene('shift', { track: hashStr(ch.id) % 2 ? 'action1' : 'action2' });
+    // training picks up where it was left (a run that ends mid-tutorial does not start it over)
+    this.tut.step = this.save.data.settings.tutorialDone ? 99 : Math.min(TUTORIAL.length - 1, this.save.data.settings.tutorialStep || 0);
     this._tutReset();
     if (this.tut.step < TUTORIAL.length) this.hud.tutorial(TUTORIAL[this.tut.step]); else this.hud.tutorial(null);
   }
@@ -303,9 +357,8 @@ export class Game {
   startShift(index, opts = {}) {
     let ch = index === null ? null : CHAPTERS[index];
     if (opts.daily) {
-      // the daily rotates through every district the player has unlocked
-      const open = CHAPTERS.filter((c, i) => this.save.chapterUnlocked(i));
-      ch = open[dailySeed(opts.daily) % open.length];
+      // the daily is the same district for everyone (it is played regardless of what you have unlocked)
+      ch = CHAPTERS[dailySeed(opts.daily) % CHAPTERS.length];
       opts = { ...opts, seed: dailySeed(opts.daily) };
     }
     this._begin(ch, opts);
@@ -320,12 +373,19 @@ export class Game {
       this.world.render.warm(pos[0], pos[2]); this.cam.dcur = undefined; this.cam.snap();
     }
     this.open.enter();
-    this.hud.toast(first ? 'New York is yours' : 'Back on the street', first ? 'Tap the minimap for the city map. Teal markers are jobs, gold ones are things to find.' : 'Tap the minimap for the city map');
+    // first time, the training card does the talking; the welcome note comes when training is done
+    if (this.save.data.settings.tutorialDone) this.hud.toast(first ? 'New York is yours' : 'Back on the street', first ? 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.' : 'Tap the minimap for the city map');
+  }
+
+  /** A new build has installed in the background: offer it in the hub (never forced mid-shift). */
+  updateReady(apply) {
+    this.applyUpdate = apply;
+    if (this.state === 'hub') this.menus.showHub();
   }
 
   openMap() {
     if (this.state !== 'play' || !this.run || !this.run.roam) return;
-    this.state = 'map'; this.input.enabled = false; this.input.reset();
+    this.state = 'map'; this.input.enabled = false; this.input.reset(); this.player.holdGrace = true;
     this.audio.play('tab', 0.5);
     this.map.open();
   }
@@ -338,11 +398,12 @@ export class Game {
     else if (u.type === 'suit') this.hud.toast('New suit unlocked', 'Find it in the Suits tab');
     else if (u.type === 'level') { this.hud.toast('Courier level ' + u.level, ''); this.audio.play('levelup', 0.6); }
     else if (u.type === 'mod') this.hud.toast('New mod in the pool: ' + u.mod.name, u.mod.desc);
+    else if (u.type === 'tips') this.hud.toast('Level ' + u.level + ' bonus', '+' + u.n + ' tips');
   }
 
   pause() {
     if (this.state !== 'play') return;
-    this.state = 'paused'; this.input.enabled = false; this.input.reset();
+    this.state = 'paused'; this.input.enabled = false; this.input.reset(); this.player.holdGrace = true;
     this.audio.play('tab', 0.5);
     this.menus.pause(this.run, {
       onResume: () => { this.state = 'play'; this.input.enabled = true; },
@@ -353,7 +414,7 @@ export class Game {
   }
 
   openDraft(choices) {
-    this.state = 'draft'; this.input.enabled = false; this.input.reset();
+    this.state = 'draft'; this.input.enabled = false; this.input.reset(); this.player.holdGrace = true;
     this.menus.draft(choices, this.run, (mod) => {
       this.run.pickMod(mod);
       this.hud.toast(mod.name, mod.desc);
@@ -364,7 +425,7 @@ export class Game {
   onRunEnd(run) {
     this.state = 'summary'; this.input.enabled = false; this.input.reset();
     this.hud.tutorial(null);
-    this.audio.music(null);
+    this.audio.setScene(null);
     this.audio.play(run.result.victory ? 'success' : 'fail');
     if (run.result.victory) this.audio.play('bigboom', 0.6);
     setTimeout(() => {
@@ -391,7 +452,10 @@ export class Game {
     for (const l of LANDMARKS) {
       if (found[l.id]) continue;
       const d = Math.hypot(l.x - p.x, l.z - p.z);
-      if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xf5b83d, 5, 120));
+      // landmark markers come and go with distance (and are dropped if something else cleared them)
+      const lb = this.lmBeacons.get(l.id);
+      if (lb && (lb.removed || d > 900)) { if (!lb.removed) this.entities.removeBeacon(lb); this.lmBeacons.delete(l.id); }
+      if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xf5b83d, 5, 120, 3));
       const py = p.y - 0.55;
       const near = d < 34 || (d < 62 && Math.abs(py - l.top) < 70) || (d < 90 && l.top > 150 && py > l.top * 0.5);
       if (!near || settle) continue;
@@ -441,8 +505,13 @@ export class Game {
     if (this.player.mode === 'swing' && Math.abs(this.input.steer) > 0.4) t.steer += dt;
     if (TUTORIAL[t.step].done(t)) {
       t.step++; this._tutReset();
+      this.save.data.settings.tutorialStep = t.step; this.save.commit();
       this.audio.play('perfect', 0.4);
-      if (t.step >= TUTORIAL.length) { this.hud.tutorial(null); this.save.data.settings.tutorialDone = true; this.save.commit(); this.hud.toast('Training complete', 'Chain swings without touching the street to build Flow.'); }
+      if (t.step >= TUTORIAL.length) {
+        this.hud.tutorial(null); this.save.data.settings.tutorialDone = true; this.save.commit();
+        this.hud.toast('Training complete', 'Chain swings without touching the street to build Flow.');
+        if (this.run && this.run.roam) this.hud.toast('New York is yours', 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.');
+      }
       else this.hud.tutorial(TUTORIAL[t.step]);
     }
   }
@@ -474,7 +543,7 @@ export class Game {
     this.world.env.update(rawDt, this.camera);
     this.world.ground.update(this.camera.position);
     const tier = this.run && playing ? this.run.tier : 1;
-    this.speedLines.update(rawDt, this.camera, p, tier, playing && !p.hidden, this.renderer.getPixelRatio());
+    this.speedLines.update(rawDt, this.camera, p, tier, playing, this.renderer.getPixelRatio());
     this.decals.update(dt);
     const fu = this.world.env.uniforms.uFlow;
     fu.value += ((tier >= 3 ? (tier - 2) / 3 : 0) - fu.value) * Math.min(1, rawDt * 2);
@@ -487,6 +556,8 @@ export class Game {
     if (this.state !== 'hub' && this.state !== 'boot') this.hud.update(rawDt);
     this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
     this.audio.strain(playing && p.mode === 'swing' ? p.gForce : 0);
+    const run = this.run;
+    this.audio.tick(rawDt, { alt: this.camera.position.y, night: this.world.env.uniforms.uNight.value, job: !!(run && run.roam && run.state === 'call'), active: this.state !== 'boot' });
     setOutlineViewport(innerWidth, innerHeight);
     setLineViewport(innerWidth, innerHeight, this.renderer.getPixelRatio());
     this.world.env.uniforms.uPx.value = this.renderer.getPixelRatio();
@@ -497,11 +568,27 @@ export class Game {
   _autoQuality(dt) {
     if (this.save.data.settings.quality !== 'auto' || this.noAutoQuality) return;
     const f = this.fps;
+    if (this.state !== 'play' && this.state !== 'hub') { f.acc = 0; f.n = 0; f.band = 0; return; }     // menus over a still scene say nothing
     f.acc += dt; f.n++;
+    if (dt > 0.0305 && dt < 0.0365) f.band++;            // frames that look like a 30 Hz display cap (low power mode)
     if (f.acc < 2) return;
-    const avg = f.acc / f.n; f.acc = 0; f.n = 0;
+    // with the 30 fps battery setting the frame budget is twice as long, and a 33 ms frame is the cap, not a struggle
+    const avg = (f.acc / f.n) * (this.fpsCap ? this.fpsCap / 60 : 1), capLike = !this.fpsCap && f.band / f.n > 0.85;
+    f.acc = 0; f.n = 0; f.band = 0;
+    if (f.capped > 0) { f.capped -= 2; return; }
+    // a step down that changed nothing means the display is capped, not the GPU busy: put the resolution back
+    if (f.trial) {
+      const t = f.trial; f.trial = null;
+      if (capLike && avg > t.avg * 0.93) { f.scale = t.scale; this.renderer.setPixelRatio(this.baseRatio * f.scale); f.capped = 30; return; }
+    }
     let s = f.scale;
-    if (avg > 1 / 44 && s > 0.6) s -= 0.1; else if (avg < 1 / 57 && s < 1) s += 0.05;
+    if (avg > 1 / 44 && s > 0.6) { if (capLike) f.trial = { avg, scale: s }; s -= 0.1; }
+    else if (avg > 1 / 40 && s <= 0.6 && f.shed < 3 && !capLike) {
+      // already at the lowest resolution and still slow: draw less city and fewer cars
+      f.shed++;
+      this.world.render.radius = Math.max(800, this.world.render.radius * 0.85);
+      this.traffic.max = Math.max(20, Math.round(this.traffic.max * 0.75));
+    } else if (avg < 1 / 57 && s < 1) s += 0.05;
     s = clamp(s, 0.6, 1);
     if (s !== f.scale) { f.scale = s; this.renderer.setPixelRatio(this.baseRatio * s); }
   }

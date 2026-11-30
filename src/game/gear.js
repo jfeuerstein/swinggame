@@ -6,12 +6,12 @@ const RM = { common: 1, rare: 1.6, epic: 2.4 };
 
 export const GEAR = [
   // ---- reels
-  { id: 'g_standard', slot: 'gauntlet', name: 'Standard Issue Reel', rarity: 'common', desc: (l) => `+${4 + 2 * l}% tether reach.`, apply: (s, m, l) => { s.tether *= 1.04 + 0.02 * l; }, source: 'Starter gear' },
-  { id: 'g_piston', slot: 'gauntlet', name: 'Piston Reel', rarity: 'rare', desc: (l) => `+${8 + 2 * l}% swing acceleration, +${1 + Math.floor(l / 2)} m/s swing speed.`, apply: (s, m, l) => { s.swingAccel *= 1.08 + 0.02 * l; s.swingSpeed += 1 + Math.floor(l / 2); }, source: 'Clear the Financial District' },
+  { id: 'g_standard', slot: 'gauntlet', name: 'Standard Issue Reel', rarity: 'common', desc: (l) => `+${4 + 3 * l}% tether reach.`, apply: (s, m, l) => { s.tether *= 1.04 + 0.03 * l; }, source: 'Starter gear' },
+  { id: 'g_piston', slot: 'gauntlet', name: 'Piston Reel', rarity: 'rare', desc: (l) => `+${8 + 3 * l}% swing acceleration, +${1 + Math.floor(l / 2)} m/s swing speed.`, apply: (s, m, l) => { s.swingAccel *= 1.08 + 0.03 * l; s.swingSpeed += 1 + Math.floor(l / 2); }, source: 'Clear the Financial District' },
   { id: 'g_arc', slot: 'gauntlet', name: 'Arc Lasher', rarity: 'epic', desc: (l) => `+1 strike damage, +${10 + 3 * l}% lock-on range.`, apply: (s, m, l) => { s.strikeDamage += 1; s.strikeRange *= 1.1 + 0.03 * l; }, source: 'Clear Harlem & The Heights' },
   { id: 'g_longshot', slot: 'gauntlet', name: 'Longshot', rarity: 'epic', desc: (l) => `+${20 + 2 * l}% tether reach, +30% zip range.`, apply: (s, m, l) => { s.tether *= 1.2 + 0.02 * l; s.zipRange *= 1.3; }, source: 'Reach courier level 15' },
   // ---- boots
-  { id: 'b_runner', slot: 'boots', name: "Runner's Kicks", rarity: 'common', desc: (l) => `+${5 + 2 * l}% sprint speed.`, apply: (s, m, l) => { s.runSpeed *= 1.05 + 0.02 * l; }, source: 'Starter gear' },
+  { id: 'b_runner', slot: 'boots', name: "Runner's Kicks", rarity: 'common', desc: (l) => `+${5 + 3 * l}% sprint speed.`, apply: (s, m, l) => { s.runSpeed *= 1.05 + 0.03 * l; }, source: 'Starter gear' },
   { id: 'b_gecko', slot: 'boots', name: 'Gecko Soles', rarity: 'rare', desc: (l) => `+${12 + 3 * l}% wall-run speed.`, apply: (s, m, l) => { s.climbSpeed *= 1.12 + 0.03 * l; }, source: 'Clear the Downtown Loop' },
   { id: 'b_spring', slot: 'boots', name: 'Coil Springs', rarity: 'rare', desc: (l) => `+1 mid-air jump, +${3 * l}% jump height.`, apply: (s, m, l) => { s.doubleJump += 1; s.jump *= 1 + 0.03 * l; }, source: 'Clear Midtown' },
   { id: 'b_rocket', slot: 'boots', name: 'Rocket Heels', rarity: 'epic', desc: (l) => `+1 boost charge, +${3 * l}% boost power.`, apply: (s, m, l) => { s.dashCharges += 1; s.dashPower *= 1 + 0.03 * l; }, source: 'Reach courier level 10' },
@@ -24,7 +24,7 @@ export const GEAR = [
   { id: 'x_magnet', slot: 'gadget', name: 'Tip Magnet', rarity: 'common', desc: (l) => `+${30 + 6 * l}% pickup radius, +${2 * l}% tips.`, apply: (s, m, l) => { s.magnet *= 1.3 + 0.06 * l; m.coinMult *= 1 + 0.02 * l; }, source: 'Starter gear' },
   { id: 'x_clock', slot: 'gadget', name: "Dispatcher's Watch", rarity: 'rare', desc: (l) => `+${6 + l}% time on every call.`, apply: (s, m, l) => { m.timeMult *= 1.06 + 0.01 * l; }, source: 'Clear Uptown' },
   { id: 'x_wing', slot: 'gadget', name: 'Fold-out Wingsuit', rarity: 'epic', desc: (l) => `Glide by holding when no anchor is in reach. +${2 * l}% air steering.`, apply: (s, m, l) => { s.glide = 1; s.airControl *= 1 + 0.02 * l; }, source: 'Collect 20 landmark postcards' },
-  { id: 'x_buddy', slot: 'gadget', name: 'Sidekick Drone', rarity: 'epic', desc: (l) => `A drone zaps the nearest enemy every ${(5 - 0.25 * l).toFixed(1)} s.`, apply: (s, m, l) => { m.wingman += 1; m.wingmanRate = Math.min(m.wingmanRate, 5 - 0.25 * l); }, source: 'Reach courier level 20' },
+  { id: 'x_buddy', slot: 'gadget', name: 'Sidekick Drone', rarity: 'epic', desc: (l) => `A drone zaps the nearest enemy every ${(4.6 - 0.2 * l).toFixed(1)} s.`, apply: (s, m, l) => { m.wingman += 1; m.wingmanRate = Math.min(m.wingmanRate, 4.6 - 0.2 * l); }, source: 'Reach courier level 20' },
 ];
 export const GEAR_BY_ID = Object.fromEntries(GEAR.map((g) => [g.id, g]));
 export const STARTER_GEAR = ['g_standard', 'b_runner', 'c_mesh', 'x_magnet'];
@@ -32,5 +32,5 @@ export const LEVEL_GEAR = { 5: 'c_regen', 10: 'b_rocket', 15: 'g_longshot', 20: 
 export const LANDMARK_GEAR = { 20: 'x_wing', 40: 'c_flow' };
 
 export function upgradeCost(item, level) {
-  return Math.round((60 + 22 * level * level) * RM[item.rarity] / 10) * 10;
+  return Math.round((40 + 15 * level * level) * RM[item.rarity] / 10) * 10;
 }

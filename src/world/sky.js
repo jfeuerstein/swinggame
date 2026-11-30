@@ -38,7 +38,7 @@ export const INK_GLSL = /* glsl */ `
 uniform vec3 uSunDir, uZen, uMid, uLow, uDisc, uLit, uHalf, uShade, uDeep, uAccent, uHaze, uStreet, uWalk, uPark, uParkLit, uWater, uWaterLine;
 uniform float uFogDensity, uNight, uTime, uPx, uFlow;
 uniform vec4 uHero;      // the hero on screen: ndc x, ndc y, view depth, clearing radius (ndc)
-float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float hash(vec2 p){ p = fract(mod(p, 289.0) * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }     // mod first: grid ids far from the origin would otherwise run out of float precision and stripe
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
 // paper tooth: a little uneven ink lay-down, locked to the screen like a print

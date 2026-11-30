@@ -13,7 +13,7 @@ function fresh() {
   const gear = {};
   for (const id of STARTER_GEAR) gear[id] = 1;
   return {
-    v: 1, coins: 0, xp: 0, level: 1,
+    v: 2, coins: 0, xp: 0, level: 1,
     gear, equip: { gauntlet: 'g_standard', boots: 'b_runner', core: 'c_mesh', gadget: 'x_magnet' },
     chapters: {},                 // id -> { stars, best, clears }
     landmarks: {},                // id -> 1
@@ -21,8 +21,8 @@ function fresh() {
     stats: { shifts: 0, calls: 0, drones: 0, distance: 0, perfects: 0, bestFlow: 0, topSpeed: 0, playTime: 0 },
     daily: {},                    // yyyy-mm-dd -> best score
     // open world: everything found or finished in the city
-    world: { parcels: {}, summits: {}, stations: {}, hoods: {}, jobs: {}, deeds: 0, pos: null, clock: 0.12 },
-    settings: { sfx: 0.8, music: 0.6, quality: 'auto', haptics: true, lefty: false, tutorialDone: false },
+    world: { v: 2, parcels: {}, summits: {}, stations: {}, hoods: {}, jobs: {}, deeds: 0, pos: null, clock: 0.12, milestones: {} },
+    settings: { sfx: 0.8, music: 0.6, quality: 'auto', haptics: true, lefty: false, tutorialDone: false, tutorialStep: 0, motion: 'auto', sensitivity: 1, fpsCap: 0 },
     seenIntro: false,
   };
 }
@@ -31,24 +31,59 @@ export class Save extends Emitter {
   constructor() {
     super();
     this.data = fresh();
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) {
-        const d = JSON.parse(raw), f = fresh();
-        this.data = { ...f, ...d, stats: { ...f.stats, ...d.stats }, settings: { ...f.settings, ...d.settings }, equip: { ...f.equip, ...d.equip }, gear: { ...f.gear, ...d.gear }, suits: { ...f.suits, ...d.suits }, world: { ...f.world, ...(d.world || {}) } };
+    let raw = null;
+    try { raw = localStorage.getItem(KEY); } catch (_) { /* storage blocked */ }
+    if (raw) {
+      const d = parse(raw);
+      if (d) { this.data = this._merge(d); try { localStorage.setItem(KEY + '.bak', raw); } catch (_) { /* full */ } }       // last known good, from this session's start
+      else {
+        // damaged: keep the broken copy aside (so the next save cannot destroy it) and fall back to the backup
+        try { localStorage.setItem(KEY + '.damaged', raw); } catch (_) { /* full */ }
+        const b = parse(safeGet(KEY + '.bak'));
+        if (b) this.data = this._merge(b);
+        this.recovered = !!b;
       }
-    } catch (e) { console.warn('save load failed', e); }
+    }
+    // two copies of the game open at once would overwrite each other's progress: the newer one takes over
+    this.instance = Math.random().toString(36).slice(2);
+    try { localStorage.setItem(KEY + '.owner', this.instance); } catch (_) { /* blocked */ }
+    addEventListener('storage', (e) => { if (e.key === KEY + '.owner' && e.newValue && e.newValue !== this.instance) { this.readOnly = true; this.emit('otherTab'); } });
+  }
+
+  /** Fills in anything an older save lacks, and drops references that no longer exist. */
+  _merge(d) {
+    const f = fresh();
+    const out = { ...f, ...d, stats: { ...f.stats, ...d.stats }, settings: { ...f.settings, ...d.settings }, equip: { ...f.equip, ...d.equip }, gear: { ...f.gear, ...d.gear }, suits: { ...f.suits, ...d.suits }, world: { ...f.world, ...(d.world || {}), v: (d.world && d.world.v) || 1 } };
+    for (const slot of Object.keys(out.equip)) if (!GEAR_BY_ID[out.equip[slot]] || !out.gear[out.equip[slot]]) out.equip[slot] = f.equip[slot];
+    for (const id of Object.keys(out.gear)) if (!GEAR_BY_ID[id]) delete out.gear[id];
+    out.v = 2;
+    return out;
   }
 
   commit() {
-    try { localStorage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* private mode */ }
+    if (this.readOnly) return;
+    try { localStorage.setItem(KEY, JSON.stringify(this.data)); this.failed = false; }
+    catch (e) { if (!this.failed) { this.failed = true; this.emit('saveFailed', e); } }
     this.emit('change');
+  }
+
+  /** The whole profile as a compact code the player can keep somewhere else, and the way back in. */
+  exportCode() { return 'SKY1.' + btoa(unescape(encodeURIComponent(JSON.stringify(this.data)))); }
+  importCode(code) {
+    const t = String(code || '').trim();
+    if (!t.startsWith('SKY1.')) return false;
+    let d = null;
+    try { d = parse(decodeURIComponent(escape(atob(t.slice(5).replace(/\s+/g, ''))))); } catch (e) { return false; }      // a code cut short or mistyped
+    if (!d || typeof d !== 'object' || !d.world) return false;
+    this.data = this._merge(d); this.readOnly = false; this.commit();
+    return true;
   }
 
   reset() { this.data = fresh(); this.commit(); }
 
   // ---------------------------------------------------------------- economy
-  addCoins(n) { this.data.coins = Math.max(0, Math.round(this.data.coins + n)); }
+  // tips keep their fractions (a 1.3x bonus on a 1-tip coin must count); screens show the whole number
+  addCoins(n) { this.data.coins = Math.max(0, Math.round((this.data.coins + n) * 100) / 100); }
 
   /** Adds XP; returns the list of things unlocked by any level-ups. */
   addXp(n) {
@@ -56,6 +91,7 @@ export class Save extends Emitter {
     d.xp += Math.round(n);
     while (d.xp >= xpForLevel(d.level)) {
       d.xp -= xpForLevel(d.level); d.level++;
+      const mark = unlocked.length;
       unlocked.push({ type: 'level', level: d.level });
       for (const [id, lv] of Object.entries(MOD_UNLOCK_LEVEL)) if (lv === d.level) unlocked.push({ type: 'mod', mod: MOD_BY_ID[id] });
       const g = LEVEL_GEAR[d.level];
@@ -63,6 +99,8 @@ export class Save extends Emitter {
       if (d.level === 3) this._suit('ember', unlocked);
       if (d.level === 7) this._suit('midnight', unlocked);
       if (d.level === 12) this._suit('subway', unlocked);
+      // a level that unlocks nothing new still pays
+      if (unlocked.length - mark === 1) { const n = 150 + d.level * 40; this.addCoins(n); unlocked.push({ type: 'tips', n, level: d.level }); }
     }
     return unlocked;
   }
@@ -129,3 +167,6 @@ export class Save extends Emitter {
     return { stats, mods };
   }
 }
+
+function parse(raw) { if (!raw) return null; try { const d = JSON.parse(raw); return d && typeof d === 'object' ? d : null; } catch (_) { return null; } }
+function safeGet(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }

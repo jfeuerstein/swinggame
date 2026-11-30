@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { JOB_INFO, MEDALS } from '../game/openworld.js';
 import { LANDMARKS } from '../game/landmarks.js';
 
-const SCALE = 0.25;          // base sheet: pixels per metre
+const SCALE = 0.17;          // base sheet: pixels per metre (about 4 Mpx for the island; it is scaled up smoothly when zoomed in)
 const C = { water: '#9fd0d8', land: '#f6ead0', park: '#b9d7a2', street: '#d9c39a', ave: '#c9ae7e', ink: '#161c36', red: '#e8452c', gold: '#f5b83d', teal: '#1f9c96', mint: '#3fae78' };
 
 export class CityMap {
@@ -64,7 +64,7 @@ export class CityMap {
     const cv = h('canvas');
     this.stats = h('div', { class: 'mapstats' });
     this.card = h('div', { class: 'mapcard hide' });
-    this.el = h('div', { class: 'screen', 'data-ui': true },
+    this.el = h('div', { class: 'screen mapscreen', 'data-ui': true },
       h('div', { class: 'mapwrap' }, cv,
         h('div', { class: 'maptop' }, this.stats, h('button', { class: 'ibtn', 'aria-label': 'Close map', onclick: () => g.closeMap() }, icon('cross'))),
         h('div', { class: 'mapzoom' }, h('button', { class: 'ibtn', 'aria-label': 'Zoom in', onclick: () => { this.zoom = Math.min(2.5, this.zoom * 1.5); this.draw(); } }, icon('plus')),
@@ -72,19 +72,20 @@ export class CityMap {
           h('button', { class: 'ibtn', 'aria-label': 'Centre on me', onclick: () => { this.cx = p.pos.x; this.cz = p.pos.z; this.draw(); } }, icon('hold'))),
         this.card));
     this.root.append(this.el);
+    this.game.covered.map = true;
     this.cv = cv; this.ctx = cv.getContext('2d');
     this._bind(cv);
     this._stats();
     this.draw();
   }
 
-  close() { if (this.el) { this.el.remove(); this.el = null; } }
+  close() { this.game.covered.map = false; if (this.el) { this.el.remove(); this.el = null; } if (this._onResize) removeEventListener('resize', this._onResize); this._onResize = null; }
 
   _stats() {
     const pr = this.game.open.progress();
     this.stats.innerHTML = '';
     const sw = { hoods: C.land, stations: C.mint, parcels: C.gold, summits: C.gold, jobs: C.teal, cards: C.red };
-    this.stats.append(h('b', {}, 'New York · ' + Math.round(pr.pct * 100) + '% explored'), ...pr.rows.map((r) => h('span', {}, h('i', { style: 'background:' + sw[r.key] + (r.key === 'summits' ? ';transform:rotate(45deg)' : r.key === 'stations' || r.key === 'cards' ? ';border-radius:50%' : '') }), r.label + ' ' + r.have + '/' + r.total)));
+    this.stats.append(h('b', {}, 'New York · ' + Math.round(pr.pct * 100) + '% explored'), ...pr.rows.map((r) => h('span', {}, h('i', { style: 'background:' + sw[r.key] + (r.key === 'jobs' ? ';transform:rotate(45deg) scale(.85)' : r.key === 'summits' ? ';clip-path:polygon(50% 0,100% 100%,0 100%)' : r.key === 'stations' || r.key === 'parcels' ? ';border-radius:50%' : '') }), r.label + ' ' + r.have + '/' + r.total)));
   }
 
   // --- screen <-> world
@@ -135,7 +136,7 @@ export class CityMap {
       const r = it.kind === 'parcel' ? 3.5 : 7;
       c.lineWidth = 2; c.strokeStyle = C.ink;
       c.beginPath();
-      if (it.kind === 'job') { const m = (d.jobs[it.ref.id] || {}).medal || 0; c.fillStyle = m === 3 ? C.gold : m ? '#cfd3dc' : C.teal; c.rect(x - r, y - r, r * 2, r * 2); }
+      if (it.kind === 'job') { const m = (d.jobs[it.ref.id] || {}).medal || 0; c.fillStyle = m === 3 ? C.gold : m === 2 ? '#cfd3dc' : m === 1 ? '#c9874a' : C.teal; const q = r * 1.3; c.moveTo(x, y - q); c.lineTo(x + q, y); c.lineTo(x, y + q); c.lineTo(x - q, y); c.closePath(); }
       else if (it.kind === 'summit') { c.fillStyle = it.done ? '#fff' : C.gold; c.moveTo(x, y - r - 2); c.lineTo(x + r, y + r - 1); c.lineTo(x - r, y + r - 1); c.closePath(); }
       else if (it.kind === 'station') { c.fillStyle = C.mint; c.arc(x, y, r, 0, 7); }
       else if (it.kind === 'card') {
@@ -147,6 +148,8 @@ export class CityMap {
       else { c.fillStyle = C.gold; c.arc(x, y, r, 0, 7); }
       c.fill(); c.stroke();
       if (it.kind === 'station' && z > 0.5) { c.fillStyle = C.ink; c.font = '700 9px Jup, sans-serif'; c.fillText('M', x, y + 0.5); }
+      // medals carry a letter too, so they never rely on telling gold, silver and bronze apart
+      if (it.kind === 'job' && z > 0.5) { const m = (d.jobs[it.ref.id] || {}).medal || 0; if (m) { c.fillStyle = C.ink; c.font = '700 9px Jup, sans-serif'; c.fillText(' BSG'[m], x, y + 0.5); } }
       if (it.kind !== 'parcel') this.hit.push({ it, x, y });
     }
     // compass rose to true north (the street grid is rotated 29 degrees)
@@ -178,26 +181,47 @@ export class CityMap {
     else if (it.kind === 'card') card.append(h('h3', {}, it.done ? r.name : 'Unknown landmark'), h('div', { class: 's' }, it.done ? r.fact : 'Swing close to collect its postcard'), h('div', { class: 'btnrow' }, pin(r.x, r.top + 2, r.z)));
   }
 
+  /** Redraws at most once per frame, however many pointer events arrive. */
+  _queue() { if (this._raf) return; this._raf = requestAnimationFrame(() => { this._raf = 0; this.draw(); }); }
+
   _bind(cv) {
     const pts = new Map();
     let moved = 0, pinch = 0;
-    cv.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; try { cv.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ } });
+    cv.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) moved = 0; pinch = 0; try { cv.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ } });
     cv.addEventListener('pointermove', (e) => {
       const p = pts.get(e.pointerId); if (!p) return;
       if (pts.size === 1) { const dx = e.clientX - p.x, dy = e.clientY - p.y; this.cx -= dx / this.zoom; this.cz -= dy / this.zoom; moved += Math.abs(dx) + Math.abs(dy); }
       p.x = e.clientX; p.y = e.clientY;
-      if (pts.size === 2) { const [a, b] = [...pts.values()], dist = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) this.zoom = Math.max(0.045, Math.min(2.5, this.zoom * (dist / pinch))); pinch = dist; moved += 10; }
-      this.draw();
+      if (pts.size === 2) {
+        // pinch zooms about the point between the fingers, so what is under them stays under them
+        const [a, b] = [...pts.values()], dist = Math.hypot(a.x - b.x, a.y - b.y);
+        const r = cv.getBoundingClientRect(), mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+        if (pinch) {
+          const wx = (mx - this.W / 2) / this.zoom + this.cx, wz = (my - this.H / 2) / this.zoom + this.cz;
+          this.zoom = Math.max(0.045, Math.min(2.5, this.zoom * (dist / pinch)));
+          this.cx = wx - (mx - this.W / 2) / this.zoom; this.cz = wz - (my - this.H / 2) / this.zoom;
+        }
+        pinch = dist; moved += 10;
+      }
+      this._queue();
     });
     const up = (e) => {
       const p = pts.get(e.pointerId); pts.delete(e.pointerId); pinch = 0;
-      if (!p || moved > 8) return;
+      if (!p || moved > 8 || pts.size) return;
       const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-      let best = null, bd = 22;
+      let best = null, bd = 26;
       for (const hh of this.hit || []) { const dd = Math.hypot(hh.x - x, hh.y - y); if (dd < bd) { bd = dd; best = hh.it; } }
       this._select(best, (x - this.W / 2) / this.zoom + this.cx, (y - this.H / 2) / this.zoom + this.cz);
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch = 0; });
-    cv.addEventListener('wheel', (e) => { this.zoom = Math.max(0.045, Math.min(2.5, this.zoom * (e.deltaY < 0 ? 1.15 : 0.87))); this.draw(); e.preventDefault(); }, { passive: false });
+    cv.addEventListener('wheel', (e) => {
+      const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+      const wx = (mx - this.W / 2) / this.zoom + this.cx, wz = (my - this.H / 2) / this.zoom + this.cz;
+      this.zoom = Math.max(0.045, Math.min(2.5, this.zoom * (e.deltaY < 0 ? 1.15 : 0.87)));
+      this.cx = wx - (mx - this.W / 2) / this.zoom; this.cz = wz - (my - this.H / 2) / this.zoom;
+      this._queue(); e.preventDefault();
+    }, { passive: false });
+    this._onResize = () => this._queue();
+    addEventListener('resize', this._onResize);
   }
 }

@@ -87,8 +87,13 @@ class Call {
   update() {}
   cleanup(run) { for (const b of this.beacons || []) run.ents.removeBeacon(b); }
   progress() { return ''; }
-  setTimer(run, seconds) { this.timer = seconds * run.mods.timeMult; this.timeMax = this.timer; this.timed = true; }
+  setTimer(run, seconds) {
+    this.timer = seconds * run.mods.timeMult; this.timeMax = this.timer; this.timed = true;
+    // target times for the medals: gold leaves about a third of the clock, silver about a fifth
+    if (!this.par) this.par = { gold: this.timeMax * 0.64, silver: this.timeMax * 0.82 };
+  }
   tick(run, dt) {
+    this.elapsed = (this.elapsed || 0) + dt;
     if (!this.timed) return false;
     this.timer -= dt;
     if (this.timer <= 0) { run.finishCall(false, 0, "Time's up"); return true; }
@@ -143,11 +148,20 @@ export class RingsCall extends Call {
     return false;
   }
   begin(run) {
-    const pts = samplePath(this.path, 46, 16 + run.level);
-    this.rings = pts.slice(1).map((q, i) => run.ents.spawnRing(q.x, 17 + 13 * (1 + Math.sin(i * 0.9 + 1)) + (i % 5 === 4 ? 12 : 0), q.z, q.yaw, 7.5));
+    const pts = samplePath(this.path, 46, 16 + run.level), city = run.game.world.city;
+    // ring heights follow the skyline around each ring (with a seeded wave), so every one is in swinging reach
+    const phase = run.rnd() * TAU, amp = 4 + run.rnd() * 6;
+    this.rings = pts.slice(1).map((q, i) => {
+      const local = city.maxHeightNear(q.x, q.z, 60);
+      const y = clamp(Math.min(local * 0.7, 46) + Math.sin(i * 0.9 + phase) * amp, 12, Math.max(14, local - 4));
+      return run.ents.spawnRing(q.x, y, q.z, q.yaw, 7.5);
+    });
     this.i = 0; this.total = this.rings.length;
     if (this.rings[0]) this.rings[0].active = true;
-    this.setTimer(run, 13); this.timeMax = 20 * run.mods.timeMult;        // medals are judged against the cap, since each ring tops the clock up
+    // target times come from the course length (each ring tops the clock up, so the clock alone says little)
+    const len = 46 * this.total;
+    this.par = { gold: len / 23, silver: len / 17.5 };
+    this.setTimer(run, 13); this.timeMax = 20 * run.mods.timeMult;
     this.off = run.ents.on('ring', (r) => {
       if (r !== this.rings[this.i]) return;
       run.ents.removeRing(r);
@@ -185,7 +199,9 @@ export class SignalsCall extends Call {
         const s = streets.nearest(x, z, 60);
         if (s) { x = s.x; z = s.z; }
         if (city.heightAt(x, z) > 0) continue;
-        y = 10 + run.rnd() * 30;
+        // floating signals only where there is something to swing up to them from; otherwise they sit at running height
+        const reach = city.maxHeightNear(x, z, 80);
+        y = reach < 14 ? 2.2 : Math.min(10 + run.rnd() * 30, reach * 0.8);
       } else continue;
       if (this.items.some((k) => Math.hypot(k.pos.x - x, k.pos.z - z) < 14)) continue;
       this.items.push(run.ents.spawnPickup('signal', x, y, z, 1));
@@ -255,10 +271,12 @@ export class ChaseCall extends Call {
   }
   begin(run) {
     const pts = samplePath(this.path, 24).map((q, i) => ({ x: q.x, y: 26 + Math.sin(i * 0.35) * 9, z: q.z }));
-    this.thief = run.ents.spawnDrone(pts[0].x, pts[0].y, pts[0].z, { kind: 'thief', hp: 3, path: pts, speed: 19.5 + run.level * 1.3, tint: '#f5b83d', coins: 8, scale: 1.25 });
-    this.setTimer(run, this.path.length / (19.5 + run.level * 1.3) - 3);
+    // the thief must stay catchable: its top speed stays under the hero's swing speed at every level
+    const speed = Math.min(19.5 + run.level * 1.3, 25);
+    this.thief = run.ents.spawnDrone(pts[0].x, pts[0].y, pts[0].z, { kind: 'thief', hp: 3, path: pts, speed, maxSpeed: 29, tint: '#f5b83d', coins: 8, scale: 1.25 });
+    this.setTimer(run, this.path.length / speed - 3);
     this.off = run.ents.on('pathEnd', (e) => { if (e === this.thief) run.finishCall(false, 0, 'It got away'); });
-    this.off2 = run.ents.on('enemyHit', (e) => { if (e === this.thief && !e.dead) { e.speed *= 1.07; run.ents.dropCoins(e.pos.x, e.pos.y, e.pos.z, 3); } });
+    this.off2 = run.ents.on('enemyHit', (e) => { if (e === this.thief && !e.dead) { e.speed = Math.min(e.speed * 1.05, e.maxSpeed || 29); run.ents.dropCoins(e.pos.x, e.pos.y, e.pos.z, 3); } });
   }
   update(run, dt) {
     if (this.thief.dead) return run.finishCall(true, 1300 + Math.round(this.timer * 45), 'Package recovered');
@@ -270,6 +288,20 @@ export class ChaseCall extends Call {
 }
 
 // ---------------------------------------------------------------- high ground
+/** True when there is a tower a High Ground job could send you up from (x, z) (the same test the job itself uses). */
+export function climbTargetNear(city, x, z) {
+  let found = false;
+  city.forNear(x, z, 520, (pr) => {
+    if (found || pr.y1 < 85 || pr.style === 4) return;
+    const d = Math.hypot(pr.cx - x, pr.cz - z);
+    if (d < 120 || d > 1000) return;
+    const top = city.heightAt(pr.cx, pr.cz);
+    if (top > pr.y1 + 0.5 || top < pr.y1 - 0.5) return;
+    found = true;
+  });
+  return found;
+}
+
 export class ClimbCall extends Call {
   constructor() { super(); this.type = 'climb'; this.title = 'High Ground'; this.brief = 'Dispatch needs a relay planted on the tallest roof around. Get up there.'; }
   prepare(run) {
@@ -336,9 +368,12 @@ export class BossCall extends Call {
     run.game.hud.showBoss(this.boss);
     run.game.audio.music('boss');
     this.off = run.ents.on('bossShield', (b, up) => run.toast(up ? 'Shields restored' : 'Core exposed!', up ? 'Take out the shield drones again' : 'Strike it now'));
+    // the boss will not hang around forever: a generous clock, so a stalled fight ends instead of dragging on
+    this.setTimer(run, 150 + run.level * 15);
   }
-  update(run) {
-    if (this.boss.dead) return run.finishCall(true, 2500 + run.level * 400, 'District liberated');
+  update(run, dt) {
+    if (this.boss.dead) return run.finishCall(true, 2500 + run.level * 400 + Math.round(this.timer * 20), 'District liberated');
+    if (this.tick(run, dt)) return;
     const b = this.boss;
     if (b.vulnerable > 0) this.target = b.pos;
     else {

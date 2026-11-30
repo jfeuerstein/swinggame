@@ -2,7 +2,7 @@
 """Stamps the build: regenerates the precache list + version inside sw.js and writes
 src/version.js so the running game can show which build it is.  Run from the repo root."""
 import hashlib, os, re
-ROOTS = ['index.html', 'manifest.webmanifest', 'css', 'src', 'vendor', 'assets/data', 'assets/models', 'assets/fonts', 'assets/icons', 'assets/audio/sfx']
+ROOTS = ['index.html', 'manifest.webmanifest', 'css', 'src', 'vendor', 'assets/data', 'assets/models', 'assets/fonts', 'assets/icons', 'assets/audio/sfx', 'assets/audio/music']
 SKIP = ('.txt', '.md', 'LICENSE')
 files = []
 for r in ROOTS:
@@ -22,8 +22,13 @@ ver = h.hexdigest()[:8]
 open('src/version.js', 'w').write("// Written by tools/gen_sw.py.  Identifies the build that is running.\nexport const BUILD = '%s';\n" % ver)
 if 'src/version.js' not in files:
     files.append('src/version.js'); files.sort()
+# every file with a hash of its contents: a new build copies unchanged files over from the old cache
+# instead of downloading them again, and checks what it does download against the hash
+def digest(f):
+    return hashlib.sha1(open(f, 'rb').read()).hexdigest()[:12]
 s = open('sw.js').read()
 s = re.sub(r"const VERSION = '[^']*';", "const VERSION = '%s';" % ver, s)
-s = re.sub(r"const PRECACHE = \[[^\]]*\];", "const PRECACHE = [\n  './',\n" + ''.join("  './%s',\n" % f for f in files) + "];", s, flags=re.S)
+entries = ''.join("  './%s': '%s',\n" % (f, digest(f)) for f in files)
+s = re.sub(r"const PRECACHE = \{[^}]*\};", "const PRECACHE = {\n" + entries + "};", s, flags=re.S)
 open('sw.js', 'w').write(s)
 print('build', ver, '-', len(files), 'files,', round(sum(os.path.getsize(f) for f in files) / 1e6, 2), 'MB precached')

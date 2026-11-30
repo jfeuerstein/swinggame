@@ -1,23 +1,39 @@
-// WebAudio wrapper: one-shot SFX, looping music with crossfades and a
-// synthesised wind bed that follows the hero's speed.  Everything is created
-// lazily after the first user gesture (required on iOS).
+// WebAudio wrapper: one-shot SFX, music with crossfades, a synthesised wind bed
+// that follows the hero's speed and a city bed (traffic rumble, the odd distant
+// horn) that follows the listener's height above the street.  Everything is
+// created lazily after the first user gesture (required on iOS).
+//
+// Music is decoded on demand and only the tracks in use stay decoded (a minute of
+// decoded stereo is ~20 MB, so keeping every track resident would cost ~80 MB on
+// a phone).  Decoded buffers rather than streamed media elements keep the loops
+// gapless and avoid per-element autoplay rules on iOS.
 const SFX = ['attach', 'release', 'twang', 'dash', 'dive', 'zip', 'land', 'slam', 'jump', 'strike', 'impact', 'explode', 'bigboom', 'shot', 'hurt', 'coin', 'signal',
   'perfect', 'heal', 'ring', 'tierUp', 'call', 'start', 'success', 'fail', 'mod', 'click', 'back', 'tab', 'deny', 'upgrade', 'zap', 'splash', 'landmark', 'levelup', 'beep', 'equip'];
-const MUSIC = { menu: 'menu', action1: 'action1', action2: 'action2', boss: 'boss' };
+// the open city rotates through tracks with quiet stretches between them; nights lean calmer
+const ROAM = { day: ['action1', 'action2'], night: ['menu', 'action1'] };
 
 export class AudioEngine {
   constructor(save) {
     this.save = save;
     this.ctx = null; this.buffers = {}; this.musicBuffers = {}; this.loading = {};
-    this.current = null; this.currentName = null; this.wantMusic = null;
+    this.current = null; this.currentName = null; this.wantMusic = null; this.wantOpts = {};
+    this.token = 0; this.sceneName = null; this.roam = null; this.hornT = 8;
     this.lastPlay = {};
-    const unlock = () => { this.init(); if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); };
+    const unlock = () => { this.init(); this.resume(); };
     for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock, { passive: true });
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
-      if (document.hidden) this.ctx.suspend(); else this.ctx.resume().catch(() => {});
+      if (document.hidden) this.ctx.suspend().catch(() => {}); else this.resume();
     });
+    // mix with whatever else is playing and respect the silent switch (iOS 17+)
+    try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) { /* not supported */ }
   }
+
+  /** True while the context is actually producing sound (not suspended or interrupted). */
+  get live() { return !!this.ctx && this.ctx.state === 'running'; }
+
+  /** Resume after a suspend or an iOS interruption (a call, Siri): any state that is not running. */
+  resume() { if (this.ctx && this.ctx.state !== 'running' && !document.hidden) this.ctx.resume().catch(() => {}); }
 
   init() {
     if (this.ctx) return;
@@ -45,7 +61,53 @@ export class AudioEngine {
     this.strainGain = c.createGain(); this.strainGain.gain.value = 0;
     this.strainOsc.connect(lp); lp.connect(this.strainGain); this.strainGain.connect(this.sfxGain);
     this.strainOsc.start();
-    if (this.wantMusic) this.music(this.wantMusic);
+    this._cityBed();
+    if (this.wantMusic) this.music(this.wantMusic, this.wantOpts);
+  }
+
+  /** The city underneath you: a deep traffic rumble plus a thin distant hiss, and a bus for the odd horn. */
+  _cityBed() {
+    const c = this.ctx, len = c.sampleRate * 4, nb = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = nb.getChannelData(ch); let b = 0;
+      for (let i = 0; i < len; i++) { b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.5; }
+      // blend the loop seam so the bed never clicks
+      for (let i = 0; i < 2048; i++) { const k = i / 2048; d[i] = d[i] * k + d[len - 2048 + i] * (1 - k); }
+    }
+    const src = c.createBufferSource(); src.buffer = nb; src.loop = true; src.loopEnd = (len - 2048) / c.sampleRate;
+    const rumble = c.createBiquadFilter(); rumble.type = 'lowpass'; rumble.frequency.value = 240; rumble.Q.value = 0.4;
+    const hiss = c.createBiquadFilter(); hiss.type = 'bandpass'; hiss.frequency.value = 1100; hiss.Q.value = 0.5;
+    const hissGain = c.createGain(); hissGain.gain.value = 0.18;
+    this.cityGain = c.createGain(); this.cityGain.gain.value = 0;
+    src.connect(rumble); rumble.connect(this.cityGain);
+    src.connect(hiss); hiss.connect(hissGain); hissGain.connect(this.cityGain);
+    this.cityGain.connect(this.sfxGain);
+    src.start();
+    // horns bounce off the avenues: a short filtered echo
+    this.hornBus = c.createGain(); this.hornBus.gain.value = 1;
+    const dl = c.createDelay(1), fb = c.createGain(), dlp = c.createBiquadFilter();
+    dl.delayTime.value = 0.21; fb.gain.value = 0.28; dlp.type = 'lowpass'; dlp.frequency.value = 1500;
+    this.hornBus.connect(this.sfxGain); this.hornBus.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(this.sfxGain);
+  }
+
+  _horn(level) {
+    const c = this.ctx, t = c.currentTime + 0.02, f = 330 + Math.random() * 140, honks = Math.random() < 0.35 ? 2 : 1;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900 + Math.random() * 700;
+    const g = c.createGain(); g.gain.value = 0;
+    let out = g;
+    if (c.createStereoPanner) { const pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8; g.connect(pan); out = pan; }
+    out.connect(this.hornBus);
+    const oscs = [f, f * 1.26].map((fr) => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; o.connect(lp); return o; });
+    lp.connect(g);
+    let at = t;
+    for (let i = 0; i < honks; i++) {
+      const dur = i === 0 && honks === 1 ? 0.35 + Math.random() * 0.4 : 0.16;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(level, at + 0.025);
+      g.gain.setValueAtTime(level, at + dur); g.gain.linearRampToValueAtTime(0, at + dur + 0.05);
+      at += dur + 0.12;
+    }
+    for (const o of oscs) { o.start(t); o.stop(at + 0.1); }
+    oscs[0].onended = () => { lp.disconnect(); g.disconnect(); if (out !== g) out.disconnect(); };
   }
 
   applyVolumes() {
@@ -74,30 +136,107 @@ export class AudioEngine {
     src.connect(g); g.connect(this.sfxGain); src.start();
   }
 
-  /** Crossfade to a music loop by name (menu | action1 | action2 | boss | null). */
-  async music(name) {
-    this.wantMusic = name;
+  // ------------------------------------------------------------------ music
+
+  /** What the music is doing: 'menu', 'shift' (opts.track), 'roam' (a rotation with quiet stretches) or null. */
+  setScene(name, opts = {}) {
+    this.sceneName = name; this.roam = null; this.preload = null;
+    if (name === 'menu') this.music('menu');
+    else if (name === 'shift') this.music(opts.track || 'action1');
+    else if (name === 'roam') {
+      // straight into a track as you arrive (crossfading out of the hub's), then the city gets its quiet stretches
+      const idx = Math.floor(Math.random() * 2), first = ROAM.day[idx];
+      this.roam = { gap: 0, idx: idx + 1, last: first, loops: 2, job: false };
+      this.music(first, { fadeIn: 2 });
+    } else this.music(null);
+  }
+
+  /** Crossfade to a looping track by name (menu | action1 | action2 | boss), or fade to silence with null. */
+  music(name, opts = {}) {
+    this.wantMusic = name; this.wantOpts = opts;
     if (!this.ctx) return;
     if (name === this.currentName) return;
+    const token = ++this.token;      // a newer request always wins, however the loads finish
     this.currentName = name;
-    const c = this.ctx, old = this.current;
-    if (old) { old.gain.gain.setTargetAtTime(0, c.currentTime, 0.5); setTimeout(() => { try { old.src.stop(); } catch (e) { /* already stopped */ } }, 2500); this.current = null; }
-    if (!name) return;
-    if (!this.musicBuffers[name]) {
-      if (!this.loading[name]) this.loading[name] = this._load('assets/audio/music/' + MUSIC[name] + '.mp3');
-      this.musicBuffers[name] = await this.loading[name];
+    this._fadeOut(opts.fadeOut ?? 1.6);
+    if (!name) { this._evict(); return; }
+    this._buffer(name).then((b) => {
+      if (!b || token !== this.token || !this.ctx) return;
+      const c = this.ctx, src = c.createBufferSource(); src.buffer = b; src.loop = true;
+      const g = c.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(1, c.currentTime, (opts.fadeIn ?? 1.6) / 4);
+      src.connect(g); g.connect(this.musicGain); src.start();
+      this.current = { src, gain: g, name, started: c.currentTime, dur: b.duration };
+      this._evict();
+    });
+  }
+
+  _fadeOut(secs) {
+    const old = this.current; if (!old) return;
+    this.current = null;
+    const c = this.ctx, now = c.currentTime;
+    old.gain.gain.cancelScheduledValues(now); old.gain.gain.setValueAtTime(old.gain.gain.value, now);
+    old.gain.gain.setTargetAtTime(0, now, secs / 4);
+    setTimeout(() => { try { old.src.stop(); } catch (e) { /* already stopped */ } old.src.disconnect(); old.gain.disconnect(); }, secs * 1000 + 600);
+  }
+
+  _buffer(name) {
+    if (this.musicBuffers[name]) return Promise.resolve(this.musicBuffers[name]);
+    if (!this.loading[name]) {
+      this.loading[name] = this._load('assets/audio/music/' + name + '.mp3').then((b) => {
+        delete this.loading[name];
+        if (b && (name === this.currentName || name === this.preload)) this.musicBuffers[name] = b;
+        return b;
+      });
     }
-    const b = this.musicBuffers[name];
-    if (!b || this.currentName !== name) return;
-    const src = c.createBufferSource(); src.buffer = b; src.loop = true;
-    const g = c.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(1, c.currentTime, 0.8);
-    src.connect(g); g.connect(this.musicGain); src.start();
-    this.current = { src, gain: g };
+    return this.loading[name];
+  }
+
+  /** Let go of decoded tracks nobody is about to play (a fading-out source keeps its own buffer alive until it stops). */
+  _evict() {
+    for (const k of Object.keys(this.musicBuffers)) if (k !== this.currentName && k !== this.preload) delete this.musicBuffers[k];
+  }
+
+  /**
+   * Per-frame.  `info`: { alt: listener height above the street (m), night: 0..1, job: a street job is running,
+   * active: the city is on screen }.  Drives the city bed, the horns and the open-city music rotation.
+   */
+  tick(dt, info) {
+    if (!this.live) return;
+    const t = this.ctx.currentTime;
+    const near = 1 - Math.min(1, Math.max(0, info.alt / 170));
+    const bed = info.active ? (0.05 + 0.22 * near * near) * (1 - 0.45 * info.night) : 0;
+    this.cityGain.gain.setTargetAtTime(bed, t, 0.4);
+    if (info.active && info.alt < 90) {
+      this.hornT -= dt * (1 - 0.6 * info.night);
+      if (this.hornT <= 0) { this.hornT = 7 + Math.random() * 22; this._horn((0.02 + 0.05 * near) * (0.6 + Math.random() * 0.4)); }
+    }
+    const r = this.roam;
+    if (!r) return;
+    if (info.job !== r.job) {
+      // a street job swells into action music; finishing one lets the city settle again
+      r.job = info.job;
+      if (r.job) { r.last = r.last === 'action2' ? 'action1' : 'action2'; this.music(r.last, { fadeIn: 1.2 }); }
+      else { this.music(null, { fadeOut: 3 }); r.gap = 8; }
+      return;
+    }
+    if (r.job) return;
+    if (this.currentName) {
+      // a roam track plays through a couple of times, then fades out across its last bars
+      const cur = this.current;
+      if (cur && cur.name === this.currentName && t - cur.started > cur.dur * r.loops - 3.5) { this.music(null, { fadeOut: 3.5 }); r.gap = 25 + Math.random() * 35; }
+      return;
+    }
+    r.gap -= dt;
+    const list = info.night > 0.5 ? ROAM.night : ROAM.day;
+    let name = list[r.idx % list.length];
+    if (name === r.last) name = list[(r.idx + 1) % list.length];
+    if (r.gap < 8 && this.preload !== name) { this.preload = name; this._buffer(name); }     // decode ahead of time so the start is on cue
+    if (r.gap <= 0) { r.idx++; r.last = name; r.loops = 2; this.preload = null; this.music(name, { fadeIn: 2.5 }); }
   }
 
   /** Per-frame: load on the tether in g (0 when not swinging) drives the strain hum. */
   strain(g) {
-    if (!this.ctx) return;
+    if (!this.live) return;       // automation queued on a suspended context would pile up and play out at once on resume
     const t = this.ctx.currentTime;
     this.strainGain.gain.setTargetAtTime(Math.min(0.2, Math.max(0, (g - 1.15) * 0.075)), t, 0.06);
     this.strainOsc.frequency.setTargetAtTime(46 + g * 15, t, 0.08);
@@ -105,7 +244,7 @@ export class AudioEngine {
 
   /** Per-frame: speed in m/s drives the wind bed. */
   wind(speed, airborne) {
-    if (!this.ctx) return;
+    if (!this.live) return;
     const t = this.ctx.currentTime;
     const k = Math.min(1, Math.max(0, (speed - 6) / 50));
     this.windGain.gain.setTargetAtTime(k * (airborne ? 0.5 : 0.2), t, 0.15);

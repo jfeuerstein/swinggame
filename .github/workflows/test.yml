@@ -1,0 +1,41 @@
+name: Tests
+# The game's regression suites in headless Chromium (software WebGL), on every pull request.
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Stamp build
+        run: python3 tools/gen_sw.py
+      - name: World data and jobs
+        run: node tools/test/world.js
+      - name: Movement regressions
+        run: node tools/test/moves.js
+      - name: Controls
+        run: node tools/test/control.js
+      - name: Facing
+        run: node tools/test/facing.js
+      - name: Performance guards
+        run: node tools/test/perf.js
+      - name: Audio
+        run: node tools/test/audio.js
+      - name: Platform (errors, saves, WebGL loss)
+        run: node tools/test/platform.js
+      - name: Offline and updates
+        run: node tools/test/offline.js

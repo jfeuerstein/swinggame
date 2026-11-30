@@ -107,9 +107,14 @@ export class Entities extends Emitter {
     this.markerMats = new Map();
   }
 
-  /** Materials for a printed marker in one spot ink: a striped pole, a diamond topper and a ground ring. */
-  _markerMats(color) {
-    if (this.markerMats.has(color)) return this.markerMats.get(color);
+  /**
+   * Materials for a printed marker in one spot ink: a striped pole, a topper and a ground ring.  The topper's
+   * shape says what it is, so nothing depends on telling the inks apart: 0 diamond (jobs, calls), 1 circle
+   * (people asking for help), 2 triangle (summits), 3 square (postcard landmarks), 4 ring (subway stations).
+   */
+  _markerMats(color, shape = 0) {
+    const key = color + ':' + shape;
+    if (this.markerMats.has(key)) return this.markerMats.get(key);
     const uniforms = { ...this.world.env.uniforms, ...lineUniforms, uColor: { value: new THREE.Color(color) }, uPaper: { value: new THREE.Color(INK.paper) }, uInk: { value: new THREE.Color(INK.ink) } };
     const card = (frag, topper) => new THREE.ShaderMaterial({
       uniforms, fog: false,
@@ -145,7 +150,8 @@ export class Entities extends Emitter {
       // pole: bands of spot ink and paper climbing slowly, inked edges, fading out at the top
       pole: card(`if (vQ.y > .985) discard; float band = step(.5, fract((vH - uTime * 2.5) / 4.0)); vec3 c = mix(uColor, uPaper, band * .85); c = mix(c, uInk, step(.62, abs(vQ.x)));`, false),
       // topper: a diamond with an ink rim and a paper eye
-      top: card(`float d = abs(vQ.x) + abs(vQ.y); if (d > 1.0) discard; vec3 c = mix(uColor, uInk, step(.8, d)); c = mix(c, uPaper, step(d, .26));`, true),
+      top: card(`${['float d = abs(vQ.x) + abs(vQ.y);', 'float d = length(vQ);', 'float d = max(-vQ.y / .7, abs(vQ.x) * 1.7 + vQ.y);', 'float d = max(abs(vQ.x), abs(vQ.y)) * 1.06;', 'float d = length(vQ);'][shape]}
+        if (d > 1.0) discard; vec3 c = mix(uColor, uInk, step(.8, d)); c = mix(c, uPaper, step(d, ${shape === 4 ? '.5' : '.26'}));${shape === 4 ? ' c = mix(c, uInk, step(d, .3));' : ''}`, true),
       ring: new THREE.ShaderMaterial({
         uniforms, fog: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
         vertexShader: `varying vec2 vP; varying float vDepth; void main(){ vP = position.xz; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
@@ -165,15 +171,30 @@ export class Entities extends Emitter {
           }`,
       }),
     };
-    this.markerMats.set(color, mats);
+    this.markerMats.set(key, mats);
     return mats;
   }
 
   async load() {
     const loader = new GLTFLoader();
-    const [drone, boss] = await Promise.all([loader.loadAsync('assets/models/drone.glb'), loader.loadAsync('assets/models/boss.glb')]);
-    this.models.drone = this._prep(drone, 2.6);
-    this.models.boss = this._prep(boss, 11);
+    this.models.drone = this._prep(await loader.loadAsync('assets/models/drone.glb'), 2.6);
+    // the boss is only needed at the end of a shift: fetch it in the background instead of holding up the start
+    this.bossReady = loader.loadAsync('assets/models/boss.glb').then((g) => { this.models.boss = this._prep(g, 11); return true; }).catch(() => false);
+  }
+
+  /** One of everything this module will ever draw, so its shader programs can be compiled at load time. */
+  warmGroup() {
+    const g = new THREE.Group();
+    for (const kind of Object.values(this.pickupKinds)) { const m = new THREE.Mesh(kind[0], kind[1]); m.add(new THREE.Mesh(kind[0], this.pickupOutline)); g.add(m); }
+    g.add(new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0xf5b83d, fog: false })));
+    g.add(new THREE.Mesh(this.shotGeo, this.shotMat));
+    const mats = this._markerMats(0x39c9bd);
+    g.add(new THREE.Mesh(this.cardGeo, mats.pole), new THREE.Mesh(this.cardGeo, mats.top), new THREE.Mesh(this.markGeo, mats.ring));
+    for (let sh = 1; sh <= 4; sh++) g.add(new THREE.Mesh(this.cardGeo, this._markerMats(0x39c9bd, sh).top));
+    g.add(this._instance('drone').holder);
+    if (this.models.boss) g.add(this._instance('boss').holder);
+    g.traverse((o) => { o.frustumCulled = false; });
+    return g;
   }
 
   _prep(gltf, size) {
@@ -206,7 +227,7 @@ export class Entities extends Emitter {
     const e = {
       type: 'drone', kind: opts.kind || 'guard', pos: new THREE.Vector3(x, y, z), home: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(),
       hp: opts.hp || 1, maxHp: opts.hp || 1, radius: 1.5, dead: false, fireRate: opts.fireRate || 3.2, cool: 1 + Math.random() * 2.5, charge: 0,
-      speed: opts.speed || 9, path: opts.path || null, pathI: 0, orbit: opts.orbit || null, phase: Math.random() * TAU, flash: 0, yaw: 0,
+      speed: opts.speed || 9, maxSpeed: opts.maxSpeed || 0, path: opts.path || null, pathI: 0, orbit: opts.orbit || null, phase: Math.random() * TAU, flash: 0, yaw: 0,
       coins: opts.coins === undefined ? 3 : opts.coins, passive: !!opts.passive, staticCd: 0, ...vis,
     };
     if (opts.tint) e.inst.traverse((o) => { if (o.isMesh && !o.userData.outline) o.material.color.set(opts.tint); });
@@ -278,9 +299,9 @@ export class Entities extends Emitter {
     return r;
   }
 
-  spawnBeacon(x, y, z, color = 0x39c9bd, radius = 6, height = 220) {
-    // a printed marker: striped pole, diamond topper and a ground ring, all flat ink with inked edges
-    const g = new THREE.Group(), mats = this._markerMats(color);
+  spawnBeacon(x, y, z, color = 0x39c9bd, radius = 6, height = 220, shape = 0) {
+    // a printed marker: striped pole, a shaped topper and a ground ring, all flat ink with inked edges
+    const g = new THREE.Group(), mats = this._markerMats(color, shape);
     const h = Math.min(height, 120);
     const beam = new THREE.Mesh(this.cardGeo, mats.pole);
     beam.scale.set(0.32, h, 1); beam.frustumCulled = false;
@@ -303,9 +324,9 @@ export class Entities extends Emitter {
 
   clear() {
     for (const e of this.enemies) this.removeEnemy(e);
-    for (const p of this.pickups) this.group.remove(p.mesh);
+    for (const p of this.pickups) { this.group.remove(p.mesh); p.taken = true; }
     for (const r of this.rings) { this.group.remove(r.mesh); r.mat.dispose(); }
-    for (const b of this.beacons) this.group.remove(b.group);
+    for (const b of this.beacons) { this.group.remove(b.group); b.removed = true; }
     for (const s of this.shots) this.group.remove(s.mesh);
     this.enemies = []; this.pickups = []; this.rings = []; this.beacons = []; this.shots = [];
   }
@@ -391,7 +412,8 @@ export class Entities extends Emitter {
           _v.set(t.x - e.pos.x, t.y - e.pos.y, t.z - e.pos.z);
           const d = _v.length();
           // thieves speed up when the hero gets close, so the chase stays tense
-          const sp = e.speed * (dist < 40 ? 1.2 : dist > 160 ? 0.75 : 1);
+          // it spurts when you close in, but never past its cap (so it can always be caught)
+          const sp = Math.min(e.speed * (dist < 40 ? 1.1 : dist > 160 ? 0.75 : 1), e.maxSpeed || 1e9);
           if (d < sp * dt + 1) { e.pathI++; if (e.pathI >= e.path.length) this.emit('pathEnd', e); }
           else e.pos.addScaledVector(_v, (sp * dt) / d);
         }

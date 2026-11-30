@@ -35,22 +35,27 @@ export class Hud {
           h('div', { class: 'flow' }, (this.mult = h('span', { id: 'mult' }, 'x1')), (this.flow = h('div', { class: 'bar', id: 'flow' }, h('i'))))),
         h('div', { class: 'right' },
           h('div', { class: 'row', style: 'gap:7px' }, (this.coinPill = h('div', { class: 'pill' }, icon('coin'), (this.coins = h('span', {}, '0')))), h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause'))),
-          (this.mini = h('canvas', { id: 'mini', width: 184, height: 184, 'data-ui': true, onclick: () => game.openMap() })))),
-      (this.objective = h('div', { id: 'objective', class: 'hide' }, (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))), (this.objTime = h('div', { class: 'time' })), (this.objP = h('div', { class: 'p' })))),
-      (this.bossbar = h('div', { id: 'bossbar', class: 'hide' }, (this.bossName = h('div', { class: 'n' })), (this.bossHp = h('div', { class: 'bar' }, h('i'))))),
+          // the minimap is drawn north-up a few times a second and turned smoothly every frame; the arrow sits on top
+          h('div', { class: 'minibox', 'data-ui': true, role: 'button', 'aria-label': 'Open the city map', onpointerup: () => game.openMap() },
+            (this.mini = h('canvas', { id: 'mini', width: 184, height: 184 })),
+            (this.miniArrow = h('i', { class: 'arrow' }))))),
+      // one column under the top bar: whatever is showing stacks, nothing overlaps
+      (this.stack = h('div', { id: 'stack' },
+        (this.objective = h('div', { id: 'objective', class: 'hide' }, (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))), (this.objTime = h('div', { class: 'time' })), (this.objP = h('div', { class: 'p' })))),
+        (this.bossbar = h('div', { id: 'bossbar', class: 'hide' }, (this.bossName = h('div', { class: 'n' })), (this.bossHp = h('div', { class: 'bar' }, h('i'))))),
+        (this.tut = h('div', { id: 'tut', class: 'hide' })),
+        (this.toastEl = h('div', { id: 'toast' }, (this.toastA = h('div', { class: 'a' })), (this.toastB = h('div', { class: 'b' })))),
+        (this.post = h('div', { id: 'post' })))),
       (this.bannerEl = h('div', { id: 'banner' }, (this.banA = h('div', { class: 'a' })), (this.banB = h('div', { class: 'b' })))),
       (this.pops = h('div', { id: 'pops' })),
       (this.hint = h('div', { id: 'hint' }, 'No anchor in reach')),
       (this.way = h('div', { id: 'way', class: 'hide' }, (this.wayD = h('div', { class: 'd' })), (this.wayM = h('div', { class: 'm' })))),
       (this.ret = h('div', { id: 'ret', class: 'hide' }, h('i'), h('b', {}, 'TAP'))),
       (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
-      (this.toastEl = h('div', { id: 'toast' }, (this.toastA = h('div', { class: 'a' })), (this.toastB = h('div', { class: 'b' })))),
-      (this.tut = h('div', { id: 'tut', class: 'hide' })),
       (this.promptEl = h('div', { id: 'prompt', class: 'hide' }, (this.promptI = h('span', { class: 'pi' })), h('div', { class: 'grow' }, (this.promptA = h('div', { class: 'a' })), (this.promptB = h('div', { class: 'b' })), h('div', { class: 'bar' }, (this.promptK = h('i')))))),
       (this.alt = h('div', { id: 'alt' })),
       (this.loc = h('div', { id: 'loc' })),
       (this.speed = h('div', { id: 'speed' })),
-      (this.post = h('div', { id: 'post' })),
       (this.dmg = h('div', { id: 'dmg' })),
     );
     root.append(el);
@@ -65,14 +70,28 @@ export class Hud {
   show(on) { this.el.classList.toggle('hide', !on); }
   set(key, el, value) { if (this.cache[key] !== value) { this.cache[key] = value; el.textContent = value; } }
 
-  banner(a, b = '', kind = '') { this.banA.textContent = a; this.banB.textContent = b; this.bannerEl.className = 'on ' + kind; this.bannerT = 2.4; }
+  banner(a, b = '', kind = '') {
+    this.banA.textContent = a; this.banB.textContent = b; this.bannerEl.className = 'on ' + kind; this.bannerT = 2.4;
+    this._placeBanner();
+  }
+  /** Banners sit a little above the middle, or just under the stacked panels when those reach further down. */
+  _placeBanner() {
+    const r = this.stack.getBoundingClientRect(), y = Math.max(innerHeight * 0.37, (this.stack.childElementCount ? r.bottom : 0) + 16);
+    this.bannerEl.style.top = Math.min(y, innerHeight * 0.58) + 'px';
+    // remember where it sits, so score pops and the waypoint can keep clear of it
+    const b = this.bannerEl.getBoundingClientRect(); this.banTop = b.top; this.banBottom = b.bottom;
+  }
   toast(a, b = '') { this.toastQ.push([a, b]); if (this.toastQ.length > 3) this.toastQ.shift(); }
   pop(text, color) {
+    // while a banner is up, pops rise from just under it instead of printing over it
+    this.pops.style.top = this.bannerT > 0 && this.banBottom ? Math.max(innerHeight * 0.44, this.banBottom + 14) + 'px' : '';
     const el = h('div', { class: 'pop', style: `color:${color};top:${(this.popN++ % 4) * 22}px` }, text);
     this.pops.append(el);
     setTimeout(() => el.remove(), 1100);
     while (this.pops.children.length > 6) this.pops.firstChild.remove();
   }
+  /** A short line of guidance in the middle of the screen (used for 'no anchor' and 'line blocked'). */
+  hintOnce(text, secs = 1.5) { this.hint.textContent = text; this.hintT = secs; }
   pulseFlow() { this.mult.classList.add('pulse'); setTimeout(() => this.mult.classList.remove('pulse'), 180); }
   flashDamage() { this.dmg.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => this.dmg.classList.remove('on'))); }
   showBoss(b) { this.boss = b; this.bossbar.classList.toggle('hide', !b); if (b) this.bossName.textContent = b.spec.name; }
@@ -119,7 +138,7 @@ export class Hud {
     this.dScore += (run.score - this.dScore) * Math.min(1, dt * 9); if (Math.abs(run.score - this.dScore) < 1) this.dScore = run.score;
     this.dCoins += (coinsNow - this.dCoins) * Math.min(1, dt * 9); if (Math.abs(coinsNow - this.dCoins) < 1) this.dCoins = coinsNow;
     this.set('score', this.score, fmtNum(Math.round(this.dScore)));
-    this.set('coins', this.coins, fmtNum(Math.round(this.dCoins)));
+    this.set('coins', this.coins, fmtNum(Math.floor(this.dCoins + 0.001)));
     // the HUD stays quiet while you roam: vitals when hurt or dashing, score during jobs, tips when they change
     if (p.hp < this.lastHp - 0.01) this.hurtT = 3.5;
     this.lastHp = p.hp; this.hurtT -= dt;
@@ -184,6 +203,8 @@ export class Hud {
       }
       this.way.classList.remove('hide');
       this.way.classList.toggle('edge', edge);
+      // a banner is being read: the waypoint steps back rather than printing across it
+      this.way.classList.toggle('dim', this.bannerT > 0 && this.banBottom > 0 && y > this.banTop - 24 && y < this.banBottom + 34);
       this.way.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`;
       if (this.cache.wayC !== wp.color) { this.cache.wayC = wp.color; this.wayD.style.background = wp.color; }
       this.set('wayM', this.wayM, Math.round(Math.hypot(wp.x - p.pos.x, wp.y - p.pos.y, wp.z - p.pos.z)) + ' m');
@@ -196,8 +217,14 @@ export class Hud {
       this.ret.style.transform = `translate(${o.x.toFixed(0)}px,${o.y.toFixed(0)}px)`;
     } else this.ret.classList.add('hide');
 
-    this.hint.classList.toggle('on', p.noAnchorT > 0.2 && p.mode === 'air');
+    this.hintT = (this.hintT || 0) - dt;
+    if (this.hintT <= 0 && p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed && this.hint.textContent !== 'No anchor in reach') this.hint.textContent = 'No anchor in reach';
+    this.hint.classList.toggle('on', this.hintT > 0 || (p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed));
     this.speedfx.style.opacity = clamp((p.speed - 30) / 30, 0, 1).toFixed(2);
+
+    // --- minimap turns with the camera every frame (cheap: a compositor transform), the arrow with the hero
+    this.mini.style.transform = 'rotate(' + g.cam.yaw.toFixed(3) + 'rad)';
+    this.miniArrow.style.transform = 'rotate(' + (g.cam.yaw - p.heading).toFixed(3) + 'rad)';
 
     // --- thumb stick visual
     const t = g.input.touch;
@@ -208,7 +235,7 @@ export class Hud {
     } else this.stick.classList.remove('on');
 
     // --- timers for banner / toast / postcard
-    if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.bannerEl.className = ''; }
+    if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.bannerEl.className = ''; else if (this.slow <= 0) this._placeBanner(); }
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toastEl.classList.remove('on'); }
     else if (this.toastQ.length) { const [a, b] = this.toastQ.shift(); this.toastA.textContent = a; this.toastB.textContent = b; this.toastEl.classList.add('on'); this.toastT = 3.4; }
     if (this.postT > 0) { this.postT -= dt; if (this.postT <= 0) this.post.classList.remove('on'); }
@@ -238,8 +265,8 @@ export class Hud {
     c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip();
     c.fillStyle = g.world.isLand(p.pos.x, p.pos.z) ? '#1f2a52' : '#1f6f7c';
     c.fillRect(0, 0, S, S);
-    // rotate so the camera's forward is up
-    c.translate(S / 2, S / 2); c.rotate(g.cam.yaw); c.scale(k, k); c.translate(-p.pos.x, -p.pos.z);
+    // drawn north-up (grid space); the canvas itself is rotated every frame so camera-forward is up
+    c.translate(S / 2, S / 2); c.scale(k, k); c.translate(-p.pos.x, -p.pos.z);
     c.lineCap = 'round';
     const st = g.world.streets, cell = 96;
     const seen = this._seen || (this._seen = new Set());
@@ -261,8 +288,10 @@ export class Hud {
     const found = g.save.data.landmarks;
     for (const l of LANDMARKS) {
       if (Math.abs(l.x - p.pos.x) > R || Math.abs(l.z - p.pos.z) > R) continue;
-      c.fillStyle = found[l.id] ? 'rgba(246,234,208,.35)' : '#f5b83d';
-      c.beginPath(); c.arc(l.x, l.z, found[l.id] ? 7 : 11, 0, 7); c.fill();
+      // postcards are squares (the same shape as their marker's topper)
+      const r = found[l.id] ? 6 : 10;
+      c.fillStyle = found[l.id] ? 'rgba(246,234,208,.35)' : '#f5b83d'; c.strokeStyle = '#161c36'; c.lineWidth = 3;
+      c.beginPath(); c.rect(l.x - r, l.z - r, r * 2, r * 2); c.fill(); if (!found[l.id]) c.stroke();
     }
     // open world: jobs, summits, stations, parcels close by, carts, people asking for help
     if (g.open && g.open.active) for (const it of g.open.near) {
@@ -271,10 +300,13 @@ export class Hud {
       c.fillStyle = k === 'job' ? '#39c9bd' : k === 'station' ? '#7fdca4' : k === 'cart' ? '#e8452c' : '#f5b83d';
       c.strokeStyle = '#161c36'; c.lineWidth = 3;
       c.beginPath();
-      if (k === 'job') c.rect(it.x - 12, it.z - 12, 24, 24);
+      // shapes match the markers in the street: jobs diamonds, summits triangles, stations rings, people circles
+      if (k === 'job') { c.moveTo(it.x, it.z - 15); c.lineTo(it.x + 15, it.z); c.lineTo(it.x, it.z + 15); c.lineTo(it.x - 15, it.z); c.closePath(); }
       else if (k === 'summit') { c.moveTo(it.x, it.z - 15); c.lineTo(it.x + 13, it.z + 10); c.lineTo(it.x - 13, it.z + 10); c.closePath(); }
-      else c.arc(it.x, it.z, k === 'parcel' ? 7 : k === 'cart' ? 6 : 11, 0, 7);
+      else if (k === 'cart') c.rect(it.x - 5, it.z - 5, 10, 10);
+      else c.arc(it.x, it.z, k === 'parcel' ? 7 : 11, 0, 7);
       c.fill(); if (k !== 'parcel' && k !== 'cart') c.stroke();
+      if (k === 'station') { c.fillStyle = '#161c36'; c.beginPath(); c.arc(it.x, it.z, 4, 0, 7); c.fill(); }
     }
     for (const e of g.entities.enemies) { if (e.dead) continue; c.fillStyle = '#e8452c'; c.beginPath(); c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : 9, 0, 7); c.fill(); }
     if (wp) {
@@ -284,16 +316,11 @@ export class Hud {
       c.beginPath(); c.arc(p.pos.x + dx, p.pos.z + dz, 13, 0, 7); c.fill(); c.stroke();
     }
     c.restore();
-    // player arrow (always pointing along the heading relative to the camera)
-    c.save(); c.translate(S / 2, S / 2); c.rotate(g.cam.yaw - p.heading);
-    c.fillStyle = '#e8452c'; c.strokeStyle = '#f6ead0'; c.lineWidth = 2.5;
-    c.beginPath(); c.moveTo(0, -11); c.lineTo(7, 8); c.lineTo(0, 4); c.lineTo(-7, 8); c.closePath(); c.fill(); c.stroke();
-    c.restore();
     // a printed compass ring: paper band, ink ticks, N in vermilion (the grid is rotated 29 degrees from true north)
     c.save(); c.translate(S / 2, S / 2);
     c.lineWidth = 16; c.strokeStyle = '#f6ead0'; c.beginPath(); c.arc(0, 0, S / 2 - 8, 0, 7); c.stroke();
     c.lineWidth = 2; c.strokeStyle = '#161c36'; c.beginPath(); c.arc(0, 0, S / 2 - 16, 0, 7); c.stroke();
-    c.rotate(g.cam.yaw - g.world.gridRot);
+    c.rotate(-g.world.gridRot);
     for (let i = 0; i < 24; i++) { if (i === 0) continue; c.rotate(Math.PI / 12); c.lineWidth = i % 6 === 0 ? 3 : 1.6; c.beginPath(); c.moveTo(0, -S / 2 + 3); c.lineTo(0, -S / 2 + (i % 6 === 0 ? 12 : 7)); c.stroke(); }
     c.rotate(Math.PI / 12);
     c.fillStyle = '#e8452c'; c.font = '700 15px Zerove, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', 0, -S / 2 + 8.5);

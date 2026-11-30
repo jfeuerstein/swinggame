@@ -287,7 +287,7 @@ export class CityRenderer {
     return m;
   }
 
-  /** Call every frame with the focus position; builds at most `budget` tiles. */
+  /** Call every frame with the focus position; builds `budget` tiles (up to four times that when they come cheap). */
   update(x, z, budget = 1) {
     // linework has thinned to nothing in the far haze layers, so far chunks skip its draw call
     for (const m of this.group.children) {
@@ -317,8 +317,10 @@ export class CityRenderer {
         }
       }
     }
+    // at least `budget` tiles, then more while the frame still has a couple of milliseconds to spare
     let built = 0;
-    while (this.queue.length && built < budget) {
+    const t0 = performance.now();
+    while (this.queue.length && (built < budget || (built < budget * 4 && performance.now() - t0 < 2.5))) {
       const { key } = this.queue.shift();
       if (this.live.has(key)) continue;
       const tile = this.city.tiles.get(key);
@@ -334,9 +336,11 @@ export class CityRenderer {
   }
 
   /** Synchronously build everything around a point (used behind loading screens). */
-  warm(x, z) {
-    this._lastTx = 1e9;
+  warm(x, z, radius = this.radius) {
+    const full = this.radius;
+    this.radius = radius; this._lastTx = 1e9;
     let guard = 0;
     while (this.update(x, z, 8) > 0 && guard++ < 200);
+    this.radius = full; this._lastTx = 1e9;          // the next frame queues the rest of the full radius to stream in
   }
 }

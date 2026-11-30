@@ -14,6 +14,7 @@
 // To add a kind of thing: generate it in _generate(), show it in _nearby(),
 // resolve it in update(), count it in progress().
 import { mulberry32, hashStr, pointInPoly, clamp, TAU } from '../core/util.js';
+import { climbTargetNear } from './calls.js';
 import { Crowd, buildCarts } from '../world/crowd.js';
 import { streetPath } from './calls.js';
 import { INK } from '../core/toon.js';
@@ -24,6 +25,9 @@ export const JOB_INFO = {
 };
 export const MEDALS = ['', 'Bronze', 'Silver', 'Gold'];
 const MEDAL_PAY = [0, 60, 100, 150];
+export const fmtSecs = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+/** Pay grows with the job's level (1 near the start, 4 far uptown). */
+const levelPay = (level) => 1 + 0.3 * ((level || 1) - 1);
 // the day runs morning -> day -> golden hour -> dusk -> night and round again
 const DAY = [[0, 'morning'], [0.16, 'day'], [0.42, 'day'], [0.52, 'golden'], [0.6, 'golden'], [0.68, 'sunset'], [0.74, 'sunset'], [0.8, 'night'], [0.93, 'night'], [1, 'morning']];
 const DAY_SECONDS = 780;
@@ -65,26 +69,34 @@ export class OpenWorld {
     return null;
   }
 
-  _generate() {
+  /**
+   * Places everything, deterministically from the map.  `legacy` reproduces the first layout (with its
+   * index-based ids, islands included) only so old saves can be carried over to the current ids.
+   */
+  _generate(legacy = false) {
     const city = this.city, streets = this.streets, w = this.world;
+    const onLand = legacy ? (x, z) => w.isLand(x, z) : (x, z) => w.isMainland(x, z);
+    const pid = (pre, x, z, g) => pre + Math.round(x / g) + '_' + Math.round(z / g);
     const flat = (x, z, h) => city.heightAt(x + 2, z + 2) === h && city.heightAt(x - 2, z - 2) === h && city.heightAt(x + 2, z - 2) === h && city.heightAt(x - 2, z + 2) === h;
-    this.parcels = []; this.jobs = []; this.cartSpots = [];
+    const out = { parcels: [], jobs: [], cartSpots: [], summits: [] };
     const types = ['delivery', 'rings', 'signals', 'hunt', 'chase', 'climb'];
+    const startPt = w.project(40.7074, -74.0113);           // where a new courier starts: jobs get harder further from here
     this.hoods.forEach((h, hi) => {
       const rnd = mulberry32(hashStr(h.id));
-      const inHood = () => { for (let i = 0; i < 40; i++) { const x = h.minx + rnd() * (h.maxx - h.minx), z = h.minz + rnd() * (h.maxz - h.minz); if (h.rings.some((r) => pointInPoly(x, z, r, r.length / 2)) && w.isLand(x, z)) return { x, z }; } return null; };
+      const inHood = () => { for (let i = 0; i < 40; i++) { const x = h.minx + rnd() * (h.maxx - h.minx), z = h.minz + rnd() * (h.maxz - h.minz); if (h.rings.some((r) => pointInPoly(x, z, r, r.length / 2)) && onLand(x, z)) return { x, z }; } return null; };
       // --- lost parcels: mostly rooftops, some tucked into yards, a few right up high
       const want = h.park ? 3 : clamp(Math.round(h.area / 170000), 4, 9);
-      let guard = 0;
-      while (this.parcels.filter((p) => p.hood === h).length < want && guard++ < 400) {
+      let guard = 0, mine = 0;
+      while (mine < want && guard++ < 400) {
         const q = inHood(); if (!q) break;
         const hgt = city.heightAt(q.x, q.z), roll = rnd();
         let y = -1;
         if (hgt === 0) { const s = streets.nearest(q.x, q.z, 40); if ((h.park || (s && s.d > s.seg.w / 2 + 5) || !s) && roll < 0.5) y = 1.3; }
         else if (hgt < 75 && hgt > 7 && flat(q.x, q.z, hgt)) y = hgt + 1.3;
         else if (hgt >= 75 && roll < 0.25 && flat(q.x, q.z, hgt)) y = hgt + 1.3;
-        if (y < 0 || this.parcels.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 90)) continue;
-        this.parcels.push({ id: 'p' + h.id + '_' + this.parcels.length, x: q.x, y, z: q.z, hood: h });
+        if (y < 0 || out.parcels.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 90)) continue;
+        out.parcels.push({ id: legacy ? 'p' + h.id + '_' + out.parcels.length : pid('p', q.x, q.z, 2), x: q.x, y, z: q.z, hood: h });
+        mine++;
       }
       if (h.park && h.name !== 'Central Park') return;
       // --- street jobs
@@ -94,12 +106,16 @@ export class OpenWorld {
       for (let k = 0; k < nJobs && guard < 200; guard++) {
         const q = inHood(); if (!q) break;
         const s = streets.nearest(q.x, q.z, 80);
-        if (!s || s.seg.type !== 1 || city.heightAt(s.x, s.z) > 0 || !w.isLand(s.x, s.z)) continue;
-        if (this.jobs.some((j) => Math.hypot(j.x - s.x, j.z - s.z) < 170)) continue;
+        if (!s || s.seg.type !== 1 || city.heightAt(s.x, s.z) > 0 || !onLand(s.x, s.z)) continue;
+        if (out.jobs.some((j) => Math.hypot(j.x - s.x, j.z - s.z) < 170)) continue;
         let type = order[(k + hi) % order.length];
-        if (type === 'climb' && city.maxHeightNear(s.x, s.z, 380) < 90) type = 'delivery';
+        if (type === 'climb' && (legacy ? city.maxHeightNear(s.x, s.z, 380) < 90 : !climbTargetNear(city, s.x, s.z))) type = 'delivery';
         if (h.park && (type === 'rings' || type === 'chase' || type === 'climb')) type = 'signals';
-        this.jobs.push({ id: 'j' + h.id + '_' + k, type, x: s.x, y: 0, z: s.z, hood: h, level: 1 + (hashStr(h.id + k) % 4), where: streets.describe(s.x, s.z) });
+        const id = legacy ? 'j' + h.id + '_' + k : pid('j', s.x, s.z, 2);
+        // level grows with distance from the start, so the first neighbourhoods are gentle
+        const dist = Math.hypot(s.x - startPt.x, s.z - startPt.z);
+        const level = legacy ? 1 + (hashStr(h.id + k) % 4) : dist < 2600 ? 1 : dist < 5600 ? 2 : dist < 9000 ? 3 : 4;
+        out.jobs.push({ id, seed: id, type, x: s.x, y: 0, z: s.z, hood: h, level, where: streets.describe(s.x, s.z) });
         k++;
       }
       // --- hot-dog carts on the pavement
@@ -109,30 +125,79 @@ export class OpenWorld {
         if (!s || s.seg.type !== 1) continue;
         const L = Math.hypot(s.dx, s.dz) || 1, off = s.seg.w / 2 + 2.6, side = rnd() < 0.5 ? 1 : -1;
         const x = s.x - (s.dz / L) * off * side, z = s.z + (s.dx / L) * off * side;
-        if (city.heightAt(x, z) > 0 || city.heightAt(x + 1.5, z) > 0 || city.heightAt(x, z + 1.5) > 0 || !w.isLand(x, z)) continue;
-        if (this.cartSpots.some((c) => Math.hypot(c.x - x, c.z - z) < 120)) continue;
-        this.cartSpots.push({ x, z, yaw: Math.atan2(s.dx, s.dz) }); k++;
+        if (city.heightAt(x, z) > 0 || city.heightAt(x + 1.5, z) > 0 || city.heightAt(x, z + 1.5) > 0 || !onLand(x, z)) continue;
+        if (out.cartSpots.some((c) => Math.hypot(c.x - x, c.z - z) < 120)) continue;
+        out.cartSpots.push({ x, z, yaw: Math.atan2(s.dx, s.dz) }); k++;
       }
     });
     // --- summits: the highest roofs on the island, spaced out so each is its own climb
     const tops = this.city.prisms.filter((p) => p.y1 >= 120 && p.style !== 4).sort((a, b) => b.y1 - a.y1);
-    this.summits = [];
     for (const p of tops) {
-      if (this.summits.length >= 60) break;
+      if (out.summits.length >= 60) break;
       const h = city.heightAt(p.cx, p.cz);
       if (Math.abs(h - p.y1) > 0.6) continue;                                       // not the top tier at its own centre
-      if (this.summits.some((s) => Math.hypot(s.x - p.cx, s.z - p.cz) < 190)) continue;
+      if (!legacy && !onLand(p.cx, p.cz)) continue;
+      if (out.summits.some((s) => Math.hypot(s.x - p.cx, s.z - p.cz) < 190)) continue;
       const named = this.game.nearestNamed(p.cx, p.cz, 70);
-      this.summits.push({ id: 'm' + p.id, x: p.cx, y: p.y1, z: p.cz, name: named ? named.n : 'Tower on ' + (streets.describe(p.cx, p.cz) || 'the skyline'), hood: this.hoodAt(p.cx, p.cz) });
+      out.summits.push({ id: legacy ? 'm' + p.id : pid('m', p.cx, p.cz, 1), x: p.cx, y: p.y1, z: p.cz, name: named ? named.n : 'Tower on ' + (streets.describe(p.cx, p.cz) || 'the skyline'), hood: this.hoodAt(p.cx, p.cz) });
     }
     this.hood = null;
-    // stations sit on the pavement beside their street
+    if (legacy) return out;
+    Object.assign(this, out);
+    // stations sit on the pavement beside their street; the ones across open water are left out
     for (const s of this.stations) {
       const n = streets.nearest(s.x, s.z, 70);
       if (n) { const L = Math.hypot(n.dx, n.dz) || 1, off = n.seg.w / 2 + 2.2; const x = n.x - (n.dz / L) * off, z = n.z + (n.dx / L) * off; if (city.heightAt(x, z) === 0) { s.x = x; s.z = z; } else { s.x = n.x; s.z = n.z; } }
       s.hood = this.hoodAt(s.x, s.z);
     }
+    this.stations = this.stations.filter((s) => onLand(s.x, s.z));
     this.hood = null;
+    this._migrate();
+  }
+
+  /**
+   * Save data uses position-based ids now.  An older save is carried across by finding what sat at each old id's
+   * position; ids that no longer exist (content moved off the islands) are dropped so counts never pass 100%.
+   */
+  _migrate() {
+    const d = this.save.data.world;
+    if ((d.v || 1) < 2) {
+      const old = this._generate(true), near = (list, x, z, r) => list.find((q) => Math.hypot(q.x - x, q.z - z) < r);
+      const map = (saved, oldList, newList, r, copy) => {
+        const next = {};
+        for (const [id, v] of Object.entries(saved)) {
+          const o = oldList.find((q) => q.id === id), n = o && near(newList, o.x, o.z, r);
+          if (n) next[n.id] = copy ? v : 1;
+        }
+        return next;
+      };
+      d.parcels = map(d.parcels || {}, old.parcels, this.parcels, 6, false);
+      d.jobs = map(d.jobs || {}, old.jobs, this.jobs, 6, true);
+      d.summits = map(d.summits || {}, old.summits, this.summits, 6, false);
+      d.v = 2;
+    }
+    const keep = (saved, list) => { const ids = new Set(list.map((q) => q.id)); for (const id of Object.keys(saved)) if (!ids.has(id)) delete saved[id]; };
+    keep(d.parcels, this.parcels); keep(d.jobs, this.jobs); keep(d.summits, this.summits); keep(d.stations, this.stations);
+    const hoodIds = new Set(this.hoods.map((h) => h.id)); for (const id of Object.keys(d.hoods)) if (!hoodIds.has(id)) delete d.hoods[id];
+    this.save.commit();
+  }
+
+  /** Collections pay out as they fill: a quarter, half, three quarters and all of each kind of thing. */
+  _milestones() {
+    const d = this.save.data.world, g = this.game, ms = (d.milestones ||= {});
+    const STEPS = [0.25, 0.5, 0.75, 1], NAMES = ['A quarter', 'Half', 'Three quarters', 'Every one'];
+    for (const r of this.progress().rows) {
+      if (r.key === 'cards') continue;                 // postcards have their own set perks
+      const done = ms[r.key] || 0, frac = r.have / r.total;
+      let i = done;
+      while (i < STEPS.length && frac >= STEPS[i] - 1e-9) i++;
+      if (i === done) continue;
+      ms[r.key] = i;
+      const tips = 120 * i * i, xp = 150 * i;
+      this._pay(tips, xp);
+      g.hud.toast(NAMES[i - 1] + ' of the ' + r.label.toLowerCase(), r.have + ' of ' + r.total + ' · +' + tips + ' tips');
+      g.audio.play('levelup', 0.5);
+    }
   }
 
   /** Counts for the collection screen and the map legend. */
@@ -153,6 +218,7 @@ export class OpenWorld {
 
   // ------------------------------------------------------------------ enter / leave
   enter() {
+    this._statMark = null;
     this.active = true; this.crowd.enabled = true; this.carts.visible = true;
     this.hood = null; this.request = null; this.requestT = 14; this.standJob = null; this.waypoint = null;
     this._clock(0, true);
@@ -160,12 +226,23 @@ export class OpenWorld {
   leave() {
     this.active = false; this.crowd.enabled = false; this.crowd.people.length = 0; this.crowd.mesh.count = 0; this.carts.visible = false;
     for (const m of Object.values(this.shown)) m.clear();          // the entities themselves are cleared with the run
+    if (this.request) this._endRequest(false, true);
     this.request = null; this._savePos(); this.save.commit();
   }
 
   _savePos() {
     const p = this.game.player;
-    if (p.mode === 'ground' && this.world.isLand(p.pos.x, p.pos.z)) this.save.data.world.pos = [Math.round(p.pos.x), +p.pos.y.toFixed(1), Math.round(p.pos.z), +p.heading.toFixed(2)];
+    if (p.mode === 'ground' && this.world.isMainland(p.pos.x, p.pos.z)) this.save.data.world.pos = [Math.round(p.pos.x), +p.pos.y.toFixed(1), Math.round(p.pos.z), +p.heading.toFixed(2)];
+    this._flushStats();
+  }
+
+  /** Time in the open city counts toward the career totals (distance, perfects, drones, play time, records). */
+  _flushStats() {
+    const run = this.game.run; if (!run || !run.roam) return;
+    const st = run.stat, last = (this._statMark ||= { distance: 0, perfects: 0, drones: 0, time: 0 }), s = this.save.data.stats;
+    s.distance += st.distance - last.distance; s.perfects += st.perfects - last.perfects; s.drones += st.drones - last.drones; s.playTime += st.time - last.time;
+    s.topSpeed = Math.max(s.topSpeed, st.topSpeed); s.bestFlow = Math.max(s.bestFlow, st.maxFlow);
+    this._statMark = { distance: st.distance, perfects: st.perfects, drones: st.drones, time: st.time };
   }
 
   _clock(dt, force = false) {
@@ -182,17 +259,21 @@ export class OpenWorld {
 
   /** Fast travel: step out of a discovered station. */
   travelTo(station) {
-    const g = this.game, p = g.player;
-    p.reset(station.x, 0.56, station.z, p.heading); p.mode = 'ground'; p.onRoof = false;
-    p.stats = g.run.player.stats; p.hp = Math.max(p.hp, 1);
-    this.save.data.world.clock = (this.save.data.world.clock + 0.03) % 1;      // the ride takes a little while
-    this.world.render.warm(station.x, station.z);
-    g.cam.dcur = undefined; g.cam.snap();
-    for (const m of Object.values(this.shown)) m.clear();
-    g.entities.clear(); this.request = null; this.hood = null;
-    this._clock(0, true);
-    g.hud.toast(station.name, 'Lines ' + station.routes);
+    const g = this.game;
     g.audio.play('zip', 0.6, 0.7);
+    const ride = () => {
+      const p = g.player, hp = p.hp;
+      if (this.request) this._endRequest(false, true);          // the person waiting for help goes home
+      p.reset(station.x, 0.56, station.z, p.heading); p.mode = 'ground'; p.onRoof = false; p.hp = hp;
+      this.save.data.world.clock = (this.save.data.world.clock + 0.03) % 1;      // the ride takes a little while
+      this.world.render.warm(station.x, station.z, 600);
+      g.cam.dcur = undefined; g.cam.snap(); g.cam.intro = null;
+      for (const m of Object.values(this.shown)) m.clear();
+      g.entities.clear(); g._clearLandmarkBeacons(); this.hood = null;
+      this._clock(0, true); this._savePos(); this.save.commit();
+      g.hud.toast(station.name, 'Lines ' + station.routes);
+    };
+    if (g.transition && !g._wiping && g.state !== 'draft') g.transition(ride); else ride();
   }
 
   // ------------------------------------------------------------------ per frame
@@ -213,6 +294,7 @@ export class OpenWorld {
         d.hoods[hood.id] = 1;
         this._pay(15, 40);
         g.hud.banner(hood.name.toUpperCase(), 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
+        this._milestones();
         g.audio.play('landmark', 0.5, 1.2);
       } else if (!busy) g.hud.toast(hood.name, '');
     }
@@ -227,6 +309,7 @@ export class OpenWorld {
         this._pay(60, 80); run.addFlow(15);
         g.hud.banner('SUMMIT', s.ref.name + ' · ' + Math.round(s.ref.y * 3.281) + ' ft · ' + Object.keys(d.summits).length + ' of ' + this.summits.length, 'good');
         g.audio.play('landmark', 0.8, 0.9); g.haptic(30); g.misprint.hit(0.6);
+        this._milestones();
       }
     }
     // --- stations: pass by at street level
@@ -236,6 +319,7 @@ export class OpenWorld {
         this._pay(20, 25);
         g.hud.toast('Station found: ' + s.ref.name, 'Lines ' + s.ref.routes + ' · fast travel from the map');
         g.audio.play('signal', 0.7, 0.8);
+        this._milestones();
       }
     }
     // --- jobs: stand on the marker for a moment to take one
@@ -249,7 +333,10 @@ export class OpenWorld {
         const info = JOB_INFO[best.type], rec = d.jobs[best.id];
         const on = bd < 4.6 && p.mode === 'ground' && p.speed < 5 && !this.jobLock;
         if (on) { this.standT = this.standJob === best ? this.standT + dt : 0; this.standJob = best; } else { this.standT = 0; this.standJob = null; }
-        prompt = { title: info.name, sub: on ? 'Hold still to start' : this.jobLock ? 'Step off the marker to go again' : 'Stand on the marker' + (rec ? ' · best: ' + MEDALS[rec.medal] : ''), k: on ? this.standT / 0.8 : 0, icon: best.type };
+        // the marker says what it is, how hard, and what to beat
+        const lvl = 'Level ' + best.level, targets = rec && rec.par ? 'Gold ' + fmtSecs(rec.par.gold) + (rec.best ? ' · best ' + fmtSecs(rec.best) : '') : 'Bronze, silver and gold by time';
+        const medalTxt = rec && rec.medal ? ' · ' + MEDALS[rec.medal] : '';
+        prompt = { title: info.name + ' · ' + lvl + medalTxt, sub: on ? 'Hold still to start' : this.jobLock ? 'Step off the marker to go again' : targets, k: on ? this.standT / 0.8 : 0, icon: best.type };
         if (on && this.standT >= 0.8) { this.standT = 0; this.standJob = null; this._startJob(best); prompt = null; }
       } else { this.standT = 0; this.standJob = null; }
     }
@@ -292,9 +379,9 @@ export class OpenWorld {
     sync(this.parcels, sh.parcels, (it) => d.parcels[it.id], 230, 300,
       (it) => { const k = e.spawnPickup('parcel', it.x, it.y, it.z); k.ref = it; return { ref: it, pickup: k }; }, (s) => { if (!s.pickup.taken) e.removePickup(s.pickup); });
     sync(this.summits, sh.summits, (it) => d.summits[it.id], 620, 720,
-      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 3.2, 46) }), (s) => e.removeBeacon(s.beacon));
+      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 3.2, 46, 2) }), (s) => e.removeBeacon(s.beacon));
     sync(this.stations, sh.stations, (it) => d.stations[it.id], 250, 320,
-      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, 0x7fdca4, 2.6, 22) }), (s) => e.removeBeacon(s.beacon));
+      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, 0x7fdca4, 2.6, 22, 4) }), (s) => e.removeBeacon(s.beacon));
     sync(this.jobs, sh.jobs, () => busy, 430, 520,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd, 4.6, 80) }), (s) => e.removeBeacon(s.beacon));
     // things worth a blip on the minimap
@@ -318,6 +405,7 @@ export class OpenWorld {
       g.hud.toast('Lost parcel recovered', n + ' of ' + this.parcels.length + (n % 20 === 0 ? ' · bonus 200 tips' : ''));
       if (n % 20 === 0) this.save.addCoins(200);
       g.audio.play('signal', 0.8, 1.2); g.haptic(16);
+      this._milestones();
     } else if (this.request && this.request.active && k === this.request.item) this.request.got = true;
   }
 
@@ -331,18 +419,25 @@ export class OpenWorld {
   }
 
   /** The run reports how a job went. medal: 0 failed, 1..3 bronze..gold. */
-  jobDone(site, medal, label) {
-    const g = this.game, d = this.save.data.world, info = JOB_INFO[site.type];
+  jobDone(site, medal, label, time = 0) {
+    const g = this.game, d = this.save.data.world, info = JOB_INFO[site.type], call = g.run.lastJob;
     this.t = 0; this.jobLock = site;
-    if (!medal) { g.hud.banner((label || 'JOB FAILED').toUpperCase(), info.name + ' · the marker is still there', 'bad'); g.audio.play('fail'); return; }
     const rec = d.jobs[site.id] || { medal: 0, runs: 0 };
-    const better = medal > rec.medal;
-    const pay = better ? MEDAL_PAY[medal] - MEDAL_PAY[rec.medal] + 30 : 30;
+    if (call && call.par) rec.par = { gold: Math.round(call.par.gold), silver: Math.round(call.par.silver) };      // remembered so the marker can show the targets next time
+    if (!medal) { d.jobs[site.id] = rec.runs || rec.par ? rec : d.jobs[site.id]; g.hud.banner((label || 'JOB FAILED').toUpperCase(), info.name + ' · the marker is still there', 'bad'); g.audio.play('fail'); this.save.commit(); return; }
+    const better = medal > rec.medal, faster = !rec.best || time < rec.best;
+    // a better medal pays the difference; a replay pays a little, and less again once the job is gold
+    const k = levelPay(site.level);
+    const pay = Math.round((better ? MEDAL_PAY[medal] - MEDAL_PAY[rec.medal] + 30 : rec.medal >= 3 ? 15 : 30) * k);
+    const xp = Math.round((better ? 40 + medal * 30 : rec.medal >= 3 ? 12 : 25) * k);
     rec.medal = Math.max(rec.medal, medal); rec.runs++;
+    if (faster) rec.best = Math.round(time * 10) / 10;
     d.jobs[site.id] = rec;
-    this._pay(pay, 40 + medal * 30);
-    g.hud.banner(MEDALS[medal].toUpperCase() + (better && rec.runs > 1 ? ' · NEW BEST' : ''), info.name + ' · ' + (label || 'done'), 'good');
+    this._pay(pay, xp);
+    const sub = info.name + ' · ' + fmtSecs(time) + (faster && rec.runs > 1 ? ' · best time' : '');
+    g.hud.banner(MEDALS[medal].toUpperCase() + (better && rec.runs > 1 ? ' · NEW MEDAL' : ''), sub, 'good');
     g.audio.play('success'); g.haptic(30); if (medal === 3) g.misprint.hit(0.5);
+    this._milestones();
     this.save.commit();
   }
 
@@ -363,7 +458,7 @@ export class OpenWorld {
       const kinds = ['balloon', 'hat', 'cat', 'orders'];
       const kind = kinds[Math.floor(Math.random() * kinds.length)];
       const title = { balloon: 'Runaway balloon', hat: 'Hat in the wind', cat: 'Cat on a roof', orders: 'Lunch orders' }[kind];
-      this.request = { kind, title, x, z, seg: s, person: this.crowd.place(x, z, 0), beacon: e.spawnBeacon(x, 0, z, 0xf5b83d, 1.6, 9), standT: 0, active: false, timer: 0, got: false, age: 0 };
+      this.request = { kind, title, x, z, seg: s, person: this.crowd.place(x, z, 0), beacon: e.spawnBeacon(x, 0, z, 0xf5b83d, 1.6, 9, 1), standT: 0, active: false, timer: 0, got: false, age: 0 };
       return;
     }
     const d = Math.hypot(r.x - p.pos.x, r.z - p.pos.z);

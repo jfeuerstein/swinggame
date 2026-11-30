@@ -21,13 +21,16 @@ void main(){
   if (va.z > nz && vb.z > nz) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
   if (va.z > nz) va = mix(va, vb, (va.z - nz) / (va.z - vb.z));
   else if (vb.z > nz) vb = mix(vb, va, (vb.z - nz) / (vb.z - va.z));
+  // pull the line toward the eye along its own view ray (screen position unchanged) so it wins against the faces
+  // it sits on: a few centimetres up close, a few metres far away.  A constant clip-space bias would grow with the
+  // square of distance and let far lines show through nearer buildings.
+  va.xyz *= 1.0 - 0.04 / max(0.4, -va.z) - 0.004;
   vec4 ca = projectionMatrix * va, cb = projectionMatrix * vb;
   vec2 sa = ca.xy / ca.w * uRes, sb = cb.xy / cb.w * uRes;
   vec2 d = sb - sa; float L = length(d);
   vec2 n = L > 1e-4 ? vec2(-d.y, d.x) / L : vec2(0.0, 1.0);
   float w = uLineW * uPx * (1.0 - smoothstep(.22, .62, vHaze));
   ca.xy += n * aSide * w / uRes * ca.w;
-  ca.z -= 0.0004 * ca.w;
   gl_Position = ca;
 }`;
 

@@ -146,6 +146,17 @@ export class Ground {
     this._buildFarSkyline(world, env);
   }
 
+  /** Only Manhattan island itself (not Roosevelt, Randall's or Governors Island, which have no bridges in the game). */
+  isMainland(x, z) {
+    if (!this.main) {
+      let best = null, ba = -1;
+      for (const l of this.landPolys) { let a = 0; for (let i = 0, j = l.n - 1; i < l.n; j = i++) a += (l.p[j * 2] + l.p[i * 2]) * (l.p[j * 2 + 1] - l.p[i * 2 + 1]); a = Math.abs(a) / 2; if (a > ba) { ba = a; best = l; } }
+      this.main = best;
+    }
+    const l = this.main;
+    return x >= l.minx && x <= l.maxx && z >= l.minz && z <= l.maxz && pointInPoly(x, z, l.p, l.n);
+  }
+
   isLand(x, z) {
     for (const l of this.landPolys) {
       if (x < l.minx || x > l.maxx || z < l.minz || z > l.maxz) continue;

@@ -21,6 +21,19 @@ const { open } = require('./harness');
     ok('parcels sit on a surface, on land, outside walls', o.parcels.every((q) => world.isLand(q.x, q.z) && Math.abs(q.y - 1.3 - city.heightAt(q.x, q.z)) < 0.01));
     ok('jobs start on a street', o.jobs.every((j) => city.heightAt(j.x, j.z) === 0 && world.isLand(j.x, j.z)));
     ok('every parcel and job belongs to a neighbourhood', o.parcels.every((q) => q.hood) && o.jobs.every((j) => j.hood));
+    ok('nothing is placed off Manhattan island (no bridges to the other islands)', o.parcels.every((q) => world.isMainland(q.x, q.z)) && o.jobs.every((j) => world.isMainland(j.x, j.z)) && o.stations.every((q) => world.isMainland(q.x, q.z)) && o.cartSpots.every((q) => world.isMainland(q.x, q.z)));
+    {
+      // every job can actually start from its own marker (a High Ground job was once placed where no tower qualified)
+      const bad = [];
+      for (const j of o.jobs) {
+        put(j.x, 0.56, j.z);
+        if (!g.run.startJob(j)) { bad.push(j.id + ':' + j.type); continue; }
+        g.run.finishCall(false, 0, 'test');
+      }
+      o.jobLock = null;
+      ok('every job can start from its marker', bad.length === 0, { bad });
+      ok('content ids are position based and unique', new Set(o.parcels.map((q) => q.id)).size === o.parcels.length && new Set(o.jobs.map((q) => q.id)).size === o.jobs.length && o.parcels.every((q) => /^p-?\d+_-?\d+$/.test(q.id)));
+    }
 
     // --- discovery
     tick(0.5);

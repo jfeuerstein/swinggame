@@ -22,6 +22,13 @@ export const BASE_STATS = {
 };
 
 const G = 27;
+// Feel constants (kept together so they can be tuned in one place)
+const ZIP_SPEED = 78, STRIKE_SPEED = 88;
+const EXIT_KEEP_LINE = 8;          // leaving a surface faster than this (m/s) while holding keeps the line armed
+const CATCH_CAP = 46;              // the most speed a line catch can hand on along the arc (m/s)
+const SWEET_LO = 0.28, SWEET_HI = 0.7, SWEET_MID = 0.49;   // release window, as the upward share of velocity
+const STEP_DOWN = 1.3;             // walking off a ledge lower than this just steps down
+const MAX_SUBSTEP = 1 / 240;       // physics never integrates a longer step than this, so it feels the same at any refresh rate
 // The tether is slightly elastic: it gives when it takes the hero's weight, then settles.
 const ROPE_K = 150, ROPE_C = 17;       // spring and damping per unit mass (1/s^2, 1/s)
 const R = 0.55;
@@ -56,15 +63,15 @@ export class Player extends Emitter {
     this.wallN = { x: 0, z: 0 }; this.wallPrism = null; this.wallKind = 'up'; this.wallDir = 1;
     this.zipTarget = new THREE.Vector3(); this.zipLaunch = false;
     this.strike = null;
-    this.invuln = 0; this.stun = 0;
+    this.invuln = 0;
     this.onRoof = false; this.steer = 0;
     this.speed = 0; this.noAnchorT = 0;
-    this.gliding = false; this.pushT = 0; this.strikeCd = 0;
+    this.gliding = false; this.pushT = 0; this.pushGrace = 0; this.strikeCd = 0;
     // physical read-outs used by the camera, audio, haptics and animation
     this.load = 0;          // tension in the line right now, in g
     this.gForce = 1;        // smoothed acceleration felt by the hero, in g (0 = weightless, 1 = standing)
     this.sweet = false;     // inside the release timing window
-    this.lineBlocked = false; this.paceT = 0; this.platform = null;
+    this.lineBlocked = false; this.paceT = 0; this.platform = null; this.holdGrace = false; this.blockedHinted = false; this.noAnchorPressed = false;
     this.floatT = 0; this.tucking = false; this.nearCd = 0; this.sideRepelX = 0; this.sideRepelZ = 0; this.arcSide = -1;
     this.frozen = false;
   }
@@ -75,12 +82,15 @@ export class Player extends Emitter {
 
   // ------------------------------------------------------------------ intents
   _intent(ev, inp) {
-    if (this.stun > 0 || this.frozen) return;
+    if (this.frozen) return;
     if (ev === 'boost') {
       if (this.mode === 'ground') return this._jump(1);
       if (this.mode === 'wall') return this._wallJump();
       if (this.mode === 'zip' || this.mode === 'strike') return;
-      if (this.mode === 'air' && this.jumpsLeft > 0 && this.dash <= 0) { this.jumpsLeft--; this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump; this.emit('jump', 'double'); return; }
+      if ((this.mode === 'air' || this.mode === 'swing') && this.jumpsLeft > 0 && this.dash <= 0) {
+        if (this.mode === 'swing') this._release(false, true);
+        this.jumpsLeft--; this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump; this.emit('jump', 'double'); return;
+      }
       return this._dash();
     }
     if (ev === 'dive') {
@@ -92,15 +102,20 @@ export class Player extends Emitter {
       } else if (this.mode === 'wall') { this.mode = 'air'; this.wallCooldown = 0.4; this.vel.x += this.wallN.x * 5; this.vel.z += this.wallN.z * 5; }
       return;
     }
+    if (ev === 'cancel') {
+      // the press that just ended was a tap: a line it fired in its first moments was never wanted
+      if (this.mode === 'swing' && !this.taut && this.modeTime < 0.32) { this.mode = 'air'; this.airTime = 0.2; this.modeTime = 0; this.swingLock = 0; this.load = 0; this.sweet = false; this.emit('detach'); }
+      return;
+    }
     if (ev === 'tap') {
       if (this.mode === 'zip' || this.mode === 'strike') return;
       const tgt = this.getStrikeTarget ? this.getStrikeTarget(this) : null;
-      if (tgt) { if (this.strikeCd <= 0) this._startStrike(tgt); return; }
+      if (tgt && this.strikeCd <= 0) return this._startStrike(tgt);
       if (this.mode === 'ground') return this._jump(1);
-      if (this.mode === 'wall') return this._wallJump();
       const perch = this.findPerch();
       if (perch) return this._startZip(perch, inp.hold);
-      if (this.jumpsLeft > 0) { this.jumpsLeft--; this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump; this.emit('jump', 'double'); }
+      if (this.mode === 'wall') return this._wallJump();
+      if (this.mode === 'air' && this.jumpsLeft > 0) { this.jumpsLeft--; this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump; this.emit('jump', 'double'); }
     }
   }
 
@@ -120,7 +135,12 @@ export class Player extends Emitter {
     const n = this.wallN, sp = Math.max(12, this.speed * 0.8);
     // leap away from the wall, turning to face outward
     this.heading = Math.atan2(-n.x, -n.z);
-    if (this.wallKind === 'side') {
+    if (this.wallKind === 'up' && Math.abs(this.steer) > 0.35) {
+      // steering while climbing kicks off to that side and turns a quarter, not all the way round
+      const d = this.steer > 0 ? 1 : -1, tx = n.z * d, tz = -n.x * d;
+      this.vel.set(n.x * 7 + tx * sp * 0.85, 11.5, n.z * 7 + tz * sp * 0.85);
+      this.heading = Math.atan2(-(tx + n.x * 0.35), -(tz + n.z * 0.35));
+    } else if (this.wallKind === 'side') {
       const tx = -n.z * this.wallDir, tz = n.x * this.wallDir;
       this.vel.set(n.x * 8 + tx * sp, 11, n.z * 8 + tz * sp);
       this.heading = Math.atan2(-(tx + n.x * 0.5), -(tz + n.z * 0.5));
@@ -142,8 +162,9 @@ export class Player extends Emitter {
   /** Put the hero down on a surface at centre-height y (used for things the city data does not know about). */
   land(y, roof = true) {
     const impact = -this.vel.y;
-    this.pos.y = y; this.vel.set(this.vel.x * 0.2, 0, this.vel.z * 0.2);
+    this.pos.y = y; this.vel.y = 0;
     this.mode = 'ground'; this.groundTime = 0; this.modeTime = 0; this.onRoof = roof; this.diving = false;
+    this._seedPace();
     this.jumpsLeft = this.stats.doubleJump;
     this.emit('land', impact, roof, 0);
   }
@@ -152,7 +173,7 @@ export class Player extends Emitter {
     if (this.invuln > 0 || this.frozen) return false;
     amount = Math.max(1, amount * (1 - this.stats.armor));
     this.hp = Math.max(0, this.hp - amount);
-    this.invuln = 1.1;
+    this.invuln = 1.1; this.hurtT = 1.1;
     if (this.mode === 'swing') this._release(false, true);
     if (this.mode === 'zip' || this.mode === 'strike') this.mode = 'air';
     this.vel.x += dx * 9; this.vel.z += dz * 9; this.vel.y += 4;
@@ -207,7 +228,10 @@ export class Player extends Emitter {
 
   _attach(steer) {
     if (!this.findAnchor(steer)) {
-      if (this.noAnchorT <= 0) { this.emit('noanchor'); this.noAnchorT = 0.8; }
+      if (this.noAnchorT <= 0) {
+        if (!this.noAnchorPressed) { this.noAnchorPressed = true; this.emit('noanchor'); }
+        this.noAnchorT = this.stats.glide > 0 ? 0.2 : 0.8;          // gliding keeps looking for a line several times a second
+      }
       return false;
     }
     this.mode = 'swing'; this.swingTime = 0; this.modeTime = 0; this.gliding = false; this.taut = false; this.arcSide = -1; this.tucking = false;
@@ -224,8 +248,10 @@ export class Player extends Emitter {
     const st = this.stats;
     let perfect = false;
     if (!silent) {
-      perfect = !auto && up > 0.2 && up < 0.82 && this.swingTime > 0.35 && sp > 14;
-      const k = st.releaseBoost + (perfect ? st.perfectBoost : 0);
+      perfect = !auto && this._inSweet(up, sp);
+      // the closer to the middle of the window, the bigger the kick
+      const q = perfect ? 0.6 + 0.4 * (1 - Math.abs(up - SWEET_MID) / (SWEET_HI - SWEET_MID)) : 0;
+      const k = st.releaseBoost + st.perfectBoost * q;
       const hs = Math.hypot(v.x, v.z) || 1;
       v.x += (v.x / hs) * k; v.z += (v.z / hs) * k;
       v.y += perfect ? 4.5 : up > 0 ? 2.2 : 0.6;
@@ -233,7 +259,22 @@ export class Player extends Emitter {
     this.swingLock = silent ? 0.2 : 0.3;
     this.floatT = silent ? 0 : perfect ? 0.6 : 0.4;        // a beat of hang time at the top of the launch
     this.sweet = false; this.load = 0;
-    this.emit('release', perfect, auto);
+    this.emit(silent ? 'detach' : 'release', perfect, auto);
+  }
+
+  /** Inside the release timing window (the gold rope and the PERFECT test share this). */
+  _inSweet(up, sp) { return up > SWEET_LO && up < SWEET_HI && this.swingTime > 0.35 && sp > 14; }
+
+  /** Ground pace picks up from the speed you arrive with, so landing mid-run keeps you running. */
+  _seedPace() {
+    const hs = Math.hypot(this.vel.x, this.vel.z), st = this.stats;
+    this.paceT = 0.3 + 0.75 * clamp((hs - 3.6) / Math.max(1, st.runSpeed - 3.6), 0, 1);
+  }
+
+  /** One rule for every way of leaving a surface while holding: a committed, fast exit keeps the line armed. */
+  _exitSurface(hold) {
+    this.lineBlocked = hold && Math.hypot(this.vel.x, this.vel.z) < EXIT_KEEP_LINE;
+    this.blockedHinted = false;
   }
 
   /** A ledge or rooftop to zip to, roughly where the player is looking. */
@@ -278,8 +319,7 @@ export class Player extends Emitter {
   step(dt, inp) {
     if (this.frozen) return;
     this.steer = inp.steer;
-    this.swingLock -= dt; this.wallCooldown -= dt; this.noAnchorT -= dt; this.invuln -= dt; this.strikeCd -= dt; this.modeTime += dt;
-    if (this.stun > 0) this.stun -= dt;
+    this.swingLock -= dt; this.wallCooldown -= dt; this.noAnchorT -= dt; this.invuln -= dt; this.hurtT = (this.hurtT || 0) - dt; this.strikeCd -= dt; this.modeTime += dt;
     // dash recharge
     if (this.dash < this.stats.dashCharges) {
       this.dashTimer += dt * (this.mode === 'ground' ? 2.2 : 1);
@@ -288,8 +328,13 @@ export class Player extends Emitter {
 
     if (this.platform && this.mode === 'ground') { this.pos.x += this.platform.dx; this.pos.z += this.platform.dz; } else this.platform = null;
     for (const ev of inp.events) this._intent(ev, inp);
-    const hold = inp.hold && this.stun <= 0;
-    if (!inp.hold) this.lineBlocked = false;      // lifting the thumb always re-arms the line
+    // after a pause or a menu the thumb is up; a swing in progress carries on until the next press or lift
+    if (this.holdGrace && (inp.hold || this.mode !== 'swing')) this.holdGrace = false;
+    const hold = inp.hold || this.holdGrace;
+    if (!inp.hold) { this.lineBlocked = false; this.noAnchorPressed = false; }      // lifting the thumb always re-arms the line
+    // a long fall while still holding clearly wants a line: the block only guards the first moments after stepping off
+    if (this.lineBlocked && this.mode === 'air' && (this.airTime > 0.9 || this.vel.y < -16)) this.lineBlocked = false;
+    if (hold && this.lineBlocked && this.mode === 'air' && !this.blockedHinted) { this.blockedHinted = true; this.emit('lineBlocked'); }
 
     // steering
     const m = this.mode;
@@ -302,7 +347,7 @@ export class Player extends Emitter {
     } else if (m === 'swing' && !hold) this._release(false);
 
     const sp = this.vel.length();
-    const n = clamp(Math.ceil((Math.max(sp, 20) * dt) / 0.42), 1, 10), h = dt / n;
+    const n = clamp(Math.max(Math.ceil((Math.max(sp, 20) * dt) / 0.42), Math.ceil(dt / MAX_SUBSTEP)), 1, 24), h = dt / n;
     for (let i = 0; i < n; i++) {
       switch (this.mode) {
         case 'air': this._air(h, inp); break;
@@ -333,7 +378,7 @@ export class Player extends Emitter {
     this.gForce += (felt - this.gForce) * (1 - Math.exp(-(felt > this.gForce ? 16 : 7) * dt));
     // release timing window
     const up = this.speed > 1 ? v.y / this.speed : 0;
-    const sweet = m === 'swing' && up > 0.2 && up < 0.82 && this.swingTime > 0.35 && this.speed > 14;
+    const sweet = m === 'swing' && this._inSweet(up, this.speed);
     if (sweet && !this.sweet) this.emit('sweet');
     this.sweet = sweet;
     this.floatT -= dt; this.nearCd -= dt;
@@ -397,7 +442,8 @@ export class Player extends Emitter {
       this.onRoof = _res.roof;
       this.mode = 'ground'; this.groundTime = 0; this.modeTime = 0; v.y = 0;
       this.jumpsLeft = this.stats.doubleJump;
-      if (impact > 30) { v.x *= 0.55; v.z *= 0.55; }
+      if (impact > 30) { v.x *= 0.7; v.z *= 0.7; }
+      this._seedPace();
       this.emit('land', impact, _res.roof, this.diving ? this.diveTime : 0);
       this.diving = false;
     }
@@ -412,7 +458,7 @@ export class Player extends Emitter {
     this.wallKind = Math.abs(vt) > Math.abs(vn) * 1.1 && Math.abs(vt) > 10 ? 'side' : 'up';
     this.wallDir = vt >= 0 ? 1 : -1;
     v.x -= vn * nx; v.z -= vn * nz;
-    this.mode = 'wall'; this.modeTime = 0; this.diving = false;
+    this.mode = 'wall'; this.modeTime = 0; this.diving = false; this.wallFromGround = false;
     this.jumpsLeft = this.stats.doubleJump;
     if (this.wallKind === 'up') { this.heading = Math.atan2(nx, nz); v.x = 0; v.z = 0; v.y = Math.max(v.y, Math.min(this.stats.climbSpeed, this.speed * 0.7)); }
     else this.heading = Math.atan2(-tx * this.wallDir, -tz * this.wallDir);
@@ -440,11 +486,15 @@ export class Player extends Emitter {
     if (v.y < -78) v.y = -78;
     // A dive is a drop, not a glide: sideways and forward speed bleed away in a
     // few metres so you come down on the spot you were over when you flicked.
-    if (this.diving) { const k = Math.exp(-9 * h); v.x *= k; v.z *= k; }
+    if (this.diving) {
+      // a little sideways drift lets you correct the drop
+      v.x += -this.fz * this.steer * 26 * h; v.z += this.fx * this.steer * 26 * h;
+      const k = Math.exp(-9 * h); v.x *= k; v.z *= k;
+    }
     this._alignVelToHeading(h, 1.4 * this.stats.airControl);
     // light drag at very high horizontal speed
     const hs = Math.hypot(v.x, v.z);
-    if (hs > 36) { const k = 1 - Math.min(0.9, 0.04 * (hs - 36)) * h; v.x *= k; v.z *= k; }
+    if (hs > 36) { const k = 1 - Math.min(1.6, 0.05 * (hs - 36)) * h; v.x *= k; v.z *= k; }
     p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
     this._contacts(h, prevVy);
   }
@@ -470,7 +520,7 @@ export class Player extends Emitter {
       v.x += (tx / tl) * acc * h; v.y += (ty / tl) * acc * h; v.z += (tz / tl) * acc * h;
     }
     this._alignVelToHeading(h, 2.2);
-    if (sp > st.swingSpeed + 6) { const k = 1 - Math.min(0.8, 0.035 * (sp - st.swingSpeed - 6)) * h; v.x *= k; v.y *= k; v.z *= k; }
+    if (sp > st.swingSpeed + 6) { const k = 1 - Math.min(1.6, 0.05 * (sp - st.swingSpeed - 6)) * h; v.x *= k; v.y *= k; v.z *= k; }
 
     // --- the line itself: an elastic tether, not a rigid rod
     const ext = d - this.ropeLen;
@@ -489,7 +539,7 @@ export class Player extends Emitter {
           const dot = this.fx * dx + this.fz * dz;
           tx = this.fx - dx * dot; ty = -dy * dot; tz = this.fz - dz * dot; tl = Math.hypot(tx, ty, tz) || 1;
         }
-        const keep = Math.max(Math.min(s0, tl), s0 * 0.86);
+        const keep = Math.min(Math.max(Math.min(s0, tl), s0 * 0.86), Math.max(CATCH_CAP, Math.min(s0, tl)));
         const give = clamp(vr * 0.3, 0, 7);
         v.x = (tx / tl) * keep + dx * give; v.y = (ty / tl) * keep + dy * give; v.z = (tz / tl) * keep + dz * give;
         vr = give;
@@ -527,17 +577,29 @@ export class Player extends Emitter {
     this.groundTime += h;
     // Pace builds with the hold: a short press is a careful step, a long one a sprint.
     // Pulling the thumb down holds it at a walk.
-    this.paceT = hold ? this.paceT + h : 0;
+    this.paceT = hold ? this.paceT + h : Math.max(0, this.paceT - h * 3);
     let pace = 3.6 + (st.runSpeed - 3.6) * clamp((this.paceT - 0.3) / 0.75, 0, 1);
     if (inp.lift < -0.4) pace = Math.min(pace, 3.6);
-    const k = 1 - Math.exp(-(hold ? 8 : 12) * h);
-    const tx = hold ? this.fx * pace : 0, tz = hold ? this.fz * pace : 0;
-    v.x += (tx - v.x) * k; v.z += (tz - v.z) * k; v.y = 0;
+    // a hard sideways drag at the start of a press turns on the spot instead of walking a circle
+    if (hold && this.paceT < 0.6) pace *= 1 - clamp((Math.abs(inp.steer) - 0.6) / 0.3, 0, 1);
+    const hs = Math.hypot(v.x, v.z);
+    if (hold && hs <= pace + 0.5) {
+      // speeding up or cruising: follow the heading closely
+      const k = 1 - Math.exp(-8 * h);
+      v.x += (this.fx * pace - v.x) * k; v.z += (this.fz * pace - v.z) * k;
+    } else {
+      // arriving faster than the pace (a landing) or letting go: skid down at a steady rate, steering as you go
+      const target = hold ? pace : 0, nhs = Math.max(target, hs - (hold ? 9 : 24) * h);
+      if (hold && hs > 0.1) { const dot = (v.x * this.fx + v.z * this.fz) / hs; if (dot < 0.98) { const k = 1 - Math.exp(-6 * h); v.x += (this.fx * hs - v.x) * k; v.z += (this.fz * hs - v.z) * k; } }
+      const cur = Math.hypot(v.x, v.z) || 1;
+      v.x *= nhs / cur; v.z *= nhs / cur;
+    }
+    v.y = 0;
     if (this.platform) {
       // standing on something that moves (a cab roof): ride it, step off the edge to leave
       const pf = this.platform;
       p.x += v.x * h; p.z += v.z * h; p.y = pf.top + R;
-      if (Math.hypot(p.x - pf.x, p.z - pf.z) > pf.r) { this.platform = null; this.mode = 'air'; this.airTime = 0; this.lineBlocked = hold; v.y = 1; }
+      if (Math.hypot(p.x - pf.x, p.z - pf.z) > pf.r) { this.platform = null; this.mode = 'air'; this.airTime = 0; v.y = 1; this._exitSurface(hold); }
       return;
     }
     const y0 = p.y;
@@ -550,17 +612,22 @@ export class Player extends Emitter {
         // sprinting (or leaning) into a wall turns into a wall-run
         p.y = y0; this.speed = Math.hypot(v.x, v.z); this.pushT = 0;
         this._enterWall(_res.nx, _res.nz, pr, Math.min(vn, -6)); this.wallKind = 'up'; this.heading = Math.atan2(_res.nx, _res.nz);
+        this.wallFromGround = true;
         this.vel.set(0, st.climbSpeed * 0.8, 0);
         return;
       } else if (vn < 0) { v.x -= vn * _res.nx; v.z -= vn * _res.nz; }
-    } else this.pushT = 0;
+      this.pushGrace = 0.12;
+    } else if ((this.pushGrace -= h) <= 0) this.pushT = 0;      // pressing into a wall touches it only every few substeps: keep the push going between touches
     if (!_res.ground) {
+      // a small drop (a lower roof tier, a step) is walked down, not fallen off
+      const below = this.city.heightAt(p.x, p.z), drop = (y0 - R) - below;
+      if (drop > 0 && drop < STEP_DOWN && this.city.heightAt(p.x + v.x * 0.05, p.z + v.z * 0.05) === below) { p.y = below + R; this.onRoof = below > 0.5; return; }
       // ran off an edge
       p.y = y0; this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
       v.y = 1.5; this.swingLock = 0.1;
       // Stepping off an edge is not a request to swing.  Only a committed run
       // off a roof carries the hold into a line; otherwise press again.
-      this.lineBlocked = hold && Math.hypot(v.x, v.z) < st.runSpeed * 0.6;
+      this._exitSurface(hold);
       this.emit('ledge');
     } else this.onRoof = _res.roof;
   }
@@ -589,14 +656,16 @@ export class Player extends Emitter {
     const top = pr.y1;
     this.city.collide(p, R, 0, _res);
     if (_res.ground && v.y <= 0) { this.mode = 'ground'; this.groundTime = 0; this.onRoof = _res.roof; v.y = 0; this.emit('land', 0, _res.roof, 0); return; }
-    if (p.y - R > top - 0.25) {
-      // vault over the parapet
+    // vault over the parapet.  The collider stops reporting the wall a little before the top edge, so a climb
+    // that loses the wall within reach of the top is a vault too (not a fall off the "corner").
+    if (p.y - R > top - 0.5 || (!_res.wall && this.wallKind === 'up' && p.y - R > top - 1.6)) {
       this.mode = 'air'; this.airTime = 0; this.wallCooldown = 0.3; this.swingLock = 0.25;
       const keep = this.wallKind === 'side' ? Math.hypot(v.x, v.z) : 0;
       v.x = -n.x * 6 + (this.wallKind === 'side' ? tx * this.wallDir * keep : 0); v.z = -n.z * 6 + (this.wallKind === 'side' ? tz * this.wallDir * keep : 0);
       v.y = Math.max(7.5, v.y * 0.6);
       p.y = top + R + 0.3;
-      this.lineBlocked = hold;          // topping out on a roof should land you on it, not yank you off it
+      this._exitSurface(hold);          // a climb that tops out lands you on the roof; a fast run along the wall keeps its line
+      this.wallFromGround = false;
       this.emit('vault');
       return;
     }
@@ -604,6 +673,8 @@ export class Player extends Emitter {
       // ran past the corner of the building
       this.mode = 'air'; this.airTime = 0; this.wallCooldown = 0.25; this.swingLock = 0.1;
       if (this.wallKind === 'up') { v.x += n.x * 2; v.z += n.z * 2; }
+      this._exitSurface(hold);
+      this.wallFromGround = false;
       this.emit('ledge');
     } else if (_res.wallPrism !== pr && _res.wallPrism) {
       this.wallPrism = _res.wallPrism; n.x = _res.nx; n.z = _res.nz;
@@ -613,7 +684,11 @@ export class Player extends Emitter {
   _zip(h, hold) {
     const p = this.pos, t = this.zipTarget, v = this.vel;
     const dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d = Math.hypot(dx, dy, dz);
-    const sp = 78;
+    const sp = ZIP_SPEED;
+    // never fly through a building on the way (the last few metres may clip the parapet it is landing behind)
+    if (d > 3.5 && this.city.raycast(p.x, p.y, p.z, dx / d, dy / d, dz / d, sp * h + R, _hit, true) && d - _hit.t > 3.5) {
+      this.mode = 'air'; this.airTime = 0; v.set(_hit.nx * 4, 3, _hit.nz * 4); this.emit('bonk'); return;
+    }
     if (d < sp * h + 0.3 || this.modeTime > 2.5) {
       p.copy(t);
       if (hold || this.zipLaunch) {
@@ -634,8 +709,11 @@ export class Player extends Emitter {
     const p = this.pos, t = this.strike, v = this.vel;
     if (!t || t.dead || this.modeTime > 1.3) { this.mode = 'air'; this.airTime = 0; this.strike = null; return; }
     const dx = t.pos.x - p.x, dy = t.pos.y - p.y, dz = t.pos.z - p.z, d = Math.hypot(dx, dy, dz);
-    const sp = 88;
+    const sp = STRIKE_SPEED;
     this.heading += angDiff(this.heading, Math.atan2(-dx, -dz)) * Math.min(1, 14 * h);
+    if (d > 2 && this.city.raycast(p.x, p.y, p.z, dx / d, dy / d, dz / d, sp * h + R, _hit, true)) {
+      this.mode = 'air'; this.airTime = 0; this.strike = null; v.set(_hit.nx * 5, 4, _hit.nz * 5); this.strikeCd = 0.25; this.emit('bonk'); return;
+    }
     if (d < sp * h + (t.radius || 1.5) + 0.8) {
       this.mode = 'air'; this.airTime = 0; this.strike = null; this.swingLock = 0.22;
       v.set((dx / (d || 1)) * 9, 13.5, (dz / (d || 1)) * 9);
