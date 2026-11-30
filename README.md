@@ -154,7 +154,16 @@ blender -b --python tools/blender/make_swing_anims.py -- assets/models/hero.glb 
 node tools/blender/optimize_glb.mjs /tmp/hero_raw.glb assets/models/hero.glb
 ```
 
-`--preview` renders five frames of each clip from two angles with Cycles (CPU, no display needed). The script replaces its own clips if they already exist, so it can be re-run on its own output. To pin a pose in the running game, set `game.avatar.debugClip = { name: 'Swing_R', t: 0.5 }` in the console.
+`--preview` renders five frames of each clip from two angles with Cycles (CPU, no display needed).
+
+The courier kit is modelled onto the same rig by a second script, run after the animations:
+
+```bash
+blender -b --python tools/blender/make_courier_kit.py -- assets/models/hero.glb /tmp/hero_kit.glb --preview /tmp/kit
+node tools/blender/optimize_glb.mjs /tmp/hero_kit.glb assets/models/hero.glb
+```
+
+It fits four skinned meshes to the body in the bind pose: a canvas messenger bag behind the right hip (bevelled body, flap with an ink hem, buckle strap, brass buckle and tabs), a cross-body strap laid on the body surface with weights copied from the nearest body vertices, goggles pushed up on the head, and a neck scarf whose tail hangs on six new bones (`scarf_01`..`scarf_06`). The game drives those bones with a small verlet simulation, so the tail streams behind at speed and drapes over the back and the bag at rest. The game inks each piece by material name (`Kit_Bag`, `Kit_Strap`, `Kit_Metal`, `Kit_Lens`, `Kit_Scarf`); the scarf takes the suit's accent colour. The script replaces its own clips if they already exist, so it can be re-run on its own output. To pin a pose in the running game, set `game.avatar.debugClip = { name: 'Swing_R', t: 0.5 }` in the console.
 
 ### Rebuilding models
 
@@ -170,6 +179,7 @@ node tools/test/feel.js 40.7265 -73.9815 "Ave.A$" 12    # same on a low-rise ave
 node tools/test/shift.js 0              # an autopilot plays a whole shift in district 1
 node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
+node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 15 camera set-ups every run: PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock
 ```

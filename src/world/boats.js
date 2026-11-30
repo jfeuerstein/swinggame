@@ -26,14 +26,17 @@ const MODELS = {
   tour: () => join([part(5, 1.6, 22, 0, 0.6, 0, INK.paper), part(4.4, 2, 14, 0, 2.4, -1, '#3a4470'), part(4.6, 0.3, 15, 0, 3.55, -1, INK.paper)]),
   tug: () => join([part(4.5, 1.8, 12, 0, 0.7, 0, INK.red), part(3.2, 2.4, 4.5, 0, 2.8, -1.2, INK.paper), part(0.9, 2.2, 0.9, 0, 4.6, -1.6, INK.ink)]),
 };
-// routes in lat/lon, ping-ponged
-const ROUTES = [
-  ['ferry', [[40.7005, -74.0128], [40.6890, -74.0240], [40.6720, -74.0420], [40.6450, -74.0700]], 7],
-  ['ferry', [[40.6450, -74.0700], [40.6720, -74.0420], [40.6890, -74.0240], [40.7005, -74.0128]], 7],
-  ['tour', [[40.7060, -74.0230], [40.7350, -74.0150], [40.7650, -74.0040], [40.7950, -73.9860]], 6],
-  ['tug', [[40.7900, -73.9890], [40.7550, -74.0090], [40.7200, -74.0190]], 4],
-  ['tour', [[40.7020, -73.9980], [40.7120, -73.9760], [40.7350, -73.9690], [40.7620, -73.9500]], 6],
-  ['tug', [[40.7700, -73.9440], [40.7420, -73.9650], [40.7100, -73.9790]], 4.5],
+// routes in lat/lon, ping-ponged.  Points are mid-channel, measured from the real shorelines in the city data
+// (tools/test/world.js checks that every route stays on the water).
+const HUDSON = [[40.7050, -74.0306], [40.7150, -74.0255], [40.7250, -74.0213], [40.7350, -74.0192], [40.7450, -74.01725], [40.7550, -74.0141], [40.7650, -74.0084], [40.7750, -74.00105], [40.7850, -73.99445], [40.7950, -73.9877]];
+const EAST = [[40.7125, -73.9724], [40.7200, -73.9691], [40.7275, -73.9664], [40.7500, -73.9637], [40.7575, -73.95725]];
+export const ROUTES = [
+  ['ferry', [[40.6975, -74.0175], [40.6890, -74.0240], [40.6720, -74.0420], [40.6450, -74.0700]], 7],
+  ['ferry', [[40.6450, -74.0700], [40.6720, -74.0420], [40.6890, -74.0240], [40.6975, -74.0175]], 7],
+  ['tour', HUDSON, 6],
+  ['tug', HUDSON.slice(2, 9).reverse(), 4],
+  ['tour', EAST, 5],
+  ['tug', EAST.slice().reverse(), 4],
 ];
 
 export class Boats {
@@ -52,13 +55,13 @@ export class Boats {
     });
     const ol = outlineMaterial(INK.ink); ol.uniforms.uScale.value = 0.8;
     const wakeGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
-    const wakeMat = new THREE.MeshBasicMaterial({ color: INK.paper, transparent: true, opacity: 0.55, depthWrite: false });
+    const wakeMat = new THREE.MeshBasicMaterial({ color: INK.paper, transparent: true, opacity: 0.35, depthWrite: false });
     this.boats = ROUTES.map(([kind, pts, speed], i) => {
       const geo = MODELS[kind]();
       const g = new THREE.Group();
       const hull = new THREE.Mesh(geo, mat), line = new THREE.Mesh(geo, ol);
       const len = kind === 'ferry' ? 46 : kind === 'tour' ? 22 : 12, wid = kind === 'ferry' ? 9 : 5;
-      const wake = new THREE.Mesh(wakeGeo, wakeMat); wake.scale.set(wid * 1.6, 1, len * 1.8); wake.position.set(0, -1.5, len * 0.45);
+      const wake = new THREE.Mesh(wakeGeo, wakeMat); wake.scale.set(wid * 1.05, 1, len * 0.8); wake.position.set(0, -0.35, len * 0.5);
       g.add(hull, line, wake);
       this.group.add(g);
       const path = pts.map(([la, lo]) => world.project(la, lo));

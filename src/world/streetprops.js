@@ -98,6 +98,9 @@ export class StreetProps {
       fragmentShader: /* glsl */ `precision highp float; uniform vec3 uInk, uGold, uMint, uPaper, uRed; varying vec3 vN; varying float vDepth; varying float vTone;
         ${INK_GLSL}
         void main(){
+          // the camera flies through lamp heads and signal arms: close up they dissolve instead of filling the screen
+          float near = 1.0 - smoothstep(2.5, 6.0, vDepth);
+          if (vDepth < 2.5 || (near > 0.0 && halftone(1.0 - near) < .5)) discard;
           float l = dot(normalize(vN), uSunDir), sh = l > .3 ? 1.0 : l > -.1 ? .82 : .66;
           vec3 c = vTone < .5 ? mix(uDeep, uInk, .5) : vTone < 1.5 ? uGold * sh : vTone < 2.5 ? mix(uMint * sh, uPaper, uNight * .6) : vTone < 3.5 ? uPaper * sh
             : vTone < 4.5 ? mix(uPaper * sh, uAccent, smoothstep(.3, .8, uNight)) : vTone < 5.5 ? uRed * sh : mix(uDeep, uMint, .32) * sh;
@@ -105,7 +108,7 @@ export class StreetProps {
           #include <colorspace_fragment>
         }`,
     });
-    this.outline = outlineMaterial(INK.ink);
+    this.outline = outlineMaterial(INK.ink, 4.5);
     this.outline.uniforms.uScale.value = 0.7;
 
     this.buckets = [];

@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { damp, clamp } from '../core/util.js';
-import { toonMaterial, addOutline, outlineMaterial, INK } from '../core/toon.js';
+import { toonMaterial, addOutline, INK } from '../core/toon.js';
 
 // Suits are two-ink figures: a body ink and one accent, like a poster silhouette.
 export const SUITS = {
@@ -70,17 +70,8 @@ export class Avatar {
     this.rope.visible = false; this.rope.frustumCulled = false;
     scene.add(this.rope);
     this.ropeColor = new THREE.Color(0xf6ead0); this.ropeGold = new THREE.Color(INK.gold); this.pulse = -1;
-    // courier scarf: a short verlet chain from the neck, drawn as an inked ribbon in the suit accent
-    this.scarfN = 9; this.scarfP = []; this.scarfQ = []; this.flowTier = 1;
-    for (let i = 0; i < this.scarfN; i++) { this.scarfP.push(new THREE.Vector3()); this.scarfQ.push(new THREE.Vector3()); }
-    const sgeo = new THREE.BufferGeometry(), spos = new Float32Array(this.scarfN * 6), ss = [], st = [], si = [];
-    for (let i = 0; i < this.scarfN; i++) { ss.push(1, -1); st.push(i / (this.scarfN - 1), i / (this.scarfN - 1)); }
-    for (let i = 0; i < this.scarfN - 1; i++) { const a = i * 2; si.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    sgeo.setAttribute('position', new THREE.BufferAttribute(spos, 3));
-    sgeo.setAttribute('aSide', new THREE.Float32BufferAttribute(ss, 1)); sgeo.setAttribute('aT', new THREE.Float32BufferAttribute(st, 1)); sgeo.setIndex(si);
-    this.scarfMat = ribbonMaterial(`if (vT > .97) discard; vec3 c = abs(vS) > .62 - vT * .2 ? uInk : uCore;`);
-    this.scarf = new THREE.Mesh(sgeo, this.scarfMat); this.scarf.frustumCulled = false; this.scarfInit = false;
-    scene.add(this.scarf);
+    // courier scarf: the tail modelled in Blender hangs on a bone chain (scarf_01..06) that a verlet sim drives
+    this.flowTier = 1; this.chain = null; this.scarfInit = false;
     this.ring = 0; this.ringT = 0; this.squash = 0; this.stretchY = 1; this.camera = null;
     this.ropeTo = new THREE.Vector3(); this.ropeShow = 0; this.ropeFade = 0;
     // anchor spark
@@ -118,10 +109,11 @@ export class Avatar {
         o.frustumCulled = false;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         const out = mats.map((mm) => {
-          const key = /joint/i.test(mm.name) ? 'accent' : 'main';
-          const nm = toonMaterial({ color: 0xffffff });
-          this.mats[key] = nm;
-          return nm;
+          // the courier kit (tools/blender/make_courier_kit.py) is keyed by material name
+          const n = mm.name || '';
+          const key = /joint/i.test(n) ? 'accent' : /kit_bag/i.test(n) ? 'bag' : /kit_strap/i.test(n) ? 'strap' : /kit_metal/i.test(n) ? 'metal'
+            : /kit_lens/i.test(n) ? 'lens' : /kit_scarf/i.test(n) ? 'scarf' : 'main';
+          return (this.mats[key] ||= toonMaterial({ color: 0xffffff }));
         });
         o.material = Array.isArray(o.material) ? out : out[0];
       }
@@ -134,7 +126,19 @@ export class Avatar {
     });
     // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out
     this.outline = addOutline(model, INK.ink, 1);
-    this._gear(model);
+    if (this.mats.strap) this.mats.strap.color.set(INK.ink);
+    if (this.mats.metal) { this.mats.metal.color.set(INK.gold); this.mats.metal.emissive.set(INK.gold); this.mats.metal.emissiveIntensity = 0.2; }
+    if (this.mats.lens) this.mats.lens.color.set(INK.teal);
+    const chain = [1, 2, 3, 4, 5, 6].map((i) => model.getObjectByName('scarf_0' + i)), tip = model.getObjectByName('scarf_end');
+    if (chain.every(Boolean) && tip) {
+      this.chain = [...chain, tip];
+      this.chainRest = this.chain.map((b) => b.quaternion.clone());
+      this.chainAxis = this.chain.slice(0, -1).map((b, i) => this.chain[i + 1].position.clone().normalize());   // bone direction in its own frame
+      this.scarfP = this.chain.map(() => new THREE.Vector3()); this.scarfQ = this.chain.map(() => new THREE.Vector3()); this.scarfL = [];
+      // the tail drapes over the torso and the bag: spheres on the spine and pelvis it cannot pass through
+      this.scarfBody = [['spine_03', 0.15, 0], ['spine_02', 0.15, 0], ['spine_01', 0.155, 0], ['pelvis', 0.2, 0.04]]
+        .map(([n, r, back]) => ({ bone: model.getObjectByName(n), r, back, c: new THREE.Vector3() })).filter((c) => c.bone);
+    }
     this.world.env.onChange((t) => this.outline.uniforms.uColor.value.set(t.night > 0.6 ? INK.paper : INK.ink));
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of gltf.animations) {
@@ -150,43 +154,6 @@ export class Avatar {
     this._bindEvents();
   }
 
-  /**
-   * Courier kit: a messenger bag on the hip, its strap across the chest and goggles pushed up on the head.
-   * Each piece is placed in the rest pose and then parented to the nearest bone, so it follows every animation.
-   */
-  _gear(model) {
-    const bones = {};
-    model.traverse((o) => { if (o.isBone) bones[o.name.toLowerCase()] = o; });
-    const pick = (...names) => { for (const n of names) for (const k in bones) if (k === n || k.endsWith(n)) return bones[k]; return null; };
-    const pelvis = pick('pelvis', 'hips'), chest = pick('spine_03', 'spine_02', 'spine2', 'chest'), head = this.head;
-    if (!pelvis || !chest || !head) return;
-    model.updateMatrixWorld(true);
-    // work in the model's own frame (it faces +Z there, so the back is -Z and the hero's right is -X), in metres
-    const s = model.scale.x, local = (b) => model.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
-    const hip = local(pelvis), ch = local(chest), hd = local(head), M = 1 / s;
-    this.gearMats = { bag: toonMaterial({ color: this.suit.accent }), ink: toonMaterial({ color: INK.ink }), gold: toonMaterial({ color: INK.gold, emissive: INK.gold, emissiveIntensity: 0.25 }) };
-    const piece = (w, h, d, mat, x, y, z, bone, rz = 0) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w * M, h * M, d * M), mat);
-      m.position.set(x, y, z); m.rotation.z = rz;
-      model.add(m); m.updateMatrixWorld(true);
-      bone.attach(m);             // keep the placement, follow the bone from now on
-      m.frustumCulled = false;
-      return m;
-    };
-    this.gear = [
-      piece(0.3, 0.23, 0.1, this.gearMats.bag, hip.x - 0.17 * M, hip.y - 0.03 * M, hip.z - 0.15 * M, pelvis),
-      piece(0.07, 0.07, 0.03, this.gearMats.gold, hip.x - 0.17 * M, hip.y + 0.02 * M, hip.z - 0.205 * M, pelvis),
-      piece(0.05, 0.6, 0.025, this.gearMats.ink, ch.x, ch.y - 0.04 * M, ch.z + 0.125 * M, chest, 0.62),
-      piece(0.05, 0.6, 0.025, this.gearMats.ink, ch.x, ch.y - 0.04 * M, ch.z - 0.125 * M, chest, -0.62),
-      piece(0.235, 0.05, 0.235, this.gearMats.ink, hd.x, hd.y + 0.1 * M, hd.z, head),
-      piece(0.075, 0.055, 0.04, this.gearMats.gold, hd.x + 0.05 * M, hd.y + 0.105 * M, hd.z + 0.115 * M, head),
-      piece(0.075, 0.055, 0.04, this.gearMats.gold, hd.x - 0.05 * M, hd.y + 0.105 * M, hd.z + 0.115 * M, head),
-    ];
-    const ol = outlineMaterial(INK.ink);
-    for (const m of this.gear) { const t = new THREE.Mesh(m.geometry, ol); t.userData.outline = true; m.add(t); }
-    this.world.env.onChange((t) => ol.uniforms.uColor.value.set(t.night > 0.6 ? INK.paper : INK.ink));
-  }
-
   setSuit(suit) {
     if (typeof suit === 'string') suit = SUITS[suit] || SUITS.courier;
     this.suit = suit;
@@ -195,8 +162,8 @@ export class Avatar {
       if (this.mats.accent) { this.mats.accent.color.set(suit.accent); this.mats.accent.emissive.set(suit.glow); this.mats.accent.emissiveIntensity = 0.35; }
     }
     this.ropeColor.set(suit.rope); this.ropeCore.copy(this.ropeColor);
-    this.scarfMat.uniforms.uCore.value.set(suit.accent);
-    if (this.gearMats) this.gearMats.bag.color.set(suit.accent === suit.main ? INK.paper : suit.accent);
+    if (this.mats && this.mats.scarf) this.mats.scarf.color.set(suit.accent);
+    if (this.mats && this.mats.bag) this.mats.bag.color.set(/^#f/i.test(suit.main) ? '#c9a56a' : '#e3d3ae');     // canvas, darker on a light suit
     this.spark.material.color.set(suit.glow);
   }
 
@@ -277,48 +244,57 @@ export class Avatar {
     this.ropeMat.uniforms.uPulse.value = this.pulse < 0 ? -1 : 1 - this.pulse;
   }
 
-  /** Verlet scarf: pinned at the neck, left behind by the air, longer at higher Flow. */
+  /** Verlet scarf: the joints of the modelled tail, pinned at the knot and left behind by the air; the bones are then aimed along it. */
   _scarf(dt) {
-    const p = this.player, P = this.scarfP, Q = this.scarfQ, N = this.scarfN, cam = this.camera;
-    this.scarf.visible = !p.hidden && this.root.visible;
-    if (!this.neck || !cam) return;
-    const a = this.neck.getWorldPosition(_v);
-    // tie it at the back of the neck
-    const yaw = Math.atan2(-this._fwd.x, -this._fwd.z);
-    a.x += Math.sin(yaw) * 0.12; a.z += Math.cos(yaw) * 0.12;
+    const C = this.chain;
+    if (!C) return;
+    const p = this.player, P = this.scarfP, Q = this.scarfQ, N = C.length, R = this.chainRest;
+    // start from the rest pose so the knot follows the animated neck
+    for (let i = 0; i < N - 1; i++) C[i].quaternion.copy(R[i]);
+    C[0].updateMatrixWorld(true);
+    const a = C[0].getWorldPosition(_v);
     if (!this.scarfInit || P[0].distanceToSquared(a) > 36) {
-      for (let i = 0; i < N; i++) { P[i].set(a.x + Math.sin(yaw) * i * 0.12, a.y - i * 0.1, a.z + Math.cos(yaw) * i * 0.12); Q[i].copy(P[i]); }
+      for (let i = 0; i < N; i++) { C[i].getWorldPosition(P[i]); Q[i].copy(P[i]); }
+      for (let i = 0; i < N - 1; i++) this.scarfL[i] = P[i].distanceTo(P[i + 1]);
       this.scarfInit = true;
     }
-    const len = 0.75 + 0.16 * (this.flowTier - 1), seg = len / (N - 1), h = Math.min(dt, 1 / 30);
-    const sp = p.vel.length(), t = performance.now() / 1000;
+    const h = Math.min(dt, 1 / 30), sp = p.vel.length(), t = performance.now() / 1000;
+    const yaw = Math.atan2(-this._fwd.x, -this._fwd.z), bx = Math.sin(yaw), bz = Math.cos(yaw);
+    const flutter = Math.min(1, sp / 25) * (0.028 + 0.008 * (this.flowTier - 1));
     P[0].copy(a); Q[0].copy(a);
     for (let i = 1; i < N; i++) {
-      const v = _v2.copy(P[i]).sub(Q[i]).multiplyScalar(0.93);
+      const v = _v2.copy(P[i]).sub(Q[i]).multiplyScalar(0.9);
       Q[i].copy(P[i]);
-      P[i].add(v); P[i].y -= 14 * h * h;
-      // flutter: a travelling wave across the ribbon, stronger with speed
-      const f = Math.sin(t * (9 + sp * 0.25) - i * 0.9) * Math.min(1, sp / 25) * 0.035 * i / N;
-      P[i].x += Math.cos(yaw) * f; P[i].z -= Math.sin(yaw) * f; P[i].y += f * 0.5;
+      // gravity, plus a gentle pull back toward the spine so at rest the tail hangs straight down the back
+      P[i].add(v); P[i].y -= 18 * h * h;
+      const side = (P[i].x - a.x) * Math.cos(yaw) - (P[i].z - a.z) * Math.sin(yaw);
+      P[i].x -= Math.cos(yaw) * side * 0.08; P[i].z += Math.sin(yaw) * side * 0.08;
+      const f = Math.sin(t * (9 + sp * 0.25) - i * 0.9) * flutter * i / N;       // a travelling wave, stronger with speed and Flow
+      P[i].x += Math.cos(yaw) * f; P[i].z -= Math.sin(yaw) * f; P[i].y += f * 0.4;
     }
-    const bx = Math.sin(yaw), bz = Math.cos(yaw);
-    for (let it = 0; it < 3; it++) for (let i = 1; i < N; i++) {
+    for (const c of this.scarfBody) { c.bone.getWorldPosition(c.c); c.c.x += bx * c.back; c.c.z += bz * c.back; }
+    for (let it = 0; it < 4; it++) for (let i = 1; i < N; i++) {
       const d = _v2.copy(P[i]).sub(P[i - 1]), l = d.length() || 1e-4;
-      P[i].copy(P[i - 1]).addScaledVector(d, seg / l);
-      // the body: keep the scarf outside a plane just behind the back
-      const off = (P[i].x - a.x) * bx + (P[i].z - a.z) * bz, min = 0.1 + 0.03 * i;
-      if (off < min) { P[i].x += bx * (min - off); P[i].z += bz * (min - off); }
+      P[i].copy(P[i - 1]).addScaledVector(d, this.scarfL[i - 1] / l);
+      // the body: push the joint out of the torso spheres (toward the back if it is right at a centre)
+      for (const c of this.scarfBody) {
+        const ox = P[i].x - c.c.x, oy = P[i].y - c.c.y, oz = P[i].z - c.c.z, ol = Math.hypot(ox, oy, oz);
+        if (ol >= c.r) continue;
+        if (ol < 1e-4) { P[i].x = c.c.x + bx * c.r; P[i].z = c.c.z + bz * c.r; continue; }
+        const k = c.r / ol; P[i].set(c.c.x + ox * k, c.c.y + oy * k, c.c.z + oz * k);
+      }
     }
-    const pos = this.scarf.geometry.attributes.position.array;
-    for (let i = 0; i < N; i++) {
-      const q = P[i], nx = i < N - 1 ? P[i + 1].x - q.x : q.x - P[i - 1].x, ny = i < N - 1 ? P[i + 1].y - q.y : q.y - P[i - 1].y, nz = i < N - 1 ? P[i + 1].z - q.z : q.z - P[i - 1].z;
-      const tx = cam.position.x - q.x, ty = cam.position.y - q.y, tz = cam.position.z - q.z, td = Math.hypot(tx, ty, tz) || 1;
-      let wx = ny * tz - nz * ty, wy = nz * tx - nx * tz, wz = nx * ty - ny * tx; const wl = Math.hypot(wx, wy, wz) || 1;
-      const w = Math.max(0.055 * (1 - (i / N) * 0.5), td * 0.0022);
-      wx *= w / wl; wy *= w / wl; wz *= w / wl;
-      pos.set([q.x + wx, q.y + wy, q.z + wz, q.x - wx, q.y - wy, q.z - wz], i * 6);
+    // aim each bone at the next joint, keeping the twist it was modelled with
+    const qp = (this._qp ||= new THREE.Quaternion()), qs = (this._qs ||= new THREE.Quaternion()), rd = (this._rd ||= new THREE.Vector3()), dir = (this._dir ||= new THREE.Vector3());
+    for (let i = 0; i < N - 1; i++) {
+      const b = C[i];
+      b.parent.getWorldQuaternion(qp).invert();
+      dir.copy(P[i + 1]).sub(b.getWorldPosition(_v)).normalize().applyQuaternion(qp);
+      rd.copy(this.chainAxis[i]).applyQuaternion(R[i]);
+      qs.setFromUnitVectors(rd, dir);
+      b.quaternion.copy(qs).multiply(R[i]);
+      b.updateMatrixWorld(true);
     }
-    this.scarf.geometry.attributes.position.needsUpdate = true;
   }
 
   /** Signed angle of the hero around the swing pivot: negative behind it, 0 at the bottom, positive on the upswing. */

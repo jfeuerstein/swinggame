@@ -268,7 +268,9 @@ export class Ground {
           vSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
           gl_Position = projectionMatrix * mv;
           vNdc = gl_Position.xy / gl_Position.w;
-          if (vDepth > uFar) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+          // a card right on top of the camera would fill the screen: those are not drawn at all
+          float cd = -(viewMatrix * vec4(root + vec3(0.0, 4.0 * sz, 0.0), 1.0)).z;
+          if (vDepth > uFar || cd < 2.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `precision highp float;
         varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying vec3 vSunV; varying vec2 vNdc;
@@ -288,6 +290,9 @@ export class Ground {
             float rimW = max(.075, fwidth(r) * 1.6);
             c = mix(c, uDeep, step(edge - rimW, r));
           } else c = uDeep;
+          // close to the camera a tree dissolves through a halftone instead of filling the screen
+          float near = 1.0 - smoothstep(4.0, 9.0, vDepth);
+          if (near > 0.0 && halftone(1.0 - near) < .5) discard;
           // trees between the camera and the hero open up into a halftone so the hero is never lost
           vec2 dv = (vNdc - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
           float clear = (1.0 - smoothstep(uHero.w * .7, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
