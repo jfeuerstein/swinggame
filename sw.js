@@ -5,7 +5,7 @@
 // Large immutable assets (city data, models, audio, fonts, three.js) are
 // cache-first.  Run `python3 tools/gen_sw.py` after changing files so the
 // precache list and version stamp stay current (the deploy workflow does this).
-const VERSION = '8bdf56b9';
+const VERSION = '131b04c1';
 const PRECACHE = [
   './',
   './assets/audio/sfx/attach.mp3',

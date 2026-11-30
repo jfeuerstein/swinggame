@@ -123,16 +123,20 @@ export class Entities extends Emitter {
           vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + vec3(1e-4, 0.0, 0.0));
           ${topper ? `vec3 c = root + vec3(0.0, H, 0.0); vec4 mv = viewMatrix * vec4(c, 1.0);
           // the topper keeps a minimum size on screen so a job reads from blocks away
-          float k = max(1.0, 16.0 * uPx / max(1e-3, W * projectionMatrix[1][1] / -mv.z * uRes.y * .5));
+          float k = mv.z > -1.0 ? 1.0 : min(40.0, max(1.0, 16.0 * uPx / max(1e-3, W * projectionMatrix[1][1] / -mv.z * uRes.y * .5)));
           mv.xy += vec2(position.x, position.y * 2.0 - 1.0) * W * k; vQ = vec2(position.x, position.y * 2.0 - 1.0); vH = 0.0;`
           : `vec3 p = root + vec3(0.0, position.y * H, 0.0); vec4 mv = viewMatrix * vec4(p, 1.0);
-          float k = max(1.0, 3.5 * uPx / max(1e-3, W * projectionMatrix[1][1] / -mv.z * uRes.y * .5));
+          float k = mv.z > -1.0 ? 1.0 : min(30.0, max(1.0, 3.5 * uPx / max(1e-3, W * projectionMatrix[1][1] / -mv.z * uRes.y * .5)));
           mv = viewMatrix * vec4(p + right * position.x * W * k, 1.0); vQ = position.xy; vH = position.y * H;`}
           vDepth = -mv.z; gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `precision highp float; uniform vec3 uColor, uPaper, uInk; varying vec2 vQ; varying float vDepth; varying float vH;
         ${INK_GLSL}
-        void main(){ ${frag}
+        void main(){
+          // close to the camera the pole and topper dissolve instead of filling the screen
+          float near = 1.0 - smoothstep(3.0, 8.0, vDepth);
+          if (vDepth < 3.0 || (near > 0.0 && halftone(1.0 - near) < .5)) discard;
+          ${frag}
           gl_FragColor = vec4(mix(c, uHaze, hazeAmount(vDepth) * .45), 1.0);
           #include <colorspace_fragment>
         }`,

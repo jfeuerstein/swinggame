@@ -19,14 +19,16 @@ export function toonMaterial(opts = {}) { return new THREE.MeshToonMaterial({ gr
 export const outlineUniforms = { uW: { value: 0.006 }, uAspect: { value: 0.5 } };
 export function setOutlineViewport(w, h, px = 2.4) { outlineUniforms.uW.value = (2 * px) / h; outlineUniforms.uAspect.value = w / h; }
 
-export function outlineMaterial(color) {
+/** near > 0: fragments closer to the camera than this are not drawn (for props the camera can fly through). */
+export function outlineMaterial(color, near = 0) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, fog: false,
-    uniforms: { uW: outlineUniforms.uW, uAspect: outlineUniforms.uAspect, uColor: { value: new THREE.Color(color) }, uScale: { value: 1 } },
+    uniforms: { uW: outlineUniforms.uW, uAspect: outlineUniforms.uAspect, uColor: { value: new THREE.Color(color) }, uScale: { value: 1 }, uNear: { value: near } },
     vertexShader: `
       #include <common>
       #include <skinning_pars_vertex>
       uniform float uW, uAspect, uScale;
+      varying float vDepth;
       void main(){
         #include <beginnormal_vertex>
         #include <skinbase_vertex>
@@ -38,8 +40,9 @@ export function outlineMaterial(color) {
         vec2 n = normalize(transformedNormal.xy + vec2(1e-5));
         float w = uW * uScale * clamp(14.0 / max(gl_Position.w, 0.1), 0.45, 1.6);
         gl_Position.xy += n * vec2(w / uAspect, w) * gl_Position.w;
+        vDepth = gl_Position.w;
       }`,
-    fragmentShader: `uniform vec3 uColor; void main(){ gl_FragColor = vec4(uColor, 1.0);
+    fragmentShader: `uniform vec3 uColor; uniform float uNear; varying float vDepth; void main(){ if (vDepth < uNear) discard; gl_FragColor = vec4(uColor, 1.0);
       #include <colorspace_fragment>
     }`,
   });
