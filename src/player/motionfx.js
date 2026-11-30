@@ -62,7 +62,7 @@ export class SpeedLines {
     this.burst = Math.max(0, this.burst - dt * 2.2);
     want = Math.min(1, want + this.burst);
     this.amt += (want - this.amt) * (1 - Math.exp(-6 * dt));
-    this.uniforms.uAmt.value = this.amt;
+    this.uniforms.uAmt.value = this.amt * (this.scale === undefined ? 1 : this.scale);
     this.uniforms.uT.value += dt * (0.6 + this.amt * 0.9);
     this.mesh.visible = this.amt > 0.02;
     if (sp > 1) {

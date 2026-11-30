@@ -85,7 +85,7 @@ export class CityMap {
     const pr = this.game.open.progress();
     this.stats.innerHTML = '';
     const sw = { hoods: C.land, stations: C.mint, parcels: C.gold, summits: C.gold, jobs: C.teal, cards: C.red };
-    this.stats.append(h('b', {}, 'New York · ' + Math.round(pr.pct * 100) + '% explored'), ...pr.rows.map((r) => h('span', {}, h('i', { style: 'background:' + sw[r.key] + (r.key === 'summits' ? ';transform:rotate(45deg)' : r.key === 'stations' || r.key === 'cards' ? ';border-radius:50%' : '') }), r.label + ' ' + r.have + '/' + r.total)));
+    this.stats.append(h('b', {}, 'New York · ' + Math.round(pr.pct * 100) + '% explored'), ...pr.rows.map((r) => h('span', {}, h('i', { style: 'background:' + sw[r.key] + (r.key === 'jobs' ? ';transform:rotate(45deg) scale(.85)' : r.key === 'summits' ? ';clip-path:polygon(50% 0,100% 100%,0 100%)' : r.key === 'stations' || r.key === 'parcels' ? ';border-radius:50%' : '') }), r.label + ' ' + r.have + '/' + r.total)));
   }
 
   // --- screen <-> world
@@ -136,7 +136,7 @@ export class CityMap {
       const r = it.kind === 'parcel' ? 3.5 : 7;
       c.lineWidth = 2; c.strokeStyle = C.ink;
       c.beginPath();
-      if (it.kind === 'job') { const m = (d.jobs[it.ref.id] || {}).medal || 0; c.fillStyle = m === 3 ? C.gold : m === 2 ? '#cfd3dc' : m === 1 ? '#c9874a' : C.teal; c.rect(x - r, y - r, r * 2, r * 2); }
+      if (it.kind === 'job') { const m = (d.jobs[it.ref.id] || {}).medal || 0; c.fillStyle = m === 3 ? C.gold : m === 2 ? '#cfd3dc' : m === 1 ? '#c9874a' : C.teal; const q = r * 1.3; c.moveTo(x, y - q); c.lineTo(x + q, y); c.lineTo(x, y + q); c.lineTo(x - q, y); c.closePath(); }
       else if (it.kind === 'summit') { c.fillStyle = it.done ? '#fff' : C.gold; c.moveTo(x, y - r - 2); c.lineTo(x + r, y + r - 1); c.lineTo(x - r, y + r - 1); c.closePath(); }
       else if (it.kind === 'station') { c.fillStyle = C.mint; c.arc(x, y, r, 0, 7); }
       else if (it.kind === 'card') {
@@ -148,6 +148,8 @@ export class CityMap {
       else { c.fillStyle = C.gold; c.arc(x, y, r, 0, 7); }
       c.fill(); c.stroke();
       if (it.kind === 'station' && z > 0.5) { c.fillStyle = C.ink; c.font = '700 9px Jup, sans-serif'; c.fillText('M', x, y + 0.5); }
+      // medals carry a letter too, so they never rely on telling gold, silver and bronze apart
+      if (it.kind === 'job' && z > 0.5) { const m = (d.jobs[it.ref.id] || {}).medal || 0; if (m) { c.fillStyle = C.ink; c.font = '700 9px Jup, sans-serif'; c.fillText(' BSG'[m], x, y + 0.5); } }
       if (it.kind !== 'parcel') this.hit.push({ it, x, y });
     }
     // compass rose to true north (the street grid is rotated 29 degrees)

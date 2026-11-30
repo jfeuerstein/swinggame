@@ -107,9 +107,14 @@ export class Entities extends Emitter {
     this.markerMats = new Map();
   }
 
-  /** Materials for a printed marker in one spot ink: a striped pole, a diamond topper and a ground ring. */
-  _markerMats(color) {
-    if (this.markerMats.has(color)) return this.markerMats.get(color);
+  /**
+   * Materials for a printed marker in one spot ink: a striped pole, a topper and a ground ring.  The topper's
+   * shape says what it is, so nothing depends on telling the inks apart: 0 diamond (jobs, calls), 1 circle
+   * (people asking for help), 2 triangle (summits), 3 square (postcard landmarks), 4 ring (subway stations).
+   */
+  _markerMats(color, shape = 0) {
+    const key = color + ':' + shape;
+    if (this.markerMats.has(key)) return this.markerMats.get(key);
     const uniforms = { ...this.world.env.uniforms, ...lineUniforms, uColor: { value: new THREE.Color(color) }, uPaper: { value: new THREE.Color(INK.paper) }, uInk: { value: new THREE.Color(INK.ink) } };
     const card = (frag, topper) => new THREE.ShaderMaterial({
       uniforms, fog: false,
@@ -145,7 +150,8 @@ export class Entities extends Emitter {
       // pole: bands of spot ink and paper climbing slowly, inked edges, fading out at the top
       pole: card(`if (vQ.y > .985) discard; float band = step(.5, fract((vH - uTime * 2.5) / 4.0)); vec3 c = mix(uColor, uPaper, band * .85); c = mix(c, uInk, step(.62, abs(vQ.x)));`, false),
       // topper: a diamond with an ink rim and a paper eye
-      top: card(`float d = abs(vQ.x) + abs(vQ.y); if (d > 1.0) discard; vec3 c = mix(uColor, uInk, step(.8, d)); c = mix(c, uPaper, step(d, .26));`, true),
+      top: card(`${['float d = abs(vQ.x) + abs(vQ.y);', 'float d = length(vQ);', 'float d = max(-vQ.y / .7, abs(vQ.x) * 1.7 + vQ.y);', 'float d = max(abs(vQ.x), abs(vQ.y)) * 1.06;', 'float d = length(vQ);'][shape]}
+        if (d > 1.0) discard; vec3 c = mix(uColor, uInk, step(.8, d)); c = mix(c, uPaper, step(d, ${shape === 4 ? '.5' : '.26'}));${shape === 4 ? ' c = mix(c, uInk, step(d, .3));' : ''}`, true),
       ring: new THREE.ShaderMaterial({
         uniforms, fog: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
         vertexShader: `varying vec2 vP; varying float vDepth; void main(){ vP = position.xz; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
@@ -165,7 +171,7 @@ export class Entities extends Emitter {
           }`,
       }),
     };
-    this.markerMats.set(color, mats);
+    this.markerMats.set(key, mats);
     return mats;
   }
 
@@ -184,6 +190,7 @@ export class Entities extends Emitter {
     g.add(new THREE.Mesh(this.shotGeo, this.shotMat));
     const mats = this._markerMats(0x39c9bd);
     g.add(new THREE.Mesh(this.cardGeo, mats.pole), new THREE.Mesh(this.cardGeo, mats.top), new THREE.Mesh(this.markGeo, mats.ring));
+    for (let sh = 1; sh <= 4; sh++) g.add(new THREE.Mesh(this.cardGeo, this._markerMats(0x39c9bd, sh).top));
     g.add(this._instance('drone').holder);
     if (this.models.boss) g.add(this._instance('boss').holder);
     g.traverse((o) => { o.frustumCulled = false; });
@@ -292,9 +299,9 @@ export class Entities extends Emitter {
     return r;
   }
 
-  spawnBeacon(x, y, z, color = 0x39c9bd, radius = 6, height = 220) {
-    // a printed marker: striped pole, diamond topper and a ground ring, all flat ink with inked edges
-    const g = new THREE.Group(), mats = this._markerMats(color);
+  spawnBeacon(x, y, z, color = 0x39c9bd, radius = 6, height = 220, shape = 0) {
+    // a printed marker: striped pole, a shaped topper and a ground ring, all flat ink with inked edges
+    const g = new THREE.Group(), mats = this._markerMats(color, shape);
     const h = Math.min(height, 120);
     const beam = new THREE.Mesh(this.cardGeo, mats.pole);
     beam.scale.set(0.32, h, 1); beam.frustumCulled = false;

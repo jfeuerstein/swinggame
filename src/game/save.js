@@ -72,7 +72,8 @@ export class Save extends Emitter {
   importCode(code) {
     const t = String(code || '').trim();
     if (!t.startsWith('SKY1.')) return false;
-    const d = parse(decodeURIComponent(escape(atob(t.slice(5)))));
+    let d = null;
+    try { d = parse(decodeURIComponent(escape(atob(t.slice(5).replace(/\s+/g, ''))))); } catch (e) { return false; }      // a code cut short or mistyped
     if (!d || typeof d !== 'object' || !d.world) return false;
     this.data = this._merge(d); this.readOnly = false; this.commit();
     return true;

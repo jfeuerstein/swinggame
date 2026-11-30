@@ -57,6 +57,13 @@ async function boot() {
   const q = new URLSearchParams(location.search);
   if (q.has('noquality')) game.noAutoQuality = true;
 
+  // presses in the system home-indicator strip belong to the OS gesture, not the game
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none';
+  document.body.append(probe);
+  const inset = () => { game.input.bottomInset = probe.offsetHeight; };
+  inset(); addEventListener('resize', inset);
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => game.applySettings());
   game.toHub();
   // turning the phone sideways pauses play behind the "turn upright" card
   const land = matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)');
@@ -78,12 +85,13 @@ async function boot() {
 
   let last = performance.now(), errRun = 0;
   function frame(t) {
+    requestAnimationFrame(frame);
+    if (game.fpsCap && t - last < 1000 / game.fpsCap - 4) return;          // the 30 fps battery setting skips every other display frame
     const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
     if (!document.hidden) {
       try { game.update(dt); game.render(dt); errRun = 0; } catch (e) { errRun++; reportError(e, errRun > 20); }
     }
     window.__frames = (window.__frames || 0) + 1;
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 

@@ -282,8 +282,10 @@ export class Hud {
     const found = g.save.data.landmarks;
     for (const l of LANDMARKS) {
       if (Math.abs(l.x - p.pos.x) > R || Math.abs(l.z - p.pos.z) > R) continue;
-      c.fillStyle = found[l.id] ? 'rgba(246,234,208,.35)' : '#f5b83d';
-      c.beginPath(); c.arc(l.x, l.z, found[l.id] ? 7 : 11, 0, 7); c.fill();
+      // postcards are squares (the same shape as their marker's topper)
+      const r = found[l.id] ? 6 : 10;
+      c.fillStyle = found[l.id] ? 'rgba(246,234,208,.35)' : '#f5b83d'; c.strokeStyle = '#161c36'; c.lineWidth = 3;
+      c.beginPath(); c.rect(l.x - r, l.z - r, r * 2, r * 2); c.fill(); if (!found[l.id]) c.stroke();
     }
     // open world: jobs, summits, stations, parcels close by, carts, people asking for help
     if (g.open && g.open.active) for (const it of g.open.near) {
@@ -292,10 +294,13 @@ export class Hud {
       c.fillStyle = k === 'job' ? '#39c9bd' : k === 'station' ? '#7fdca4' : k === 'cart' ? '#e8452c' : '#f5b83d';
       c.strokeStyle = '#161c36'; c.lineWidth = 3;
       c.beginPath();
-      if (k === 'job') c.rect(it.x - 12, it.z - 12, 24, 24);
+      // shapes match the markers in the street: jobs diamonds, summits triangles, stations rings, people circles
+      if (k === 'job') { c.moveTo(it.x, it.z - 15); c.lineTo(it.x + 15, it.z); c.lineTo(it.x, it.z + 15); c.lineTo(it.x - 15, it.z); c.closePath(); }
       else if (k === 'summit') { c.moveTo(it.x, it.z - 15); c.lineTo(it.x + 13, it.z + 10); c.lineTo(it.x - 13, it.z + 10); c.closePath(); }
-      else c.arc(it.x, it.z, k === 'parcel' ? 7 : k === 'cart' ? 6 : 11, 0, 7);
+      else if (k === 'cart') c.rect(it.x - 5, it.z - 5, 10, 10);
+      else c.arc(it.x, it.z, k === 'parcel' ? 7 : 11, 0, 7);
       c.fill(); if (k !== 'parcel' && k !== 'cart') c.stroke();
+      if (k === 'station') { c.fillStyle = '#161c36'; c.beginPath(); c.arc(it.x, it.z, 4, 0, 7); c.fill(); }
     }
     for (const e of g.entities.enemies) { if (e.dead) continue; c.fillStyle = '#e8452c'; c.beginPath(); c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : 9, 0, 7); c.fill(); }
     if (wp) {

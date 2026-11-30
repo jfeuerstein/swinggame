@@ -379,9 +379,9 @@ export class OpenWorld {
     sync(this.parcels, sh.parcels, (it) => d.parcels[it.id], 230, 300,
       (it) => { const k = e.spawnPickup('parcel', it.x, it.y, it.z); k.ref = it; return { ref: it, pickup: k }; }, (s) => { if (!s.pickup.taken) e.removePickup(s.pickup); });
     sync(this.summits, sh.summits, (it) => d.summits[it.id], 620, 720,
-      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 3.2, 46) }), (s) => e.removeBeacon(s.beacon));
+      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 3.2, 46, 2) }), (s) => e.removeBeacon(s.beacon));
     sync(this.stations, sh.stations, (it) => d.stations[it.id], 250, 320,
-      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, 0x7fdca4, 2.6, 22) }), (s) => e.removeBeacon(s.beacon));
+      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, 0x7fdca4, 2.6, 22, 4) }), (s) => e.removeBeacon(s.beacon));
     sync(this.jobs, sh.jobs, () => busy, 430, 520,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd, 4.6, 80) }), (s) => e.removeBeacon(s.beacon));
     // things worth a blip on the minimap
@@ -458,7 +458,7 @@ export class OpenWorld {
       const kinds = ['balloon', 'hat', 'cat', 'orders'];
       const kind = kinds[Math.floor(Math.random() * kinds.length)];
       const title = { balloon: 'Runaway balloon', hat: 'Hat in the wind', cat: 'Cat on a roof', orders: 'Lunch orders' }[kind];
-      this.request = { kind, title, x, z, seg: s, person: this.crowd.place(x, z, 0), beacon: e.spawnBeacon(x, 0, z, 0xf5b83d, 1.6, 9), standT: 0, active: false, timer: 0, got: false, age: 0 };
+      this.request = { kind, title, x, z, seg: s, person: this.crowd.place(x, z, 0), beacon: e.spawnBeacon(x, 0, z, 0xf5b83d, 1.6, 9, 1), standT: 0, active: false, timer: 0, got: false, age: 0 };
       return;
     }
     const d = Math.hypot(r.x - p.pos.x, r.z - p.pos.z);

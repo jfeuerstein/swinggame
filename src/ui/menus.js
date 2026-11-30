@@ -148,6 +148,32 @@ export class Menus {
     this.game.previewSuit();
   }
 
+  /** Show the backup code, with a copy button. */
+  _backup() {
+    const code = this.save.exportCode();
+    const ta = h('textarea', { class: 'code', readonly: true, rows: 4, 'aria-label': 'Backup code' }); ta.value = code;
+    const copy = h('button', { class: 'btn sm', onclick: async () => {
+      try { await navigator.clipboard.writeText(code); copy.textContent = 'Copied'; } catch (e) { ta.select(); copy.textContent = 'Select and copy'; }
+    } }, 'Copy code');
+    this._overlay('solid', h('div', { class: 'body' }, h('div', { class: 'sec', style: 'margin-top:calc(var(--sat) + 18px)' }, 'Backup code'),
+      h('div', { class: 'card' }, h('div', { class: 'note', style: 'margin-bottom:8px' }, 'This code is your whole profile: level, tips, gear, suits and the city you have explored. Paste it into Restore on any device.'), ta,
+        h('div', { class: 'btnrow', style: 'margin-top:10px' }, copy, h('button', { class: 'btn sm g', onclick: this.click(() => this.closeOverlay(), 'back') }, 'Done')))));
+  }
+  /** Paste a backup code to replace this profile. */
+  _restore() {
+    const ta = h('textarea', { class: 'code', rows: 4, placeholder: 'SKY1.…', 'aria-label': 'Paste a backup code' });
+    const msg = h('div', { class: 'note', style: 'margin-top:8px;min-height:18px' });
+    this._overlay('solid', h('div', { class: 'body' }, h('div', { class: 'sec', style: 'margin-top:calc(var(--sat) + 18px)' }, 'Restore progress'),
+      h('div', { class: 'card' }, h('div', { class: 'note', style: 'margin-bottom:8px' }, 'Paste a backup code. It replaces everything on this device.'), ta, msg,
+        h('div', { class: 'btnrow', style: 'margin-top:10px' },
+          h('button', { class: 'btn sm', onclick: () => {
+            let okay = false; try { okay = this.save.importCode(ta.value); } catch (e) { okay = false; }
+            if (!okay) { msg.textContent = 'That code did not work. Check it was copied whole.'; this.game.audio.play('deny', 0.6); return; }
+            location.reload();
+          } }, 'Restore'),
+          h('button', { class: 'btn sm g', onclick: this.click(() => this.closeOverlay(), 'back') }, 'Cancel')))));
+  }
+
   _more(body) {
     const d = this.save.data, s = d.settings, g = this.game;
     const slider = (label, key) => h('div', {}, h('div', { class: 'row' }, h('div', { class: 'grow' }, label), h('span', { class: 'note' }, Math.round(s[key] * 100) + '%')),
@@ -167,7 +193,22 @@ export class Menus {
       h('div', { class: 'sec' }, 'Settings'),
       h('div', { class: 'card' }, slider('Sound effects', 'sfx'), slider('Music', 'music'),
         h('div', { style: 'margin:6px 0 5px' }, 'Graphics'), seg('quality', [['auto', 'Auto'], ['low', 'Battery'], ['high', 'Sharp']]),
+        h('div', { style: 'margin:11px 0 5px' }, 'Frame rate'), seg('fpsCap', [[0, 'Smooth'], [30, '30 · saves battery']]),
         h('div', { style: 'margin:11px 0 5px' }, 'Haptics (where supported)'), seg('haptics', [[true, 'On'], [false, 'Off']])),
+      h('div', { class: 'sec' }, 'Comfort'),
+      h('div', { class: 'card' },
+        h('div', { style: 'margin:0 0 5px' }, 'Camera motion'), seg('motion', [['auto', 'Auto'], ['full', 'Full'], ['reduced', 'Reduced']]),
+        h('div', { class: 'note', style: 'margin:5px 0 0' }, 'Reduced calms the camera kick, shake, speed lines and screen flashes. Auto follows your device setting.'),
+        h('div', { style: 'margin:11px 0 5px' }, 'Steering sensitivity'), seg('sensitivity', [[0.75, 'Low'], [1, 'Normal'], [1.35, 'High']]),
+        h('div', { style: 'margin:11px 0 5px' }, 'Playing thumb'), seg('lefty', [[false, 'Right'], [true, 'Left']]),
+        h('div', { class: 'note', style: 'margin:5px 0 0' }, 'Left moves the speed readout to the other corner, out from under your thumb.'),
+        h('button', { class: 'btn sm g', style: 'margin-top:12px', onclick: this.click(() => { s.tutorialDone = false; s.tutorialStep = 0; this.save.commit(); g.transition(() => g.startRoam()); }, 'start') }, 'Replay the training')),
+      h('div', { class: 'sec' }, 'Your progress'),
+      h('div', { class: 'card' },
+        h('div', { class: 'note', style: 'margin:0 0 10px' }, 'Progress lives in this browser. Keep a backup code somewhere safe to move to another device, or to recover after clearing site data.'),
+        h('div', { class: 'btnrow' },
+          h('button', { class: 'btn sm g', onclick: this.click(() => this._backup()) }, 'Back up'),
+          h('button', { class: 'btn sm g', onclick: this.click(() => this._restore()) }, 'Restore'))),
       h('div', { class: 'sec' }, 'Mod codex · ' + MODS.filter((m) => (MOD_UNLOCK_LEVEL[m.id] || 1) <= d.level).length + '/' + MODS.length),
       h('div', { class: 'card' }, h('div', { class: 'note', style: 'margin-bottom:10px' }, 'Mods are drafted during a shift. New ones join the pool as your courier level rises. The glyph shows the family, the colour shows the rarity.'),
         ...MODS.map((m) => {

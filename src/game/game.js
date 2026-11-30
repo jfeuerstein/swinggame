@@ -179,6 +179,17 @@ export class Game {
     this.world.render.radius = q === 'low' ? 900 : q === 'high' ? 1700 : 1300;
     this.traffic.max = q === 'low' ? 26 : 46;
     this.audio.applyVolumes();
+    // accessibility and comfort
+    const st = this.save.data.settings;
+    const reduced = st.motion === 'reduced' || (st.motion === 'auto' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.reducedMotion = reduced;
+    if (this.cam) this.cam.motionScale = reduced ? 0.25 : 1;        // camera kick, FOV punch and shake
+    this.misprint.scale = reduced ? 0 : 1;                           // no print slip at all
+    this.speedLines.scale = reduced ? 0.35 : 1;
+    document.body.classList.toggle('reduced', reduced);
+    document.body.classList.toggle('lefty', !!st.lefty);
+    if (this.input) this.input.stickRadius = 70 / (st.sensitivity || 1);
+    this.fpsCap = st.fpsCap || 0;
   }
 
   applyLoadout() {
@@ -363,7 +374,7 @@ export class Game {
     }
     this.open.enter();
     // first time, the training card does the talking; the welcome note comes when training is done
-    if (this.save.data.settings.tutorialDone) this.hud.toast(first ? 'New York is yours' : 'Back on the street', first ? 'Tap the minimap for the city map. Teal markers are jobs, gold ones are things to find.' : 'Tap the minimap for the city map');
+    if (this.save.data.settings.tutorialDone) this.hud.toast(first ? 'New York is yours' : 'Back on the street', first ? 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.' : 'Tap the minimap for the city map');
   }
 
   /** A new build has installed in the background: offer it in the hub (never forced mid-shift). */
@@ -444,7 +455,7 @@ export class Game {
       // landmark markers come and go with distance (and are dropped if something else cleared them)
       const lb = this.lmBeacons.get(l.id);
       if (lb && (lb.removed || d > 900)) { if (!lb.removed) this.entities.removeBeacon(lb); this.lmBeacons.delete(l.id); }
-      if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xf5b83d, 5, 120));
+      if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xf5b83d, 5, 120, 3));
       const py = p.y - 0.55;
       const near = d < 34 || (d < 62 && Math.abs(py - l.top) < 70) || (d < 90 && l.top > 150 && py > l.top * 0.5);
       if (!near || settle) continue;
@@ -499,7 +510,7 @@ export class Game {
       if (t.step >= TUTORIAL.length) {
         this.hud.tutorial(null); this.save.data.settings.tutorialDone = true; this.save.commit();
         this.hud.toast('Training complete', 'Chain swings without touching the street to build Flow.');
-        if (this.run && this.run.roam) this.hud.toast('New York is yours', 'Tap the minimap for the city map. Teal markers are jobs, gold ones are things to find.');
+        if (this.run && this.run.roam) this.hud.toast('New York is yours', 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.');
       }
       else this.hud.tutorial(TUTORIAL[t.step]);
     }
@@ -561,7 +572,8 @@ export class Game {
     f.acc += dt; f.n++;
     if (dt > 0.0305 && dt < 0.0365) f.band++;            // frames that look like a 30 Hz display cap (low power mode)
     if (f.acc < 2) return;
-    const avg = f.acc / f.n, capLike = f.band / f.n > 0.85;
+    // with the 30 fps battery setting the frame budget is twice as long, and a 33 ms frame is the cap, not a struggle
+    const avg = (f.acc / f.n) * (this.fpsCap ? this.fpsCap / 60 : 1), capLike = !this.fpsCap && f.band / f.n > 0.85;
     f.acc = 0; f.n = 0; f.band = 0;
     if (f.capped > 0) { f.capped -= 2; return; }
     // a step down that changed nothing means the display is capped, not the GPU busy: put the resolution back
