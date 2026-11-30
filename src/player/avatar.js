@@ -74,10 +74,6 @@ export class Avatar {
     this.flowTier = 1; this.chain = null; this.scarfInit = false;
     this.ring = 0; this.ringT = 0; this.squash = 0; this.stretchY = 1; this.camera = null;
     this.ropeTo = new THREE.Vector3(); this.ropeShow = 0; this.ropeFade = 0;
-    // anchor spark
-    this.spark = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, fog: false }));
-    this.spark.visible = false;
-    scene.add(this.spark);
     // blob shadow
     const sg = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
     this.shadow = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x161c36, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
@@ -164,7 +160,6 @@ export class Avatar {
     this.ropeColor.set(suit.rope); this.ropeCore.copy(this.ropeColor);
     if (this.mats && this.mats.scarf) this.mats.scarf.color.set(suit.accent);
     if (this.mats && this.mats.bag) this.mats.bag.color.set(/^#f/i.test(suit.main) ? '#c9a56a' : '#e3d3ae');     // canvas, darker on a light suit
-    this.spark.material.color.set(suit.glow);
   }
 
   has(name) { return !!this.actions[name]; }
@@ -198,7 +193,7 @@ export class Avatar {
     p.on('hurt', () => this.once('Hit_Chest', 0.4, 0.05));
     p.on('vault', () => this.once('NinjaJump_Start', 0.35, 0.08));
     p.on('attach', () => {
-      this.sparkT = 0.25; this.oneShot = 0;
+      this.oneShot = 0;
       // remember where on the arc the line was caught, so the swing clip can be scrubbed from there
       this.swingA0 = Math.min(-0.2, this._arcAngle()); this.swingPhase = 0;
       this.grip = p.lastSide > 0 ? 'R' : 'L';
@@ -395,7 +390,6 @@ export class Avatar {
       this.root.quaternion.multiply(_q2.setFromAxisAngle(_v.set(1, 0, 0), -Math.PI * 2 * e));
       if (p.mode === 'ground' || p.mode === 'wall') this.flipT = 0;
     }
-    this.root.visible = !p.hidden;
     if (p.hurtT > 0 && p.hp > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1;     // blink only when actually hurt
 
     // --- tether
@@ -408,24 +402,23 @@ export class Avatar {
     else if (p.mode === 'strike' && p.strike) { this.ropeTo.copy(p.strike.pos); show = true; }
     if (show) { this.ropeFade = 1; this.ropeShow = Math.min(1, this.ropeShow + dt * 14); }
     else { this.ropeFade -= dt * 7; }
-    if (this.ropeFade > 0 && !p.hidden) {
+    if (this.ropeFade > 0) {
       this.rope.visible = true;
       this._drawRope(dt, show);
     } else { this.rope.visible = false; this.ropeShow = 0; }
-    this.spark.visible = false;          // the bite is drawn as a printed star by the motion graphics
     this._scarf(dt);
 
     // --- blob shadow on whatever is below
     const city = this.world.city;
     const gy = city.raycast(p.pos.x, p.pos.y, p.pos.z, 0, -1, 0, 400, _hit, true) ? _hit.y : 0;
     const hgt = p.pos.y - p.radius - gy;
-    this.shadow.visible = hgt < 120 && !p.hidden;
+    this.shadow.visible = hgt < 120;
     this.shadow.position.set(p.pos.x, gy + 0.06, p.pos.z);
     const ss = 0.6 + Math.min(hgt, 60) * 0.035;
     this.shadow.scale.setScalar(ss);
     this.shadow.material.opacity = 0.42 * clamp(1 - hgt / 120, 0, 1);
     // landing marker: while diving, a ring on the surface directly below shows exactly where you will come down
-    this.mark.visible = p.diving && !p.hidden && hgt > 1.5;
+    this.mark.visible = p.diving && hgt > 1.5;
     if (this.mark.visible) {
       this.markT += dt;
       this.mark.position.set(p.pos.x, gy + 0.09, p.pos.z);

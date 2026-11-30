@@ -16,7 +16,7 @@ export const TAGS = { swing: 'Traversal', strike: 'Combat', guard: 'Survival', f
 /** Fresh run modifier bag (anything that is not a movement stat). */
 export function baseRunMods() {
   return {
-    coinMult: 1, flowGain: 1, flowDecay: 1, timeMult: 1, scoreMult: 1,
+    coinMult: 1, flowGain: 1, flowDecay: 1, timeMult: 1,
     perfectHeal: 0, pickupHeal: 0, revive: 0, dashInvuln: 0, regen: 0,
     chain: 0, shockwave: 0, staticField: 0, wingman: 0, wingmanRate: 4.5,
     highRoller: 0, hotStreak: 0, dropMult: 1, adrenaline: 0, tailwind: 0, meteor: 0,

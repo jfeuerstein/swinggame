@@ -43,14 +43,17 @@ On the ground a hold never fires a line by itself: tap (or flick up) to jump, th
 
 | Look for | What it is |
 | --- | --- |
-| **Teal beam on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs, signal sweeps, drone clear-outs, pursuits, tower climbs. Each pays a bronze, silver or gold medal by time left, and can be replayed for a better one. |
+| **Teal diamond marker on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs, signal sweeps, drone clear-outs, pursuits, tower climbs. Each pays a bronze, silver or gold medal against its target times (shown on the marker), and can be replayed for a better one. |
 | **Gold glint** | A lost parcel. Some are on the pavement, most are on roofs, ledges and water towers. |
-| **Gold beam on a tower top** | A summit. Stand on the roof of one of the 60 tallest buildings to claim it. |
-| **Mint beam at street level** | A subway station. Pass it once and you can fast travel to it from the map. |
-| **Someone waving on the pavement** | A street request: a runaway balloon, a hat in the wind, a cat on a roof, lunch orders to drop off. Stand by them to help. |
+| **Gold triangle marker on a tower top** | A summit. Stand on the roof of one of the 60 tallest buildings to claim it. |
+| **Mint ring marker at street level** | A subway station. Pass it once and you can fast travel to it from the map. |
+| **Gold square marker on a landmark** | A postcard. Touch the landmark to add it to your Album. |
+| **Someone waving under a gold circle** | A street request: a runaway balloon, a hat in the wind, a cat on a roof, lunch orders to drop off. Stand by them to help. |
 | **Hot dog cart** | Stand next to it: 8 tips patches you up. |
 | **A yellow cab** | Land on its roof and ride it. Jump off and you keep its speed. |
 | **The minimap** | Tap it for the full city map: pan, pinch, tap anything to pin a waypoint or ride the subway. |
+
+Markers differ by shape as well as ink (diamond, triangle, ring, square, circle), on the street, the minimap and the map. Every quarter of a collection found pays a milestone bonus.
 
 The city keeps its own clock: a full day passes in about thirteen minutes of play, and each hour re-inks the skyline.
 
@@ -65,7 +68,9 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap (mous
 - **Collection.** 74 real landmarks to find as postcards, in six sets that grant permanent perks; 7 suits.
 - **The open city.** One continuous Manhattan with a persistent position, wallet and clock. 38 neighbourhoods (the city's own Neighborhood Tabulation Areas), 121 subway station complexes with their real names and lines, 125 repeatable jobs with medals, 273 parcels, 60 summits, street requests, hot dog carts, walking crowds that react to you, cabs you can ride, a day and night cycle, and a full map with waypoints and fast travel. Everything is placed deterministically from the real map, so every player's city is the same.
 - **Modes.** The open city, district shifts, a seeded Daily Shift.
-- **PWA.** Manifest, icons, offline service worker, safe-area aware portrait UI, adaptive resolution.
+- **PWA.** Manifest, icons, safe-area aware portrait UI, adaptive resolution. Each build is cached as one consistent, hash-checked set, so it plays offline and a bad deploy can never replace a working one; new builds are offered in the hub, never forced mid-shift.
+- **Comfort.** Reduced camera motion (follows the device setting), steering sensitivity, a left-handed layout, a 30 fps battery mode, replayable training, 44 px touch targets, and a backup code to move progress between devices.
+- **Sound.** Music rotates through the open city with quiet stretches between tracks (calmer at night) and swells when you take a job; a traffic bed and distant horns follow your height above the street.
 
 Design rationale and tuning numbers are in [`docs/DESIGN.md`](docs/DESIGN.md). Asset sources and licences are in [`CREDITS.md`](CREDITS.md).
 
@@ -100,8 +105,8 @@ src/game/
   mods.js gear.js           in-run mods / permanent gear   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
   save.js                   localStorage profile + stat builder
-src/ui/                     hud.js, menus.js, map.js (the city map), icons.js (the line-glyph family)
-src/audio/audio.js          SFX, music crossfades, synthesised wind
+src/ui/                     hud.js, menus.js, map.js (the city map), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
+src/audio/audio.js          SFX, music scenes and the open-city rotation, synthesised wind, city bed and horns
 assets/                     data (city), models, audio, fonts, icons
 tools/                      data + asset pipelines (not needed at runtime); tools/blender = animation authoring
 vendor/three/               three.js r170 (MIT)
@@ -182,13 +187,19 @@ node tools/test/control.js              # precise movement: dives land under the
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 15 camera set-ups every run: PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock
+node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, real gestures
+node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap
+node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, decoded-track eviction, suspended contexts
+node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
+node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
+node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
 ```
 
-The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
+`.github/workflows/test.yml` runs world, moves, control, facing, perf, audio, platform, offline on every pull request. The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
 
 ### After any change
 
-Run `python3 tools/gen_sw.py` before deploying by hand (the Pages workflow does it for you). It stamps a build id into `sw.js` and `src/version.js`; the id is shown on the loading screen and at the bottom of the More tab, so you can always tell which build a device is running. Code is fetched network-first, and an open game reloads itself into a new build as soon as it is back at the hub.
+Run `python3 tools/gen_sw.py` before deploying by hand (the Pages workflow does it for you). It stamps a build id and a content hash for every file into `sw.js`, and the id into `src/version.js`; the id is shown on the loading screen and at the bottom of the More tab, so you can always tell which build a device is running. A new build installs in the background (copying unchanged files from the old one), takes over the next time the app launches, or straight away if the player taps "New version ready" in the hub.
 
 ## Suggested paid upgrade (≤ $15, itch.io)
 
@@ -206,6 +217,7 @@ Alternatives are listed in [`CREDITS.md`](CREDITS.md).
 - Bridges and tunnels are not built yet. The subway is fast travel between stations, not a ride.
 - Pedestrians are simple block figures that walk the pavements and react when you land near them; they do not cross streets or go indoors, and there are no interiors.
 - The swing animations are hand-keyed poses blended by the engine, not motion capture; there is no wall-run clip yet (the sprint loop is reused).
+- Music is four short loops; the rotation and quiet stretches keep them from wearing thin, but more tracks would help most.
 - Tested here in headless desktop Chromium at phone size; it has not been run on a physical iPhone in this session, so on-device tuning (thumb sensitivity, resolution) is the first thing to check.
 
 Ideas that slot into the existing structure: more call types (rescue catches, timed photo ops, stealth tails), elite drone variants, district-specific modifiers, weekly challenge seeds, ghost replays for the Daily, bridges and outer boroughs, ground elevation; and for the open city: photo spots, rooftop races between summits, shop fronts to enter, per-neighbourhood completion rewards, rideable subway and ferries.

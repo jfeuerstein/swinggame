@@ -63,7 +63,7 @@ export class Player extends Emitter {
     this.wallN = { x: 0, z: 0 }; this.wallPrism = null; this.wallKind = 'up'; this.wallDir = 1;
     this.zipTarget = new THREE.Vector3(); this.zipLaunch = false;
     this.strike = null;
-    this.invuln = 0; this.stun = 0;
+    this.invuln = 0;
     this.onRoof = false; this.steer = 0;
     this.speed = 0; this.noAnchorT = 0;
     this.gliding = false; this.pushT = 0; this.strikeCd = 0;
@@ -82,7 +82,7 @@ export class Player extends Emitter {
 
   // ------------------------------------------------------------------ intents
   _intent(ev, inp) {
-    if (this.stun > 0 || this.frozen) return;
+    if (this.frozen) return;
     if (ev === 'boost') {
       if (this.mode === 'ground') return this._jump(1);
       if (this.mode === 'wall') return this._wallJump();
@@ -320,7 +320,6 @@ export class Player extends Emitter {
     if (this.frozen) return;
     this.steer = inp.steer;
     this.swingLock -= dt; this.wallCooldown -= dt; this.noAnchorT -= dt; this.invuln -= dt; this.hurtT = (this.hurtT || 0) - dt; this.strikeCd -= dt; this.modeTime += dt;
-    if (this.stun > 0) this.stun -= dt;
     // dash recharge
     if (this.dash < this.stats.dashCharges) {
       this.dashTimer += dt * (this.mode === 'ground' ? 2.2 : 1);
@@ -331,7 +330,7 @@ export class Player extends Emitter {
     for (const ev of inp.events) this._intent(ev, inp);
     // after a pause or a menu the thumb is up; a swing in progress carries on until the next press or lift
     if (this.holdGrace && (inp.hold || this.mode !== 'swing')) this.holdGrace = false;
-    const hold = (inp.hold || this.holdGrace) && this.stun <= 0;
+    const hold = inp.hold || this.holdGrace;
     if (!inp.hold) { this.lineBlocked = false; this.noAnchorPressed = false; }      // lifting the thumb always re-arms the line
     // a long fall while still holding clearly wants a line: the block only guards the first moments after stepping off
     if (this.lineBlocked && this.mode === 'air' && (this.airTime > 0.9 || this.vel.y < -16)) this.lineBlocked = false;

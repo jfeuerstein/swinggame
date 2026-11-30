@@ -133,7 +133,7 @@ export class Run {
   }
 
   addScore(n, label, color) {
-    let k = this.tier * this.mods.scoreMult;
+    let k = this.tier;
     if (this.mods.highRoller && this.tier >= 5) k *= 1.5;
     if (this.mods.hotStreak) k *= 1 + 0.1 * this.cleanCalls;
     const v = Math.round(n * k);

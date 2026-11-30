@@ -23,11 +23,11 @@ What that genre gets right, and how it is answered here:
 | --- | --- |
 | The map itself is the reward | 38 real neighbourhoods fog-of-war'd on the map until you enter them; names appear as you go |
 | Something to do every 30 seconds of travel | 125 job markers on street corners, 273 parcels, 60 summits, 121 stations, 67 carts, 74 postcards: roughly one point of interest per block and a half |
-| Activities with replay value | Jobs reuse the six call types at a fixed site with a fixed seed, so a route can be learned; bronze / silver / gold by time left |
+| Activities with replay value | Jobs reuse the six call types at a fixed site with a fixed seed, so a route can be learned; bronze / silver / gold against target times shown on the marker, with your best time kept |
 | A living street | Up to 110 pedestrians streaming around you who hop and turn when you land beside them, cabs you can ride on, a clock that takes the city from morning to midnight |
 | Things that happen *to* you | Street requests appear a block ahead while you travel: balloon, hat, cat, lunch orders |
 | A city that shrinks as you learn it | Find a subway station once, fast travel to it forever |
-| One number to chase | "% explored", weighted across all of the above |
+| One number to chase | "% explored", weighted across all of the above, with milestone bonuses at every quarter of each collection |
 
 Rules that keep it honest:
 
@@ -107,6 +107,8 @@ How that is applied here:
 - A dive is a drop, not a glide. Forward and sideways speed bleed off within a few metres, the camera looks down, and a gold marker shows the landing point, so you can put the hero on a specific roof. Holding on the way down still catches a line and turns the fall into swing speed.
 - On the ground a hold only moves you, building from a careful step to a sprint; it never fires a line. Swinging from the ground starts with a jump. Stepping off an edge at a walk, or topping out of a wall-run, needs a fresh press before a line fires; only a committed sprint off a roof carries the hold into a swing. (An earlier build fired a line from the street whenever one was in reach, which made precise positioning impossible.)
 - Speed is soft-capped by drag above ~36 m/s so a canyon 30 m wide stays controllable.
+- Physics runs in substeps of at most 1/240 s, so a swing travels the same way at 30, 60 or 120 fps (checked by `tools/test/moves.js`). A wall climb that reaches the top always vaults onto the roof.
+- Leaving any surface while holding follows one rule: a committed exit (8 m/s or more across the ground) keeps the line armed; anything slower needs a fresh press, and a long fall re-arms it.
 
 The figure sells it. The swing clip is scrubbed by where the hero is on the arc rather than played on a clock, so the body always matches the physics: stretched out with legs trailing when the line catches, hips leading through the bottom, legs kicking up on the rise, knees tucked with the free hand already reaching at the release point. The whole figure is rotated to hang along the line, and the line is drawn from whichever hand is gripping.
 
@@ -138,7 +140,7 @@ The whole game is drawn as an Art Deco travel poster for New York. It fits the f
 8. **Everything is outlined.** Roof edges and building corners get a line of constant screen width in the deepest ink (`src/world/inklines.js`), taking their building's haze step and thinning to nothing in the far layers. Figures, cars, carts, rings, pickups and signals get the screen-space inverted-hull outline. The shoreline and park edges are inked too.
 9. **No empty fields.** Anything that can fill the lower half of the screen carries a pattern: roofs have tar seams and gravel, lawns have mown stripes and stipple, water has wave dashes, pavements are scored. Props (water tanks, bulkheads, air-handling units, masts) break up big roofs; street furniture is placed from the real map.
 10. **Motion is drawn, not blurred.** Speed is paper streaks with ink edges that hug the screen edges (gold at Flow x3, red at x5); a line biting is a paper star; a landing is an ink ring, a hard one a starburst crack; a perfect release, a summit or a gold medal is a print misregistration (the ink layers jump apart for a quarter of a second). There is no motion blur and no bloom.
-11. **Markers are printed objects.** Jobs, stations and summits are striped poles with a diamond topper and a ring on the ground, in the spot inks, never translucent light beams.
+11. **Markers are printed objects.** Jobs, stations and summits are striped poles with a shaped topper and a ring on the ground, in the spot inks, never translucent light beams. The topper's shape carries the meaning (diamond job, triangle summit, ring station, square postcard, circle person), so no one has to tell the inks apart; the minimap and map use the same shapes.
 12. **The HUD is quiet while you roam.** Health appears when you are hurt, tips when they change, the score only during jobs and shifts. Toasts sit at the top so the hero's third of the screen stays clear; banners stamp in as printed slips.
 
 | District | Print | Mood |
@@ -154,4 +156,4 @@ Adding a district means adding one palette; adding an object means picking from 
 
 ## What is deliberately left for later
 
-More call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
+More call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).

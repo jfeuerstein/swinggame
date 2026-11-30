@@ -543,7 +543,7 @@ export class Game {
     this.world.env.update(rawDt, this.camera);
     this.world.ground.update(this.camera.position);
     const tier = this.run && playing ? this.run.tier : 1;
-    this.speedLines.update(rawDt, this.camera, p, tier, playing && !p.hidden, this.renderer.getPixelRatio());
+    this.speedLines.update(rawDt, this.camera, p, tier, playing, this.renderer.getPixelRatio());
     this.decals.update(dt);
     const fu = this.world.env.uniforms.uFlow;
     fu.value += ((tier >= 3 ? (tier - 2) / 3 : 0) - fu.value) * Math.min(1, rawDt * 2);

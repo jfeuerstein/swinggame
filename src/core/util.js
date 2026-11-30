@@ -49,7 +49,8 @@ export class Emitter {
   constructor() { this._l = {}; }
   on(ev, fn) { (this._l[ev] ||= []).push(fn); return () => this.off(ev, fn); }
   off(ev, fn) { const a = this._l[ev]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } }
-  emit(ev, a, b, c) { const l = this._l[ev]; if (l) for (let i = 0; i < l.length; i++) l[i](a, b, c); }
+  // a listener may remove itself (or another) while the event is going out: walk a copy so nobody is skipped
+  emit(ev, a, b, c) { const l = this._l[ev]; if (l && l.length) for (const fn of l.slice()) fn(a, b, c); }
 }
 
 export function pointInPoly(x, z, pts, n) {
