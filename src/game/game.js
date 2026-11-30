@@ -15,9 +15,23 @@ import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
 import { clamp, hashStr } from '../core/util.js';
 import { setOutlineViewport } from '../core/toon.js';
+import { setLineViewport } from '../world/inklines.js';
+import { StreetProps } from '../world/streetprops.js';
+import { Boats } from '../world/boats.js';
+import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
 import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
 import { CityMap } from '../ui/map.js';
+
+// hub postcards: where the hero perches for each district and the landmark they look out at
+const HUB_VIEWS = {
+  fidi: { perch: [40.7075, -74.0168], look: [40.7130, -74.0132], lift: 0 },         // One World Trade Center
+  downtown: { perch: [40.7238, -73.9985], look: [40.7130, -74.0132], lift: 0 },
+  chelsea: { perch: [40.7402, -73.9930], look: [40.7484, -73.9857], lift: 0 },     // the Empire State from the south-west
+  midtown: { perch: [40.7552, -73.9852], look: [40.7484, -73.9857], lift: 0 },     // the Empire State from the north
+  uptown: { perch: [40.7652, -73.9785], look: [40.7830, -73.9655], lift: -12 },     // up Central Park from the south end
+  harlem: { perch: [40.8058, -73.9498], look: [40.7580, -73.9800], lift: 0 },       // the Midtown skyline, far off
+};
 
 const TUTORIAL = [
   { id: 'hold', g: 'hold', a: 'HOLD TO SWING', b: 'Press and hold. You run off the roof and your tether grabs a real building. From the street, tap to jump first.', done: (t) => t.attach >= 2 },
@@ -32,6 +46,7 @@ const TUTORIAL = [
 export class Game {
   constructor(renderer, scene, camera, world, save) {
     this.renderer = renderer; this.scene = scene; this.camera = camera; this.world = world; this.save = save;
+    this.speedLines = new SpeedLines(scene); this.decals = new Decals(scene, world.env); this.misprint = new Misprint(renderer);
     this.state = 'boot'; this.run = null; this.timeScale = 1; this.stop = 0;
     this.districtName = ''; this.strikeTarget = null;
     this.lmT = 0; this.roamT = 0; this.lmBeacons = new Map();
@@ -63,6 +78,8 @@ export class Game {
     // the open city: everything there is to find and do while roaming
     const places = await fetch('assets/data/places.json').then((r) => r.json());
     this.open = new OpenWorld(this, places);
+    this.props = new StreetProps(this.scene, this.world, this.open.stations);
+    this.boats = new Boats(this.scene, this.world);
     this.map = new CityMap(ui, this);
     this.entities.on('pickup', (k) => this.open.onPickup(k));
     this.player.getStrikeTarget = () => this.strikeTarget;
@@ -75,7 +92,7 @@ export class Game {
   _wireAudio() {
     const p = this.player, a = this.audio, t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, strike: 0, time: 0, step: -1 });
     const hp = this.haptics;
-    p.on('attach', () => { a.play('attach', 0.5, 0.9 + Math.random() * 0.25); t.attach++; });
+    p.on('attach', () => { a.play('attach', 0.5, 0.9 + Math.random() * 0.25); t.attach++; this.decals.star(p.anchor, 1.1); });
     // the catch: the line takes the hero's weight.  A long line sounds lower, a hard catch hits harder.
     p.on('taut', (load, len) => {
       a.play('twang', 0.16 + Math.min(load, 1) * 0.5, clamp(Math.sqrt(34 / Math.max(len, 8)), 0.65, 1.7));
@@ -85,14 +102,14 @@ export class Game {
     p.on('bottom', (load) => { if (load > 1.6) { a.play('dive', clamp((load - 1.2) * 0.12, 0, 0.4), 1.6); hp.tick('light'); } });
     p.on('sweet', () => { a.play('tab', 0.22, 2.0); hp.tick('light'); });
     p.on('nearmiss', () => { a.play('release', 0.55, 1.55); this.cam.addShake(0.14); hp.tick('light'); });
-    p.on('release', (perfect) => { a.play('release', 0.35, 0.9 + Math.random() * 0.2); t.release++; if (perfect) t.perfect++; });
-    p.on('dash', () => { a.play('dash', 0.8); this.cam.kick = 9; this.haptic(15); t.dash++; });
+    p.on('release', (perfect) => { a.play('release', 0.35, 0.9 + Math.random() * 0.2); t.release++; if (perfect) { t.perfect++; this.misprint.hit(1); this.speedLines.burst = 0.55; } });
+    p.on('dash', () => { a.play('dash', 0.8); this.cam.kick = 9; this.haptic(15); t.dash++; this.speedLines.burst = 0.8; });
     p.on('dive', () => { a.play('dive', 0.5); t.dive++; });
     p.on('jump', () => a.play('jump', 0.5));
     p.on('zip', () => { a.play('zip', 0.6); t.zip++; });
     p.on('launch', () => { a.play('dash', 0.7, 1.2); this.cam.kick = 8; });
     p.on('strikeStart', () => { a.play('zip', 0.6, 1.3); });
-    p.on('strikeHit', () => { a.play('strike', 0.9); a.play('impact', 0.7); t.strike++; });
+    p.on('strikeHit', () => { a.play('strike', 0.9); a.play('impact', 0.7); t.strike++; this.misprint.hit(0.7, 0.25); });
     p.on('wallrun', () => { a.play('land', 0.4, 1.3); t.wall++; });
     p.on('vault', () => a.play('jump', 0.4, 1.2));
     p.on('land', (impact) => { if (impact > 26) { a.play('slam', 0.8); this.cam.addShake(0.45); this.haptic(25); } else if (impact > 4) a.play('land', 0.5); this._dust(impact); });
@@ -103,12 +120,24 @@ export class Game {
 
   _dust(impact) {
     if (impact < 8) return;
-    const p = this.player.pos;
+    const p = this.player.pos, fy = p.y - this.player.radius;
+    this.decals.ring(p.x, fy, p.z, 1.6 + Math.min(impact, 40) * 0.07);
+    if (impact > 26) { this.decals.crack(p.x, fy, p.z, 2.2 + Math.min(impact, 50) * 0.04); this.misprint.hit(0.5, 0.25); }
     this.entities.fx.burst(p.x, p.y - 0.4, p.z, 0xf6ead0, Math.min(24, 6 + impact * 0.5), 5 + impact * 0.1, 0.6, 0.5, 3);
   }
 
   haptic(ms) { this.haptics.tick(ms >= 25 ? 'heavy' : ms >= 14 ? 'medium' : 'light'); }
   hitStop(sec) { this.stop = sec; }
+  /** Draws the frame; during a misprint flash the frame goes through the misregistration pass. */
+  render(dt) { this.misprint.render(this.scene, this.camera, dt); }
+  /** Tells the world shaders where the hero is on screen, so trees in front of the hero can open up. */
+  _heroOnScreen() {
+    const u = this.world.env.uniforms.uHero.value, p = this.player.pos, v = (this._hv ||= new THREE.Vector3());
+    v.set(p.x, p.y + 0.4, p.z).applyMatrix4(this.camera.matrixWorldInverse);
+    const depth = -v.z;
+    v.set(p.x, p.y + 0.4, p.z).project(this.camera);
+    u.set(v.x, v.y, depth, this.state === 'hub' ? 0 : 0.2);
+  }
 
   applySettings() {
     const q = this.save.data.settings.quality, dpr = window.devicePixelRatio || 1;
@@ -183,6 +212,12 @@ export class Game {
     this._previewed = -1;
     this.menus.showHub();
   }
+  /** Covers the screen with an ink iris while `fn` swaps the scene underneath, then opens it again. */
+  transition(fn) {
+    const w = (this._wipe ||= Object.assign(document.body.appendChild(document.createElement('div')), { id: 'wipe' }));
+    w.classList.add('in');
+    setTimeout(() => { fn(); requestAnimationFrame(() => requestAnimationFrame(() => w.classList.remove('in'))); }, 300);
+  }
   onHubTab(tab) { if (tab !== 'shift') { if (this._previewed < 0) this.previewChapter(0); this.previewSuit(); } }
   previewChapter(i) {
     if (this._previewed !== i) {
@@ -202,16 +237,54 @@ export class Game {
     }
     this.player.heading = base; this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), base);
     this.cam.orbit = { base, sweep: 0.32, speed: 0.25, radius: 9, height: 1.5, lookUp: -2.4 };
+    this.cam.postcard = null;
     this.avatar.perch = true;            // the hub shows the hero crouched on the ledge, looking out over the district
+    this._postcard(CHAPTERS[i]);
   }
-  previewSuit() { this.avatar.perch = false; this.cam.orbit = { t: this.player.heading + 2.6, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 }; }
+
+  /** Perches the hero on the edge of a roof looking out at the district's landmark, and frames it like a postcard. */
+  _postcard(ch) {
+    const v = HUB_VIEWS[ch.id];
+    if (!v) return;
+    const city = this.world.city, T = this.world.project(v.look[0], v.look[1]), p = this.player, hit = {};
+    const th = Math.max(40, city.heightAt(T.x, T.z));
+    // a flat roof near the perch with a clear line of sight to the landmark
+    const c0 = this.world.project(v.perch[0], v.perch[1]);
+    let spot = null;
+    for (let r = 0; r <= 300 && !spot; r += 30) for (let a = 0; a < (r ? 10 : 1) && !spot; a++) {
+      const x = c0.x + Math.cos(a * 0.628) * r, z = c0.z + Math.sin(a * 0.628) * r, h = city.heightAt(x, z);
+      if (h < 35 || h > 170 || city.heightAt(x + 3, z + 3) !== h || city.heightAt(x - 3, z - 3) !== h) continue;
+      const dx = T.x - x, dz = T.z - z, L = Math.hypot(dx, dz), ty = Math.max(h + 10, th * 0.55), dy = ty - (h + 1.4), D = Math.hypot(L, dy);
+      if (!city.raycast(x, h + 1.4, z, dx / D, dy / D, dz / D, D - 40, hit, false)) spot = { x, y: h + 0.56, z };
+    }
+    const s = spot || this.spawnPoint(v.perch[0], v.perch[1]);
+    let dx = T.x - s.x, dz = T.z - s.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+    const roof = s.y - 0.56;
+    let ex = s.x, ez = s.z;
+    for (let d = 0; d < 90; d += 0.5) { const x = s.x + dx * d, z = s.z + dz * d; if (city.heightAt(x, z) < roof - 0.4) break; ex = x; ez = z; }
+    ex -= dx * 0.8; ez -= dz * 0.8;
+    const heading = Math.atan2(-dx, -dz);
+    p.reset(ex, s.y, ez, heading); p.mode = 'ground'; p.onRoof = true; p.heading = heading;
+    this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+    this.world.render.warm(ex, ez);
+    const sx = -dz, sz = dx;      // to the hero's right
+    const camY = roof + 0.95;
+    this.cam.orbit = null;
+    this.cam.postcard = {
+      from: new THREE.Vector3(ex - dx * 5.6 + sx * 0.62, camY, ez - dz * 5.6 + sz * 0.62),
+      to: new THREE.Vector3(T.x, camY + (th * 0.5 - camY) * 0.3 + v.lift, T.z),
+      side: new THREE.Vector3(sx, 0, sz),
+    };
+  }
+  previewSuit() { this.avatar.perch = false; this.cam.postcard = null; this.cam.orbit = { t: this.player.heading + 2.6, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 }; }
 
   // ------------------------------------------------------------------ runs
   _begin(ch, opts) {
     this.menus.hideHub(); this.menus.closeOverlay();
     if (this.run) this.run.dispose();
-    this.cam.orbit = null; this.avatar.perch = false;
+    this.cam.orbit = null; this.cam.postcard = null; this.avatar.perch = false;
     this._place(ch, Math.PI * 0.1);
+    this.cam.intro = { t: 0, dur: 1.3 };
     this.player.frozen = false;
     this.run = new Run(this, ch, opts);
     this.lastStart = { ch, opts };
@@ -399,12 +472,23 @@ export class Game {
     this.avatar.update(playing || this.state === 'hub' ? dt : 0);
     this.cam.update(rawDt);
     this.world.env.update(rawDt, this.camera);
+    this.world.ground.update(this.camera.position);
+    const tier = this.run && playing ? this.run.tier : 1;
+    this.speedLines.update(rawDt, this.camera, p, tier, playing && !p.hidden, this.renderer.getPixelRatio());
+    this.decals.update(dt);
+    const fu = this.world.env.uniforms.uFlow;
+    fu.value += ((tier >= 3 ? (tier - 2) / 3 : 0) - fu.value) * Math.min(1, rawDt * 2);
+    this.avatar.flowTier = tier;
+    if (this.props) this.props.update(this.camera.position);
+    if (this.boats) this.boats.update(rawDt, this.world.env.uniforms.uTime.value);
+    this._heroOnScreen();
     this.world.render.update(p.pos.x, p.pos.z, 1);
     this.traffic.update(playing || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);
     if (this.state !== 'hub' && this.state !== 'boot') this.hud.update(rawDt);
     this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
     this.audio.strain(playing && p.mode === 'swing' ? p.gForce : 0);
     setOutlineViewport(innerWidth, innerHeight);
+    setLineViewport(innerWidth, innerHeight, this.renderer.getPixelRatio());
     this.world.env.uniforms.uPx.value = this.renderer.getPixelRatio();
     this._autoQuality(rawDt);
   }

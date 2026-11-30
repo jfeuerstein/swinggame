@@ -29,6 +29,20 @@ export class ChaseCamera {
     const p = this.player, cam = this.camera, v = p.vel;
     const portrait = cam.aspect < 1;
     const sp = p.speed;
+    if (this.postcard) {
+      // hub postcard: a composed shot past the hero toward a landmark, the horizon raised into the top of the
+      // screen (lens shift) so the skyline sits behind the title and above the menus
+      const o = this.postcard; o.clock = (o.clock || 0) + dt;
+      cam.position.copy(o.from).addScaledVector(o.side, Math.sin(o.clock * 0.22) * 0.18);
+      cam.position.y += Math.sin(o.clock * 0.31) * 0.08;
+      cam.lookAt(o.to);
+      cam.fov = portrait ? 74 : 42;
+      if (portrait) cam.setViewOffset(innerWidth, innerHeight * 1.44, 0, innerHeight * 0.44, innerWidth, innerHeight);
+      else if (cam.view && cam.view.enabled) cam.clearViewOffset();
+      cam.updateProjectionMatrix();
+      return;
+    }
+    if (cam.view && cam.view.enabled) cam.clearViewOffset();
     if (this.orbit) {
       // menu / showcase shot: sway (or spin) around the hero, never clipping into a neighbouring building
       const o = this.orbit; o.clock = (o.clock || 0) + dt;
@@ -93,6 +107,17 @@ export class ChaseCamera {
     }
     cam.rotation.order = 'YXZ';
     cam.rotation.set(this.pitch + (portrait ? 0.07 : 0), this.yaw, this.roll);
+    if (this.intro) {
+      // the first second of play swoops down from high above the hero into the chase position
+      const it = this.intro; it.t += dt;
+      const k = Math.min(1, it.t / it.dur), e = 1 - Math.pow(1 - k, 3);
+      const q = (this._iq ||= new THREE.Quaternion()).copy(cam.quaternion);
+      const from = (this._if ||= new THREE.Vector3()).set(p.pos.x + sy * 26, p.pos.y + 34, p.pos.z + cy * 26);
+      cam.position.lerpVectors(from, cam.position, e);
+      cam.lookAt(p.pos.x, p.pos.y + 1, p.pos.z);
+      cam.quaternion.slerp(q, e);
+      if (k >= 1) this.intro = null;
+    }
     if (Math.abs(cam.fov - this.fov) > 0.05) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
   }
 }

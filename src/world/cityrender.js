@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { TALL } from './citydata.js';
 import { INK_GLSL } from './sky.js';
+import { makeLineMaterial, buildLineGeometry } from './inklines.js';
 
 const VERT = /* glsl */ `
 attribute vec4 aInfo; attribute vec2 aCenter;
@@ -38,9 +39,26 @@ void main(){
   vec3 col;
   if (N.y > 0.5) {
     // roofs: the lightest ink, so every block has a crisp top edge
-    col = mix(uLit, uLow, .45 + .25 * s2);
+    col = mix(mix(uLit, uLow, .4), uHalf, .1 + .14 * s2);
     if (style > 5.5) col = style < 6.5 ? mix(uHalf, uDeep, .45) : mix(uHalf, uLow, .3);
     if (style > 3.5 && style < 4.5) col = mix(uLow, uAccent, .35);
+    if (style < 3.5) {
+      // a roof is a material, not a blank: tar seams in a per-building direction and gravel up close
+      float ang = s2 * 1.5708;
+      vec2 r = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * vUv;
+      float per = 5.0 + s3 * 4.0;
+      float fw = fwidth(r.x / per);
+      float near = 1.0 - smoothstep(.04, .3, fw);
+      float seam = 1.0 - smoothstep(.0, fw * 1.5 + .004, abs(fract(r.x / per) - .5) - .484);
+      float cross_ = 1.0 - smoothstep(.0, fw * 1.5 + .004, abs(fract(r.y / (per * 1.7)) - .5) - .49);
+      col = mix(col, mix(col, uShade, .4), max(seam, cross_ * step(.5, fract(floor(r.x / per) * .5))) * near * .75);
+      // gravel: a loose stipple of the next ink down, in world space so it never swims
+      vec2 gg = vUv / .55; vec2 gid = floor(gg);
+      float gd = length(fract(gg) - .5 - (vec2(hash(gid), hash(gid + 5.0)) - .5) * .5);
+      float gnear = 1.0 - smoothstep(.02, .09, fwidth(gg.x));
+      col = mix(col, mix(col, uShade, .35), (1.0 - smoothstep(.07, .1, gd)) * step(.5, hash(gid + seed)) * gnear * .6);
+      if (s3 > .72) col = mix(col, uHalf, .22);               // some roofs are freshly tarred
+          }
   } else {
     // three-step light: which ink this face prints in
     float ndl = dot(N, uSunDir);
@@ -73,21 +91,32 @@ void main(){
       float cover = max(0.0, (w1.x - w0.x) * (w1.y - w0.y));
       win = mix(win, cover, lod);
       float hsh = hash(id + seed * 71.0);
-      // lit windows are the one accent ink of the print
+      // lit windows are the one accent ink of the print.  They come in runs along a floor, and
+      // some buildings are mostly awake while others are mostly dark, so a tower reads as lives, not confetti
       float litP = uNight * mix(.13, .22, step(1.5, style) * step(style, 2.5));
-      float lit = mix(step(1.0 - litP, hsh), litP, lod);
+      float awake = .3 + 1.4 * s3;
+      float runW = 2.0 + floor(s2 * 4.0);
+      float run = hash(vec2(floor(id.x / runW), id.y) + seed * 13.0);
+      float lit = mix(step(1.0 - litP * awake * 1.35, run) * step(.2, hsh), litP * awake, lod);
       col = mix(tone, mix(under, tone, .25), win * detail * .9);
-      col = mix(col, uAccent, win * lit * mix(1.0, .55, haze));
+      vec3 lamp = mix(uAccent, uDisc, step(.9, hsh) * .7);          // a few rooms burn whiter
+      col = mix(col, lamp, win * lit * mix(1.0, .55, haze));
       // street level: a band of shopfronts, glowing after dark
       float shop = (1.0 - smoothstep(4.3, 4.5, vUv.y)) * step(vW.y, 6.0) * detail;
       if (shop > 0.0) {
         vec2 sg = vec2(vUv.x / 4.6, vUv.y / 4.4); vec2 sf = fract(sg);
-        float sw = step(.1, sf.x) * step(sf.x, .9) * step(.14, sf.y) * step(sf.y, .74);
-        sw = mix(sw, .5, lod);
         float sh = hash(floor(sg) + seed * 13.0);
-        vec3 glassC = mix(uDeep, uAccent, uNight * .85 * step(.55, sh));
-        vec3 awn = sf.y > .74 ? mix(uDeep, uAccent, step(.72, sh) * .8) : uDeep;
-        col = mix(col, mix(awn, glassC, sw), shop);
+        float sw = step(.1, sf.x) * step(sf.x, .9) * step(.12, sf.y) * step(sf.y, .64);
+        sw = mix(sw, .5, lod);
+        // by day the glass takes the next ink down with a slanted sky reflection; after dark it is dark or lit
+        vec3 glassDay = mix(mix(under, uZen, .3), uLow, step(.5, fract((sf.x + sf.y * .7) * 1.6 + sh)) * .2);
+        vec3 glassC = mix(glassDay, mix(uDeep, uAccent, step(.45, sh) * .9), smoothstep(.3, .8, uNight));
+        // awnings in the print's inks, half of them striped; a sign band above
+        vec3 awA = sh < .3 ? uAccent : sh < .55 ? uHalf : sh < .8 ? uShade : uLit;
+        vec3 awn = mix(awA, uLow, step(.5, fract(sf.x * 7.0)) * step(.5, fract(sh * 7.3)) * .85);
+        vec3 pier = mix(tone, under, .3);
+        vec3 sc = sf.y > .84 ? mix(uDeep, tone, .35) : sf.y > .66 ? awn : sf.y < .12 ? mix(pier, uDeep, .4) : mix(pier, glassC, sw);
+        col = mix(col, sc, shop);
       }
     }
     // a flat band of shadow at the foot of the canyon grounds every block
@@ -179,27 +208,40 @@ function _oct(x, z, r, y0, y1, style, seed) {
   return { pts, n: 8, y0, y1, style, seed, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r };
 }
 /**
- * Decorative rooftop furniture for a tile: stair bulkheads and the wooden
- * water tanks that define the New York roofscape.  Deterministic per building.
+ * Decorative rooftop furniture for a tile: stair bulkheads, the wooden water tanks
+ * that define the New York roofscape, air-handling units, skylights and masts.
+ * Deterministic per building, and only placed where the roof is really flat.
  */
 export function roofClutter(prisms, city) {
   const out = [];
   for (const p of prisms) {
-    if (p.style > 1 || p.y1 < 12 || p.y1 > 75 || p.y0 > 0) continue;
+    if (p.style > 3 || p.y1 < 10 || p.y1 > 170 || p.y0 > 0) continue;
     const w = p.maxx - p.minx, d = p.maxz - p.minz;
-    if (w < 9 || d < 9) continue;
-    const s = p.seed, a = (s % 97) / 97, b = ((s >> 4) % 89) / 89;
-    const x = p.cx + (a - 0.5) * w * 0.3, z = p.cz + (b - 0.5) * d * 0.3;
-    if (city.heightAt(x - 2.4, z - 2.4) !== p.y1 || city.heightAt(x + 2.4, z + 2.4) !== p.y1 || city.heightAt(x + 2.4, z - 2.4) !== p.y1 || city.heightAt(x - 2.4, z + 2.4) !== p.y1) continue;
-    out.push(_rect(x, z, 1.9, 2.3, p.y1, p.y1 + 2.9, 7, s));
-    if (p.style === 0 && p.y1 > 17 && s % 5 < 3) {
-      const tx = x + (s % 2 ? 4.6 : -4.6), tz = z + (((s >> 3) % 3) - 1) * 1.5;
-      if (city.heightAt(tx - 1.8, tz - 1.8) === p.y1 && city.heightAt(tx + 1.8, tz + 1.8) === p.y1) {
-        out.push(_rect(tx, tz, 1.25, 1.25, p.y1, p.y1 + 3.0, 4, s));          // steel stand
-        out.push(_oct(tx, tz, 1.75, p.y1 + 3.0, p.y1 + 6.4, 6, s));         // cedar tank
-        out.push(_oct(tx, tz, 1.15, p.y1 + 6.4, p.y1 + 7.0, 6, s));         // conical cap
+    if (w < 8 || d < 8) continue;
+    const y = p.y1, s = p.seed;
+    let r = s * 9301 + 49297;
+    const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+    const flat = (x, z, e) => city.heightAt(x - e, z - e) === y && city.heightAt(x + e, z + e) === y && city.heightAt(x + e, z - e) === y && city.heightAt(x - e, z + e) === y;
+    const spot = (e) => { for (let k = 0; k < 6; k++) { const x = p.minx + w * (0.15 + 0.7 * rnd()), z = p.minz + d * (0.15 + 0.7 * rnd()); if (flat(x, z, e)) return { x, z }; } return null; };
+    // stair bulkhead
+    const bh = spot(2.6);
+    if (bh) out.push(_rect(bh.x, bh.z, 1.9, 2.3, y, y + 2.9, 7, s));
+    // cedar water tank on a steel stand: pre-war and mid-century roofs
+    if (p.style <= 1 && y > 17 && y < 90 && s % 5 < 3) {
+      const t = spot(2.0);
+      if (t) {
+        out.push(_rect(t.x, t.z, 1.25, 1.25, y, y + 3.0, 4, s));
+        out.push(_oct(t.x, t.z, 1.75, y + 3.0, y + 6.4, 6, s));
+        out.push(_oct(t.x, t.z, 1.15, y + 6.4, y + 7.0, 6, s));
       }
     }
+    // air-handling units, more of them on bigger roofs
+    const units = Math.min(4, Math.floor((w * d) / 260));
+    for (let k = 0; k < units; k++) { const u = spot(1.4); if (u) out.push(_rect(u.x, u.z, 0.9 + rnd() * 0.6, 0.7 + rnd() * 0.4, y, y + 1.0 + rnd() * 0.5, 7, s + k)); }
+    // skylights on older roofs
+    if (p.style <= 1 && rnd() < 0.5) { const k = spot(1.6); if (k) out.push(_rect(k.x, k.z, 1.3, 0.8, y, y + 0.45, 2, s)); }
+    // a mast on taller buildings
+    if (y > 55 && rnd() < 0.45) { const m = spot(0.4); if (m) out.push(_rect(m.x, m.z, 0.12, 0.12, y, y + 5 + rnd() * 6, 4, s)); }
   }
   return out;
 }
@@ -208,6 +250,7 @@ export class CityRenderer {
   constructor(city, scene, env) {
     this.city = city; this.scene = scene;
     this.material = makeBuildingMaterial(env);
+    this.lineMaterial = makeLineMaterial(env);
     this.group = new THREE.Group(); this.group.name = 'city';
     scene.add(this.group);
     this.live = new Map();      // key -> mesh
@@ -227,15 +270,30 @@ export class CityRenderer {
       if (!b) buckets.set(k, (b = []));
       b.push(p);
     }
-    for (const list of buckets.values()) {
-      const m = new THREE.Mesh(buildPrismGeometry(list), this.material);
-      m.matrixAutoUpdate = false;
-      this.group.add(m);
-    }
+    for (const list of buckets.values()) this.group.add(this._mesh(list));
+  }
+
+  /** Building mesh for a list of prisms, with its ink linework as a child. */
+  _mesh(list) {
+    const geo = buildPrismGeometry(list);
+    const m = new THREE.Mesh(geo, this.material);
+    m.matrixAutoUpdate = false;
+    const lg = buildLineGeometry(list);
+    lg.boundingSphere = geo.boundingSphere;
+    const lines = new THREE.Mesh(lg, this.lineMaterial);
+    lines.matrixAutoUpdate = false;
+    m.add(lines);
+    m.userData.lines = lines;
+    return m;
   }
 
   /** Call every frame with the focus position; builds at most `budget` tiles. */
   update(x, z, budget = 1) {
+    // linework has thinned to nothing in the far haze layers, so far chunks skip its draw call
+    for (const m of this.group.children) {
+      const l = m.userData && m.userData.lines;
+      if (l) { const b = m.geometry.boundingSphere; l.visible = Math.hypot(b.center.x - x, b.center.z - z) - b.radius < 2300; }
+    }
     const ts = this.city.tileSize;
     const tx = Math.floor(x / ts), tz = Math.floor(z / ts);
     if (tx !== this._lastTx || tz !== this._lastTz) {
@@ -255,7 +313,7 @@ export class CityRenderer {
       for (const [key, mesh] of this.live) {
         const t = mesh.userData;
         if (Math.hypot((t.tx + .5) * ts - x, (t.tz + .5) * ts - z) > drop) {
-          this.group.remove(mesh); mesh.geometry.dispose(); this.live.delete(key);
+          this.group.remove(mesh); mesh.geometry.dispose(); for (const c of mesh.children || []) c.geometry.dispose(); this.live.delete(key);
         }
       }
     }
@@ -266,8 +324,7 @@ export class CityRenderer {
       const tile = this.city.tiles.get(key);
       const low = tile.prisms.filter((p) => p.y1 <= TALL);
       if (!low.length) { this.live.set(key, Object.assign(new THREE.Object3D(), { userData: tile, geometry: { dispose() {} } })); continue; }
-      const mesh = new THREE.Mesh(buildPrismGeometry(low.concat(roofClutter(low, this.city))), this.material);
-      mesh.matrixAutoUpdate = false;
+      const mesh = this._mesh(low.concat(roofClutter(low, this.city)));
       mesh.userData = tile;
       this.group.add(mesh);
       this.live.set(key, mesh);

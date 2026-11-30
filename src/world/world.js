@@ -47,6 +47,7 @@ export class World {
     onProgress(0.7, 'Planting Central Park');
     await tick();
     w.ground = new Ground(worldJson, w.streets, scene, w.env, w.city);
+    w.ground.plantStreetTrees(w.streets, w.city);
     onProgress(0.82, 'Lighting the skyline');
     await tick();
     w.render = new CityRenderer(w.city, scene, w.env);

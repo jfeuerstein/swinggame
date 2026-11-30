@@ -25,7 +25,7 @@ export const JOB_INFO = {
 export const MEDALS = ['', 'Bronze', 'Silver', 'Gold'];
 const MEDAL_PAY = [0, 60, 100, 150];
 // the day runs morning -> day -> golden hour -> dusk -> night and round again
-const DAY = [[0, 'morning'], [0.16, 'day'], [0.42, 'day'], [0.52, 'golden'], [0.6, 'golden'], [0.68, 'dusk'], [0.74, 'dusk'], [0.8, 'night'], [0.93, 'night'], [1, 'morning']];
+const DAY = [[0, 'morning'], [0.16, 'day'], [0.42, 'day'], [0.52, 'golden'], [0.6, 'golden'], [0.68, 'sunset'], [0.74, 'sunset'], [0.8, 'night'], [0.93, 'night'], [1, 'morning']];
 const DAY_SECONDS = 780;
 const _hit = {};
 
@@ -226,7 +226,7 @@ export class OpenWorld {
         d.summits[id] = 1; e.removeBeacon(s.beacon); this.shown.summits.delete(id);
         this._pay(60, 80); run.addFlow(15);
         g.hud.banner('SUMMIT', s.ref.name + ' · ' + Math.round(s.ref.y * 3.281) + ' ft · ' + Object.keys(d.summits).length + ' of ' + this.summits.length, 'good');
-        g.audio.play('landmark', 0.8, 0.9); g.haptic(30);
+        g.audio.play('landmark', 0.8, 0.9); g.haptic(30); g.misprint.hit(0.6);
       }
     }
     // --- stations: pass by at street level
@@ -342,7 +342,7 @@ export class OpenWorld {
     d.jobs[site.id] = rec;
     this._pay(pay, 40 + medal * 30);
     g.hud.banner(MEDALS[medal].toUpperCase() + (better && rec.runs > 1 ? ' · NEW BEST' : ''), info.name + ' · ' + (label || 'done'), 'good');
-    g.audio.play('success'); g.haptic(30);
+    g.audio.play('success'); g.haptic(30); if (medal === 3) g.misprint.hit(0.5);
     this.save.commit();
   }
 

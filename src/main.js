@@ -41,7 +41,7 @@ async function boot() {
   let last = performance.now();
   function frame(t) {
     const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
-    if (!document.hidden) { game.update(dt); renderer.render(scene, camera); }
+    if (!document.hidden) { game.update(dt); game.render(dt); }
     window.__frames = (window.__frames || 0) + 1;
     requestAnimationFrame(frame);
   }

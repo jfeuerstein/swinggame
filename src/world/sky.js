@@ -18,15 +18,17 @@ const P = (label, sun, night, inks) => { const o = { label, sun, night }; for (c
 
 export const TIMES = {
   golden: P('Brass Hour', [-0.62, 0.36, 0.48], 0.12, { zen: '#2f7186', mid: '#f3b77c', low: '#fbe7c0', disc: '#fff3d2', lit: '#f2ac6b', half: '#cf6d4b', shade: '#7a3f52', deep: '#2b2142',
-    accent: '#ffd866', haze: '#f1cf9e', street: '#3b2c45', walk: '#c2907a', park: '#5c8f68', parkLit: '#8fb878', water: '#3d8190', waterLine: '#f6d9a8' }),
+    accent: '#ffd866', haze: '#f1cf9e', street: '#3b2c45', walk: '#c2907a', park: '#66885a', parkLit: '#a7b879', water: '#3d8190', waterLine: '#f6d9a8' }),
   day: P('Harbor Blue', [0.42, 0.74, 0.46], 0.0, { zen: '#2d7cb6', mid: '#84c6e2', low: '#eef4e2', disc: '#fffbe6', lit: '#f7ebd2', half: '#e59c6c', shade: '#3f7198', deep: '#173a5c',
-    accent: '#ff6b4a', haze: '#cfe5e8', street: '#2b4763', walk: '#cfd5c8', park: '#57a069', parkLit: '#93c97a', water: '#2a78a8', waterLine: '#c6e9f0' }),
+    accent: '#ff6b4a', haze: '#cfe5e8', street: '#2b4763', walk: '#cfd5c8', park: '#4d8a72', parkLit: '#9dc28c', water: '#2a78a8', waterLine: '#c6e9f0' }),
   morning: P('Mint Morning', [0.68, 0.34, -0.38], 0.04, { zen: '#58ad9f', mid: '#bfe2c6', low: '#fdf2d4', disc: '#ffffff', lit: '#fff0cf', half: '#f1b47a', shade: '#4e8d88', deep: '#1f4a52',
-    accent: '#e8503a', haze: '#e3eed4', street: '#2f5661', walk: '#d9d3b9', park: '#63a765', parkLit: '#a3cf7e', water: '#3c9896', waterLine: '#e0f5e8' }),
+    accent: '#e8503a', haze: '#e3eed4', street: '#2f5661', walk: '#d9d3b9', park: '#589a76', parkLit: '#a6cf96', water: '#3c9896', waterLine: '#e0f5e8' }),
   dusk: P('Marquee', [-0.74, 0.16, -0.22], 0.8, { zen: '#281d5a', mid: '#a03c85', low: '#ff9c5c', disc: '#ffdc8f', lit: '#ff916c', half: '#b7467e', shade: '#4b2a79', deep: '#1a1240',
     accent: '#ffe066', haze: '#d6658a', street: '#211740', walk: '#5b3b79', park: '#2e6a5b', parkLit: '#4f9478', water: '#3b2f7b', waterLine: '#ff9cb0' }),
+  sunset: P('Sunset Limited', [-0.78, 0.13, 0.3], 0.38, { zen: '#3a3577', mid: '#df5f78', low: '#ffc47c', disc: '#fff1bb', lit: '#ffb27a', half: '#d8667b', shade: '#5a3a78', deep: '#24173f',
+    accent: '#ffe27a', haze: '#f0a28b', street: '#2e2142', walk: '#9a6a7e', park: '#4f7a5e', parkLit: '#8aa86e', water: '#5a4a8a', waterLine: '#ffbaa2' }),
   storm: P('Slate & Signal', [0.25, 0.7, 0.32], 0.22, { zen: '#4d5d71', mid: '#8d9aa6', low: '#dcdbce', disc: '#f0f1e6', lit: '#d8d4c4', half: '#9ca59d', shade: '#586670', deep: '#26303a',
-    accent: '#f4c22e', haze: '#c3c8c2', street: '#2c3641', walk: '#a8aca2', park: '#4c8757', parkLit: '#7fb06c', water: '#4b6b7b', waterLine: '#c2d0d2' }),
+    accent: '#f4c22e', haze: '#c3c8c2', street: '#2c3641', walk: '#a8aca2', park: '#4f7f5f', parkLit: '#86a878', water: '#4b6b7b', waterLine: '#c2d0d2' }),
   night: P('Midnight Edition', [0.34, 0.5, 0.52], 1.0, { zen: '#0b0f2e', mid: '#1b2964', low: '#3a4e98', disc: '#f5edd2', lit: '#4460b0', half: '#2c3d86', shade: '#1b265c', deep: '#090d26',
     accent: '#ffd866', haze: '#33468c', street: '#0c1230', walk: '#243068', park: '#1d4848', parkLit: '#2f6e62', water: '#131f56', waterLine: '#5c7ad2' }),
 };
@@ -34,7 +36,8 @@ export const TIMES = {
 /** Shared GLSL: ink uniforms, print grain, halftone screen, layered haze. */
 export const INK_GLSL = /* glsl */ `
 uniform vec3 uSunDir, uZen, uMid, uLow, uDisc, uLit, uHalf, uShade, uDeep, uAccent, uHaze, uStreet, uWalk, uPark, uParkLit, uWater, uWaterLine;
-uniform float uFogDensity, uNight, uTime, uPx;
+uniform float uFogDensity, uNight, uTime, uPx, uFlow;
+uniform vec4 uHero;      // the hero on screen: ndc x, ndc y, view depth, clearing radius (ndc)
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
@@ -54,7 +57,7 @@ const WHITE = new THREE.Color('#ffffff');
 export class Environment {
   constructor(scene) {
     this.scene = scene;
-    const u = (this.uniforms = { uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uFogDensity: { value: 0.00036 }, uNight: { value: 0 }, uTime: { value: 0 }, uPx: { value: 1 } });
+    const u = (this.uniforms = { uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uFogDensity: { value: 0.00036 }, uNight: { value: 0 }, uTime: { value: 0 }, uPx: { value: 1 }, uFlow: { value: 0 }, uHero: { value: new THREE.Vector4(0, 0, -1, 0) } });
     for (const k of ['Zen', 'Mid', 'Low', 'Disc', 'Lit', 'Half', 'Shade', 'Deep', 'Accent', 'Haze', 'Street', 'Walk', 'Park', 'ParkLit', 'Water', 'WaterLine']) u['u' + k] = { value: new THREE.Color() };
     // real lights only drive the toon-shaded characters, drones and cars
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
@@ -80,7 +83,7 @@ export class Environment {
           float cs = dot(d, s), ang = atan(dot(d, sy), dot(d, sx));
           float sd = acos(clamp(cs, -1.0, 1.0));
           float ray = step(.5, fract(ang * 2.8648 + .25));                       // 18 rays
-          col = mix(col, uDisc, ray * .13 * smoothstep(1.25, .12, sd) * smoothstep(-.02, .1, h) * (1.0 - .6 * uNight));
+          col = mix(col, uDisc, ray * (.13 + .2 * uFlow) * smoothstep(1.25, .12, sd) * smoothstep(-.02, .1, h) * (1.0 - .6 * uNight));
           // deco clouds: long flat lozenges stacked in bands
           if (h > 0.04 && h < 0.46) {
             float az = atan(d.z, d.x);

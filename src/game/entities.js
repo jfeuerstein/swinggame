@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Emitter, clamp, TAU, damp, angDiff } from '../core/util.js';
-import { toonMaterial, addOutline, INK } from '../core/toon.js';
+import { toonMaterial, addOutline, outlineMaterial, INK } from '../core/toon.js';
+import { INK_GLSL } from '../world/sky.js';
+import { lineUniforms } from '../world/inklines.js';
 
 const _hit = {};
 const _v = new THREE.Vector3(), _c = new THREE.Color();
@@ -95,6 +97,72 @@ export class Entities extends Emitter {
     }; };
     this.crateMat = toonMaterial({ color: 0xd9a25a });
     this._late();
+    this.pickupOutline = outlineMaterial(INK.ink);
+    // printed markers: a camera-facing card for poles and toppers, a flat disc for the ground mark
+    const q = new THREE.BufferGeometry();
+    q.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
+    q.setIndex([0, 1, 2, 0, 2, 3]);
+    this.cardGeo = q;
+    this.markGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
+    this.markerMats = new Map();
+  }
+
+  /** Materials for a printed marker in one spot ink: a striped pole, a diamond topper and a ground ring. */
+  _markerMats(color) {
+    if (this.markerMats.has(color)) return this.markerMats.get(color);
+    const uniforms = { ...this.world.env.uniforms, ...lineUniforms, uColor: { value: new THREE.Color(color) }, uPaper: { value: new THREE.Color(INK.paper) }, uInk: { value: new THREE.Color(INK.ink) } };
+    const card = (frag, topper) => new THREE.ShaderMaterial({
+      uniforms, fog: false,
+      vertexShader: /* glsl */ `
+        uniform vec2 uRes; uniform float uPx;
+        varying vec2 vQ; varying float vDepth; varying float vH;
+        void main(){
+          vec3 root = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float H = length(modelMatrix[1].xyz), W = length(modelMatrix[0].xyz);
+          vec3 toCam = cameraPosition - root;
+          vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + vec3(1e-4, 0.0, 0.0));
+          ${topper ? `vec3 c = root + vec3(0.0, H, 0.0); vec4 mv = viewMatrix * vec4(c, 1.0);
+          // the topper keeps a minimum size on screen so a job reads from blocks away
+          float k = max(1.0, 16.0 * uPx / max(1e-3, W * projectionMatrix[1][1] / -mv.z * uRes.y * .5));
+          mv.xy += vec2(position.x, position.y * 2.0 - 1.0) * W * k; vQ = vec2(position.x, position.y * 2.0 - 1.0); vH = 0.0;`
+          : `vec3 p = root + vec3(0.0, position.y * H, 0.0); vec4 mv = viewMatrix * vec4(p, 1.0);
+          float k = max(1.0, 3.5 * uPx / max(1e-3, W * projectionMatrix[1][1] / -mv.z * uRes.y * .5));
+          mv = viewMatrix * vec4(p + right * position.x * W * k, 1.0); vQ = position.xy; vH = position.y * H;`}
+          vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `precision highp float; uniform vec3 uColor, uPaper, uInk; varying vec2 vQ; varying float vDepth; varying float vH;
+        ${INK_GLSL}
+        void main(){ ${frag}
+          gl_FragColor = vec4(mix(c, uHaze, hazeAmount(vDepth) * .45), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const mats = {
+      // pole: bands of spot ink and paper climbing slowly, inked edges, fading out at the top
+      pole: card(`if (vQ.y > .985) discard; float band = step(.5, fract((vH - uTime * 2.5) / 4.0)); vec3 c = mix(uColor, uPaper, band * .85); c = mix(c, uInk, step(.62, abs(vQ.x)));`, false),
+      // topper: a diamond with an ink rim and a paper eye
+      top: card(`float d = abs(vQ.x) + abs(vQ.y); if (d > 1.0) discard; vec3 c = mix(uColor, uInk, step(.8, d)); c = mix(c, uPaper, step(d, .26));`, true),
+      ring: new THREE.ShaderMaterial({
+        uniforms, fog: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
+        vertexShader: `varying vec2 vP; varying float vDepth; void main(){ vP = position.xz; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+        fragmentShader: `precision highp float; uniform vec3 uColor, uPaper, uInk; varying vec2 vP; varying float vDepth;
+          ${INK_GLSL}
+          void main(){
+            float r = length(vP), aa = fwidth(r) * 1.2;
+            float pulse = fract(uTime * .6);
+            float band = smoothstep(.78 - aa, .78, r) - smoothstep(.95, .95 + aa, r);
+            float inner = smoothstep(.5 - aa, .5, r) - smoothstep(.6, .6 + aa, r);
+            float wave = (smoothstep(pulse - .05 - aa, pulse - .05, r) - smoothstep(pulse, pulse + aa, r)) * step(.25, pulse);
+            float rim = smoothstep(.95, .95 + aa, r) - smoothstep(1.0 - aa, 1.0, r);
+            if (band + inner + wave + rim < .5) discard;
+            vec3 c = rim > .5 ? uInk : inner > .5 ? uPaper : uColor;
+            gl_FragColor = vec4(mix(c, uHaze, hazeAmount(vDepth) * .5), 1.0);
+            #include <colorspace_fragment>
+          }`,
+      }),
+    };
+    this.markerMats.set(color, mats);
+    return mats;
   }
 
   async load() {
@@ -177,6 +245,7 @@ export class Entities extends Emitter {
   spawnPickup(type, x, y, z, value = 1) {
     const kind = this.pickupKinds[type] || this.pickupKinds.signal;
     const mesh = new THREE.Mesh(kind[0], kind[1]);
+    const ol = new THREE.Mesh(kind[0], this.pickupOutline); ol.userData.outline = true; mesh.add(ol);
     mesh.position.set(x, y, z);
     if (kind[2]) mesh.scale.setScalar(kind[2]);
     this.group.add(mesh);
@@ -195,24 +264,27 @@ export class Entities extends Emitter {
   }
 
   spawnRing(x, y, z, yaw, radius = 7, color = 0xf5b83d) {
-    const mat = new THREE.MeshBasicMaterial({ color, fog: false, transparent: true, opacity: 0.95 });
+    const mat = new THREE.MeshBasicMaterial({ color, fog: false });
     const mesh = new THREE.Mesh(this.ringGeo, mat);
     mesh.position.set(x, y, z); mesh.rotation.y = yaw; mesh.scale.setScalar(radius);
+    const ol = new THREE.Mesh(this.ringGeo, this.pickupOutline); ol.userData.outline = true; mesh.add(ol);
     this.group.add(mesh);
-    const r = { mesh, pos: mesh.position, radius, done: false, active: false, mat };
+    const r = { mesh, pos: mesh.position, radius, done: false, active: false, mat, color: new THREE.Color(color) };
     this.rings.push(r);
     return r;
   }
 
   spawnBeacon(x, y, z, color = 0x39c9bd, radius = 6, height = 220) {
-    const g = new THREE.Group();
-    const beam = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-    beam.scale.set(radius * 0.55, height, radius * 0.55);
-    const core = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, depthWrite: false, fog: false }));
-    core.scale.set(0.35, height, 0.35);
-    const disc = new THREE.Mesh(this.discGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-    disc.scale.setScalar(radius); disc.position.y = 0.25;
-    g.add(beam, core, disc);
+    // a printed marker: striped pole, diamond topper and a ground ring, all flat ink with inked edges
+    const g = new THREE.Group(), mats = this._markerMats(color);
+    const h = Math.min(height, 120);
+    const beam = new THREE.Mesh(this.cardGeo, mats.pole);
+    beam.scale.set(0.32, h, 1); beam.frustumCulled = false;
+    const top = new THREE.Mesh(this.cardGeo, mats.top);
+    top.scale.set(1.4, h + 1.6, 1); top.frustumCulled = false;
+    const disc = new THREE.Mesh(this.markGeo, mats.ring);
+    disc.scale.setScalar(radius); disc.position.y = 0.06;
+    g.add(beam, top, disc);
     g.position.set(x, y, z);
     this.group.add(g);
     const b = { group: g, pos: g.position, radius, disc, beam, color, t: 0, removed: false };
@@ -407,18 +479,14 @@ export class Entities extends Emitter {
       r.mesh.rotation.z += dt * (r.active ? 1.6 : 0.3);
       const s = r.radius * (r.active ? 1 + Math.sin(this.time * 6) * 0.05 : 0.8);
       r.mesh.scale.setScalar(s);
-      r.mat.opacity = r.active ? 0.95 : 0.35;
+      r.mat.color.set(r.active ? r.color : INK.paper);
       if (r.active && !r.done && Math.hypot(pp.x - r.pos.x, pp.y - r.pos.y, pp.z - r.pos.z) < r.radius + 1.2) {
         r.done = true; this.fx.burst(r.pos.x, r.pos.y, r.pos.z, 0xf5b83d, 24, 16, 0.6, 0.5, 0);
         this.emit('ring', r);
       }
     }
     // --- beacons
-    for (const b of this.beacons) {
-      b.t += dt;
-      b.disc.scale.setScalar(b.radius * (1 + Math.sin(b.t * 4) * 0.06));
-      b.beam.material.opacity = 0.24 + Math.sin(b.t * 3) * 0.05;
-    }
+    for (const b of this.beacons) b.t += dt;
     this.fx.update(dt);
   }
 

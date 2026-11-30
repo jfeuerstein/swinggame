@@ -56,7 +56,7 @@ export class Menus {
     const d = this.save.data, g = this.game;
     const pr = g.open.progress();
     body.append(h('div', { class: 'title' }, h('h1', {}, 'Skyhook', h('small', {}, 'New York'))), h('div', { style: 'height:21vh' }),
-      h('button', { class: 'btn', style: 'margin-bottom:14px', onclick: this.click(() => g.startRoam(), 'start') }, 'Explore New York', h('small', {}, Math.round(pr.pct * 100) + '% explored · jobs, things to find, people to help')),
+      h('button', { class: 'btn', style: 'margin-bottom:14px', onclick: this.click(() => g.transition(() => g.startRoam()), 'start') }, 'Explore New York', h('small', {}, Math.round(pr.pct * 100) + '% explored · jobs, things to find, people to help')),
       h('div', { class: 'sec', style: 'color:var(--gold);margin-top:4px' }, 'Dispatch shifts'));
     const today = todayStr(), dailyBest = d.daily[today];
     const ch = CHAPTERS[this.chapter], rec = d.chapters[ch.id] || { stars: 0, best: 0, clears: 0 };
@@ -72,9 +72,9 @@ export class Menus {
     const unlocked = this.save.chapterUnlocked(this.chapter);
     body.append(picker,
       h('div', { class: 'btnrow', style: 'margin-top:0' },
-        unlocked ? h('button', { class: 'btn y', onclick: this.click(() => g.startShift(this.chapter), 'start') }, 'Start shift', h('small', {}, 'A run of calls and a boss'))
+        unlocked ? h('button', { class: 'btn y', onclick: this.click(() => g.transition(() => g.startShift(this.chapter)), 'start') }, 'Start shift', h('small', {}, 'A run of calls and a boss'))
           : h('button', { class: 'btn', disabled: true }, icon('lock'), ' Locked', h('small', {}, 'Clear ' + CHAPTERS[this.chapter - 1].name)),
-        h('button', { class: 'btn g', onclick: this.click(() => g.startShift(null, { daily: today }), 'start') }, 'Daily', h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone'))));
+        h('button', { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') }, 'Daily', h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone'))));
     g.previewChapter(this.chapter);
   }
 
