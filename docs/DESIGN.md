@@ -72,6 +72,8 @@ Rarity (common / rare / epic) weights the roll; holding a mod slightly raises th
 - Head-on wall hits become wall-runs; glancing hits slide and keep speed.
 - Speed is soft-capped by drag above ~36 m/s so a canyon 30 m wide stays controllable.
 
+The figure sells it. The swing clip is scrubbed by where the hero is on the arc rather than played on a clock, so the body always matches the physics: stretched out with legs trailing when the line catches, hips leading through the bottom, legs kicking up on the rise, knees tucked with the free hand already reaching at the release point. The whole figure is rotated to hang along the line, and the line is drawn from whichever hand is gripping.
+
 Numbers live at the top of `src/player/player.js` (`BASE_STATS`, gravity) and are all modifiable by gear and mods.
 
 ## World

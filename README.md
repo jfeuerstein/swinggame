@@ -74,7 +74,7 @@ src/game/
 src/ui/                     hud.js, menus.js, icons.js (the line-glyph family)
 src/audio/audio.js          SFX, music crossfades, synthesised wind
 assets/                     data (city), models, audio, fonts, icons
-tools/                      data + asset pipelines (not needed at runtime)
+tools/                      data + asset pipelines (not needed at runtime); tools/blender = animation authoring
 vendor/three/               three.js r170 (MIT)
 ```
 
@@ -100,9 +100,33 @@ python3 tools/gen_sw.py                # refresh the offline precache list
 
 `build_city.py` is where to add other boroughs (change the `bin` filter and bounds), terrain, or hand-authored massing for more landmark towers (`LANDMARK_TIERS`).
 
+### Swinging animations (Blender)
+
+The hero's swing set is authored in Blender by `tools/blender/make_swing_anims.py` and baked into `assets/models/hero.glb`:
+
+| Clip | Use |
+| --- | --- |
+| `Swing_R`, `Swing_L` | One-arm hang through the arc. Not played in real time: the game scrubs it by position on the arc (line caught → bottom → release). |
+| `Swing_Release_Flip` | Tuck and open-out on a PERFECT release (the somersault turn is added in code). |
+| `Air_Fall_Loop`, `Dive_Loop` | Freefall between lines; head-first dive. |
+| `Zip_Loop`, `Point_Launch` | Hauled along a tight line; springing off a ledge. |
+| `Perch_Idle_Loop` | Crouched on a ledge (hub screen, and after standing still on a roof). |
+
+![Contact sheet of the swing, release flip and perch poses](docs/img/swing-animations.jpg)
+
+These are original keyframes. They follow the body mechanics of the genre but use no animation data from any other game. Poses are written in character space (aim a limb along a direction, two-bone IK, bend the spine in degrees) so they are easy to read and retime.
+
+```bash
+# Blender 4.2 LTS (https://download.blender.org/release/Blender4.2/), headless
+blender -b --python tools/blender/make_swing_anims.py -- assets/models/hero.glb /tmp/hero_raw.glb --preview /tmp/previews
+node tools/blender/optimize_glb.mjs /tmp/hero_raw.glb assets/models/hero.glb
+```
+
+`--preview` renders five frames of each clip from two angles with Cycles (CPU, no display needed). The script replaces its own clips if they already exist, so it can be re-run on its own output. To pin a pose in the running game, set `game.avatar.debugClip = { name: 'Swing_R', t: 0.5 }` in the console.
+
 ### Rebuilding models
 
-`tools/pack_models.mjs` trims the itch.io source packs into the small GLBs in `assets/models` (needs `@gltf-transform/core|functions|extensions` and `ffmpeg`).
+`tools/pack_models.mjs` trims the itch.io source packs into the small GLBs in `assets/models` (needs `@gltf-transform/core|functions|extensions` and `ffmpeg`). It rebuilds `hero.glb` without the swing set, so run the Blender step above afterwards.
 
 ### After any change
 
@@ -122,7 +146,7 @@ Alternatives are listed in [`CREDITS.md`](CREDITS.md).
 - Ground is flat (Manhattan's real elevation is not modelled), and only Manhattan's buildings are real: the far shores are decorative.
 - Footprint data has one height per lot, so most towers are straight extrusions; the Empire State, Chrysler and One WTC have hand-authored setbacks and spires, and pre-1961 towers get generic "wedding cake" setbacks.
 - Bridges and tunnels are not built yet.
-- No hang/rope animation exists in the free animation set; the swing pose is a blended jump loop.
+- The swing animations are hand-keyed poses blended by the engine, not motion capture; there is no wall-run clip yet (the sprint loop is reused).
 - Tested here in headless desktop Chromium at phone size; it has not been run on a physical iPhone in this session, so on-device tuning (thumb sensitivity, resolution) is the first thing to check.
 
 Ideas that slot into the existing structure: more call types (rescue catches, timed photo ops, stealth tails), elite drone variants, district-specific modifiers, weekly challenge seeds, ghost replays for the Daily, bridges and outer boroughs, ground elevation, pedestrians.
