@@ -16,6 +16,8 @@ import { AudioEngine } from '../audio/audio.js';
 import { clamp, hashStr } from '../core/util.js';
 import { setOutlineViewport } from '../core/toon.js';
 import { Haptics } from '../core/haptics.js';
+import { OpenWorld } from './openworld.js';
+import { CityMap } from '../ui/map.js';
 
 const TUTORIAL = [
   { id: 'hold', g: 'hold', a: 'HOLD TO SWING', b: 'Press and hold. You run off the roof and your tether grabs a real building. From the street, tap to jump first.', done: (t) => t.attach >= 2 },
@@ -57,6 +59,12 @@ export class Game {
     this.hud = new Hud(ui, this);
     this.menus = new Menus(ui, this);
     placeLandmarks(world);
+    this.landmarkTotal = LANDMARKS.length;
+    // the open city: everything there is to find and do while roaming
+    const places = await fetch('assets/data/places.json').then((r) => r.json());
+    this.open = new OpenWorld(this, places);
+    this.map = new CityMap(ui, this);
+    this.entities.on('pickup', (k) => this.open.onPickup(k));
     this.player.getStrikeTarget = () => this.strikeTarget;
     this._wireAudio();
     this.applySettings();
@@ -161,6 +169,8 @@ export class Game {
 
   // ------------------------------------------------------------------ hub
   toHub() {
+    if (this.open.active) this.open.leave();
+    this.map.close();
     if (this.pendingReload) { location.reload(); return; }      // a new build arrived during the last shift
     if (this.run) { this.run.dispose(); this.run = null; }
     this._clearLandmarkBeacons();
@@ -227,9 +237,34 @@ export class Game {
     }
     this._begin(ch, opts);
   }
+  /** The open city: pick up where you left off. */
   startRoam(index) {
+    const first = !this.save.data.world.pos;
     this._begin(CHAPTERS[index] || CHAPTERS[0], { roam: true });
-    this.hud.toast('Free Roam', 'No clock. Hunt for postcards — gold dots on the minimap.');
+    const pos = this.save.data.world.pos, p = this.player;
+    if (pos && index === undefined) {
+      p.reset(pos[0], pos[1] + 0.3, pos[2], pos[3] || 0); p.mode = 'air';
+      this.world.render.warm(pos[0], pos[2]); this.cam.dcur = undefined; this.cam.snap();
+    }
+    this.open.enter();
+    this.hud.toast(first ? 'New York is yours' : 'Back on the street', first ? 'Tap the minimap for the city map. Teal markers are jobs, gold ones are things to find.' : 'Tap the minimap for the city map');
+  }
+
+  openMap() {
+    if (this.state !== 'play' || !this.run || !this.run.roam) return;
+    this.state = 'map'; this.input.enabled = false; this.input.reset();
+    this.audio.play('tab', 0.5);
+    this.map.open();
+  }
+  closeMap() { this.map.close(); if (this.state === 'map') { this.state = 'play'; this.input.enabled = true; } }
+
+  /** One line of feedback for something newly unlocked. */
+  announce(u) {
+    if (u.type === 'set') this.hud.toast('Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
+    else if (u.type === 'gear') this.hud.toast('New gear: ' + u.gear.name, 'Equip it from the hub');
+    else if (u.type === 'suit') this.hud.toast('New suit unlocked', 'Find it in the Suits tab');
+    else if (u.type === 'level') { this.hud.toast('Courier level ' + u.level, ''); this.audio.play('levelup', 0.6); }
+    else if (u.type === 'mod') this.hud.toast('New mod in the pool: ' + u.mod.name, u.mod.desc);
   }
 
   pause() {
@@ -238,8 +273,9 @@ export class Game {
     this.audio.play('tab', 0.5);
     this.menus.pause(this.run, {
       onResume: () => { this.state = 'play'; this.input.enabled = true; },
-      onQuit: () => { if (this.run.roam) { this.save.addCoins(Math.round(this.run.coins)); this.save.addXp(this.run.score / 150); this.save.commit(); this.toHub(); } else this.run.end(false, 'Shift ended early'); },
+      onQuit: () => { if (this.run.roam) { this.save.commit(); this.toHub(); } else this.run.end(false, 'Shift ended early'); },
       onRestart: () => this._begin(this.lastStart.ch, this.lastStart.opts),
+      onMap: () => { this.state = 'play'; this.openMap(); },
     });
   }
 
@@ -278,7 +314,7 @@ export class Game {
       const d = Math.hypot(c.x - p.x, c.z - p.z) / ch.radius;
       if (d < 1.35 && d < bd) { bd = d; name = ch.name.toUpperCase(); }
     }
-    this.districtName = name || (this.world.isLand(p.x, p.z) ? 'MANHATTAN' : 'ON THE WATER');
+    if (!this.open.active) this.districtName = name || (this.world.isLand(p.x, p.z) ? 'MANHATTAN' : 'ON THE WATER');
     for (const l of LANDMARKS) {
       if (found[l.id]) continue;
       const d = Math.hypot(l.x - p.x, l.z - p.z);
@@ -295,12 +331,7 @@ export class Game {
       this.audio.play('landmark', 0.8);
       const b = this.lmBeacons.get(l.id);
       if (b) { this.entities.removeBeacon(b); this.lmBeacons.delete(l.id); }
-      for (const u of [...unlocked, ...xpUnl]) {
-        if (u.type === 'set') this.hud.toast('Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
-        else if (u.type === 'gear') this.hud.toast('New gear: ' + u.gear.name, 'Equip it from the hub');
-        else if (u.type === 'suit') this.hud.toast('New suit unlocked', 'Find it in the Suits tab');
-        else if (u.type === 'level') this.hud.toast('Courier level ' + u.level, '');
-      }
+      for (const u of [...unlocked, ...xpUnl]) this.announce(u);
       if (this.run) this.run.rebuild();
     }
   }
@@ -321,13 +352,13 @@ export class Game {
         for (let i = -2; i <= 2; i++) { const cx = s.x + (s.dx / L) * i * 7, cz = s.z + (s.dz / L) * i * 7; if (city.heightAt(cx, cz) === 0) e.spawnPickup('coin', cx, y + Math.sin(i) * 2, cz, 1); }
       }
     }
-    e.pickups = e.pickups.filter((k) => { if (!k.taken && k.pos.distanceTo(p.pos) > 420) { e.removePickup(k); return false; } return true; });
-    if (!e.enemies.length && Math.random() < 0.12) {
+    e.pickups = e.pickups.filter((k) => { if (!k.taken && k.type === 'coin' && k.pos.distanceTo(p.pos) > 420) { e.removePickup(k); return false; } return true; });
+    if (!e.enemies.length && this.run.state === 'roam' && Math.random() < 0.03) {
       const a = p.heading + (Math.random() - 0.5), d = 120;
       const x = p.pos.x - Math.sin(a) * d, z = p.pos.z - Math.cos(a) * d, h = city.heightAt(x, z);
       if (h < 80) for (let i = 0; i < 2; i++) e.spawnDrone(x + i * 12, Math.max(h + 8, 24), z + i * 5, { hp: 1, coins: 4 });
     }
-    for (const en of e.enemies) if (!en.dead && en.pos.distanceTo(p.pos) > 500) e.removeEnemy(en);
+    if (this.run.state === 'roam') for (const en of e.enemies) if (!en.dead && en.pos.distanceTo(p.pos) > 500) e.removeEnemy(en);
   }
 
   _tutorial(dt) {
@@ -359,7 +390,7 @@ export class Game {
     if (playing) {
       this.input.update();
       this.step(dt, { hold: this.input.hold, steer: this.input.steer, lift: this.input.lift, events: this.input.take() });
-      if (this.state === 'play' || this.state === 'summary') { this._landmarks(dt); this._tutorial(dt); if (this.run && this.run.roam) this._roam(dt); }
+      if (this.state === 'play' || this.state === 'summary') { this._landmarks(dt); this._tutorial(dt); if (this.run && this.run.roam) { this._roam(dt); this.open.update(dt); } }
     } else if (this.state === 'summary') {
       // let the world coast behind the result banner
       this.entities.update(dt * 0.3);

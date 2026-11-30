@@ -20,6 +20,8 @@ function fresh() {
     suits: { courier: 1 }, suit: 'courier',
     stats: { shifts: 0, calls: 0, drones: 0, distance: 0, perfects: 0, bestFlow: 0, topSpeed: 0, playTime: 0 },
     daily: {},                    // yyyy-mm-dd -> best score
+    // open world: everything found or finished in the city
+    world: { parcels: {}, summits: {}, stations: {}, hoods: {}, jobs: {}, deeds: 0, pos: null, clock: 0.12 },
     settings: { sfx: 0.8, music: 0.6, quality: 'auto', haptics: true, lefty: false, tutorialDone: false },
     seenIntro: false,
   };
@@ -33,7 +35,7 @@ export class Save extends Emitter {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const d = JSON.parse(raw), f = fresh();
-        this.data = { ...f, ...d, stats: { ...f.stats, ...d.stats }, settings: { ...f.settings, ...d.settings }, equip: { ...f.equip, ...d.equip }, gear: { ...f.gear, ...d.gear }, suits: { ...f.suits, ...d.suits } };
+        this.data = { ...f, ...d, stats: { ...f.stats, ...d.stats }, settings: { ...f.settings, ...d.settings }, equip: { ...f.equip, ...d.equip }, gear: { ...f.gear, ...d.gear }, suits: { ...f.suits, ...d.suits }, world: { ...f.world, ...(d.world || {}) } };
       }
     } catch (e) { console.warn('save load failed', e); }
   }

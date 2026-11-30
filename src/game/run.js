@@ -17,6 +17,7 @@ export class Run {
     this.rnd = mulberry32(this.seed);
     this.level = chapter ? chapter.level : 1;
     this.center = chapter ? game.world.project(chapter.lat, chapter.lon) : { x: 0, z: 0 };
+    this.areaRadius = chapter && !opts.roam ? chapter.radius : 1e9;      // where calls may place things
     this.held = {};
     this.score = 0; this.coins = 0; this.flow = 0; this.tier = 1; this.strikes = 0;
     this.callIndex = 0; this.callsDone = 0; this.call = null; this.state = 'intro'; this.stateT = 0;
@@ -137,7 +138,7 @@ export class Run {
     if (label) this.pop(label + ' +' + v, color);
     return v;
   }
-  addCoins(n) { const v = n * this.mods.coinMult; this.coins += v; return v; }
+  addCoins(n) { const v = n * this.mods.coinMult; if (this.roam) this.save.addCoins(v); else this.coins += v; return v; }      // in the open city tips go straight to the wallet
   heal(n) { const p = this.player; p.hp = Math.min(p.stats.maxHp, p.hp + n); }
   pop(text, color = '#fff') { this.game.hud.pop(text, color); }
   toast(title, sub) { this.game.hud.toast(title, sub); }
@@ -147,7 +148,7 @@ export class Run {
    * `from` (default: the player).  kind: 'street' | 'roof' | 'any'.
    */
   pickSpot(minD, maxD, kind = 'any', from = null) {
-    const w = this.game.world, c = this.center, R = this.chapter ? this.chapter.radius : 1e9;
+    const w = this.game.world, c = this.center, R = this.areaRadius;
     const o = from || this.player.pos;
     for (let i = 0; i < 60; i++) {
       const a = this.rnd() * TAU, d = minD + this.rnd() * (maxD - minD);
@@ -228,9 +229,35 @@ export class Run {
     this.game.audio.play('start');
   }
 
+  /** Open world: take a street job.  The layout is seeded by the job, so it is the same course every time. */
+  startJob(site) {
+    if (!this.roam || this.state !== 'roam') return false;
+    const c = new CALLS[site.type]();
+    this.rnd = mulberry32(hashStr(site.id)); this.center = { x: site.x, z: site.z }; this.areaRadius = 1000; this.level = site.level; this.lastClimb = null;
+    this.ents.level = site.level;
+    if (!c.prepare(this, site)) return false;
+    if (!c.instant) c.start = { x: site.x, y: site.y, z: site.z };
+    c.site = site; this.call = c; this.hpAtCall = this.player.hp; this.state = 'call';
+    c.begin(this);
+    this.game.hud.banner(c.title.toUpperCase(), c.brief);
+    this.game.audio.play('start');
+    return true;
+  }
+
   finishCall(ok, bonus = 0, label = '') {
     if (this.state !== 'call') return;
     const c = this.call, g = this.game;
+    if (this.roam) {
+      // a street job: medal by how much of the clock was left, then straight back to roaming
+      c.cleanup(this);
+      for (const en of [...this.ents.enemies]) this.ents.removeEnemy(en);
+      this.call = null; this.state = 'roam'; this.areaRadius = 1e9;
+      const left = c.timed && c.timeMax ? clamp(c.timer / c.timeMax, 0, 1) : 0.3;
+      const medal = !ok ? 0 : left >= 0.36 ? 3 : left >= 0.18 ? 2 : 1;
+      if (ok) { this.addScore(bonus, null); this.addFlow(10); } else this.addFlow(-20, true);
+      g.open.jobDone(c.site, medal, label);
+      return;
+    }
     c.cleanup(this);
     this.callIndex++;
     this.state = 'outro'; this.stateT = 0; this.lastOk = ok;
@@ -308,7 +335,7 @@ export class Run {
       if (this.mods.revive && !this.usedRevive) {
         this.usedRevive = true; p.hp = p.stats.maxHp * 0.5; p.invuln = 2.5;
         this.toast('Second Wind', 'Back in the fight'); g.audio.play('heal');
-      } else if (this.roam) { p.hp = p.stats.maxHp; p.invuln = 2; }
+      } else if (this.roam) { p.hp = p.stats.maxHp; p.invuln = 2; if (this.state === 'call') this.finishCall(false, 0, 'Knocked out of the sky'); }
       else return this.end(false, 'Suit integrity failed');
     }
 
@@ -340,6 +367,7 @@ export class Run {
   waypoint() {
     if (this.state === 'travel' && this.call && this.call.start) return { x: this.call.start.x, y: this.call.start.y + 1.5, z: this.call.start.z, color: this.call.isBoss ? '#e8452c' : '#39c9bd' };
     if (this.state === 'call' && this.call && this.call.target) return { x: this.call.target.x, y: this.call.target.y, z: this.call.target.z, color: '#f5b83d' };
+    if (this.roam && this.game.open) return this.game.open.roamWaypoint();
     return null;
   }
 

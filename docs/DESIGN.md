@@ -13,7 +13,32 @@ The reference points were the traversal of open-city web-swinging games, and the
 3. **Short runs, long builds.** A shift is 4–7 calls and a boss, about 6–12 minutes. Each success offers one of three mods. Mods stack, combine, and unlock into the pool gradually.
 4. **The map is the collection.** Postcards are real landmarks at their real coordinates. Collecting them teaches the actual city and pays out permanent perks.
 
-## Core loop
+## The open city
+
+The first version was shifts only, with free roam as an afterthought. The second brief was "a GTA without the crime": a dense city you live in, with lots to do, collect and explore. That is now the front door, and shifts are one of the things you can do from it.
+
+What that genre gets right, and how it is answered here:
+
+| Open-world need | In Skyhook |
+| --- | --- |
+| The map itself is the reward | 38 real neighbourhoods fog-of-war'd on the map until you enter them; names appear as you go |
+| Something to do every 30 seconds of travel | 125 job markers on street corners, 273 parcels, 60 summits, 121 stations, 67 carts, 74 postcards: roughly one point of interest per block and a half |
+| Activities with replay value | Jobs reuse the six call types at a fixed site with a fixed seed, so a route can be learned; bronze / silver / gold by time left |
+| A living street | Up to 110 pedestrians streaming around you who hop and turn when you land beside them, cabs you can ride on, a clock that takes the city from morning to midnight |
+| Things that happen *to* you | Street requests appear a block ahead while you travel: balloon, hat, cat, lunch orders |
+| A city that shrinks as you learn it | Find a subway station once, fast travel to it forever |
+| One number to chase | "% explored", weighted across all of the above |
+
+Rules that keep it honest:
+
+- **Placed from data, not by dice at runtime.** Parcels, jobs and carts are generated once from the street graph and building heights with a fixed seed, so the city is identical for everyone and guides are possible. Neighbourhood borders and station names are the city's own.
+- **Nothing starts by accident.** A job needs you to stand still on its marker; a finished job will not restart until you step off. Requests need you to stop next to the person.
+- **No fail states while roaming.** Running out of integrity ends the job you were on and nothing else: you are patched up on the spot. Tips are banked the moment you earn them. A missed job or request costs nothing but the attempt.
+- **Money is one wallet.** Tips earned anywhere buy gear in the hub and hot dogs on the street.
+
+Code: `src/game/openworld.js` owns all of it; `Run.startJob(site)` borrows the shift machinery for a single call; `src/ui/map.js` is the map; `src/world/crowd.js` the people and carts.
+
+## Core loop (dispatch shifts)
 
 ```
 Hub ─► pick a district ─► SHIFT
@@ -122,6 +147,6 @@ The whole game is drawn as an Art Deco travel poster for New York. It fits the f
 
 Adding a district means adding one palette; adding an object means picking from the spot inks; adding a screen means paper, ink and a glyph.
 
-## What 1.0 deliberately leaves for later
+## What is deliberately left for later
 
-More call types and enemy archetypes, bridges and the other boroughs, terrain elevation, pedestrians, authored story beats, cloud saves and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
+More call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).

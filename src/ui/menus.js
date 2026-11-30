@@ -44,7 +44,7 @@ export class Menus {
         h('div', { class: 'xp' }, h('div', { class: 'n' }, 'Courier level ' + d.level + ' · ' + d.xp + '/' + xpForLevel(d.level) + ' XP'), h('div', { class: 'bar' }, h('i', { style: `width:${(d.xp / xpForLevel(d.level)) * 100}%` }))),
         h('div', { class: 'wallet' }, ...coins(d.coins))),
       body,
-      h('div', { class: 'tabs' }, ...[['shift', 'Shifts'], ['gear', 'Gear'], ['cards', 'Postcards'], ['suits', 'Suits'], ['more', 'More']].map(([id, name]) =>
+      h('div', { class: 'tabs' }, ...[['shift', 'City'], ['gear', 'Gear'], ['cards', 'Collection'], ['suits', 'Suits'], ['more', 'More']].map(([id, name]) =>
         h('button', { class: 'tab' + (tab === id ? ' on' : ''), onclick: this.click(() => this.showHub(id), 'tab') }, icon(id), name))));
     L.append(scr);
     this['_' + tab](body);
@@ -54,7 +54,10 @@ export class Menus {
 
   _shift(body) {
     const d = this.save.data, g = this.game;
-    body.append(h('div', { class: 'title' }, h('h1', {}, 'Skyhook', h('small', {}, 'New York'))), h('div', { style: 'height:28vh' }));
+    const pr = g.open.progress();
+    body.append(h('div', { class: 'title' }, h('h1', {}, 'Skyhook', h('small', {}, 'New York'))), h('div', { style: 'height:21vh' }),
+      h('button', { class: 'btn', style: 'margin-bottom:14px', onclick: this.click(() => g.startRoam(), 'start') }, 'Explore New York', h('small', {}, Math.round(pr.pct * 100) + '% explored · jobs, things to find, people to help')),
+      h('div', { class: 'sec', style: 'color:var(--gold);margin-top:4px' }, 'Dispatch shifts'));
     const today = todayStr(), dailyBest = d.daily[today];
     const ch = CHAPTERS[this.chapter], rec = d.chapters[ch.id] || { stars: 0, best: 0, clears: 0 };
     const step = (dir) => this.click(() => { this.chapter = (this.chapter + CHAPTERS.length + dir) % CHAPTERS.length; this.showHub(); }, 'tab');
@@ -68,11 +71,10 @@ export class Menus {
       h('div', { class: 'row', style: 'margin-top:8px;justify-content:center' }, stars(rec.stars), h('span', { class: 'note' }, rec.best ? 'Best ' + fmtNum(rec.best) : ch.calls + ' calls + boss ' + ch.boss.name)));
     const unlocked = this.save.chapterUnlocked(this.chapter);
     body.append(picker,
-      unlocked ? h('button', { class: 'btn', onclick: this.click(() => g.startShift(this.chapter), 'start') }, 'Start shift')
-        : h('button', { class: 'btn', disabled: true }, icon('lock'), ' Clear ' + CHAPTERS[this.chapter - 1].name),
-      h('div', { class: 'btnrow' },
-        h('button', { class: 'btn y', onclick: this.click(() => g.startShift(null, { daily: today }), 'start') }, 'Daily', h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone today')),
-        h('button', { class: 'btn g', onclick: this.click(() => g.startRoam(this.chapter), 'start') }, 'Free roam', h('small', {}, this.save.landmarkCount() + '/' + LANDMARKS.length + ' postcards'))));
+      h('div', { class: 'btnrow', style: 'margin-top:0' },
+        unlocked ? h('button', { class: 'btn y', onclick: this.click(() => g.startShift(this.chapter), 'start') }, 'Start shift', h('small', {}, 'A run of calls and a boss'))
+          : h('button', { class: 'btn', disabled: true }, icon('lock'), ' Locked', h('small', {}, 'Clear ' + CHAPTERS[this.chapter - 1].name)),
+        h('button', { class: 'btn g', onclick: this.click(() => g.startShift(null, { daily: today }), 'start') }, 'Daily', h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone'))));
     g.previewChapter(this.chapter);
   }
 
@@ -100,6 +102,10 @@ export class Menus {
 
   _cards(body) {
     const d = this.save.data, n = this.save.landmarkCount();
+    const pr = this.game.open.progress();
+    body.append(h('div', { class: 'sec', style: 'margin-top:2px' }, 'The city · ' + Math.round(pr.pct * 100) + '% explored'),
+      h('div', { class: 'card' }, ...pr.rows.map((r) => h('div', { class: 'kv' }, h('span', {}, r.label), h('b', {}, r.have + ' / ' + r.total))), h('div', { class: 'kv' }, h('span', {}, 'Good deeds'), h('b', {}, pr.deeds))),
+      h('div', { class: 'sec' }, 'Postcards'));
     body.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'emb', style: '--rc:var(--red)' }, icon('cards')), h('div', { class: 'grow' }, h('h3', {}, n + ' / ' + LANDMARKS.length + ' postcards'),
       h('div', { class: 's' }, 'Swing right up to a real landmark in any mode to collect its postcard. Complete a set for a permanent perk.')))));
     for (const [key, set] of Object.entries(SETS)) {
@@ -193,14 +199,14 @@ export class Menus {
           h('div', { class: 'st' }, run.held[m.id] ? 'Owned x' + run.held[m.id] + ', becomes x' + (run.held[m.id] + 1) : m.max > 1 ? 'Stacks up to x' + m.max : 'One of a kind'))))));
   }
 
-  pause(run, { onResume, onQuit, onRestart }) {
+  pause(run, { onResume, onQuit, onRestart, onMap }) {
     const ch = run.chapter;
     this._overlay('inkbg', h('div', { class: 'center draft' },
       h('h2', {}, 'Paused'),
-      h('div', { class: 'sub' }, run.roam ? 'Free roam' : ch.name + ' · call ' + Math.min(run.callIndex + 1, ch.calls + 1) + ' of ' + (ch.calls + 1)),
-      this.heldRow(run.held), h('div', { style: 'height:18px' }),
+      h('div', { class: 'sub' }, run.roam ? (this.game.districtName || 'New York') : ch.name + ' · call ' + Math.min(run.callIndex + 1, ch.calls + 1) + ' of ' + (ch.calls + 1)),
+      run.roam ? h('div', { class: 'sub', style: 'margin-top:6px;opacity:.8' }, Math.round(this.game.open.progress().pct * 100) + '% of the city explored') : this.heldRow(run.held), h('div', { style: 'height:18px' }),
       h('button', { class: 'btn', onclick: this.click(() => { this.closeOverlay(); onResume(); }) }, 'Resume'),
-      h('div', { class: 'btnrow' }, h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onRestart(); }) }, 'Restart'), h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onQuit(); }, 'back') }, run.roam ? 'To hub' : 'End shift'))));
+      h('div', { class: 'btnrow' }, run.roam ? h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onMap(); }) }, 'City map') : h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onRestart(); }) }, 'Restart'), h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onQuit(); }, 'back') }, run.roam ? 'To hub' : 'End shift'))));
   }
 
   summary(r, onDone) {

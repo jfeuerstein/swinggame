@@ -21,4 +21,7 @@ curl -sS -m 600 -G "$B/inkn-q76z.json" \
 curl -sS -m 600 -G "$B/gthc-hcne.geojson" -o boro.geojson
 curl -sS -m 600 -G "$B/enfh-gkve.geojson" --data-urlencode "\$where=borough='M'" \
   --data-urlencode '$select=multipolygon,signname,typecategory,acres' --data-urlencode '$limit=5000' -o parks.geojson
-ls -la
+
+# neighbourhoods and subway stations for tools/build_places.py
+curl -sS -m 600 -G "$B/9nt8-h7nd.geojson" --data-urlencode "\$where=boroname='Manhattan'" --data-urlencode '$limit=200' -o nta.geojson
+curl -sS -m 600 -G "https://data.ny.gov/resource/39hk-dx4f.json" --data-urlencode "\$where=borough='M'" --data-urlencode '$limit=500' -o stations_raw.json

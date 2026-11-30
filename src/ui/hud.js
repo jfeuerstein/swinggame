@@ -34,7 +34,7 @@ export class Hud {
           h('div', { class: 'flow' }, (this.mult = h('span', { id: 'mult' }, 'x1')), (this.flow = h('div', { class: 'bar', id: 'flow' }, h('i'))))),
         h('div', { class: 'right' },
           h('div', { class: 'row', style: 'gap:7px' }, h('div', { class: 'pill' }, icon('coin'), (this.coins = h('span', {}, '0'))), h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause'))),
-          (this.mini = h('canvas', { id: 'mini', width: 184, height: 184 })))),
+          (this.mini = h('canvas', { id: 'mini', width: 184, height: 184, 'data-ui': true, onclick: () => game.openMap() })))),
       (this.objective = h('div', { id: 'objective', class: 'hide' }, (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))), (this.objTime = h('div', { class: 'time' })), (this.objP = h('div', { class: 'p' })))),
       (this.bossbar = h('div', { id: 'bossbar', class: 'hide' }, (this.bossName = h('div', { class: 'n' })), (this.bossHp = h('div', { class: 'bar' }, h('i'))))),
       (this.bannerEl = h('div', { id: 'banner' }, (this.banA = h('div', { class: 'a' })), (this.banB = h('div', { class: 'b' })))),
@@ -45,6 +45,7 @@ export class Hud {
       (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
       (this.toastEl = h('div', { id: 'toast' }, (this.toastA = h('div', { class: 'a' })), (this.toastB = h('div', { class: 'b' })))),
       (this.tut = h('div', { id: 'tut', class: 'hide' })),
+      (this.promptEl = h('div', { id: 'prompt', class: 'hide' }, (this.promptI = h('span', { class: 'pi' })), h('div', { class: 'grow' }, (this.promptA = h('div', { class: 'a' })), (this.promptB = h('div', { class: 'b' })), h('div', { class: 'bar' }, (this.promptK = h('i')))))),
       (this.alt = h('div', { id: 'alt' })),
       (this.loc = h('div', { id: 'loc' })),
       (this.speed = h('div', { id: 'speed' })),
@@ -78,6 +79,15 @@ export class Hud {
     this.post.append(h('div', { class: 'stamp' }, icon('shift')), h('div', { class: 'h' }, 'Greetings from New York'), h('div', { class: 'n' }, lm.name), h('div', { class: 'f' }, lm.fact), h('div', { class: 'c' }, extra));
     this.post.classList.add('on'); this.postT = 4;
   }
+  /** Contextual prompt near something you can interact with: { title, sub, k (0..1 progress), icon } or null. */
+  prompt(pr) {
+    if (!pr) { if (!this.cache.promptOff) { this.cache.promptOff = true; this.promptEl.classList.add('hide'); } return; }
+    if (this.cache.promptOff !== false) { this.cache.promptOff = false; this.promptEl.classList.remove('hide'); }
+    this.set('prA', this.promptA, pr.title); this.set('prB', this.promptB, pr.sub);
+    if (this.cache.prI !== pr.icon) { this.cache.prI = pr.icon; this.promptI.innerHTML = ''; this.promptI.append(icon(pr.icon)); }
+    this.promptK.style.width = Math.round(clamp(pr.k || 0, 0, 1) * 100) + '%';
+  }
+
   tutorial(step) {
     if (!step) { this.tut.classList.add('hide'); return; }
     this.tut.classList.remove('hide'); this.tut.innerHTML = '';
@@ -102,7 +112,7 @@ export class Hud {
     if (this.pips.children.length !== p.stats.dashCharges) { this.pips.innerHTML = ''; for (let i = 0; i < p.stats.dashCharges; i++) this.pips.append(h('div', { class: 'pip' }, h('i'))); }
     for (let i = 0; i < this.pips.children.length; i++) this.pips.children[i].firstChild.style.width = (i < p.dash ? 100 : i === p.dash ? (p.dashTimer / p.stats.dashCooldown) * 100 : 0) + '%';
     this.set('score', this.score, fmtNum(run.score));
-    this.set('coins', this.coins, fmtNum(run.coins));
+    this.set('coins', this.coins, fmtNum(run.roam ? g.save.data.coins : run.coins));
     this.set('mult', this.mult, 'x' + run.tier);
     if (this.cache.tier !== run.tier) { this.cache.tier = run.tier; this.mult.className = 't' + run.tier; }
     this.flow.firstChild.style.width = (run.tier >= 5 ? 100 : ((run.flow % 20) / 20) * 100).toFixed(0) + '%';
@@ -114,7 +124,7 @@ export class Hud {
 
     // --- objective
     const call = run.call;
-    const showObj = !run.roam && call && (run.state === 'call' || run.state === 'travel');
+    const showObj = call && (run.state === 'call' || run.state === 'travel');
     this.objective.classList.toggle('hide', !showObj);
     if (showObj) {
       if (this.cache.objI !== call.type) { this.cache.objI = call.type; this.objI.innerHTML = ''; this.objI.append(icon(call.type)); }
@@ -236,6 +246,18 @@ export class Hud {
       if (Math.abs(l.x - p.pos.x) > R || Math.abs(l.z - p.pos.z) > R) continue;
       c.fillStyle = found[l.id] ? 'rgba(246,234,208,.35)' : '#f5b83d';
       c.beginPath(); c.arc(l.x, l.z, found[l.id] ? 7 : 11, 0, 7); c.fill();
+    }
+    // open world: jobs, summits, stations, parcels close by, carts, people asking for help
+    if (g.open && g.open.active) for (const it of g.open.near) {
+      if (Math.abs(it.x - p.pos.x) > R || Math.abs(it.z - p.pos.z) > R) continue;
+      const k = it.kind;
+      c.fillStyle = k === 'job' ? '#39c9bd' : k === 'station' ? '#7fdca4' : k === 'cart' ? '#e8452c' : '#f5b83d';
+      c.strokeStyle = '#161c36'; c.lineWidth = 3;
+      c.beginPath();
+      if (k === 'job') c.rect(it.x - 12, it.z - 12, 24, 24);
+      else if (k === 'summit') { c.moveTo(it.x, it.z - 15); c.lineTo(it.x + 13, it.z + 10); c.lineTo(it.x - 13, it.z + 10); c.closePath(); }
+      else c.arc(it.x, it.z, k === 'parcel' ? 7 : k === 'cart' ? 6 : 11, 0, 7);
+      c.fill(); if (k !== 'parcel' && k !== 'cart') c.stroke();
     }
     for (const e of g.entities.enemies) { if (e.dead) continue; c.fillStyle = '#e8452c'; c.beginPath(); c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : 9, 0, 7); c.fill(); }
     if (wp) {

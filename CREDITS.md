@@ -10,6 +10,13 @@ NYC Open Data (<https://opendata.cityofnewyork.us>), used under the NYC Open Dat
 | Centerline (streets) | `inkn-q76z` | Office of Technology and Innovation |
 | Borough Boundaries | `gthc-hcne` | Department of City Planning |
 | Parks Properties | `enfh-gkve` | Department of Parks and Recreation |
+| 2020 Neighborhood Tabulation Areas (neighbourhood borders and names) | `9nt8-h7nd` | Department of City Planning |
+
+New York State Open Data (<https://data.ny.gov>), used under its terms of use:
+
+| Dataset | Id | Publisher |
+| --- | --- | --- |
+| MTA Subway Stations (names, lines, locations) | `39hk-dx4f` | Metropolitan Transportation Authority |
 
 The New Jersey shoreline and the skylines across the rivers are hand-approximated decoration, not data.
 

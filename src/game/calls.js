@@ -82,7 +82,7 @@ export function samplePath(path, step, maxCount = 999) {
 
 class Call {
   constructor() { this.start = null; this.target = null; this.timer = 0; this.timed = false; this.objects = []; }
-  prepare(run) { this.start = run.pickSpot(170, 380); return !!this.start; }
+  prepare(run, site) { this.start = site ? { x: site.x, y: site.y, z: site.z } : run.pickSpot(170, 380); return !!this.start; }
   begin() {}
   update() {}
   cleanup(run) { for (const b of this.beacons || []) run.ents.removeBeacon(b); }
@@ -99,7 +99,7 @@ class Call {
 // ---------------------------------------------------------------- delivery
 export class DeliveryCall extends Call {
   constructor() { super(); this.type = 'delivery'; this.title = 'Express Delivery'; this.brief = 'Grab the package and get it across town before the clock runs out.'; }
-  prepare(run) { this.start = run.pickSpot(160, 360, 'any'); return !!this.start; }
+  prepare(run, site) { this.start = site ? { x: site.x, y: site.y, z: site.z } : run.pickSpot(160, 360, 'any'); return !!this.start; }
   begin(run) {
     const lvl = run.level;
     let dest = null;
@@ -130,9 +130,9 @@ export class DeliveryCall extends Call {
 // ---------------------------------------------------------------- ring rush
 export class RingsCall extends Call {
   constructor() { super(); this.type = 'rings'; this.title = 'Ring Rush'; this.brief = 'Thread every ring in order. Each one adds a little time.'; }
-  prepare(run) {
+  prepare(run, site) {
     for (let i = 0; i < 12; i++) {
-      const s = run.pickSpot(150, 340, 'street');
+      const s = site || run.pickSpot(150, 340, 'street');
       if (!s) continue;
       const a = run.rnd() * TAU;
       const path = streetPath(run.game.world.streets, s.x, s.z, 480 + run.level * 70, run.rnd, Math.cos(a), Math.sin(a));
@@ -147,7 +147,7 @@ export class RingsCall extends Call {
     this.rings = pts.slice(1).map((q, i) => run.ents.spawnRing(q.x, 17 + 13 * (1 + Math.sin(i * 0.9 + 1)) + (i % 5 === 4 ? 12 : 0), q.z, q.yaw, 7.5));
     this.i = 0; this.total = this.rings.length;
     if (this.rings[0]) this.rings[0].active = true;
-    this.setTimer(run, 13);
+    this.setTimer(run, 13); this.timeMax = 20 * run.mods.timeMult;        // medals are judged against the cap, since each ring tops the clock up
     this.off = run.ents.on('ring', (r) => {
       if (r !== this.rings[this.i]) return;
       run.ents.removeRing(r);
@@ -241,12 +241,12 @@ export class HuntCall extends Call {
 // ---------------------------------------------------------------- hot pursuit
 export class ChaseCall extends Call {
   constructor() { super(); this.type = 'chase'; this.title = 'Hot Pursuit'; this.brief = 'A courier drone just lifted a package. Run it down and strike it three times.'; }
-  prepare(run) {
+  prepare(run, site) {
     for (let i = 0; i < 12; i++) {
-      const s = run.pickSpot(120, 300, 'street');
+      const s = site || run.pickSpot(120, 300, 'street');
       if (!s) continue;
-      const p = run.player.pos;
-      const path = streetPath(run.game.world.streets, s.x, s.z, 1500 + run.level * 180, run.rnd, s.x - p.x, s.z - p.z);
+      const p = run.player.pos, a = run.rnd() * TAU;
+      const path = streetPath(run.game.world.streets, s.x, s.z, 1500 + run.level * 180, run.rnd, site ? Math.cos(a) : s.x - p.x, site ? Math.sin(a) : s.z - p.z);
       if (!path || path.length < 900) continue;
       this.path = path; this.start = { x: path.pts[0].x, y: 0, z: path.pts[0].z };
       return true;
@@ -281,7 +281,7 @@ export class ClimbCall extends Call {
       if (d < 120) return;
       if (run.lastClimb && Math.hypot(pr.cx - run.lastClimb.x, pr.cz - run.lastClimb.z) < 60) return;
       const c = run.center;
-      if (Math.hypot(pr.cx - c.x, pr.cz - c.z) > run.chapter.radius * 1.25) return;
+      if (Math.hypot(pr.cx - c.x, pr.cz - c.z) > run.areaRadius * 1.25) return;
       // must actually be the top tier at its centre
       if (city.heightAt(pr.cx, pr.cz) > pr.y1 + 0.5 || city.heightAt(pr.cx, pr.cz) < pr.y1 - 0.5) return;
       const score = pr.y1 - d * 0.12 + run.rnd() * 60;
