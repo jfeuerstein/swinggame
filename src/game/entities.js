@@ -83,7 +83,18 @@ export class Entities extends Emitter {
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
     this.discGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
     this.crateGeo = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+    // world objects: lost parcels and the things people in the street ask you to fetch
+    const balloon = new THREE.SphereGeometry(0.75, 10, 8).scale(1, 1.2, 1);
+    const hat = new THREE.CylinderGeometry(0.34, 0.4, 0.34, 10).translate(0, 0.17, 0);
+    const cat = new THREE.ConeGeometry(0.42, 0.9, 6).translate(0, 0.45, 0);
+    this._late = () => { this.pickupKinds = {
+      coin: [this.coinGeo, this.coinMat], health: [this.healthGeo, this.healthMat], package: [this.crateGeo, this.crateMat], signal: [this.signalGeo, this.signalMat, 1.3],
+      parcel: [this.crateGeo, toonMaterial({ color: 0xf5b83d, emissive: 0xf5b83d, emissiveIntensity: 0.45 }), 1.25],
+      balloon: [balloon, toonMaterial({ color: 0xe8452c, emissive: 0xe8452c, emissiveIntensity: 0.3 })],
+      hat: [hat, toonMaterial({ color: 0x161c36 }), 1.4], cat: [cat, toonMaterial({ color: 0xf08a3c }), 1.2],
+    }; };
     this.crateMat = toonMaterial({ color: 0xd9a25a });
+    this._late();
   }
 
   async load() {
@@ -164,10 +175,10 @@ export class Entities extends Emitter {
   }
 
   spawnPickup(type, x, y, z, value = 1) {
-    const mesh = new THREE.Mesh(type === 'coin' ? this.coinGeo : type === 'health' ? this.healthGeo : type === 'package' ? this.crateGeo : this.signalGeo,
-      type === 'coin' ? this.coinMat : type === 'health' ? this.healthMat : type === 'package' ? this.crateMat : this.signalMat);
+    const kind = this.pickupKinds[type] || this.pickupKinds.signal;
+    const mesh = new THREE.Mesh(kind[0], kind[1]);
     mesh.position.set(x, y, z);
-    if (type === 'signal') mesh.scale.setScalar(1.3);
+    if (kind[2]) mesh.scale.setScalar(kind[2]);
     this.group.add(mesh);
     const p = { type, mesh, pos: mesh.position, value, vel: new THREE.Vector3(), t: Math.random() * 10, taken: false, pulled: false };
     this.pickups.push(p);
@@ -381,7 +392,7 @@ export class Entities extends Emitter {
       }
       m.rotation.y = k.t * 3;
       const dx = pp.x - k.pos.x, dy = pp.y - k.pos.y, dz = pp.z - k.pos.z, d = Math.hypot(dx, dy, dz);
-      const reach = k.type === 'package' ? 3 : mag * (k.type === 'signal' ? 0.9 : 1);
+      const reach = k.type === 'package' ? 3 : k.type === 'coin' || k.type === 'health' ? mag : Math.max(4.5, mag * 0.9);
       if (d < reach || k.pulled) {
         k.pulled = true;
         const sp = Math.max(30, p.speed * 1.5) * dt;

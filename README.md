@@ -1,8 +1,10 @@
 # Skyhook NYC
 
-A one-thumb, portrait, 3D tether-swinging roguelite set in a **real, to-scale Manhattan**. Installable as a PWA, built with three.js, no build step.
+A one-thumb, portrait, 3D tether-swinging open-world game set in a **real, to-scale Manhattan**. Installable as a PWA, built with three.js, no build step.
 
-You are a rooftop courier with a pair of tether reels. Hold to fire a line at a real building and swing; let go on the upswing; run up skyscrapers; dive off them. Work "shifts" across six districts: each shift is a chain of randomly drawn calls (deliveries, ring runs, drone fights, chases, tower climbs) with a mod draft after every success and a boss at the end.
+You are a rooftop courier with a pair of tether reels. Hold to fire a line at a real building and swing; let go on the upswing; run up skyscrapers; dive off them. The whole island is open from the first minute: 38 real neighbourhoods to discover, 125 street jobs to medal, 273 lost parcels, 60 skyscraper summits, 121 subway stations to find and ride between, 74 landmark postcards, and people on every pavement who now and then need a hand. No crime, no combat grind: it is a city to get to know.
+
+For a tighter session there are also **dispatch shifts**: roguelite runs through one district, a chain of randomly drawn calls with a mod draft after every success and a boss at the end.
 
 > **About the brief.** The request was for a "Spider-Man PS4 style" game. Skyhook is an original game in that genre: the same kind of physically anchored swinging and open-city traversal, with its own hero, world fiction, name and look. It does not use Marvel's character, suit, names or art.
 
@@ -35,16 +37,32 @@ python3 -m http.server 8080        # then open http://localhost:8080
 
 On the ground a hold never fires a line by itself: tap (or flick up) to jump, then hold. The one exception is a committed sprint off a roof edge, which carries straight into a swing. A short press is a single careful step; pull the thumb down while holding to stay at a walk.
 
+### Things to do in the city
+
+| Look for | What it is |
+| --- | --- |
+| **Teal beam on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs, signal sweeps, drone clear-outs, pursuits, tower climbs. Each pays a bronze, silver or gold medal by time left, and can be replayed for a better one. |
+| **Gold glint** | A lost parcel. Some are on the pavement, most are on roofs, ledges and water towers. |
+| **Gold beam on a tower top** | A summit. Stand on the roof of one of the 60 tallest buildings to claim it. |
+| **Mint beam at street level** | A subway station. Pass it once and you can fast travel to it from the map. |
+| **Someone waving on the pavement** | A street request: a runaway balloon, a hat in the wind, a cat on a roof, lunch orders to drop off. Stand by them to help. |
+| **Hot dog cart** | Stand next to it: 8 tips patches you up. |
+| **A yellow cab** | Land on its roof and ride it. Jump off and you keep its speed. |
+| **The minimap** | Tap it for the full city map: pan, pinch, tap anything to pin a waypoint or ride the subway. |
+
+The city keeps its own clock: a full day passes in about thirteen minutes of play, and each hour re-inks the skyline.
+
 Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap (mouse works as a thumb).
 
-## What is in 1.0
+## What is in it
 
 - **Manhattan from open data.** 45,171 real building footprints extruded to their surveyed roof heights, 12,779 named street segments, 277 parks and the real shoreline, all from NYC Open Data. Street names in the HUD are the real ones under you. The grid is rotated 29° so avenues run straight up a portrait screen.
 - **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line.
 - **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
 - **Builds.** 30 mods in four families drafted during a run; 16 gear items in 4 slots with 10 upgrade levels each.
 - **Collection.** 74 real landmarks to find as postcards, in six sets that grant permanent perks; 7 suits.
-- **Modes.** District shifts, a seeded Daily Shift, Free Roam.
+- **The open city.** One continuous Manhattan with a persistent position, wallet and clock. 38 neighbourhoods (the city's own Neighborhood Tabulation Areas), 121 subway station complexes with their real names and lines, 125 repeatable jobs with medals, 273 parcels, 60 summits, street requests, hot dog carts, walking crowds that react to you, cabs you can ride, a day and night cycle, and a full map with waypoints and fast travel. Everything is placed deterministically from the real map, so every player's city is the same.
+- **Modes.** The open city, district shifts, a seeded Daily Shift.
 - **PWA.** Manifest, icons, offline service worker, safe-area aware portrait UI, adaptive resolution.
 
 Design rationale and tuning numbers are in [`docs/DESIGN.md`](docs/DESIGN.md). Asset sources and licences are in [`CREDITS.md`](CREDITS.md).
@@ -64,17 +82,19 @@ src/world/                  the city
   ground.js                 land, rivers, parks, roads, trees, far shores
   streets.js                street graph, names, spatial lookup
   traffic.js                instanced cars on the street graph
+  crowd.js                  instanced pedestrians on the pavements, hot dog carts
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
 src/player/                 player.js (movement model), avatar.js, camera.js, input.js
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
-  run.js                    one shift: call sequencing, Flow, score, rewards
+  run.js                    one shift: call sequencing, Flow, score, rewards; also runs single jobs in the open city
+  openworld.js              the open city: what exists, what is nearby, discovery, jobs, requests, clock   ← add activities here
   calls.js                  mission types          ← add new ones here
   entities.js               drones, boss, shots, pickups, rings, beacons, particles
   mods.js gear.js           in-run mods / permanent gear   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
   save.js                   localStorage profile + stat builder
-src/ui/                     hud.js, menus.js, icons.js (the line-glyph family)
+src/ui/                     hud.js, menus.js, map.js (the city map), icons.js (the line-glyph family)
 src/audio/audio.js          SFX, music crossfades, synthesised wind
 assets/                     data (city), models, audio, fonts, icons
 tools/                      data + asset pipelines (not needed at runtime); tools/blender = animation authoring
@@ -89,7 +109,9 @@ Everything content-like is a data table, so most expansions are one entry:
 - **New gear / suit:** append to `GEAR` in `gear.js` / `SUITS` in `src/player/avatar.js`.
 - **New district:** append to `CHAPTERS` in `chapters.js` (real lat/lon centre, radius, time of day, call pool, boss spec).
 - **New landmark:** append to `LANDMARKS` in `landmarks.js` with a real lat/lon; it is placed on the nearest roof automatically.
-- **New call type:** add a class in `calls.js` with `prepare / begin / update / cleanup / progress`, register it in `CALLS`, add its key to a district's `pool`.
+- **New call type:** add a class in `calls.js` with `prepare / begin / update / cleanup / progress`, register it in `CALLS`, add its key to a district's `pool`. To make it a street job too, add it to `JOB_INFO` and the type list in `_generate()` in `openworld.js`.
+- **New collectible or thing to find:** generate its spots in `OpenWorld._generate()`, show and hide it in `_nearby()`, pay it out in `update()` or `onPickup()`, and add a row to `progress()`; the map and the Collection tab read from there.
+- **New street request:** add a kind to `_requests()` / `_beginRequest()` in `openworld.js`.
 - **New enemy:** add a spawn function and behaviour branch in `entities.js`.
 - **New palette:** add a print to `TIMES` in `src/world/sky.js` (a dozen inks with fixed roles) and name it in a district's `time`.
 
@@ -98,6 +120,7 @@ Everything content-like is a data table, so most expansions are one entry:
 ```bash
 tools/fetch_nyc_data.sh raw            # ~35 MB of raw NYC Open Data into ./raw (git-ignored)
 python3 tools/build_city.py raw assets/data
+python3 tools/build_places.py raw assets/data    # neighbourhoods + subway stations → places.json
 python3 tools/gen_sw.py                # refresh the offline precache list
 ```
 
@@ -141,6 +164,7 @@ node tools/test/feel.js 40.7265 -73.9815 "Ave.A$" 12    # same on a low-rise ave
 node tools/test/shift.js 0              # an autopilot plays a whole shift in district 1
 node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
+node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock
 ```
 
 The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
@@ -162,8 +186,9 @@ Alternatives are listed in [`CREDITS.md`](CREDITS.md).
 
 - Ground is flat (Manhattan's real elevation is not modelled), and only Manhattan's buildings are real: the far shores are decorative.
 - Footprint data has one height per lot, so most towers are straight extrusions; the Empire State, Chrysler and One WTC have hand-authored setbacks and spires, and pre-1961 towers get generic "wedding cake" setbacks.
-- Bridges and tunnels are not built yet.
+- Bridges and tunnels are not built yet. The subway is fast travel between stations, not a ride.
+- Pedestrians are simple block figures that walk the pavements and react when you land near them; they do not cross streets or go indoors, and there are no interiors.
 - The swing animations are hand-keyed poses blended by the engine, not motion capture; there is no wall-run clip yet (the sprint loop is reused).
 - Tested here in headless desktop Chromium at phone size; it has not been run on a physical iPhone in this session, so on-device tuning (thumb sensitivity, resolution) is the first thing to check.
 
-Ideas that slot into the existing structure: more call types (rescue catches, timed photo ops, stealth tails), elite drone variants, district-specific modifiers, weekly challenge seeds, ghost replays for the Daily, bridges and outer boroughs, ground elevation, pedestrians.
+Ideas that slot into the existing structure: more call types (rescue catches, timed photo ops, stealth tails), elite drone variants, district-specific modifiers, weekly challenge seeds, ghost replays for the Daily, bridges and outer boroughs, ground elevation; and for the open city: photo spots, rooftop races between summits, shop fronts to enter, per-neighbourhood completion rewards, rideable subway and ferries.

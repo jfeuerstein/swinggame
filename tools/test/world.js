@@ -1,0 +1,94 @@
+// Open-world check: what exists in the city, and that every kind of thing can be found or done.
+//   node tools/test/world.js          exits non-zero on failure
+const { open } = require('./harness');
+(async () => {
+  const { browser, page, errors } = await open();
+  const rows = await page.evaluate(async () => {
+    const out = [], ok = (check, pass, info = {}) => out.push({ check, pass: !!pass, ...info });
+    const g = game, o = g.open, city = world.city;
+    g.save.data.settings.tutorialDone = true;
+    g.startRoam(); g.state = 'draft';                 // the test steps the simulation itself
+    const p = g.player, d = g.save.data.world;
+    const idle = { hold: false, steer: 0, lift: 0, events: [] };
+    const tick = (secs, inp = idle) => { for (let t = 0; t < secs; t += 1 / 60) { g.step(1 / 60, inp); o.update(1 / 60); } };
+    const put = (x, y, z) => { p.reset(x, y, z, 0); p.mode = 'ground'; p.onRoof = y > 2; p.stats = g.run.player.stats; };
+
+    // --- content
+    ok('content generated', o.hoods.length === 38 && o.stations.length > 100 && o.parcels.length > 150 && o.summits.length >= 40 && o.jobs.length > 60 && o.cartSpots.length > 40,
+      { hoods: o.hoods.length, stations: o.stations.length, parcels: o.parcels.length, summits: o.summits.length, jobs: o.jobs.length, carts: o.cartSpots.length });
+    const types = {}; for (const j of o.jobs) types[j.type] = (types[j.type] || 0) + 1;
+    ok('all six job types are placed', Object.keys(types).length === 6, { types });
+    ok('parcels sit on a surface, on land, outside walls', o.parcels.every((q) => world.isLand(q.x, q.z) && Math.abs(q.y - 1.3 - city.heightAt(q.x, q.z)) < 0.01));
+    ok('jobs start on a street', o.jobs.every((j) => city.heightAt(j.x, j.z) === 0 && world.isLand(j.x, j.z)));
+    ok('every parcel and job belongs to a neighbourhood', o.parcels.every((q) => q.hood) && o.jobs.every((j) => j.hood));
+
+    // --- discovery
+    tick(0.5);
+    ok('entering a neighbourhood discovers it', Object.keys(d.hoods).length >= 1, { hood: o.hood && o.hood.name });
+    const q = o.parcels[0]; put(q.x, q.y, q.z); tick(1.0);
+    ok('a parcel can be collected', !!d.parcels[q.id]);
+    const s = o.summits[0]; put(s.x, s.y + 0.56, s.z); tick(1.0);
+    ok('standing on a summit claims it', !!d.summits[s.id], { name: s.name, feet: Math.round(s.y * 3.281) });
+    const st = o.stations[60]; put(st.x, 0.56, st.z); tick(1.0);
+    ok('passing a station finds it', !!d.stations[st.id], { name: st.name });
+    const far = o.stations[5]; o.travelTo(far); tick(0.3);
+    ok('fast travel moves the hero', Math.hypot(p.pos.x - far.x, p.pos.z - far.z) < 5, { to: far.name });
+
+    // --- every job type: stand on the marker to start, then finish it
+    for (const type of ['delivery', 'rings', 'signals', 'hunt', 'chase', 'climb']) {
+      const j = o.jobs.find((x) => x.type === type);
+      put(j.x, 0.56, j.z); tick(1.6);
+      const started = g.run.state === 'call' && g.run.call && g.run.call.type === type;
+      if (started) { tick(0.5); g.run.finishCall(true, 500, 'test'); }
+      ok('job: ' + type, started && g.run.state === 'roam' && d.jobs[j.id] && d.jobs[j.id].medal >= 1, { where: j.where, medal: d.jobs[j.id] && d.jobs[j.id].medal });
+      tick(0.4);
+      if (type === 'climb') { put(j.x, 0.56, j.z); tick(1.6); ok('a finished job waits until you step off its marker', g.run.state === 'roam'); put(j.x + 20, 0.56, j.z); tick(0.2); put(j.x, 0.56, j.z); tick(1.6); const again = g.run.state === 'call'; if (again) g.run.finishCall(false, 0, 'test'); ok('...and can then be replayed', again); tick(0.4); }
+    }
+    // --- street requests: each kind can begin and resolve
+    for (const kind of ['balloon', 'hat', 'cat', 'orders']) {
+      if (o.request) o._endRequest(false, true);
+      const j = o.jobs[10]; put(j.x + 30, 0.56, j.z); tick(0.2);
+      const title = { balloon: 'Runaway balloon', hat: 'Hat in the wind', cat: 'Cat on a roof', orders: 'Lunch orders' }[kind];
+      o.request = { kind, title, x: p.pos.x + 2, z: p.pos.z, person: o.crowd.place(p.pos.x + 2, p.pos.z), beacon: g.entities.spawnBeacon(p.pos.x + 2, 0, p.pos.z, 0xf5b83d, 1.6, 9), standT: 0, active: false, timer: 0, got: false, age: 0 };
+      tick(1.0);
+      const began = o.request && o.request.active;
+      const deeds = d.deeds;
+      if (began) {
+        const r = o.request;
+        if (kind === 'orders') { for (const c of r.stops) { put(c.x, c.y + 0.56, c.z); tick(0.2); } }
+        else { put(r.item.pos.x, r.item.pos.y, r.item.pos.z); tick(0.4); if (kind === 'cat') { put(r.x, 0.56, r.z); tick(0.3); } }
+      }
+      ok('request: ' + kind, began && d.deeds === deeds + 1);
+    }
+    // --- cab surfing: drop onto a moving roof and be carried along
+    {
+      const j = o.jobs.find((x) => x.hood.name === 'Midtown'); put(j.x, 0.56, j.z);
+      for (let i = 0; i < 240; i++) g.traffic.update(1 / 60, p.pos.x, p.pos.z);
+      const car = g.traffic.cars.slice().sort((a, b) => Math.hypot(a.x - p.pos.x, a.z - p.pos.z) - Math.hypot(b.x - p.pos.x, b.z - p.pos.z))[0];
+      let rode = 0, on = false;
+      if (car) {
+        p.reset(car.x, 3.2, car.z, 0); p.mode = 'air'; p.vel.set(0, -2, 0);
+        const x0 = car.x, z0 = car.z;
+        for (let i = 0; i < 90; i++) { g.traffic.update(1 / 60, p.pos.x, p.pos.z); g.step(1 / 60, idle); o.update(1 / 60); on = on || !!p.platform; }
+        rode = Math.hypot(car.x - x0, car.z - z0);
+        ok('cab surfing carries the hero', on && p.platform && Math.hypot(p.pos.x - car.x, p.pos.z - car.z) < 1.5, { cars: g.traffic.cars.length, rode: Math.round(rode * 10) / 10 });
+        g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: ['tap'] }); o.update(1 / 60);
+        ok('jumping off a cab works', !p.platform && p.mode === 'air');
+      } else ok('cab surfing carries the hero', false, { cars: 0 });
+    }
+    // --- map and clock
+    g.state = 'play'; g.openMap(); g.map.zoom = 0.2; g.map.draw(); g.map._select(null, 0, 0);
+    ok('city map opens and draws', g.state === 'map' && g.map.hit.length > 20, { symbols: g.map.hit.length });
+    g.closeMap(); g.state = 'draft';
+    const n0 = world.env.name; d.clock = 0.85; o._clock(0, true);
+    ok('the day turns', world.env.name === 'night' && world.env.uniforms.uNight.value > 0.9, { was: n0, now: world.env.name });
+    const pr = o.progress();
+    ok('progress adds up', pr.pct > 0 && pr.pct < 1, { explored: Math.round(pr.pct * 1000) / 10 + '%' });
+    return out;
+  });
+  let ok = errors.length === 0;
+  for (const r of rows) { ok = ok && r.pass; const { check, pass, ...info } = r; console.log((pass ? 'ok   ' : 'FAIL ') + check + (Object.keys(info).length ? '  ' + JSON.stringify(info) : '')); }
+  if (errors.length) console.log('PAGE ERRORS:', errors.slice(0, 6));
+  process.exitCode = ok ? 0 : 1;
+  await browser.close();
+})();

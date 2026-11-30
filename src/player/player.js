@@ -64,7 +64,7 @@ export class Player extends Emitter {
     this.load = 0;          // tension in the line right now, in g
     this.gForce = 1;        // smoothed acceleration felt by the hero, in g (0 = weightless, 1 = standing)
     this.sweet = false;     // inside the release timing window
-    this.lineBlocked = false; this.paceT = 0;
+    this.lineBlocked = false; this.paceT = 0; this.platform = null;
     this.floatT = 0; this.tucking = false; this.nearCd = 0; this.sideRepelX = 0; this.sideRepelZ = 0; this.arcSide = -1;
     this.frozen = false;
   }
@@ -106,6 +106,7 @@ export class Player extends Emitter {
 
   _jump(k) {
     this.lineBlocked = false;
+    if (this.platform) { this.vel.x += this.platform.vx || 0; this.vel.z += this.platform.vz || 0; this.platform = null; }     // keep the ride's speed
     this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
     const sp = Math.hypot(this.vel.x, this.vel.z);
     this.vel.y = this.stats.jump * k + Math.min(4, sp * 0.18);
@@ -136,6 +137,15 @@ export class Player extends Emitter {
     this.vel.set(this.fx * sp, Math.max(this.vel.y * 0.3, 0) + 7.5, this.fz * sp);
     this.diving = false; this.mode = 'air'; this.swingLock = 0.14;
     this.emit('dash');
+  }
+
+  /** Put the hero down on a surface at centre-height y (used for things the city data does not know about). */
+  land(y, roof = true) {
+    const impact = -this.vel.y;
+    this.pos.y = y; this.vel.set(this.vel.x * 0.2, 0, this.vel.z * 0.2);
+    this.mode = 'ground'; this.groundTime = 0; this.modeTime = 0; this.onRoof = roof; this.diving = false;
+    this.jumpsLeft = this.stats.doubleJump;
+    this.emit('land', impact, roof, 0);
   }
 
   hurt(amount, dx = 0, dz = 0) {
@@ -276,6 +286,7 @@ export class Player extends Emitter {
       if (this.dashTimer >= this.stats.dashCooldown) { this.dash++; this.dashTimer = 0; this.emit('dashReady'); }
     } else this.dashTimer = 0;
 
+    if (this.platform && this.mode === 'ground') { this.pos.x += this.platform.dx; this.pos.z += this.platform.dz; } else this.platform = null;
     for (const ev of inp.events) this._intent(ev, inp);
     const hold = inp.hold && this.stun <= 0;
     if (!inp.hold) this.lineBlocked = false;      // lifting the thumb always re-arms the line
@@ -522,6 +533,13 @@ export class Player extends Emitter {
     const k = 1 - Math.exp(-(hold ? 8 : 12) * h);
     const tx = hold ? this.fx * pace : 0, tz = hold ? this.fz * pace : 0;
     v.x += (tx - v.x) * k; v.z += (tz - v.z) * k; v.y = 0;
+    if (this.platform) {
+      // standing on something that moves (a cab roof): ride it, step off the edge to leave
+      const pf = this.platform;
+      p.x += v.x * h; p.z += v.z * h; p.y = pf.top + R;
+      if (Math.hypot(p.x - pf.x, p.z - pf.z) > pf.r) { this.platform = null; this.mode = 'air'; this.airTime = 0; this.lineBlocked = hold; v.y = 1; }
+      return;
+    }
     const y0 = p.y;
     p.x += v.x * h; p.z += v.z * h; p.y -= 0.25;
     this.city.collide(p, R, -1, _res);

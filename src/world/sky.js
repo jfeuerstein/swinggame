@@ -48,6 +48,9 @@ float hazeAmount(float depth){ float fd = depth * uFogDensity; return clamp(1.0 
 float layered(float f){ float x = f * 6.0; return (floor(x) + smoothstep(.3, .7, fract(x))) / 6.0; }
 `;
 
+const INKS = ['zen', 'mid', 'low', 'disc', 'lit', 'half', 'shade', 'deep', 'accent', 'haze', 'street', 'walk', 'park', 'parkLit', 'water', 'waterLine'];
+const WHITE = new THREE.Color('#ffffff');
+
 export class Environment {
   constructor(scene) {
     this.scene = scene;
@@ -108,19 +111,36 @@ export class Environment {
 
   set(name) {
     const t = TIMES[name] || TIMES.golden;
-    this.name = name; this.preset = t;
+    this.name = name;
+    this._apply(t);
+  }
+
+  /** Blend two prints (used by the open world's day cycle).  k = 0 is all `a`, 1 is all `b`. */
+  mix(a, b, k) {
+    const A = TIMES[a] || TIMES.golden, B = TIMES[b] || TIMES.golden;
+    const m = (this._mixed ||= { sun: [0, 0, 0] });
+    for (const key of INKS) (m[key] ||= new THREE.Color()).copy(A[key]).lerp(B[key], k);
+    for (let i = 0; i < 3; i++) m.sun[i] = A.sun[i] + (B.sun[i] - A.sun[i]) * k;
+    m.night = A.night + (B.night - A.night) * k;
+    m.label = k < 0.5 ? A.label : B.label;
+    this.name = k < 0.5 ? a : b;
+    this._apply(m);
+  }
+
+  _apply(t) {
+    this.preset = t;
     const u = this.uniforms;
     u.uSunDir.value.set(...t.sun).normalize();
-    for (const k of ['zen', 'mid', 'low', 'disc', 'lit', 'half', 'shade', 'deep', 'accent', 'haze', 'street', 'walk', 'park', 'parkLit', 'water', 'waterLine']) u['u' + k[0].toUpperCase() + k.slice(1)].value.copy(t[k]);
+    for (const k of INKS) u['u' + k[0].toUpperCase() + k.slice(1)].value.copy(t[k]);
     u.uNight.value = t.night;
     // toon lighting: a clean key so character inks stay close to their swatch colours
     const dark = t.night > 0.6;
-    this.hemi.color.copy(t.low).lerp(C('#ffffff'), 0.5).multiplyScalar(dark ? 1.7 : 1.5);
-    this.hemi.groundColor.copy(t.shade).lerp(C('#ffffff'), 0.3).multiplyScalar(dark ? 1.5 : 1.2);
-    this.sun.color.copy(t.disc).lerp(C('#ffffff'), 0.5).multiplyScalar(dark ? 1.5 : 2.1);
+    this.hemi.color.copy(t.low).lerp(WHITE, 0.5).multiplyScalar(dark ? 1.7 : 1.5);
+    this.hemi.groundColor.copy(t.shade).lerp(WHITE, 0.3).multiplyScalar(dark ? 1.5 : 1.2);
+    this.sun.color.copy(t.disc).lerp(WHITE, 0.5).multiplyScalar(dark ? 1.5 : 2.1);
     this.scene.fog.color.copy(t.haze); this.scene.fog.density = u.uFogDensity.value;
     this.scene.background = null;
-    for (const fn of this.listeners || []) fn(t);
+    if (this._night !== dark) { this._night = dark; for (const fn of this.listeners || []) fn(t); }
   }
 
   onChange(fn) { (this.listeners ||= []).push(fn); fn(this.preset); }
