@@ -137,13 +137,14 @@ Headless checks that drive the real game at phone size (they need `playwright` w
 node tools/test/feel.js                 # a steering bot swings up 6th Ave: speeds, peak g, perfect releases, wall hits
 node tools/test/feel.js 40.7265 -73.9815 "Ave.A$" 12    # same on a low-rise avenue
 node tools/test/shift.js 0              # an autopilot plays a whole shift in district 1
+node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
 ```
 
 The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
 
 ### After any change
 
-Run `python3 tools/gen_sw.py` before deploying so installed copies pick up the new files.
+Run `python3 tools/gen_sw.py` before deploying by hand (the Pages workflow does it for you). It stamps a build id into `sw.js` and `src/version.js`; the id is shown on the loading screen and at the bottom of the More tab, so you can always tell which build a device is running. Code is fetched network-first, and an open game reloads itself into a new build as soon as it is back at the hub.
 
 ## Suggested paid upgrade (≤ $15, itch.io)
 

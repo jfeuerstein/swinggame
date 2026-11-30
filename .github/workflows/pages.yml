@@ -18,7 +18,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Stamp service worker
+      - name: Stamp build (service worker + version)
         run: python3 tools/gen_sw.py
       - name: Assemble site
         run: |

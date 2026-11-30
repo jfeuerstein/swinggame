@@ -1,8 +1,11 @@
 // Skyhook NYC service worker: offline play after the first visit.
-// Code is stale-while-revalidate (updates land on the next launch); the big
-// immutable assets are cache-first.  Run `python3 tools/gen_sw.py` after adding
-// or changing files so the precache list and version stamp stay current.
-const VERSION = '6f641803dd';
+//
+// Code (HTML, JS, CSS) is network-first, so a deploy is live on the very next
+// launch; the cached copy is only used when the network is slow or absent.
+// Large immutable assets (city data, models, audio, fonts, three.js) are
+// cache-first.  Run `python3 tools/gen_sw.py` after changing files so the
+// precache list and version stamp stay current (the deploy workflow does this).
+const VERSION = 'e7b76f7d';
 const PRECACHE = [
   './',
   './assets/audio/sfx/attach.mp3',
@@ -88,6 +91,7 @@ const PRECACHE = [
   './src/ui/hud.js',
   './src/ui/icons.js',
   './src/ui/menus.js',
+  './src/version.js',
   './src/world/citydata.js',
   './src/world/cityrender.js',
   './src/world/ground.js',
@@ -103,21 +107,34 @@ const PRECACHE = [
 const CACHE = 'skyhook-' + VERSION;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(PRECACHE.map((u) => c.add(u).catch(() => null)))).then(() => self.skipWaiting()));
+  // {cache: 'reload'} bypasses the browser's HTTP cache, so a new version never precaches stale files
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(PRECACHE.map((u) => c.add(new Request(u, { cache: 'reload' })).catch(() => null)))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('skyhook-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
+self.addEventListener('message', (e) => { if (e.data === 'version' && e.source) e.source.postMessage({ version: VERSION }); });
+
 self.addEventListener('fetch', (e) => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   const immutable = url.pathname.includes('/assets/') || url.pathname.includes('/vendor/');
   e.respondWith(caches.open(CACHE).then(async (cache) => {
-    const hit = await cache.match(req, { ignoreSearch: req.mode === 'navigate' });
-    const refresh = () => fetch(req).then((res) => { if (res.ok && res.status === 200) cache.put(req, res.clone()); return res; });
-    if (hit) { if (!immutable) e.waitUntil(refresh().catch(() => null)); return hit; }
-    try { return await refresh(); } catch (err) {
-      if (req.mode === 'navigate') { const idx = await cache.match('./index.html'); if (idx) return idx; }
+    const cached = () => cache.match(req, { ignoreSearch: req.mode === 'navigate' });
+    const store = (res) => { if (res.ok && res.status === 200) cache.put(req, res.clone()); return res; };
+    if (immutable) {
+      const hit = await cached();
+      return hit || fetch(req).then(store);
+    }
+    // code: fresh from the network (revalidated, not the HTTP cache), falling back to the cached copy
+    try {
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 4000);
+      const res = await fetch(req.url, { cache: 'no-cache', signal: ctl.signal, credentials: 'same-origin' });
+      clearTimeout(timer);
+      return store(res);
+    } catch (err) {
+      const hit = (await cached()) || (req.mode === 'navigate' ? await cache.match('./index.html') : null);
+      if (hit) return hit;
       throw err;
     }
   }));

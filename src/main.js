@@ -3,9 +3,12 @@ import * as THREE from 'three';
 import { World } from './world/world.js';
 import { Game } from './game/game.js';
 import { Save } from './game/save.js';
+import { BUILD } from './version.js';
 
 const $ = (s) => document.querySelector(s);
 const loading = $('#loading'), bar = $('#loading .bar i'), msg = $('#loading .msg');
+const buildTag = document.createElement('div'); buildTag.className = 'build'; buildTag.textContent = 'build ' + BUILD; loading.append(buildTag);
+window.BUILD = BUILD;
 const progress = (p, text) => { bar.style.width = Math.round(p * 100) + '%'; if (text) msg.textContent = text; };
 
 function fail(err) {
@@ -66,6 +69,22 @@ async function boot() {
 
 boot().catch(fail);
 
+// Offline support, and updates that actually arrive.  When a new build takes
+// over while the game is open, reload into it as soon as that is safe (never in
+// the middle of a shift).
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  const sw = navigator.serviceWorker, hadController = !!sw.controller;
+  let reloading = false;
+  const reloadWhenSafe = () => {
+    if (reloading) return;
+    const g = window.game;
+    if (!g || g.state === 'hub' || g.state === 'boot') { reloading = true; location.reload(); } else g.pendingReload = true;
+  };
+  sw.addEventListener('controllerchange', () => { if (hadController) reloadWhenSafe(); });
+  addEventListener('load', () => {
+    sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // an installed app can sit in memory for days: look for a new build whenever it comes back to the front
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+  });
 }

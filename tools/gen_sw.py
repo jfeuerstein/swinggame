@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Regenerates the precache list + version stamp inside sw.js.  Run from the repo root."""
+"""Stamps the build: regenerates the precache list + version inside sw.js and writes
+src/version.js so the running game can show which build it is.  Run from the repo root."""
 import hashlib, os, re
 ROOTS = ['index.html', 'manifest.webmanifest', 'css', 'src', 'vendor', 'assets/data', 'assets/models', 'assets/fonts', 'assets/icons', 'assets/audio/sfx']
 SKIP = ('.txt', '.md', 'LICENSE')
@@ -14,10 +15,15 @@ for r in ROOTS:
 files.sort()
 h = hashlib.sha1()
 for f in files:
+    if f == 'src/version.js':
+        continue                      # the stamp itself is not part of what it identifies
     h.update(f.encode()); h.update(open(f, 'rb').read())
-ver = h.hexdigest()[:10]
+ver = h.hexdigest()[:8]
+open('src/version.js', 'w').write("// Written by tools/gen_sw.py.  Identifies the build that is running.\nexport const BUILD = '%s';\n" % ver)
+if 'src/version.js' not in files:
+    files.append('src/version.js'); files.sort()
 s = open('sw.js').read()
 s = re.sub(r"const VERSION = '[^']*';", "const VERSION = '%s';" % ver, s)
 s = re.sub(r"const PRECACHE = \[[^\]]*\];", "const PRECACHE = [\n  './',\n" + ''.join("  './%s',\n" % f for f in files) + "];", s, flags=re.S)
 open('sw.js', 'w').write(s)
-print('sw.js: version', ver, len(files), 'files', round(sum(os.path.getsize(f) for f in files) / 1e6, 2), 'MB precached')
+print('build', ver, '-', len(files), 'files,', round(sum(os.path.getsize(f) for f in files) / 1e6, 2), 'MB precached')
