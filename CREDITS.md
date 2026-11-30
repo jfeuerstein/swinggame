@@ -32,7 +32,7 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 
 Music tracks used: "Patreon Challenge 02" (menu), "Patreon Challenge 03" and "Sketchbook 2024-10-23" (shifts), "Sketchbook 2025-12-14" (boss).
 
-Models were trimmed and re-packed with `tools/pack_models.mjs`; audio was transcoded to MP3. The app icon, the UI line icons and all shaders are original to this project.
+Models were trimmed and re-packed with `tools/pack_models.mjs`; audio was transcoded to MP3. The hero's swinging animations (`Swing_R/L`, `Swing_Release_Flip`, `Air_Fall_Loop`, `Dive_Loop`, `Zip_Loop`, `Point_Launch`, `Perch_Idle_Loop`) are original to this project, keyed on the Quaternius rig in Blender 4.2 LTS with `tools/blender/make_swing_anims.py`. The app icon, the UI line icons and all shaders are original to this project.
 
 ## Code
 

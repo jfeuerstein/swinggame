@@ -176,14 +176,15 @@ export class Game {
     }
     this.player.heading = base; this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), base);
     this.cam.orbit = { base, sweep: 0.32, speed: 0.25, radius: 9, height: 1.5, lookUp: -2.4 };
+    this.avatar.perch = true;            // the hub shows the hero crouched on the ledge, looking out over the district
   }
-  previewSuit() { this.cam.orbit = { t: this.player.heading + 2.6, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 }; }
+  previewSuit() { this.avatar.perch = false; this.cam.orbit = { t: this.player.heading + 2.6, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 }; }
 
   // ------------------------------------------------------------------ runs
   _begin(ch, opts) {
     this.menus.hideHub(); this.menus.closeOverlay();
     if (this.run) this.run.dispose();
-    this.cam.orbit = null;
+    this.cam.orbit = null; this.avatar.perch = false;
     this._place(ch, Math.PI * 0.1);
     this.player.frozen = false;
     this.run = new Run(this, ch, opts);

@@ -1,6 +1,10 @@
 // Visual side of the hero: the rigged model (Quaternius Universal Animation
 // Library, CC0), animation blending driven by the movement mode, the tether
 // line, a blob shadow and the suit palette.
+//
+// The swinging clips (Swing_R/L, Air_Fall_Loop, Dive_Loop, Swing_Release_Flip,
+// Zip_Loop, Point_Launch, Perch_Idle_Loop) are authored for this game in Blender:
+// see tools/blender/make_swing_anims.py.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { damp, clamp } from '../core/util.js';
@@ -51,6 +55,7 @@ export class Avatar {
     this.shadow.renderOrder = 5;
     scene.add(this.shadow);
     this.lean = 0; this.pitch = 0; this.yaw = 0;
+    this.grip = 'R'; this.swingA0 = -0.6; this.swingPhase = 0; this.flipT = 0; this.flipDur = 0.55; this.stillT = 0; this.perch = false;
     this.quat = new THREE.Quaternion();
   }
 
@@ -91,7 +96,7 @@ export class Avatar {
       const a = this.mixer.clipAction(clip);
       this.actions[clip.name] = a;
     }
-    for (const n of ['Jump_Start', 'Jump_Land', 'Roll', 'Punch_Cross', 'Melee_Hook', 'Hit_Chest', 'Hit_Knockback', 'ClimbUp_1m', 'Death01', 'NinjaJump_Start']) {
+    for (const n of ['Jump_Start', 'Jump_Land', 'Roll', 'Punch_Cross', 'Melee_Hook', 'Hit_Chest', 'Hit_Knockback', 'ClimbUp_1m', 'Death01', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch']) {
       const a = this.actions[n];
       if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
     }
@@ -139,8 +144,21 @@ export class Avatar {
     p.on('strikeHit', () => this.once('Punch_Cross', 0.3, 0.04));
     p.on('hurt', () => this.once('Hit_Chest', 0.4, 0.05));
     p.on('vault', () => this.once('NinjaJump_Start', 0.35, 0.08));
-    p.on('attach', () => { this.sparkT = 0.25; });
+    p.on('attach', () => {
+      this.sparkT = 0.25; this.oneShot = 0;
+      // remember where on the arc the line was caught, so the swing clip can be scrubbed from there
+      this.swingA0 = Math.min(-0.2, this._arcAngle()); this.swingPhase = 0;
+      this.grip = p.lastSide > 0 ? 'R' : 'L';
+    });
+    p.on('release', (perfect) => { if (perfect && this.has('Swing_Release_Flip')) { this.once('Swing_Release_Flip', 0.7, 0.06); this.flipT = this.flipDur; } });
+    p.on('launch', () => this.once('Point_Launch', 0.5, 0.04));
     p.on('dash', () => this.once('NinjaJump_Start', 0.3, 0.05));
+  }
+
+  /** Signed angle of the hero around the swing pivot: negative behind it, 0 at the bottom, positive on the upswing. */
+  _arcAngle() {
+    const p = this.player, dx = p.pos.x - p.pivot.x, dy = p.pos.y - p.pivot.y, dz = p.pos.z - p.pivot.z;
+    return Math.atan2(dx * p.fx + dz * p.fz, -dy);
   }
 
   update(dt) {
@@ -148,26 +166,43 @@ export class Avatar {
     if (!this.model) return;
     const hs = Math.hypot(v.x, v.z);
     this.oneShot -= dt;
-    // --- animation selection
-    if (this.oneShot <= 0) {
+    // --- animation selection (debugClip = { name, t } pins a pose for inspection)
+    if (this.debugClip) { this.play(this.debugClip.name, 0, 0); if (this.current) this.current.time = this.debugClip.t * this.current.getClip().duration * 0.999; }
+    else if (this.oneShot <= 0) {
       switch (p.mode) {
         case 'ground':
-          if (hs < 1.2) this.play('Idle_Loop', 0.2);
+          // settle into a crouch on the ledge after standing still on a roof for a moment
+          this.stillT = hs < 0.6 ? this.stillT + dt : 0;
+          if (hs < 1.2 && (this.perch || (p.onRoof && this.stillT > 2.2)) && this.has('Perch_Idle_Loop')) this.play('Perch_Idle_Loop', 0.4);
+          else if (hs < 1.2) this.play('Idle_Loop', 0.25);
           else if (hs < 7) this.play('Jog_Fwd_Loop', 0.15, clamp(hs / 4.5, 0.6, 1.6));
           else this.play('Sprint_Loop', 0.15, clamp(hs / 9.5, 0.9, 1.9));
           break;
-        // optional clips (WallRun_*, LiftAir_*) come from the paid UAL2 Source tier and are used when present
+        // optional clips (WallRun_*) come from the paid UAL2 Source tier and are used when present
         case 'wall':
           if (p.wallKind === 'side' && this.has(p.wallDir > 0 ? 'WallRun_R' : 'WallRun_L')) this.play(p.wallDir > 0 ? 'WallRun_R' : 'WallRun_L', 0.1, 1.2);
           else this.play('Sprint_Loop', 0.1, 1.6);
           break;
-        case 'swing': this.play('Jump_Loop', 0.18, 0.7); break;
-        case 'zip': case 'strike': this.play('NinjaJump_Idle_Loop', 0.08); break;
+        case 'swing':
+          if (this.has('Swing_' + this.grip)) this.play('Swing_' + this.grip, 0.14, 0);
+          else this.play('Jump_Loop', 0.18, 0.7);
+          break;
+        case 'zip': case 'strike': this.play(this.has('Zip_Loop') ? 'Zip_Loop' : 'NinjaJump_Idle_Loop', 0.1); break;
         default:
-          if (p.diving || p.gliding) this.play('NinjaJump_Idle_Loop', 0.2);
-          else if (v.y < -14 && this.has('LiftAir_Fall_Loop')) this.play('LiftAir_Fall_Loop', 0.25);
-          else this.play('Jump_Loop', 0.2, 1);
+          if (p.diving) this.play(this.has('Dive_Loop') ? 'Dive_Loop' : 'NinjaJump_Idle_Loop', 0.22);
+          else if (p.airTime < 0.3 && v.y > 3 && this.currentName !== 'Air_Fall_Loop') this.play('Jump_Loop', 0.15);
+          else this.play(this.has('Air_Fall_Loop') ? 'Air_Fall_Loop' : 'Jump_Loop', 0.22);
       }
+    }
+    if (p.mode !== 'ground') this.stillT = 0;
+    // The swing clip is scrubbed by position on the arc instead of by time:
+    // 0 = line just caught, 0.5 = bottom of the arc, 1 = release point.
+    if (!this.debugClip && p.mode === 'swing' && this.current && /^Swing_[RL]$/.test(this.currentName)) {
+      const a = this._arcAngle();
+      const ph = a <= 0 ? 0.5 * (1 - clamp(a / this.swingA0, 0, 1)) : 0.5 + 0.5 * clamp(a / 0.8, 0, 1);
+      this.swingPhase = damp(this.swingPhase, ph, 22, dt);
+      const clip = this.current.getClip();
+      this.current.time = this.swingPhase * clip.duration * 0.999;
     }
     this.mixer.update(dt);
 
@@ -180,7 +215,7 @@ export class Avatar {
     if (p.mode === 'swing') {
       // hang from the line: body "up" leans toward the anchor
       _v.copy(p.anchor).sub(p.pos).normalize();
-      _v2.set(0, 1, 0).lerp(_v, 0.72).normalize();
+      _v2.set(0, 1, 0).lerp(_v, 0.86).normalize();
       _q2.setFromUnitVectors(UP, _v2);
       _q.premultiply(_q2);
     } else if (p.mode === 'wall') {
@@ -200,12 +235,20 @@ export class Avatar {
     }
     this.quat.slerp(_q, 1 - Math.exp(-(p.mode === 'wall' ? 18 : 11) * dt));
     this.root.quaternion.copy(this.quat);
+    if (this.flipT > 0) {
+      // forward somersault on a perfect release (the clip supplies the tuck, this supplies the turn)
+      this.flipT -= dt;
+      const k = clamp(1 - this.flipT / this.flipDur, 0, 1), e = k * k * (3 - 2 * k);
+      this.root.quaternion.multiply(_q2.setFromAxisAngle(_v.set(1, 0, 0), -Math.PI * 2 * e));
+      if (p.mode === 'ground' || p.mode === 'wall') this.flipT = 0;
+    }
     this.root.visible = !p.hidden;
     if (p.invuln > 0 && p.hp > 0) this.root.visible = Math.floor(p.invuln * 18) % 2 === 0 || p.invuln < 0.1;
 
     // --- tether
     this.root.updateMatrixWorld(true);
-    if (this.hand) this.hand.getWorldPosition(this.handPos); else this.handPos.copy(p.pos).y += 0.6;
+    const gripBone = this.grip === 'L' && this.handL && p.mode === 'swing' ? this.handL : this.hand;
+    if (gripBone) gripBone.getWorldPosition(this.handPos); else this.handPos.copy(p.pos).y += 0.6;
     let show = false;
     if (p.mode === 'swing') { this.ropeTo.copy(p.anchor); show = true; }
     else if (p.mode === 'zip') { this.ropeTo.copy(p.zipTarget); show = true; }
