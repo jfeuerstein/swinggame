@@ -220,3 +220,4 @@ input[type=range]{width:100%;accent-color:var(--red);height:28px}
 #score,#speed,#alt,#bossbar .n,#banner .b,#way .m,#ret b,#hint{text-shadow:2px 2px 0 var(--ink),-1px -1px 0 var(--ink),1px -1px 0 var(--ink),-1px 1px 0 var(--ink)}
 
 .inkbg .btn{border-color:var(--paper);box-shadow:4px 4px 0 rgba(0,0,0,.55)}
+#loading .build{position:absolute;right:10px;bottom:calc(var(--sab) + 8px);font-family:Napalm,sans-serif;font-size:12px;letter-spacing:.14em;color:var(--paper);opacity:.75;text-transform:uppercase}

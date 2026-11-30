@@ -11,6 +11,7 @@ import { LANDMARKS, SETS } from '../game/landmarks.js';
 import { SUITS } from '../player/avatar.js';
 import { TIMES } from '../world/sky.js';
 import { todayStr } from '../game/run.js';
+import { BUILD } from '../version.js';
 
 const stars = (n) => h('span', { class: 'stars' }, ...[0, 1, 2].map((i) => icon('star', i < n ? '' : 'off')));
 const coins = (n) => [icon('coin'), ' ' + fmtNum(n)];
@@ -162,7 +163,8 @@ export class Menus {
         Hero &amp; animations: Quaternius, Universal Animation Library 1 &amp; 2 (CC0).<br>Drones &amp; boss: Quaternius, Sci-Fi Essentials Kit (CC0).<br>Traffic: Kenney, Car Kit (CC0).<br>
         Music: Abstraction, Music Loop Bundle (CC0).<br>Sound: Chequered Ink, Kronbits (CC0); <b>Whoosh Sound Effects by Tagirijus (CC BY 4.0)</b>.<br>
         Fonts: Zerove, Operation Napalm and Jupiteroid by GGBotNet (CC0).<br>Engine: three.js (MIT).<br><br>All assets sourced from itch.io. See CREDITS.md for links.` }),
-      h('button', { class: 'btn sm r', style: 'margin:6px 0 20px', onclick: () => { if (confirm('Erase all progress? This cannot be undone.')) { this.save.reset(); location.reload(); } } }, 'Reset progress'),
+      h('button', { class: 'btn sm r', style: 'margin:6px 0 10px', onclick: () => { if (confirm('Erase all progress? This cannot be undone.')) { this.save.reset(); location.reload(); } } }, 'Reset progress'),
+      h('div', { class: 'note lab', style: 'margin:0 2px 20px' }, 'Build ' + BUILD),
     );
   }
 

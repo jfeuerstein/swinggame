@@ -161,6 +161,7 @@ export class Game {
 
   // ------------------------------------------------------------------ hub
   toHub() {
+    if (this.pendingReload) { location.reload(); return; }      // a new build arrived during the last shift
     if (this.run) { this.run.dispose(); this.run = null; }
     this._clearLandmarkBeacons();
     this.state = 'hub';
