@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = 'b1d44bcf';
+const VERSION = '79a62959';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -103,7 +103,7 @@ const PRECACHE = {
   './src/ui/map.js': 'fc5b08677f5c',
   './src/ui/menus.js': '694c2647ad0a',
   './src/ui/notice.js': 'e7969c94d3c4',
-  './src/version.js': '9d6f059db9b2',
+  './src/version.js': '116ef25e6299',
   './src/world/boats.js': 'b4b4bd6f67df',
   './src/world/citydata.js': '071daa6d4b5b',
   './src/world/cityrender.js': '0dd3fe849714',
@@ -172,7 +172,9 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  // older builds of this scope, and the caches of the first service worker (named 'skyhook-<build>')
+  const stale = (k) => (k.startsWith(PREFIX) && k !== CACHE) || /^skyhook-[0-9a-f]{8}$/.test(k);
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter(stale).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('message', (e) => {
