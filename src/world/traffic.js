@@ -153,7 +153,9 @@ export class Traffic {
 
   update(dt, px, pz) {
     if (!this.meshes.length) return;
-    if (!this.enabled) { for (const m of this.meshes) m.count = 0; for (const m of this.outlines) m.count = 0; return; }
+    if (!this.enabled) { for (const m of this.meshes) { m.count = 0; m.visible = false; } for (const m of this.outlines) { m.count = 0; m.visible = false; } this._shown = false; return; }
+    if (dt === 0 && this._shown) return;      // nothing moves while paused: keep last frame's buffers
+    this._shown = true;
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.25;
@@ -186,9 +188,19 @@ export class Traffic {
       const idx = counts[c.type]++;
       if (idx >= PER_TYPE) { counts[c.type]--; continue; }
       _q.setFromAxisAngle(UP, yaw); _p.set(x, 0.02, z);
-      this.meshes[c.type].setMatrixAt(idx, _m.compose(_p, _q, _s));
-      this.meshes[c.type].setColorAt(idx, c.col);
+      const mesh = this.meshes[c.type];
+      mesh.setMatrixAt(idx, _m.compose(_p, _q, _s));
+      // colours only need uploading when a different car takes the slot
+      const who = (mesh.userData.who ||= []);
+      if (who[idx] !== c) { who[idx] = c; mesh.setColorAt(idx, c.col); mesh.userData.colorDirty = true; }
     }
-    this.meshes.forEach((m, i) => { m.count = counts[i]; this.outlines[i].count = counts[i]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
+    this.meshes.forEach((m, i) => {
+      const n = counts[i], ol = this.outlines[i];
+      m.count = n; ol.count = n; m.visible = ol.visible = n > 0;
+      if (!n) return;
+      // upload only the slots in use, not the whole capacity
+      m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor && m.userData.colorDirty) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; m.userData.colorDirty = false; }
+    });
   }
 }

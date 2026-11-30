@@ -134,7 +134,7 @@ export class Decals {
 /** Print misregistration: for a moment the ink layers jump apart and settle back. */
 export class Misprint {
   constructor(renderer) {
-    this.renderer = renderer; this.t = 0; this.dur = 0.3; this.amp = 0; this.rt = null;
+    this.renderer = renderer; this.t = 0; this.dur = 0.3; this.amp = 0; this.rt = null; this.scale = 1;
     this.scene = new THREE.Scene(); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.mat = new THREE.ShaderMaterial({
       uniforms: { tMap: { value: null }, uOff: { value: new THREE.Vector2() }, uZoom: { value: 0 } },
@@ -149,18 +149,28 @@ export class Misprint {
     });
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat));
   }
-  hit(amp = 1, dur = 0.32) { if (amp >= this.amp * (1 - this.t / this.dur)) { this.amp = amp; this.t = 0; this.dur = dur; } }
+  hit(amp = 1, dur = 0.32) {
+    amp *= this.scale;            // reduced motion turns the print slip down (or off)
+    if (amp > 0.01 && amp >= this.amp * (1 - this.t / this.dur)) { this.amp = amp; this.t = 0; this.dur = dur; }
+  }
   get active() { return this.t < this.dur && this.amp > 0; }
+  /** The offscreen target is sized ahead of time (never on the frame of the first hit); no MSAA, the slip hides the edges. */
+  _target() {
+    const r = this.renderer, size = r.getDrawingBufferSize(this._s ||= new THREE.Vector2());
+    if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y) {
+      if (this.rt) this.rt.setSize(size.x, size.y);
+      else { this.rt = new THREE.WebGLRenderTarget(size.x, size.y, { samples: 0 }); this.rt.texture.colorSpace = THREE.SRGBColorSpace; }
+    }
+    return size;
+  }
+  /** Allocate the target and compile the pass at load time. */
+  warm(scene, camera) { this._target(); this.mat.uniforms.tMap.value = this.rt.texture; this.renderer.compile(this.scene, this.cam); void scene; void camera; }
   render(scene, camera, dt) {
     const r = this.renderer;
+    if ((this._chk = (this._chk || 0) + 1) % 30 === 0) this._target();      // follow resizes in quiet frames
     if (!this.active) { r.render(scene, camera); return; }
     this.t += dt;
-    const size = r.getDrawingBufferSize(this._s ||= new THREE.Vector2());
-    if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y) {
-      if (this.rt) this.rt.dispose();
-      this.rt = new THREE.WebGLRenderTarget(size.x, size.y, { samples: 4 });
-      this.rt.texture.colorSpace = THREE.SRGBColorSpace;
-    }
+    const size = this._target();
     const k = Math.max(0, 1 - this.t / this.dur), e = k * k * this.amp;
     this.mat.uniforms.uOff.value.set((7 / size.x) * e * r.getPixelRatio(), (-4 / size.y) * e * r.getPixelRatio());
     this.mat.uniforms.uZoom.value = 0.018 * e;

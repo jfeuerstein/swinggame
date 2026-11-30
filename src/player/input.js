@@ -17,16 +17,23 @@ export class Input {
     this.touch = null;       // active pointer state (for the on-screen stick visual)
     this.stickRadius = 70;
     this.holdDelay = 0.085;  // seconds before a press counts as GO (lets flicks through)
+    this.bottomInset = 0;    // px reserved for the system home indicator (set from the safe area)
     this._keys = {};
     this._bind();
   }
 
   _bind() {
     const el = this.el;
+    const now = (e) => (e && e.timeStamp > 0 ? e.timeStamp : performance.now());
     const down = (e) => {
-      if (!this.enabled || this.touch) return;
+      if (!this.enabled) return;
       if (e.target.closest && e.target.closest('[data-ui]')) return;
-      this.touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), moved: 0, swipe: null, held: false, peakVy: 0, lastY: e.clientY, lastT: performance.now() };
+      // the strip above the home indicator belongs to the system swipe
+      if (e.clientY > innerHeight - Math.max(14, this.bottomInset || 0)) return;
+      // the newest finger takes control (a palm resting on the edge cannot lock out the thumb);
+      // switching thumbs mid-hold carries the hold straight over
+      const prev = this.touch, t0 = now(e);
+      this.touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0, moved: 0, swipe: null, held: !!(prev && prev.held && prev.swipe !== 'boost' && prev.swipe !== 'dive'), hist: [[t0, e.clientX, e.clientY]] };
       try { el.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
       if (this.onGesture) this.onGesture('down');
       e.preventDefault();
@@ -34,46 +41,54 @@ export class Input {
     const move = (e) => {
       const t = this.touch;
       if (!t || e.pointerId !== t.id) return;
-      const now = performance.now();
-      const vy = (e.clientY - t.lastY) / Math.max(1, now - t.lastT);
-      t.lastY = e.clientY; t.lastT = now;
-      if (Math.abs(vy) > Math.abs(t.peakVy)) t.peakVy = vy;
+      const tn = now(e);
       t.x = e.clientX; t.y = e.clientY;
+      t.hist.push([tn, t.x, t.y]); while (t.hist.length > 2 && tn - t.hist[0][0] > 90) t.hist.shift();
       const dx = t.x - t.x0, dy = t.y - t.y0;
       t.moved = Math.max(t.moved, Math.hypot(dx, dy));
-      const age = now - t.t0;
-      // an early, fast, mostly vertical move is a flick, not a hold
-      if (!t.held && !t.swipe && age < 220 && Math.abs(dy) > 34 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+      const age = tn - t.t0;
+      // an early, mostly vertical stroke is a flick, judged on the whole stroke rather than one sample
+      if (!t.swipe && !t.held && age < 240 && Math.abs(dy) > 34 && Math.abs(dy) > Math.abs(dx) * 1.3) {
         t.swipe = dy < 0 ? 'boost' : 'dive';
         this.events.push(t.swipe);
         if (this.onGesture) this.onGesture('flick');
+        // leave the thumb down and it becomes a hold again (after a dive, long enough not to catch a line by accident)
+        setTimeout(() => { if (this.touch === t) { t.swipe = 'held'; t.flickBase = t.y - t.y0; } }, t.swipe === 'dive' ? 320 : 160);
       }
-      // while holding, a sharp vertical flick still fires (thumb stays down)
-      if (t.held && !t.swipe && Math.abs(vy) > 1.5 && Math.abs(dy - (t.flickBase || 0)) > 46) {
-        this.events.push(vy < 0 ? 'boost' : 'dive');
-        if (this.onGesture) this.onGesture('flick');
-        t.flickBase = dy; t.swipe = 'held';
-        setTimeout(() => { if (this.touch === t) t.swipe = null; }, 260);
+      // while holding, a sharp vertical flick still fires: 46 px within the last 90 ms, clearly more vertical than sideways
+      if (t.held && (!t.swipe || t.swipe === 'held') && !t.flickLock) {
+        const h0 = t.hist[0], wy = t.y - h0[2], wx = t.x - h0[1], wt = Math.max(16, tn - h0[0]);
+        if (Math.abs(wy) > 46 && Math.abs(wy) / wt > 0.9 && Math.abs(wy) > Math.abs(wx) * 2) {
+          this.events.push(wy < 0 ? 'boost' : 'dive');
+          if (this.onGesture) this.onGesture('flick');
+          t.flickLock = true; t.hist = [[tn, t.x, t.y]];
+          setTimeout(() => { if (this.touch === t) t.flickLock = false; }, 260);
+        }
       }
       // stick: let the anchor trail the thumb so steering never saturates awkwardly
       const R = this.stickRadius;
       if (Math.abs(dx) > R) t.x0 = t.x - Math.sign(dx) * R;
-      if (Math.abs(dy) > R * 1.4) { const adj = t.y - Math.sign(dy) * R * 1.4; if (t.flickBase !== undefined) t.flickBase -= t.y0 - adj; t.y0 = adj; }
+      if (Math.abs(dy) > R * 1.4) t.y0 = t.y - Math.sign(dy) * R * 1.4;
       e.preventDefault();
     };
     const up = (e) => {
       const t = this.touch;
       if (!t || e.pointerId !== t.id) return;
-      const age = performance.now() - t.t0;
-      if (!t.swipe && age < 210 && t.moved < 16) this.events.push('tap');
+      const age = now(e) - t.t0;
+      if ((!t.swipe) && age < 210 && t.moved < 16) {
+        // a tap: anything the press started in its first moments (a line) is taken back first
+        if (t.held) this.events.push('cancel');
+        this.events.push('tap');
+      }
       if (this.onGesture) this.onGesture('up');
       this.touch = null;
       e.preventDefault();
     };
+    const cancel = (e) => { const t = this.touch; if (t && e.pointerId === t.id) this.touch = null; };   // a system gesture took the touch: never a tap
     el.addEventListener('pointerdown', down, { passive: false });
     el.addEventListener('pointermove', move, { passive: false });
     el.addEventListener('pointerup', up, { passive: false });
-    el.addEventListener('pointercancel', up, { passive: false });
+    el.addEventListener('pointercancel', cancel, { passive: false });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
@@ -94,7 +109,10 @@ export class Input {
     const t = this.touch;
     if (t && this.enabled) {
       const age = (performance.now() - t.t0) / 1000;
-      if (!t.swipe || t.swipe === 'held') { if (age >= this.holdDelay || t.moved > 12) t.held = true; }
+      // a press becomes a hold after a moment, or at once if the thumb slides sideways (steering);
+      // a young vertical stroke is given time to turn out to be a flick
+      const sideways = Math.abs(t.x - t.x0) > 12 && Math.abs(t.x - t.x0) > Math.abs(t.y - t.y0);
+      if (!t.swipe || t.swipe === 'held') { if (age >= this.holdDelay || sideways || t.moved > 40) t.held = true; }
       hold = t.held && t.swipe !== 'boost' && t.swipe !== 'dive';
       const dx = (t.x - t.x0) / this.stickRadius, dy = (t.y0 - t.y) / (this.stickRadius * 1.4);
       const dz = 0.12;
@@ -109,6 +127,7 @@ export class Input {
     this.hold = hold; this.steer = Math.max(-1, Math.min(1, steer)); this.lift = lift;
   }
 
-  take() { const e = this.events; this.events = []; return e; }
+  /** The intents queued since the last call (two buffers swap, so no array is allocated per frame). */
+  take() { const e = this.events; this.events = this._spare || []; this.events.length = 0; this._spare = e; return e; }
   reset() { this.events.length = 0; this.touch = null; this.hold = false; this.steer = 0; }
 }

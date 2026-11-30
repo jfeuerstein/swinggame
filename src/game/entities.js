@@ -171,9 +171,23 @@ export class Entities extends Emitter {
 
   async load() {
     const loader = new GLTFLoader();
-    const [drone, boss] = await Promise.all([loader.loadAsync('assets/models/drone.glb'), loader.loadAsync('assets/models/boss.glb')]);
-    this.models.drone = this._prep(drone, 2.6);
-    this.models.boss = this._prep(boss, 11);
+    this.models.drone = this._prep(await loader.loadAsync('assets/models/drone.glb'), 2.6);
+    // the boss is only needed at the end of a shift: fetch it in the background instead of holding up the start
+    this.bossReady = loader.loadAsync('assets/models/boss.glb').then((g) => { this.models.boss = this._prep(g, 11); return true; }).catch(() => false);
+  }
+
+  /** One of everything this module will ever draw, so its shader programs can be compiled at load time. */
+  warmGroup() {
+    const g = new THREE.Group();
+    for (const kind of Object.values(this.pickupKinds)) { const m = new THREE.Mesh(kind[0], kind[1]); m.add(new THREE.Mesh(kind[0], this.pickupOutline)); g.add(m); }
+    g.add(new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: 0xf5b83d, fog: false })));
+    g.add(new THREE.Mesh(this.shotGeo, this.shotMat));
+    const mats = this._markerMats(0x39c9bd);
+    g.add(new THREE.Mesh(this.cardGeo, mats.pole), new THREE.Mesh(this.cardGeo, mats.top), new THREE.Mesh(this.markGeo, mats.ring));
+    g.add(this._instance('drone').holder);
+    if (this.models.boss) g.add(this._instance('boss').holder);
+    g.traverse((o) => { o.frustumCulled = false; });
+    return g;
   }
 
   _prep(gltf, size) {
@@ -206,7 +220,7 @@ export class Entities extends Emitter {
     const e = {
       type: 'drone', kind: opts.kind || 'guard', pos: new THREE.Vector3(x, y, z), home: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(),
       hp: opts.hp || 1, maxHp: opts.hp || 1, radius: 1.5, dead: false, fireRate: opts.fireRate || 3.2, cool: 1 + Math.random() * 2.5, charge: 0,
-      speed: opts.speed || 9, path: opts.path || null, pathI: 0, orbit: opts.orbit || null, phase: Math.random() * TAU, flash: 0, yaw: 0,
+      speed: opts.speed || 9, maxSpeed: opts.maxSpeed || 0, path: opts.path || null, pathI: 0, orbit: opts.orbit || null, phase: Math.random() * TAU, flash: 0, yaw: 0,
       coins: opts.coins === undefined ? 3 : opts.coins, passive: !!opts.passive, staticCd: 0, ...vis,
     };
     if (opts.tint) e.inst.traverse((o) => { if (o.isMesh && !o.userData.outline) o.material.color.set(opts.tint); });
@@ -303,9 +317,9 @@ export class Entities extends Emitter {
 
   clear() {
     for (const e of this.enemies) this.removeEnemy(e);
-    for (const p of this.pickups) this.group.remove(p.mesh);
+    for (const p of this.pickups) { this.group.remove(p.mesh); p.taken = true; }
     for (const r of this.rings) { this.group.remove(r.mesh); r.mat.dispose(); }
-    for (const b of this.beacons) this.group.remove(b.group);
+    for (const b of this.beacons) { this.group.remove(b.group); b.removed = true; }
     for (const s of this.shots) this.group.remove(s.mesh);
     this.enemies = []; this.pickups = []; this.rings = []; this.beacons = []; this.shots = [];
   }
@@ -391,7 +405,8 @@ export class Entities extends Emitter {
           _v.set(t.x - e.pos.x, t.y - e.pos.y, t.z - e.pos.z);
           const d = _v.length();
           // thieves speed up when the hero gets close, so the chase stays tense
-          const sp = e.speed * (dist < 40 ? 1.2 : dist > 160 ? 0.75 : 1);
+          // it spurts when you close in, but never past its cap (so it can always be caught)
+          const sp = Math.min(e.speed * (dist < 40 ? 1.1 : dist > 160 ? 0.75 : 1), e.maxSpeed || 1e9);
           if (d < sp * dt + 1) { e.pathI++; if (e.pathI >= e.path.length) this.emit('pathEnd', e); }
           else e.pos.addScaledVector(_v, (sp * dt) / d);
         }

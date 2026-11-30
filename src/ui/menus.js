@@ -14,7 +14,9 @@ import { todayStr } from '../game/run.js';
 import { BUILD } from '../version.js';
 
 const stars = (n) => h('span', { class: 'stars' }, ...[0, 1, 2].map((i) => icon('star', i < n ? '' : 'off')));
-const coins = (n) => [icon('coin'), ' ' + fmtNum(n)];
+const coins = (n) => [icon('coin'), ' ' + fmtNum(Math.floor(n))];
+// every suit can also be bought outright, so tips keep a use once the gear is maxed
+const SUIT_PRICE = { ember: 1500, taxi: 2500, liberty: 4000, midnight: 3000, subway: 5000, gold: 8000 };
 /** Square stamp carrying the glyph of a mod family or gear slot, inked in the rarity colour. */
 const emblem = (glyph, rarity, locked = false) => h('div', { class: 'emb r-' + rarity }, icon(locked ? 'lock' : glyph));
 const SUIT_HINT = { ember: 'Reach courier level 3', midnight: 'Reach courier level 7', subway: 'Reach courier level 12', taxi: 'Collect 10 postcards', liberty: 'Collect 30 postcards', gold: 'Collect every postcard' };
@@ -33,6 +35,8 @@ export class Menus {
 
   // ------------------------------------------------------------------ hub
   showHub(tab = this.tab) {
+    // refreshing the same tab (equip, upgrade, a setting) keeps your place in the list
+    const old = this.layer.querySelector('.body'), keep = tab === this.tab && old ? old.scrollTop : 0;
     this.tab = tab;
     const d = this.save.data, L = this.layer;
     L.classList.remove('hide'); L.innerHTML = '';
@@ -44,18 +48,22 @@ export class Menus {
         h('div', { class: 'xp' }, h('div', { class: 'n' }, 'Courier level ' + d.level + ' · ' + d.xp + '/' + xpForLevel(d.level) + ' XP'), h('div', { class: 'bar' }, h('i', { style: `width:${(d.xp / xpForLevel(d.level)) * 100}%` }))),
         h('div', { class: 'wallet' }, ...coins(d.coins))),
       body,
-      h('div', { class: 'tabs' }, ...[['shift', 'City'], ['gear', 'Gear'], ['cards', 'Collection'], ['suits', 'Suits'], ['more', 'More']].map(([id, name]) =>
+      h('div', { class: 'tabs' }, ...[['shift', 'City'], ['gear', 'Gear'], ['cards', 'Album'], ['suits', 'Suits'], ['more', 'More']].map(([id, name]) =>
         h('button', { class: 'tab' + (tab === id ? ' on' : ''), onclick: this.click(() => this.showHub(id), 'tab') }, icon(id), name))));
     L.append(scr);
+    this.game.covered.hub = !overScene;        // a paper tab hides the city completely: no need to draw it
     this['_' + tab](body);
+    if (keep) body.scrollTop = keep;
     this.game.onHubTab(tab);
   }
-  hideHub() { this.layer.classList.add('hide'); this.layer.innerHTML = ''; }
+  hideHub() { this.layer.classList.add('hide'); this.layer.innerHTML = ''; this.game.covered.hub = false; }
 
   _shift(body) {
     const d = this.save.data, g = this.game;
     const pr = g.open.progress();
-    body.append(h('div', { class: 'title' }, h('h1', {}, 'Skyhook', h('small', {}, 'New York'))), h('div', { style: 'height:21vh' }),
+    // the postcard view fills the top of the screen; the menu sits at the bottom, above the tabs
+    body.style.display = 'flex'; body.style.flexDirection = 'column';
+    body.append(h('div', { class: 'title' }, h('h1', {}, 'Skyhook', h('small', {}, 'New York'))), h('div', { style: 'flex:1 0 18vh' }),
       h('button', { class: 'btn', style: 'margin-bottom:14px', onclick: this.click(() => g.transition(() => g.startRoam()), 'start') }, 'Explore New York', h('small', {}, Math.round(pr.pct * 100) + '% explored · jobs, things to find, people to help')),
       h('div', { class: 'sec', style: 'color:var(--gold);margin-top:4px' }, 'Dispatch shifts'));
     const today = todayStr(), dailyBest = d.daily[today];
@@ -122,13 +130,17 @@ export class Menus {
     const d = this.save.data;
     body.append(h('div', { style: 'height:36vh' }));
     for (const [id, s] of Object.entries(SUITS)) {
-      const own = !!d.suits[id], on = d.suit === id;
+      const own = !!d.suits[id], on = d.suit === id, price = SUIT_PRICE[id] || 0, afford = d.coins >= price;
+      // a locked suit can be earned (the hint) or bought outright with tips
       body.append(h('button', { class: 'card suit' + (on ? ' sel' : '') + (own ? '' : ' lock'), style: 'width:100%;text-align:left;display:flex', onclick: () => {
-        if (!own) { this.game.audio.play('deny', 0.6); return; }
-        d.suit = id; this.save.commit(); this.game.avatar.setSuit(id); this.game.audio.play('equip'); this.showHub();
+        if (!own) {
+          if (!price || !afford) { this.game.audio.play('deny', 0.6); return; }
+          this.save.addCoins(-price); d.suits[id] = 1;
+        }
+        d.suit = id; this.save.commit(); this.game.avatar.setSuit(id); this.game.audio.play(own ? 'equip' : 'upgrade'); this.showHub();
       } }, h('div', { class: 'sw', style: `background:${s.main};border-color:${s.accent}` }),
-        h('div', { class: 'grow' }, h('h3', { style: 'font-size:18px' }, s.name), h('div', { class: 's' }, own ? (on ? 'Wearing now' : 'Tap to wear') : SUIT_HINT[id] || 'Locked')),
-        own ? (on ? icon('check') : null) : icon('lock')));
+        h('div', { class: 'grow' }, h('h3', { style: 'font-size:18px' }, s.name), h('div', { class: 's' }, own ? (on ? 'Wearing now' : 'Tap to wear') : (SUIT_HINT[id] || 'Locked') + (price ? ' · or buy for ' + fmtNum(price) + ' tips' : ''))),
+        own ? (on ? icon('check') : null) : price && afford ? h('span', { class: 'btn sm y', style: 'pointer-events:none' }, ...coins(price)) : icon('lock')));
     }
     this.game.previewSuit();
   }
@@ -162,7 +174,8 @@ export class Menus {
         })),
       h('div', { class: 'sec' }, 'Career'),
       h('div', { class: 'card' }, ...[['Shifts worked', d.stats.shifts], ['Calls completed', d.stats.calls], ['Drones downed', d.stats.drones], ['Perfect releases', d.stats.perfects],
-        ['Distance travelled', (d.stats.distance / 1609).toFixed(1) + ' mi'], ['Top speed', Math.round(d.stats.topSpeed * 2.237) + ' mph'], ['Postcards', this.save.landmarkCount() + '/' + LANDMARKS.length]]
+        ['Distance travelled', (d.stats.distance / 1609).toFixed(1) + ' mi'], ['Top speed', Math.round(d.stats.topSpeed * 2.237) + ' mph'], ['Best Flow', 'x' + (1 + Math.min(4, Math.floor((d.stats.bestFlow || 0) / 20)))],
+        ['Time on the job', Math.floor((d.stats.playTime || 0) / 3600) + ' h ' + Math.floor(((d.stats.playTime || 0) % 3600) / 60) + ' min'], ['Good deeds', d.world.deeds || 0], ['Postcards', this.save.landmarkCount() + '/' + LANDMARKS.length]]
         .map(([k, v]) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, v)))),
       h('div', { class: 'sec' }, 'Credits'),
       h('div', { class: 'card note', html: `City: NYC Open Data — Building Footprints, Street Centerline (OTI), Borough Boundaries (DCP), Parks Properties (NYC Parks).<br><br>
@@ -175,9 +188,10 @@ export class Menus {
   }
 
   // ------------------------------------------------------------------ overlays
-  closeOverlay() { this.over.classList.add('hide'); this.over.innerHTML = ''; }
+  closeOverlay() { this.over.classList.add('hide'); this.over.innerHTML = ''; this.game.covered.over = false; }
   _overlay(cls, ...kids) {
     this.over.innerHTML = ''; this.over.classList.remove('hide');
+    this.game.covered.over = cls === 'solid' || cls === 'inkbg';
     const s = h('div', { class: 'screen ' + cls, 'data-ui': true }, ...kids);
     this.over.append(s);
     return s;
@@ -190,10 +204,12 @@ export class Menus {
   }
 
   draft(choices, run, onPick) {
+    const opened = performance.now();
     this._overlay('inkbg', h('div', { class: 'center draft' },
       h('h2', {}, 'Pick a mod'), h('div', { class: 'sub' }, 'Call ' + run.callIndex + ' of ' + (run.chapter.calls + 1) + ' done · your build so far'),
       this.heldRow(run.held), h('div', { style: 'height:16px' }),
-      ...choices.map((m) => h('button', { class: 'mod r-' + m.rarity, onclick: () => { this.closeOverlay(); onPick(m); } },
+      // a tap meant for the game (a strike, a zip) can land on the cards as they appear: ignore taps until they have risen
+      ...choices.map((m) => h('button', { class: 'mod r-' + m.rarity, onclick: () => { if (performance.now() - opened < 480) return; this.closeOverlay(); onPick(m); } },
         h('div', { class: 'stub' }, icon(m.tag)),
         h('div', { class: 'info' }, h('div', { class: 'rar' }, RARITY[m.rarity].name + ' · ' + TAGS[m.tag]), h('div', { class: 'n' }, m.name), h('div', { class: 'd' }, m.desc),
           h('div', { class: 'st' }, run.held[m.id] ? 'Owned x' + run.held[m.id] + ', becomes x' + (run.held[m.id] + 1) : m.max > 1 ? 'Stacks up to x' + m.max : 'One of a kind'))))));
@@ -212,8 +228,8 @@ export class Menus {
   summary(r, onDone) {
     const body = h('div', { class: 'body' });
     const unl = (u) => u.type === 'level' ? ['level', 'Courier level ' + u.level] : u.type === 'mod' ? [u.mod.tag, 'New mod in the pool: ', u.mod.name] : u.type === 'gear' ? [u.gear.slot, 'New gear: ', u.gear.name]
-      : u.type === 'suit' ? ['suits', 'New suit: ', SUITS[u.suit].name] : ['cards', 'Set complete: ', u.set.name + ' — ' + u.set.perk];
-    body.append(
+      : u.type === 'suit' ? ['suits', 'New suit: ', SUITS[u.suit].name] : u.type === 'tips' ? ['coin', 'Level ' + u.level + ' bonus: ', u.n + ' tips'] : ['cards', 'Set complete: ', u.set.name + ' — ' + u.set.perk];
+    const parts = [
       h('div', { class: 'res ' + (r.victory ? 'win' : 'lose'), style: 'padding-top:calc(var(--sat) + 22px)' },
         h('div', { class: 'rar', style: 'text-align:center' }, (r.daily ? 'Daily shift · ' : '') + r.chapter.name),
         h('h2', {}, r.victory ? 'District cleared' : 'Shift over'),
@@ -225,7 +241,8 @@ export class Menus {
       r.unlocked.length ? h('div', { class: 'sec' }, 'Unlocked') : null,
       ...r.unlocked.map((u) => { const [ic, a, b] = unl(u); return h('div', { class: 'unl' }, icon(ic), h('span', {}, a, b ? h('b', {}, b) : null)); }),
       Object.keys(r.held).length ? h('div', { class: 'sec' }, 'Your build') : null, Object.keys(r.held).length ? this.heldRow(r.held) : null,
-    );
+    ];
+    body.append(...parts.filter(Boolean));      // DOM append would print a null as the text "null"
     this._overlay('solid', body, h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: this.click(() => { this.closeOverlay(); onDone(); }) }, 'Continue')));
     if (r.unlocked.length) this.game.audio.play('levelup', 0.7);
   }

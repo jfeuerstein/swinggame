@@ -38,6 +38,9 @@ async function boot() {
   if (q.has('noquality')) game.noAutoQuality = true;
 
   game.toHub();
+  // turning the phone sideways pauses play behind the "turn upright" card
+  const land = matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)');
+  land.addEventListener('change', () => { if (land.matches && game.state === 'play') game.pause(); });
   let last = performance.now();
   function frame(t) {
     const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
@@ -53,7 +56,7 @@ async function boot() {
   loading.append(tap);
   const go = () => {
     loading.style.opacity = '0'; setTimeout(() => loading.remove(), 500);
-    game.audio.init(); game.audio.music('menu');
+    game.audio.init(); game.audio.setScene('menu');
     loading.removeEventListener('pointerup', go);
   };
   loading.addEventListener('pointerup', go);
@@ -64,7 +67,7 @@ async function boot() {
   for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
   document.addEventListener('touchmove', (e) => { if (!(e.target.closest && e.target.closest('.body'))) e.preventDefault(); }, { passive: false });
   let lastTouchEnd = 0;
-  document.addEventListener('touchend', (e) => { const now = Date.now(); if (now - lastTouchEnd < 320 && !(e.target.closest && e.target.closest('button,input'))) e.preventDefault(); lastTouchEnd = now; }, { passive: false });
+  document.addEventListener('touchend', (e) => { const now = Date.now(); if (now - lastTouchEnd < 320 && !(e.target.closest && e.target.closest('button,input,[data-ui]'))) e.preventDefault(); lastTouchEnd = now; }, { passive: false });
 }
 
 boot().catch(fail);

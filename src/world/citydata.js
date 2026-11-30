@@ -171,7 +171,7 @@ export class CityData {
    * ground (standing on y=0 or a roof), wall (+ outward normal nx,nz), prism.
    */
   collide(pos, r, vy, res) {
-    res.ground = false; res.wall = false; res.roof = false; res.prism = null; res.wallPrism = null; res.nx = 0; res.nz = 0;
+    res.ground = false; res.wall = false; res.roof = false; res.ceil = false; res.prism = null; res.wallPrism = null; res.nx = 0; res.nz = 0;
     const stamp = ++this._stamp;
     const x0 = pos.x, z0 = pos.z;
     const c0x = Math.floor((x0 - r - 1) / CELL), c1x = Math.floor((x0 + r + 1) / CELL);

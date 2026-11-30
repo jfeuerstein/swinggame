@@ -70,4 +70,5 @@ export class World {
   }
 
   isLand(x, z) { return this.ground.isLand(x, z); }
+  isMainland(x, z) { return this.ground.isMainland(x, z); }
 }

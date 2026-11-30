@@ -174,14 +174,15 @@ export function buildCarts(scene, world, spots) {
   ];
   const geo = merge(parts);
   const mat = new THREE.ShaderMaterial({
-    uniforms: world.env.uniforms,
+    // the same spot inks as everything else (THREE.Color converts the sRGB swatches to the linear values the shader works in)
+    uniforms: { ...world.env.uniforms, uRed: { value: new THREE.Color(INK.red) }, uGold: { value: new THREE.Color(INK.gold) } },
     vertexShader: `attribute vec3 aPart; varying vec3 vN; varying float vDepth; varying float vTone;
       void main(){ vec4 wp = instanceMatrix * vec4(position, 1.0); vN = normalize(mat3(instanceMatrix) * normal); vTone = aPart.z;
         vec4 mv = viewMatrix * modelMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `precision highp float; varying vec3 vN; varying float vDepth; varying float vTone;
+    fragmentShader: `precision highp float; uniform vec3 uRed, uGold; varying vec3 vN; varying float vDepth; varying float vTone;
       ${INK_GLSL}
       void main(){ float lit = step(.1, dot(normalize(vN), uSunDir));
-        vec3 c = vTone < .5 ? uDeep : vTone < 1.5 ? vec3(.91, .27, .17) : vec3(.96, .72, .24);      // frame, vermilion body, gold umbrella
+        vec3 c = vTone < .5 ? uDeep : vTone < 1.5 ? uRed : uGold;      // frame, vermilion body, gold umbrella
         c *= mix(.74, 1.0, lit);
         gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
         #include <colorspace_fragment>

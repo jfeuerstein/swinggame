@@ -191,6 +191,7 @@ export class Avatar {
     const p = this.player;
     p.on('land', (impact) => { if (impact > 22) this.once('Roll', 0.55); else if (impact > 6) this.once('Jump_Land', 0.25); });
     p.on('taut', () => { this.pulse = 0; });
+    p.on('attach', () => { this.flipT = 0; });          // a new line ends the release somersault
     p.on('jump', (kind) => this.once(kind === 'double' && this.has('DoubleJump') ? 'DoubleJump' : 'Jump_Start', 0.22));
     p.on('strikeStart', () => this.once('Melee_Hook', 0.5, 0.05));
     p.on('strikeHit', () => this.once('Punch_Cross', 0.3, 0.04));
@@ -247,7 +248,7 @@ export class Avatar {
   /** Verlet scarf: the joints of the modelled tail, pinned at the knot and left behind by the air; the bones are then aimed along it. */
   _scarf(dt) {
     const C = this.chain;
-    if (!C) return;
+    if (!C || dt <= 0) return;
     const p = this.player, P = this.scarfP, Q = this.scarfQ, N = C.length, R = this.chainRest;
     // start from the rest pose so the knot follows the animated neck
     for (let i = 0; i < N - 1; i++) C[i].quaternion.copy(R[i]);
@@ -263,12 +264,13 @@ export class Avatar {
     const flutter = Math.min(1, sp / 25) * (0.028 + 0.008 * (this.flowTier - 1));
     P[0].copy(a); Q[0].copy(a);
     for (let i = 1; i < N; i++) {
-      const v = _v2.copy(P[i]).sub(Q[i]).multiplyScalar(0.9);
+      const v = _v2.copy(P[i]).sub(Q[i]).multiplyScalar(Math.pow(0.9, h * 60));
       Q[i].copy(P[i]);
       // gravity, plus a gentle pull back toward the spine so at rest the tail hangs straight down the back
       P[i].add(v); P[i].y -= 18 * h * h;
       const side = (P[i].x - a.x) * Math.cos(yaw) - (P[i].z - a.z) * Math.sin(yaw);
-      P[i].x -= Math.cos(yaw) * side * 0.08; P[i].z += Math.sin(yaw) * side * 0.08;
+      const pull = 1 - Math.pow(0.92, h * 60);
+      P[i].x -= Math.cos(yaw) * side * pull; P[i].z += Math.sin(yaw) * side * pull;
       const f = Math.sin(t * (9 + sp * 0.25) - i * 0.9) * flutter * i / N;       // a travelling wave, stronger with speed and Flow
       P[i].x += Math.cos(yaw) * f; P[i].z -= Math.sin(yaw) * f; P[i].y += f * 0.4;
     }
@@ -316,8 +318,8 @@ export class Avatar {
           // settle into a crouch on the ledge after standing still on a roof for a moment
           this.stillT = hs < 0.6 ? this.stillT + dt : 0;
           if (hs < 1.2 && (this.perch || (p.onRoof && this.stillT > 2.2)) && this.has('Perch_Idle_Loop')) this.play('Perch_Idle_Loop', 0.4);
-          else if (hs < 1.2) this.play('Idle_Loop', 0.25);
-          else if (hs < 7) this.play('Jog_Fwd_Loop', 0.15, clamp(hs / 4.5, 0.6, 1.6));
+          else if (hs < (this.currentName === 'Idle_Loop' ? 1.5 : 0.9)) this.play('Idle_Loop', 0.25);          // a little hysteresis so clips do not flicker at the boundaries
+          else if (hs < (this.currentName === 'Sprint_Loop' ? 6.4 : 7.6)) this.play('Jog_Fwd_Loop', 0.15, clamp(hs / 4.5, 0.6, 1.6));
           else this.play('Sprint_Loop', 0.15, clamp(hs / 9.5, 0.9, 1.9));
           break;
         // optional clips (WallRun_*) come from the paid UAL2 Source tier and are used when present
@@ -394,7 +396,7 @@ export class Avatar {
       if (p.mode === 'ground' || p.mode === 'wall') this.flipT = 0;
     }
     this.root.visible = !p.hidden;
-    if (p.invuln > 0 && p.hp > 0) this.root.visible = Math.floor(p.invuln * 18) % 2 === 0 || p.invuln < 0.1;
+    if (p.hurtT > 0 && p.hp > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1;     // blink only when actually hurt
 
     // --- tether
     this.root.updateMatrixWorld(true);
