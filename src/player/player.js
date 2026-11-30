@@ -64,6 +64,7 @@ export class Player extends Emitter {
     this.load = 0;          // tension in the line right now, in g
     this.gForce = 1;        // smoothed acceleration felt by the hero, in g (0 = weightless, 1 = standing)
     this.sweet = false;     // inside the release timing window
+    this.lineBlocked = false; this.paceT = 0;
     this.floatT = 0; this.tucking = false; this.nearCd = 0; this.sideRepelX = 0; this.sideRepelZ = 0; this.arcSide = -1;
     this.frozen = false;
   }
@@ -85,8 +86,8 @@ export class Player extends Emitter {
     if (ev === 'dive') {
       if (this.mode === 'air' || this.mode === 'swing') {
         if (this.mode === 'swing') this._release(false, true);
-        this.diving = true; this.diveTime = 0; this.gliding = false;
-        this.vel.y = Math.min(this.vel.y, -6);
+        this.diving = true; this.diveTime = 0; this.gliding = false; this.lineBlocked = false;
+        this.vel.y = Math.min(this.vel.y, -14);
         this.emit('dive');
       } else if (this.mode === 'wall') { this.mode = 'air'; this.wallCooldown = 0.4; this.vel.x += this.wallN.x * 5; this.vel.z += this.wallN.z * 5; }
       return;
@@ -104,6 +105,7 @@ export class Player extends Emitter {
   }
 
   _jump(k) {
+    this.lineBlocked = false;
     this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
     const sp = Math.hypot(this.vel.x, this.vel.z);
     this.vel.y = this.stats.jump * k + Math.min(4, sp * 0.18);
@@ -113,6 +115,7 @@ export class Player extends Emitter {
   }
 
   _wallJump() {
+    this.lineBlocked = false;
     const n = this.wallN, sp = Math.max(12, this.speed * 0.8);
     // leap away from the wall, turning to face outward
     this.heading = Math.atan2(-n.x, -n.z);
@@ -275,6 +278,7 @@ export class Player extends Emitter {
 
     for (const ev of inp.events) this._intent(ev, inp);
     const hold = inp.hold && this.stun <= 0;
+    if (!inp.hold) this.lineBlocked = false;      // lifting the thumb always re-arms the line
 
     // steering
     const m = this.mode;
@@ -283,7 +287,7 @@ export class Player extends Emitter {
 
     if (m === 'air') {
       this.gliding = this.stats.glide > 0 && hold && this.swingLock <= -0.25 && this.noAnchorT > 0;
-      if (hold && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding) this._attach(inp.steer);
+      if (hold && !this.lineBlocked && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding) this._attach(inp.steer);
     } else if (m === 'swing' && !hold) this._release(false);
 
     const sp = this.vel.length();
@@ -419,10 +423,13 @@ export class Player extends Emitter {
     if (this.floatT > 0 && Math.abs(v.y) < 8 && !this.diving) g *= 0.5;
     else if (v.y < -4 && !this.diving && !this.gliding) g *= 1.12;
     // holding with no line in reach pulls the knees in and drops toward attachable height
-    this.tucking = inp.hold && this.noAnchorT > 0 && !this.diving && !this.gliding && this.swingLock <= 0 && v.y > -34;
+    this.tucking = inp.hold && !this.lineBlocked && this.noAnchorT > 0 && !this.diving && !this.gliding && this.swingLock <= 0 && v.y > -34;
     if (this.tucking) g *= 1.5;
     v.y -= g * h;
     if (v.y < -78) v.y = -78;
+    // A dive is a drop, not a glide: sideways and forward speed bleed away in a
+    // few metres so you come down on the spot you were over when you flicked.
+    if (this.diving) { const k = Math.exp(-9 * h); v.x *= k; v.z *= k; }
     this._alignVelToHeading(h, 1.4 * this.stats.airControl);
     // light drag at very high horizontal speed
     const hs = Math.hypot(v.x, v.z);
@@ -507,8 +514,13 @@ export class Player extends Emitter {
   _ground(h, hold, inp) {
     const v = this.vel, p = this.pos, st = this.stats;
     this.groundTime += h;
-    const k = 1 - Math.exp(-(hold ? 7 : 9) * h);
-    const tx = hold ? this.fx * st.runSpeed : 0, tz = hold ? this.fz * st.runSpeed : 0;
+    // Pace builds with the hold: a short press is a careful step, a long one a sprint.
+    // Pulling the thumb down holds it at a walk.
+    this.paceT = hold ? this.paceT + h : 0;
+    let pace = 3.6 + (st.runSpeed - 3.6) * clamp((this.paceT - 0.3) / 0.75, 0, 1);
+    if (inp.lift < -0.4) pace = Math.min(pace, 3.6);
+    const k = 1 - Math.exp(-(hold ? 8 : 12) * h);
+    const tx = hold ? this.fx * pace : 0, tz = hold ? this.fz * pace : 0;
     v.x += (tx - v.x) * k; v.z += (tz - v.z) * k; v.y = 0;
     const y0 = p.y;
     p.x += v.x * h; p.z += v.z * h; p.y -= 0.25;
@@ -524,22 +536,13 @@ export class Player extends Emitter {
         return;
       } else if (vn < 0) { v.x -= vn * _res.nx; v.z -= vn * _res.nz; }
     } else this.pushT = 0;
-    // Sprinting down a street with a building in reach flows straight into a swing:
-    // on a phone there is no reason to make the player jump by hand first.
-    if (hold && _res.ground && !_res.roof && p.y < 2.5 && this.groundTime > 0.4 && Math.hypot(v.x, v.z) > 9 && this.stun <= 0) {
-      this.hopT = (this.hopT || 0) - h;
-      if (this.hopT <= 0) {
-        this.hopT = 0.3;
-        const y1 = p.y; p.y += 4.5;
-        const ok = this.findAnchor(inp.steer);
-        p.y = y1;
-        if (ok) { this.hopT = 0; this._jump(0.9); this.swingLock = 0.22; return; }
-      }
-    }
     if (!_res.ground) {
       // ran off an edge
       p.y = y0; this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
       v.y = 1.5; this.swingLock = 0.1;
+      // Stepping off an edge is not a request to swing.  Only a committed run
+      // off a roof carries the hold into a line; otherwise press again.
+      this.lineBlocked = hold && Math.hypot(v.x, v.z) < st.runSpeed * 0.6;
       this.emit('ledge');
     } else this.onRoof = _res.roof;
   }
@@ -575,6 +578,7 @@ export class Player extends Emitter {
       v.x = -n.x * 6 + (this.wallKind === 'side' ? tx * this.wallDir * keep : 0); v.z = -n.z * 6 + (this.wallKind === 'side' ? tz * this.wallDir * keep : 0);
       v.y = Math.max(7.5, v.y * 0.6);
       p.y = top + R + 0.3;
+      this.lineBlocked = hold;          // topping out on a roof should land you on it, not yank you off it
       this.emit('vault');
       return;
     }

@@ -26,12 +26,14 @@ python3 -m http.server 8080        # then open http://localhost:8080
 
 | Gesture | Action |
 | --- | --- |
-| **Hold** | Swing in the air · sprint on the ground · run up a wall |
+| **Hold** | Swing in the air · walk, building to a sprint, on the ground · run up a wall |
 | **Drag sideways** | Steer (the stick appears wherever your thumb lands) |
 | **Release on the upswing** | PERFECT release: extra speed and Flow |
 | **Flick up** | Air boost · jump from ground or wall |
-| **Flick down** | Dive (catch a line out of a dive for a speed burst) |
-| **Tap** | Strike the marked drone · otherwise zip to a ledge |
+| **Flick down** | Drop straight down onto the gold marker (hold on the way down to catch a line for a speed burst) |
+| **Tap** | Strike the marked drone · otherwise zip to a ledge · on the ground, jump |
+
+On the ground a hold never fires a line by itself: tap (or flick up) to jump, then hold. The one exception is a committed sprint off a roof edge, which carries straight into a swing. A short press is a single careful step; pull the thumb down while holding to stay at a walk.
 
 Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap (mouse works as a thumb).
 
@@ -138,6 +140,7 @@ node tools/test/feel.js                 # a steering bot swings up 6th Ave: spee
 node tools/test/feel.js 40.7265 -73.9815 "Ave.A$" 12    # same on a low-rise avenue
 node tools/test/shift.js 0              # an autopilot plays a whole shift in district 1
 node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
+node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
 ```
 
 The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.

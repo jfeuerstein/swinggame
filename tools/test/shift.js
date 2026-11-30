@@ -12,6 +12,7 @@ const { open } = require('./harness');
       const wp = g.run.waypoint(); let steer = 0; const events = [];
       if (wp) { const want = Math.atan2(-(wp.x - p.pos.x), -(wp.z - p.pos.z)); let d = want - p.heading; while (d > Math.PI) d -= 6.283; while (d < -Math.PI) d += 6.283; steer = Math.max(-1, Math.min(1, -d * 2)); }
       if (g.strikeTarget && Math.random() < 0.2) events.push('tap');
+      else if (p.mode === 'ground' && !p.onRoof && p.groundTime > 0.6) events.push('tap');       // from the street: jump, then the hold fires a line
       let hold = !(p.mode === 'swing' && p.vel.y > 6 && p.swingTime > 0.5);
       if (wp) { const hd = Math.hypot(wp.x - p.pos.x, wp.z - p.pos.z); if (hd < 45 && p.pos.y > wp.y + 12 && (p.mode === 'air' || p.mode === 'swing')) hold = false; }
       g.step(dt, { hold, steer, lift: 0, events }); g._landmarks(dt); t += dt;

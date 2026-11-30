@@ -79,6 +79,8 @@ How that is applied here:
 - The rope shortens automatically so the bottom of the arc clears whatever is below.
 - Releases add a kick; a release while rising at a good angle is a PERFECT with a larger kick. The rope turns gold and a tick sounds while that window is open, so the timing can be learned by eye, ear or thumb.
 - Head-on wall hits become wall-runs; glancing hits slide and keep speed.
+- A dive is a drop, not a glide. Forward and sideways speed bleed off within a few metres, the camera looks down, and a gold marker shows the landing point, so you can put the hero on a specific roof. Holding on the way down still catches a line and turns the fall into swing speed.
+- On the ground a hold only moves you, building from a careful step to a sprint; it never fires a line. Swinging from the ground starts with a jump. Stepping off an edge at a walk, or topping out of a wall-run, needs a fresh press before a line fires; only a committed sprint off a roof carries the hold into a swing. (An earlier build fired a line from the street whenever one was in reach, which made precise positioning impossible.)
 - Speed is soft-capped by drag above ~36 m/s so a canyon 30 m wide stays controllable.
 
 The figure sells it. The swing clip is scrubbed by where the hero is on the arc rather than played on a clock, so the body always matches the physics: stretched out with legs trailing when the line catches, hips leading through the bottom, legs kicking up on the rise, knees tucked with the free hand already reaching at the release point. The whole figure is rotated to hang along the line, and the line is drawn from whichever hand is gripping.

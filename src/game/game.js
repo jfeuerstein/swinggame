@@ -18,11 +18,11 @@ import { setOutlineViewport } from '../core/toon.js';
 import { Haptics } from '../core/haptics.js';
 
 const TUTORIAL = [
-  { id: 'hold', g: 'hold', a: 'HOLD TO SWING', b: 'Press and hold anywhere. Your tether grabs a real building ahead.', done: (t) => t.attach >= 2 },
+  { id: 'hold', g: 'hold', a: 'HOLD TO SWING', b: 'Press and hold. You run off the roof and your tether grabs a real building. From the street, tap to jump first.', done: (t) => t.attach >= 2 },
   { id: 'steer', g: 'drag', a: 'DRAG TO STEER', b: 'Keep holding and slide your thumb left or right to follow the street.', done: (t) => t.steer > 1.2 },
   { id: 'release', g: 'release', a: 'LET GO ON THE UPSWING', b: 'Release as you rise for a PERFECT — more speed, more Flow.', done: (t) => t.perfect >= 1 || t.release >= 7 },
   { id: 'boost', g: 'up', a: 'FLICK UP TO BOOST', b: 'A quick upward flick fires an air boost (or a jump on the ground).', done: (t) => t.dash >= 1 },
-  { id: 'dive', g: 'down', a: 'FLICK DOWN TO DIVE', b: 'Dive to build speed, then hold to catch a line out of it.', done: (t) => t.dive >= 1 },
+  { id: 'dive', g: 'down', a: 'FLICK DOWN TO DIVE', b: 'Drop straight down onto the gold marker, or hold to catch a line out of the fall.', done: (t) => t.dive >= 1 },
   { id: 'wall', g: 'climb', a: 'RUN UP WALLS', b: 'Swing into a building and keep holding — you sprint straight up it.', done: (t) => t.wall >= 1 || t.time > 14 },
   { id: 'tap', g: 'tap', a: 'TAP FOR ACTION', b: 'Tap to strike a marked drone, or to zip to a ledge when nothing is marked.', done: (t) => t.zip >= 1 || t.strike >= 1 || t.time > 12 },
 ];
