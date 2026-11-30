@@ -62,6 +62,10 @@ export class Avatar {
     this.shadow = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x161c36, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
     this.shadow.renderOrder = 5;
     scene.add(this.shadow);
+    const mg = new THREE.RingGeometry(0.78, 1, 4, 1).rotateX(-Math.PI / 2);          // a diamond, like the waypoint marker
+    this.mark = new THREE.Mesh(mg, new THREE.MeshBasicMaterial({ color: INK.gold, fog: false, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }));
+    this.mark.renderOrder = 6; this.mark.visible = false; this.markT = 0;
+    scene.add(this.mark);
     this.lean = 0; this.pitch = 0; this.yaw = 0;
     this.grip = 'R'; this.swingA0 = -0.6; this.swingPhase = 0; this.flipT = 0; this.flipDur = 0.55; this.stillT = 0; this.perch = false;
     this.quat = new THREE.Quaternion();
@@ -274,7 +278,8 @@ export class Avatar {
       else { _q2.setFromAxisAngle(_v.set(-Math.sin(yaw), 0, -Math.cos(yaw)), p.wallDir * -0.9); _q.premultiply(_q2); }
     } else if (p.mode === 'air' || p.mode === 'zip' || p.mode === 'strike') {
       const sp = v.length() || 1;
-      pitch = p.diving ? -1.25 : clamp(-(v.y / sp) * -0.5, -0.9, 0.5);
+      // in a dive the body points along the fall: head first, straight down once the forward speed is gone
+      pitch = p.diving ? -(Math.PI / 2 + Math.atan2(-v.y, hs + 0.01) * 0.9) : clamp(-(v.y / sp) * -0.5, -0.9, 0.5);
       if (p.mode !== 'air') pitch = clamp(Math.asin(clamp(v.y / sp, -1, 1)) - 0.6, -1.4, 0.4);
       roll = clamp(-p.steer * 0.45, -0.5, 0.5);
       _q2.setFromEuler(new THREE.Euler(pitch, 0, roll, 'YXZ'));
@@ -326,5 +331,13 @@ export class Avatar {
     const ss = 0.6 + Math.min(hgt, 60) * 0.035;
     this.shadow.scale.setScalar(ss);
     this.shadow.material.opacity = 0.42 * clamp(1 - hgt / 120, 0, 1);
+    // landing marker: while diving, a ring on the surface directly below shows exactly where you will come down
+    this.mark.visible = p.diving && !p.hidden && hgt > 1.5;
+    if (this.mark.visible) {
+      this.markT += dt;
+      this.mark.position.set(p.pos.x, gy + 0.09, p.pos.z);
+      this.mark.scale.setScalar(1.5 + Math.min(hgt, 80) * 0.03 + Math.sin(this.markT * 10) * 0.12);
+      this.mark.rotation.y = this.markT * 1.5;
+    }
   }
 }

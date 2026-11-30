@@ -135,12 +135,12 @@ export class Menus {
     body.append(
       h('div', { class: 'sec', style: 'margin-top:2px' }, 'How to play'),
       h('div', { class: 'card' }, ...[
-        ['hold', 'Hold', 'Fire your tether and swing. On the ground it sprints; on a wall it climbs.'],
+        ['hold', 'Hold', 'In the air: fire your tether and swing. On the ground: walk, building to a sprint (it never fires a line by itself). On a wall: climb.'],
         ['drag', 'Drag sideways', 'Steer. The thumb-stick appears wherever you touch.'],
         ['release', 'Let go on the upswing', 'A well-timed release is a PERFECT: more speed and more Flow.'],
         ['up', 'Flick up', 'Boost in the air, jump on the ground or off a wall.'],
-        ['down', 'Flick down', 'Dive. Catch a line out of a dive for a burst of speed.'],
-        ['tap', 'Tap', 'Strike the marked drone — or zip to a ledge when nothing is marked.'],
+        ['down', 'Flick down', 'Drop straight down onto the gold marker. Hold on the way down to catch a line for a burst of speed.'],
+        ['tap', 'Tap', 'Strike the marked drone, or zip to a ledge when nothing is marked. On the ground it jumps: tap, then hold, to swing from the street.'],
       ].map(([gph, a, b]) => h('div', { class: 'how' }, h('div', { class: 'g' }, icon(gph)), h('div', {}, h('b', {}, a), h('span', {}, b)))),
         h('div', { class: 'note' }, 'Keyboard: Space = hold, A/D = steer, W = boost, S = dive, E = tap.')),
       h('div', { class: 'sec' }, 'Settings'),

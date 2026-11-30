@@ -49,7 +49,7 @@ export class ChaseCamera {
     let tp = -0.10;
     if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.10 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
     if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62;
-    if (p.diving) tp -= 0.2;
+    if (p.diving) tp = -1.0;          // look down the drop so the landing marker is in view
     this.pitch = damp(this.pitch, tp, p.mode === 'wall' ? 5 : 2.6, dt);
     const g = p.gForce;
     const td = (portrait ? 8.2 : 7) + clamp(sp * 0.07, 0, 4.2) + (p.mode === 'wall' ? 2 : 0) + clamp((g - 1) * 0.6, -0.5, 1.5);
