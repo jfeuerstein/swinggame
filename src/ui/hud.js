@@ -25,15 +25,16 @@ export class Hud {
     const el = (this.el = h('div', { id: 'hud', class: 'hide' }));
     el.append(
       h('div', { id: 'speedfx' }),
+      (this.flowfx = h('div', { id: 'flowfx' })),
       h('div', { class: 'top' },
-        h('div', { class: 'vitals' },
+        (this.vitals = h('div', { class: 'vitals' },
           (this.hp = h('div', { class: 'bar', id: 'hp' }, h('i'))),
-          h('div', { class: 'pips' }, (this.pips = h('div', { class: 'pips', style: 'margin:0' })), (this.strikes = h('span', { class: 'strikes' }, h('i'), h('i'), h('i'))))),
+          h('div', { class: 'pips' }, (this.pips = h('div', { class: 'pips', style: 'margin:0' })), (this.strikes = h('span', { class: 'strikes' }, h('i'), h('i'), h('i')))))),
         h('div', { class: 'scorebox' },
           (this.score = h('div', { id: 'score' }, '0')),
           h('div', { class: 'flow' }, (this.mult = h('span', { id: 'mult' }, 'x1')), (this.flow = h('div', { class: 'bar', id: 'flow' }, h('i'))))),
         h('div', { class: 'right' },
-          h('div', { class: 'row', style: 'gap:7px' }, h('div', { class: 'pill' }, icon('coin'), (this.coins = h('span', {}, '0'))), h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause'))),
+          h('div', { class: 'row', style: 'gap:7px' }, (this.coinPill = h('div', { class: 'pill' }, icon('coin'), (this.coins = h('span', {}, '0')))), h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause'))),
           (this.mini = h('canvas', { id: 'mini', width: 184, height: 184, 'data-ui': true, onclick: () => game.openMap() })))),
       (this.objective = h('div', { id: 'objective', class: 'hide' }, (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))), (this.objTime = h('div', { class: 'time' })), (this.objP = h('div', { class: 'p' })))),
       (this.bossbar = h('div', { id: 'bossbar', class: 'hide' }, (this.bossName = h('div', { class: 'n' })), (this.bossHp = h('div', { class: 'bar' }, h('i'))))),
@@ -58,6 +59,7 @@ export class Hud {
     this.t = 0; this.slow = 0; this.popN = 0; this.lastBeep = 0;
     this.boss = null; this.cache = {};
     this.toastQ = []; this.toastT = 0; this.bannerT = 0; this.postT = 0;
+    this.dScore = 0; this.dCoins = 0; this.hurtT = 0; this.lastHp = 0; this.coinT = 0; this.lastCoins = -1;
   }
 
   show(on) { this.el.classList.toggle('hide', !on); }
@@ -89,6 +91,7 @@ export class Hud {
   }
 
   tutorial(step) {
+    this.el.classList.toggle('tut', !!step);
     if (!step) { this.tut.classList.add('hide'); return; }
     this.tut.classList.remove('hide'); this.tut.innerHTML = '';
     this.tut.append(h('div', { class: 'g' }, icon(step.g)), h('div', { class: 'a' }, step.a), h('div', { class: 'b' }, step.b));
@@ -111,8 +114,23 @@ export class Hud {
     this.hp.classList.toggle('low', hpPct < 0.3);
     if (this.pips.children.length !== p.stats.dashCharges) { this.pips.innerHTML = ''; for (let i = 0; i < p.stats.dashCharges; i++) this.pips.append(h('div', { class: 'pip' }, h('i'))); }
     for (let i = 0; i < this.pips.children.length; i++) this.pips.children[i].firstChild.style.width = (i < p.dash ? 100 : i === p.dash ? (p.dashTimer / p.stats.dashCooldown) * 100 : 0) + '%';
-    this.set('score', this.score, fmtNum(run.score));
-    this.set('coins', this.coins, fmtNum(run.roam ? g.save.data.coins : run.coins));
+    // numbers tick up rather than jump
+    const coinsNow = run.roam ? g.save.data.coins : run.coins;
+    this.dScore += (run.score - this.dScore) * Math.min(1, dt * 9); if (Math.abs(run.score - this.dScore) < 1) this.dScore = run.score;
+    this.dCoins += (coinsNow - this.dCoins) * Math.min(1, dt * 9); if (Math.abs(coinsNow - this.dCoins) < 1) this.dCoins = coinsNow;
+    this.set('score', this.score, fmtNum(Math.round(this.dScore)));
+    this.set('coins', this.coins, fmtNum(Math.round(this.dCoins)));
+    // the HUD stays quiet while you roam: vitals when hurt or dashing, score during jobs, tips when they change
+    if (p.hp < this.lastHp - 0.01) this.hurtT = 3.5;
+    this.lastHp = p.hp; this.hurtT -= dt;
+    if (coinsNow !== this.lastCoins) { if (this.lastCoins >= 0) this.coinT = 3; this.lastCoins = coinsNow; }
+    this.coinT -= dt;
+    const busy = !run.roam || run.state === 'call';
+    const dashing = p.dash < p.stats.dashCharges;
+    this.vitals.classList.toggle('quiet', !(busy || this.hurtT > 0 || hpPct < 0.995 || dashing));
+    this.score.classList.toggle('quiet', !busy);
+    this.coinPill.classList.toggle('quiet', run.roam && this.coinT <= 0 && g.state === 'play');
+    if (this.cache.flowfx !== run.tier) { this.cache.flowfx = run.tier; this.flowfx.className = 't' + run.tier; }
     this.set('mult', this.mult, 'x' + run.tier);
     if (this.cache.tier !== run.tier) { this.cache.tier = run.tier; this.mult.className = 't' + run.tier; }
     this.flow.firstChild.style.width = (run.tier >= 5 ? 100 : ((run.flow % 20) / 20) * 100).toFixed(0) + '%';
@@ -207,8 +225,7 @@ export class Hud {
         this.loc.innerHTML = '';
         this.loc.append(h('b', {}, g.districtName || 'MANHATTAN'), where || '');
       }
-      this.speed.innerHTML = Math.round(p.speed * 2.237) + '<small>MPH</small>';
-      this.alt.innerHTML = Math.round(Math.max(0, p.pos.y - 0.55) * 3.281) + '<small>FT</small>';
+      this.speed.innerHTML = Math.round(p.speed * 2.237) + '<small>MPH</small><em>' + Math.round(Math.max(0, p.pos.y - 0.55) * 3.281) + ' FT</em>';
       this._minimap(wp);
     }
   }
@@ -272,9 +289,14 @@ export class Hud {
     c.fillStyle = '#e8452c'; c.strokeStyle = '#f6ead0'; c.lineWidth = 2.5;
     c.beginPath(); c.moveTo(0, -11); c.lineTo(7, 8); c.lineTo(0, 4); c.lineTo(-7, 8); c.closePath(); c.fill(); c.stroke();
     c.restore();
-    // north tick: the street grid is rotated 29 degrees from true north
-    c.save(); c.translate(S / 2, S / 2); c.rotate(g.cam.yaw - g.world.gridRot);
-    c.fillStyle = '#f5b83d'; c.font = 'bold 16px sans-serif'; c.textAlign = 'center'; c.fillText('N', 0, -S / 2 + 17);
+    // a printed compass ring: paper band, ink ticks, N in vermilion (the grid is rotated 29 degrees from true north)
+    c.save(); c.translate(S / 2, S / 2);
+    c.lineWidth = 16; c.strokeStyle = '#f6ead0'; c.beginPath(); c.arc(0, 0, S / 2 - 8, 0, 7); c.stroke();
+    c.lineWidth = 2; c.strokeStyle = '#161c36'; c.beginPath(); c.arc(0, 0, S / 2 - 16, 0, 7); c.stroke();
+    c.rotate(g.cam.yaw - g.world.gridRot);
+    for (let i = 0; i < 24; i++) { if (i === 0) continue; c.rotate(Math.PI / 12); c.lineWidth = i % 6 === 0 ? 3 : 1.6; c.beginPath(); c.moveTo(0, -S / 2 + 3); c.lineTo(0, -S / 2 + (i % 6 === 0 ? 12 : 7)); c.stroke(); }
+    c.rotate(Math.PI / 12);
+    c.fillStyle = '#e8452c'; c.font = '700 15px Zerove, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', 0, -S / 2 + 8.5);
     c.restore();
   }
 }

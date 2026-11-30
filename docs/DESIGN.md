@@ -120,7 +120,7 @@ Numbers live at the top of `src/player/player.js` (`BASE_STATS`, gravity) and ar
 
 Pipeline (`tools/build_city.py`): NYC Open Data → local metric projection → rotate 29° → simplify → quantise → 256 m tiles in one 1.8 MB binary. Towers over 60 m live in an always-loaded skyline mesh; everything else streams around the player. Buildings are drawn with one procedural shader (stepped light, window patterns per building era, storefronts, lit windows) so there are no building textures to download. Six palettes re-ink the whole scene, one per district.
 
-Budget measured in Midtown at phone resolution: about 40 draw calls and 110k triangles, tiles build in under a millisecond.
+Budget measured with `tools/test/visual.js` while swinging over Bryant Park: about 180 draw calls and 450k triangles (the open world's markers, linework, street furniture and trees included). Park and street trees are four-triangle cards, so the parks no longer dominate the count; far linework and far tree and prop batches are skipped each frame.
 
 ## Art direction: the screen-printed travel poster
 
@@ -135,6 +135,11 @@ The whole game is drawn as an Art Deco travel poster for New York. It fits the f
 5. **Halftone only where a print would use it:** the edges between sky bands. Flat everywhere else, with a faint paper grain over the whole frame.
 6. **Figures are silhouettes.** Toon-shaded in two inks with a screen-space outline: the hero in ink (paper-coloured at night), anything hostile in vermilion. Gameplay objects use five fixed spot inks that never change with the district (`INK` in `src/core/toon.js`): paper, ink, vermilion, gold and teal.
 7. **The interface is the same poster.** Paper panels, navy ink, hard offset shadows like a mis-registered layer, a geometric display face (Zerove), a Deco stencil for labels (Operation Napalm), and one family of line glyphs (`src/ui/icons.js`). No emoji, no glow, no soft shadows.
+8. **Everything is outlined.** Roof edges and building corners get a line of constant screen width in the deepest ink (`src/world/inklines.js`), taking their building's haze step and thinning to nothing in the far layers. Figures, cars, carts, rings, pickups and signals get the screen-space inverted-hull outline. The shoreline and park edges are inked too.
+9. **No empty fields.** Anything that can fill the lower half of the screen carries a pattern: roofs have tar seams and gravel, lawns have mown stripes and stipple, water has wave dashes, pavements are scored. Props (water tanks, bulkheads, air-handling units, masts) break up big roofs; street furniture is placed from the real map.
+10. **Motion is drawn, not blurred.** Speed is paper streaks with ink edges that hug the screen edges (gold at Flow x3, red at x5); a line biting is a paper star; a landing is an ink ring, a hard one a starburst crack; a perfect release, a summit or a gold medal is a print misregistration (the ink layers jump apart for a quarter of a second). There is no motion blur and no bloom.
+11. **Markers are printed objects.** Jobs, stations and summits are striped poles with a diamond topper and a ring on the ground, in the spot inks, never translucent light beams.
+12. **The HUD is quiet while you roam.** Health appears when you are hurt, tips when they change, the score only during jobs and shifts. Toasts sit at the top so the hero's third of the screen stays clear; banners stamp in as printed slips.
 
 | District | Print | Mood |
 | --- | --- | --- |

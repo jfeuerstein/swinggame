@@ -4,9 +4,10 @@
 import * as THREE from 'three';
 import { INK_GLSL } from './sky.js';
 import { mulberry32 } from '../core/util.js';
+import { outlineMaterial, outlineUniforms, INK } from '../core/toon.js';
 
 const MAX = 150;
-const SHIRTS = ['#e8452c', '#f5b83d', '#39c9bd', '#f6ead0', '#7fdca4', '#3a4470', '#f08a3c', '#b56cff'];
+const SHIRTS = ['#e8452c', '#f5b83d', '#39c9bd', '#f6ead0', '#7fdca4', '#3a4470', '#f08a3c', '#9aa3b5'];
 
 function box(w, h, d, x, y, z, part, pivotY, tone) {
   const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z).toNonIndexed();
@@ -35,10 +36,10 @@ export class Crowd {
       box(0.42, 0.62, 0.24, 0, 1.19, 0, 0, 0, 1), box(0.26, 0.27, 0.26, 0, 1.63, 0, 0, 0, 2),
       box(0.17, 0.86, 0.2, -0.11, 0.45, 0, 1, 0.88, 0), box(0.17, 0.86, 0.2, 0.11, 0.45, 0, 2, 0.88, 0),
       box(0.12, 0.6, 0.14, -0.28, 1.18, 0, 3, 1.46, 1), box(0.12, 0.6, 0.14, 0.28, 1.18, 0, 4, 1.46, 1),
+      box(0.62, 0.01, 0.44, 0.05, 0.012, 0.08, 0, 0, 3),               // a printed shadow at the feet
     ]);
-    const mat = new THREE.ShaderMaterial({
-      uniforms: world.env.uniforms,
-      vertexShader: `attribute vec3 aPart; attribute vec4 aWalk;      // aWalk: phase, stride speed, hop, unused
+    const walkVert = (outline) => `attribute vec3 aPart; attribute vec4 aWalk;      // aWalk: phase, stride speed, hop, unused
+        uniform float uW, uAspect;
         varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vShirt;
         uniform float uTime;
         void main(){
@@ -48,6 +49,7 @@ export class Crowd {
           float dy = p.y - aPart.y; float c = cos(sw), s = sin(sw);
           if (part > 0.5) { p.y = aPart.y + dy * c - p.z * s; p.z = dy * s + p.z * c; }
           p.y += abs(sin(uTime * aWalk.y + aWalk.x)) * .04 + aWalk.z;
+          if (aPart.z > 2.5) p.y = position.y;
           vec3 n = normal;
           #ifdef USE_INSTANCING
           vec4 wp = instanceMatrix * vec4(p, 1.0); n = mat3(instanceMatrix) * n;
@@ -60,13 +62,20 @@ export class Crowd {
           vShirt = vec3(.9, .3, .2);
           #endif
           vN = normalize(n); vTone = aPart.z;
-          vec4 mv = viewMatrix * modelMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+          vec4 mv = viewMatrix * modelMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+          ${outline ? `if (aPart.z > 2.5) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+          vec2 sn = normalize((viewMatrix * modelMatrix * vec4(n, 0.0)).xy + vec2(1e-5));
+          gl_Position.xy += sn * vec2(uW / uAspect, uW) * clamp(14.0 / max(gl_Position.w, .1), .45, 1.4) * .8 * gl_Position.w;` : ''} }`;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { ...world.env.uniforms, ...outlineUniforms },
+      vertexShader: walkVert(false),
       fragmentShader: `precision highp float; varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vShirt;
         ${INK_GLSL}
         void main(){
           float lit = step(.1, dot(normalize(vN), uSunDir));
           vec3 c = vTone < .5 ? uDeep : vTone < 1.5 ? vShirt : mix(uLit, uLow, .5);       // trousers, shirt, head
           c *= mix(.72, 1.0, lit);
+          if (vTone > 2.5) c = mix(uWalk, uDeep, .4);
           gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
           #include <colorspace_fragment>
         }`,
@@ -76,6 +85,14 @@ export class Crowd {
     this.mesh = new THREE.InstancedMesh(geo, mat, MAX);
     this.mesh.count = 0; this.mesh.frustumCulled = false;
     scene.add(this.mesh);
+    // ink outline: the same walk cycle, pushed out in screen space and drawn back-facing
+    const olMat = new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { ...world.env.uniforms, ...outlineUniforms, uInk: { value: new THREE.Color(INK.ink) } }, vertexShader: walkVert(true),
+      fragmentShader: `precision highp float; uniform vec3 uInk; varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vShirt; void main(){ gl_FragColor = vec4(uInk, 1.0);
+        #include <colorspace_fragment>
+      }` });
+    this.outline = new THREE.InstancedMesh(geo, olMat, MAX);
+    this.outline.instanceMatrix = this.mesh.instanceMatrix; this.outline.count = 0; this.outline.frustumCulled = false;
+    scene.add(this.outline);
     const col = new THREE.Color();
     for (let i = 0; i < MAX; i++) this.mesh.setColorAt(i, col.set(SHIRTS[i % SHIRTS.length]));
     this.mesh.instanceColor.needsUpdate = true;
@@ -99,7 +116,7 @@ export class Crowd {
   remove(p) { const i = this.people.indexOf(p); if (i >= 0) this.people.splice(i, 1); }
 
   update(dt, px, py, pz, heroSpeed) {
-    if (!this.enabled) { this.mesh.count = 0; return; }
+    if (!this.enabled) { this.mesh.count = 0; this.outline.count = 0; return; }
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.3;
@@ -142,7 +159,7 @@ export class Crowd {
       W[n * 4] = c.phase; W[n * 4 + 1] = walking; W[n * 4 + 2] = hopY; W[n * 4 + 3] = 0;
       n++;
     }
-    this.mesh.count = n;
+    this.mesh.count = n; this.outline.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.geometry.attributes.aWalk.needsUpdate = true;
   }
@@ -175,5 +192,8 @@ export function buildCarts(scene, world, spots) {
   spots.forEach((c, i) => { q.setFromAxisAngle(up, c.yaw); mesh.setMatrixAt(i, m.compose(v.set(c.x, 0.02, c.z), q, s)); });
   mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere();
   scene.add(mesh);
+  const ol = new THREE.InstancedMesh(geo, outlineMaterial(INK.ink), spots.length);
+  ol.instanceMatrix = mesh.instanceMatrix; ol.boundingSphere = mesh.boundingSphere;
+  scene.add(ol);
   return mesh;
 }

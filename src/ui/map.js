@@ -24,11 +24,26 @@ export class CityMap {
     cv.width = Math.ceil((b.maxx - b.minx + pad * 2) * SCALE); cv.height = Math.ceil((b.maxz - b.minz + pad * 2) * SCALE);
     const c = cv.getContext('2d');
     c.fillStyle = C.water; c.fillRect(0, 0, cv.width, cv.height);
+    // the rivers print as rows of short wave dashes, like the water in the city itself
+    c.strokeStyle = 'rgba(22,28,54,.16)'; c.lineWidth = 1.6; c.lineCap = 'round';
+    let sd = 7;
+    const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    for (let y = 6; y < cv.height; y += 13) {
+      c.beginPath();
+      for (let x = (y * 7) % 23; x < cv.width; x += 18 + rnd() * 26) { c.moveTo(x, y); c.lineTo(x + 7 + rnd() * 6, y); }
+      c.stroke();
+    }
     c.setTransform(SCALE, 0, 0, SCALE, -this.x0 * SCALE, -this.z0 * SCALE);
     const poly = (p) => { c.beginPath(); c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.closePath(); };
     for (const l of w.meta.land) { poly(l.p); c.fillStyle = l.m ? C.land : '#d5dcc9'; c.fill(); if (l.m) { c.strokeStyle = C.ink; c.lineWidth = 6; c.stroke(); } }
-    c.fillStyle = C.park;
+    // parks: flat green with a stipple of darker dots
+    const dots = document.createElement('canvas'); dots.width = dots.height = 10;
+    const dc = dots.getContext('2d'); dc.fillStyle = C.park; dc.fillRect(0, 0, 10, 10); dc.fillStyle = '#8fbc7e'; dc.beginPath(); dc.arc(3, 3, 1.3, 0, 7); dc.arc(8, 8, 1.3, 0, 7); dc.fill();
+    const pat = c.createPattern(dots, 'repeat'); pat.setTransform(new DOMMatrix().scale(1 / SCALE));
+    c.fillStyle = pat;
     for (const k of w.meta.parks) { poly(k.p); c.fill(); }
+    c.strokeStyle = 'rgba(22,28,54,.5)'; c.lineWidth = 3;
+    for (const k of w.meta.parks) { poly(k.p); c.stroke(); }
     c.lineCap = 'round';
     for (const s of w.streets.segs) {
       c.strokeStyle = s.w > 16 ? C.ave : C.street; c.lineWidth = Math.max(5, s.w * 0.75);
@@ -99,12 +114,12 @@ export class CityMap {
     c.drawImage(b, 0, 0, b.width, b.height, this._sx(this.x0), this._sy(this.z0), (b.width / SCALE) * z, (b.height / SCALE) * z);
     // undiscovered neighbourhoods are greyed out; names appear once visited
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    for (const hd of o.hoods) {
+    const WASH = ['rgba(243,183,124,.30)', 'rgba(127,220,164,.26)', 'rgba(57,201,189,.20)', 'rgba(232,69,44,.14)', 'rgba(245,184,61,.26)'];
+    for (const [hi, hd] of o.hoods.entries()) {
       const seen = !!d.hoods[hd.id];
-      if (!seen) {
-        c.fillStyle = 'rgba(22,28,54,.42)';
-        for (const r of hd.rings) { c.beginPath(); c.moveTo(this._sx(r[0]), this._sy(r[1])); for (let i = 2; i < r.length; i += 2) c.lineTo(this._sx(r[i]), this._sy(r[i + 1])); c.closePath(); c.fill(); }
-      }
+      // discovered neighbourhoods take a wash of one of the poster inks; the rest stay under a grey screen
+      c.fillStyle = seen ? WASH[hi % WASH.length] : 'rgba(22,28,54,.42)';
+      for (const r of hd.rings) { c.beginPath(); c.moveTo(this._sx(r[0]), this._sy(r[1])); for (let i = 2; i < r.length; i += 2) c.lineTo(this._sx(r[i]), this._sy(r[i + 1])); c.closePath(); c.fill(); }
       if (z > 0.09) {
         c.font = `400 ${Math.max(10, Math.min(15, 9 + z * 14))}px Napalm, sans-serif`;
         c.fillStyle = seen ? C.ink : 'rgba(246,234,208,.85)';
@@ -123,12 +138,24 @@ export class CityMap {
       if (it.kind === 'job') { const m = (d.jobs[it.ref.id] || {}).medal || 0; c.fillStyle = m === 3 ? C.gold : m ? '#cfd3dc' : C.teal; c.rect(x - r, y - r, r * 2, r * 2); }
       else if (it.kind === 'summit') { c.fillStyle = it.done ? '#fff' : C.gold; c.moveTo(x, y - r - 2); c.lineTo(x + r, y + r - 1); c.lineTo(x - r, y + r - 1); c.closePath(); }
       else if (it.kind === 'station') { c.fillStyle = C.mint; c.arc(x, y, r, 0, 7); }
-      else if (it.kind === 'card') { c.fillStyle = it.done ? '#fff' : C.red; c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); }
+      else if (it.kind === 'card') {
+        // a little stepped-tower pictogram for each landmark
+        c.fillStyle = it.done ? '#fff' : C.red;
+        c.moveTo(x - 6, y + 8); c.lineTo(x - 6, y - 1); c.lineTo(x - 3.5, y - 1); c.lineTo(x - 3.5, y - 6); c.lineTo(x - 1.2, y - 6); c.lineTo(x, y - 12); c.lineTo(x + 1.2, y - 6);
+        c.lineTo(x + 3.5, y - 6); c.lineTo(x + 3.5, y - 1); c.lineTo(x + 6, y - 1); c.lineTo(x + 6, y + 8); c.closePath();
+      }
       else { c.fillStyle = C.gold; c.arc(x, y, r, 0, 7); }
       c.fill(); c.stroke();
       if (it.kind === 'station' && z > 0.5) { c.fillStyle = C.ink; c.font = '700 9px Jup, sans-serif'; c.fillText('M', x, y + 0.5); }
       if (it.kind !== 'parcel') this.hit.push({ it, x, y });
     }
+    // compass rose to true north (the street grid is rotated 29 degrees)
+    c.save(); c.translate(34, H - 160); c.rotate(-g.world.gridRot);
+    c.fillStyle = C.land; c.strokeStyle = C.ink; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, 20, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = C.red; c.beginPath(); c.moveTo(0, -17); c.lineTo(6, 0); c.lineTo(-6, 0); c.closePath(); c.fill();
+    c.fillStyle = C.ink; c.beginPath(); c.moveTo(0, 17); c.lineTo(6, 0); c.lineTo(-6, 0); c.closePath(); c.fill();
+    c.font = '400 11px Napalm, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', 0, -27);
+    c.restore();
     // pinned waypoint and the hero
     if (o.waypoint) { const x = this._sx(o.waypoint.x), y = this._sy(o.waypoint.z); c.strokeStyle = C.ink; c.lineWidth = 3; c.fillStyle = C.land; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill(); c.stroke(); c.beginPath(); c.arc(x, y, 3, 0, 7); c.fillStyle = C.ink; c.fill(); }
     const p = g.player, px = this._sx(p.pos.x), py = this._sy(p.pos.z);

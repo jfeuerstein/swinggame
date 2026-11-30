@@ -10,7 +10,9 @@ For a tighter session there are also **dispatch shifts**: roguelite runs through
 
 ## The look
 
-Skyhook is drawn as a screen-printed Art Deco travel poster: every district is one print in a dozen flat inks, light falls in three steps, the skyline stacks up in paper layers, and the interface is paper and ink to match. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-the-screen-printed-travel-poster) so new content stays on-style.
+Skyhook is drawn as a screen-printed Art Deco travel poster: every district is one print in a dozen flat inks, light falls in three steps, the skyline stacks up in paper layers, and the interface is paper and ink to match. Every roof edge and building corner carries an ink line; trees are scalloped paper discs; streets are dressed with lamp posts, signals, hydrants and subway globes from the real map; speed is drawn as streaks, big moments as a print misregistration. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-the-screen-printed-travel-poster) so new content stays on-style.
+
+![The hub postcard, a swing over Bryant Park, a Village street and Midtown at night](docs/img/look.jpg)
 
 ## Play it
 
@@ -81,10 +83,14 @@ src/world/                  the city
   cityrender.js             tile streaming, skyline mesh, building window shader
   ground.js                 land, rivers, parks, roads, trees, far shores
   streets.js                street graph, names, spatial lookup
-  traffic.js                instanced cars on the street graph
+  traffic.js                instanced cars on the street graph (re-inked by part: paint, glass, tyres; cabs always gold)
   crowd.js                  instanced pedestrians on the pavements, hot dog carts
+  inklines.js               the ink linework: roof edges, building corners, shoreline and park edges
+  streetprops.js            lamp posts, signals, hydrants and subway entrances placed from the street map and stations
+  boats.js                  the Staten Island ferry, tour boats and tugs on the rivers
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
-src/player/                 player.js (movement model), avatar.js, camera.js, input.js
+src/player/                 player.js (movement model), avatar.js (hero, inked line, scarf, kit), camera.js, input.js
+  motionfx.js               speed lines, landing rings and cracks, the line-bite star, the misprint flash
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
   run.js                    one shift: call sequencing, Flow, score, rewards; also runs single jobs in the open city
@@ -164,6 +170,7 @@ node tools/test/feel.js 40.7265 -73.9815 "Ave.A$" 12    # same on a low-rise ave
 node tools/test/shift.js 0              # an autopilot plays a whole shift in district 1
 node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
+node tools/test/visual.js [outDir]      # the same 15 camera set-ups every run: PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock
 ```
 
