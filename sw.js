@@ -1,149 +1,193 @@
-// Skyhook NYC service worker: offline play after the first visit.
+// Skyhook NYC service worker: offline play after the first visit, and updates that never break it.
 //
-// Code (HTML, JS, CSS) is network-first, so a deploy is live on the very next
-// launch; the cached copy is only used when the network is slow or absent.
-// Large immutable assets (city data, models, audio, fonts, three.js) are
-// cache-first.  Run `python3 tools/gen_sw.py` after changing files so the
-// precache list and version stamp stay current (the deploy workflow does this).
-const VERSION = 'a7b1b63a';
-const PRECACHE = [
-  './',
-  './assets/audio/sfx/attach.mp3',
-  './assets/audio/sfx/back.mp3',
-  './assets/audio/sfx/beep.mp3',
-  './assets/audio/sfx/bigboom.mp3',
-  './assets/audio/sfx/call.mp3',
-  './assets/audio/sfx/click.mp3',
-  './assets/audio/sfx/coin.mp3',
-  './assets/audio/sfx/dash.mp3',
-  './assets/audio/sfx/deny.mp3',
-  './assets/audio/sfx/dive.mp3',
-  './assets/audio/sfx/equip.mp3',
-  './assets/audio/sfx/explode.mp3',
-  './assets/audio/sfx/fail.mp3',
-  './assets/audio/sfx/heal.mp3',
-  './assets/audio/sfx/hurt.mp3',
-  './assets/audio/sfx/impact.mp3',
-  './assets/audio/sfx/jump.mp3',
-  './assets/audio/sfx/land.mp3',
-  './assets/audio/sfx/landmark.mp3',
-  './assets/audio/sfx/levelup.mp3',
-  './assets/audio/sfx/mod.mp3',
-  './assets/audio/sfx/perfect.mp3',
-  './assets/audio/sfx/release.mp3',
-  './assets/audio/sfx/ring.mp3',
-  './assets/audio/sfx/shot.mp3',
-  './assets/audio/sfx/signal.mp3',
-  './assets/audio/sfx/slam.mp3',
-  './assets/audio/sfx/splash.mp3',
-  './assets/audio/sfx/start.mp3',
-  './assets/audio/sfx/strike.mp3',
-  './assets/audio/sfx/success.mp3',
-  './assets/audio/sfx/tab.mp3',
-  './assets/audio/sfx/tierUp.mp3',
-  './assets/audio/sfx/twang.mp3',
-  './assets/audio/sfx/upgrade.mp3',
-  './assets/audio/sfx/zap.mp3',
-  './assets/audio/sfx/zip.mp3',
-  './assets/data/city.bin',
-  './assets/data/places.json',
-  './assets/data/streets.json',
-  './assets/data/world.json',
-  './assets/fonts/Jupiteroid-Bold.woff2',
-  './assets/fonts/Jupiteroid-Regular.woff2',
-  './assets/fonts/OperationNapalm-Regular.woff2',
-  './assets/fonts/Zerove-Regular.woff2',
-  './assets/icons/apple-touch-icon.png',
-  './assets/icons/icon-192.png',
-  './assets/icons/icon-512.png',
-  './assets/icons/icon-maskable-512.png',
-  './assets/icons/icon.svg',
-  './assets/models/boss.glb',
-  './assets/models/car-delivery.glb',
-  './assets/models/car-police.glb',
-  './assets/models/car-sedan.glb',
-  './assets/models/car-suv.glb',
-  './assets/models/car-taxi.glb',
-  './assets/models/car-truck.glb',
-  './assets/models/car-van.glb',
-  './assets/models/drone.glb',
-  './assets/models/hero.glb',
-  './css/style.css',
-  './index.html',
-  './manifest.webmanifest',
-  './src/audio/audio.js',
-  './src/core/haptics.js',
-  './src/core/toon.js',
-  './src/core/util.js',
-  './src/game/calls.js',
-  './src/game/chapters.js',
-  './src/game/entities.js',
-  './src/game/game.js',
-  './src/game/gear.js',
-  './src/game/landmarks.js',
-  './src/game/mods.js',
-  './src/game/openworld.js',
-  './src/game/run.js',
-  './src/game/save.js',
-  './src/main.js',
-  './src/player/avatar.js',
-  './src/player/camera.js',
-  './src/player/input.js',
-  './src/player/motionfx.js',
-  './src/player/player.js',
-  './src/ui/hud.js',
-  './src/ui/icons.js',
-  './src/ui/map.js',
-  './src/ui/menus.js',
-  './src/version.js',
-  './src/world/boats.js',
-  './src/world/citydata.js',
-  './src/world/cityrender.js',
-  './src/world/crowd.js',
-  './src/world/ground.js',
-  './src/world/inklines.js',
-  './src/world/sky.js',
-  './src/world/streetprops.js',
-  './src/world/streets.js',
-  './src/world/traffic.js',
-  './src/world/world.js',
-  './vendor/three/addons/loaders/GLTFLoader.js',
-  './vendor/three/addons/utils/BufferGeometryUtils.js',
-  './vendor/three/addons/utils/SkeletonUtils.js',
-  './vendor/three/three.module.min.js',
-];
-const CACHE = 'skyhook-' + VERSION;
+// Every build is one consistent set of files in its own cache.  A new build installs in the
+// background: files whose content hash has not changed are copied over from the old cache, the rest
+// are downloaded and checked against their hash.  If anything fails the install fails and the old
+// build keeps running (and keeps working offline); the browser tries again on the next update check.
+// The installed build then waits until the page asks it to take over: on the loading card, or when
+// the player taps "update ready" in the hub, never in the middle of a shift.
+//
+// Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
+// current (the deploy workflow does this).
+const VERSION = 'fd538c50';
+const PRECACHE = {
+  './assets/audio/music/action1.mp3': 'c307f7de85d0',
+  './assets/audio/music/action2.mp3': '9fbbfd4e1870',
+  './assets/audio/music/boss.mp3': 'bc96e1af01f0',
+  './assets/audio/music/menu.mp3': '264212e90c70',
+  './assets/audio/sfx/attach.mp3': 'ca35b3b0538e',
+  './assets/audio/sfx/back.mp3': '0e682d4fa059',
+  './assets/audio/sfx/beep.mp3': 'c811dc59b48d',
+  './assets/audio/sfx/bigboom.mp3': '15acc4628ff4',
+  './assets/audio/sfx/call.mp3': '0335e1a6293b',
+  './assets/audio/sfx/click.mp3': 'dc6c044017ee',
+  './assets/audio/sfx/coin.mp3': '551ded97fa70',
+  './assets/audio/sfx/dash.mp3': '2da36b078fb1',
+  './assets/audio/sfx/deny.mp3': 'ee0e15056e29',
+  './assets/audio/sfx/dive.mp3': '0917657ed299',
+  './assets/audio/sfx/equip.mp3': '10140d011b57',
+  './assets/audio/sfx/explode.mp3': '81ce96070744',
+  './assets/audio/sfx/fail.mp3': '3efa6851c69a',
+  './assets/audio/sfx/heal.mp3': 'f0289da80bce',
+  './assets/audio/sfx/hurt.mp3': 'e848901f9d45',
+  './assets/audio/sfx/impact.mp3': 'a5dd8f6d3a07',
+  './assets/audio/sfx/jump.mp3': '013e8e40bd7b',
+  './assets/audio/sfx/land.mp3': 'd88349b5bb44',
+  './assets/audio/sfx/landmark.mp3': 'c46e4a10fe07',
+  './assets/audio/sfx/levelup.mp3': '80e028497ab2',
+  './assets/audio/sfx/mod.mp3': 'd247583feb69',
+  './assets/audio/sfx/perfect.mp3': '5b0f75503607',
+  './assets/audio/sfx/release.mp3': 'e2cad8a1765f',
+  './assets/audio/sfx/ring.mp3': '2670657b6013',
+  './assets/audio/sfx/shot.mp3': 'bd800611471f',
+  './assets/audio/sfx/signal.mp3': 'ec5a0a9fb639',
+  './assets/audio/sfx/slam.mp3': '8a83c7c3c4b8',
+  './assets/audio/sfx/splash.mp3': '48c50a7a7e6f',
+  './assets/audio/sfx/start.mp3': 'a00fb0d93c6b',
+  './assets/audio/sfx/strike.mp3': 'bc995c26125c',
+  './assets/audio/sfx/success.mp3': '2a134d1c583b',
+  './assets/audio/sfx/tab.mp3': 'f9295d850d36',
+  './assets/audio/sfx/tierUp.mp3': 'fcacfe781a94',
+  './assets/audio/sfx/twang.mp3': '9fa0b666c6fe',
+  './assets/audio/sfx/upgrade.mp3': '387142054cdd',
+  './assets/audio/sfx/zap.mp3': '99e21ebc1a95',
+  './assets/audio/sfx/zip.mp3': '72a49041cc76',
+  './assets/data/city.bin': '1b18d0e288dc',
+  './assets/data/places.json': '9778e138ad7d',
+  './assets/data/streets.json': '0d120e7c3369',
+  './assets/data/world.json': 'e14743ed1464',
+  './assets/fonts/Jupiteroid-Bold.woff2': '5c8650cd5f97',
+  './assets/fonts/Jupiteroid-Regular.woff2': '226c12e66cd6',
+  './assets/fonts/OperationNapalm-Regular.woff2': '3358a2529c0a',
+  './assets/fonts/Zerove-Regular.woff2': 'f73b868743f5',
+  './assets/icons/apple-touch-icon.png': '601849282f4d',
+  './assets/icons/icon-192.png': 'a6b8986a82e0',
+  './assets/icons/icon-512.png': 'e386036b46d6',
+  './assets/icons/icon-maskable-512.png': '483e64b94ee6',
+  './assets/icons/icon.svg': '83f167d9d603',
+  './assets/models/boss.glb': 'acdf9db0b8b8',
+  './assets/models/car-delivery.glb': 'e86b475a2c8a',
+  './assets/models/car-police.glb': '335faef9bd0d',
+  './assets/models/car-sedan.glb': 'b3138c5b1c06',
+  './assets/models/car-suv.glb': '0bfa10d71c29',
+  './assets/models/car-taxi.glb': '3c2b5e385729',
+  './assets/models/car-truck.glb': '665160bf4d1e',
+  './assets/models/car-van.glb': '1f5ff4795983',
+  './assets/models/drone.glb': '28d1e2e2df20',
+  './assets/models/hero.glb': '8752660e7a0b',
+  './css/style.css': '50178d802b7e',
+  './index.html': 'd0d6ea4b2ee1',
+  './manifest.webmanifest': '3ec6270f1cfa',
+  './src/audio/audio.js': '42defbf86811',
+  './src/core/haptics.js': 'a6201235a933',
+  './src/core/toon.js': 'ab5a1ceca121',
+  './src/core/util.js': 'c016234b1cdd',
+  './src/game/calls.js': '8cb004fe476b',
+  './src/game/chapters.js': '0302becda473',
+  './src/game/entities.js': 'ac60d674fe09',
+  './src/game/game.js': '7b2a177a37c9',
+  './src/game/gear.js': '752dbc90216e',
+  './src/game/landmarks.js': 'f2896ece82fd',
+  './src/game/mods.js': 'e23b9616466e',
+  './src/game/openworld.js': '5514df512c83',
+  './src/game/run.js': 'c5b9ea63b7f6',
+  './src/game/save.js': 'cfdce0b71fc3',
+  './src/main.js': 'ab958654ce8d',
+  './src/player/avatar.js': 'b3a2851c2e10',
+  './src/player/camera.js': '76a9ebec6e28',
+  './src/player/input.js': '25298ac811e7',
+  './src/player/motionfx.js': 'd96a4ed18221',
+  './src/player/player.js': '448e08d19cca',
+  './src/ui/hud.js': 'd844db1337f9',
+  './src/ui/icons.js': 'b93252027d1d',
+  './src/ui/map.js': 'aca2a493f7cb',
+  './src/ui/menus.js': 'bd971a6ba027',
+  './src/ui/notice.js': 'e7969c94d3c4',
+  './src/version.js': '430fc3a99600',
+  './src/world/boats.js': 'b4b4bd6f67df',
+  './src/world/citydata.js': '071daa6d4b5b',
+  './src/world/cityrender.js': '0dd3fe849714',
+  './src/world/crowd.js': '1c517cdf12c6',
+  './src/world/ground.js': '2da5b5ef0412',
+  './src/world/inklines.js': '9f8725e80d61',
+  './src/world/sky.js': '3b271a8ecefd',
+  './src/world/streetprops.js': '91121abe73df',
+  './src/world/streets.js': '3527bf3bdf13',
+  './src/world/traffic.js': 'f1805976821d',
+  './src/world/world.js': 'd739c34ca292',
+  './vendor/three/addons/loaders/GLTFLoader.js': '72125f26c5de',
+  './vendor/three/addons/utils/BufferGeometryUtils.js': '1fbbb6214482',
+  './vendor/three/addons/utils/SkeletonUtils.js': '24ebe3b49ae2',
+  './vendor/three/three.module.min.js': '512c8b83df15',
+};
+// caches are per origin, and a GitHub Pages origin is shared by every project on it: scope the names
+const PREFIX = 'skyhook:' + new URL(self.registration.scope).pathname + ':';
+const CACHE = PREFIX + VERSION;
+const MANIFEST = './__manifest.json';
+
+const abs = (u) => new URL(u, self.registration.scope).href;
+async function sha12(res) {
+  const buf = await res.clone().arrayBuffer();
+  const h = await crypto.subtle.digest('SHA-1', buf);
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+}
+
+/** Download one file and make sure it is the file this build expects (an HTTP cache may hold an older copy). */
+async function download(url, hash) {
+  for (const mode of ['default', 'reload', 'reload']) {
+    try {
+      const res = await fetch(new Request(url, { cache: mode, credentials: 'same-origin' }));
+      if (res.ok && res.status === 200 && (!crypto.subtle || (await sha12(res)) === hash)) return res;
+    } catch (e) { /* try again */ }
+  }
+  throw new Error('precache failed: ' + url);
+}
 
 self.addEventListener('install', (e) => {
-  // {cache: 'reload'} bypasses the browser's HTTP cache, so a new version never precaches stale files
-  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(PRECACHE.map((u) => c.add(new Request(u, { cache: 'reload' })).catch(() => null)))).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    // what the builds already on this device hold, by content hash
+    const have = new Map();
+    for (const key of await caches.keys()) {
+      if (!key.startsWith(PREFIX) || key === CACHE) continue;
+      const old = await caches.open(key), m = await old.match(abs(MANIFEST));
+      if (!m) continue;
+      const list = await m.json().catch(() => ({}));
+      for (const [u, h] of Object.entries(list)) if (!have.has(u + h)) have.set(u + h, old);
+    }
+    const urls = Object.keys(PRECACHE);
+    let i = 0;
+    const worker = async () => {
+      while (i < urls.length) {
+        const u = urls[i++], h = PRECACHE[u], url = abs(u);
+        const old = have.get(u + h), hit = old && (await old.match(url));
+        await cache.put(url, hit || (await download(url, h)));
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    await cache.put(abs(MANIFEST), new Response(JSON.stringify(PRECACHE), { headers: { 'content-type': 'application/json' } }));
+    // the very first install has nothing to wait for
+    if (!self.registration.active) self.skipWaiting();
+  })().catch(async (err) => { await caches.delete(CACHE); throw err; }));
 });
+
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('skyhook-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-self.addEventListener('message', (e) => { if (e.data === 'version' && e.source) e.source.postMessage({ version: VERSION }); });
+
+self.addEventListener('message', (e) => {
+  if (e.data === 'version' && e.source) e.source.postMessage({ version: VERSION });
+  if (e.data === 'activate') self.skipWaiting();
+});
 
 self.addEventListener('fetch', (e) => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
-  const immutable = url.pathname.includes('/assets/') || url.pathname.includes('/vendor/');
-  e.respondWith(caches.open(CACHE).then(async (cache) => {
-    const cached = () => cache.match(req, { ignoreSearch: req.mode === 'navigate' });
-    const store = (res) => { if (res.ok && res.status === 200) cache.put(req, res.clone()); return res; };
-    if (immutable) {
-      const hit = await cached();
-      return hit || fetch(req).then(store);
-    }
-    // code: fresh from the network (revalidated, not the HTTP cache), falling back to the cached copy
-    try {
-      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 4000);
-      const res = await fetch(req.url, { cache: 'no-cache', signal: ctl.signal, credentials: 'same-origin' });
-      clearTimeout(timer);
-      return store(res);
-    } catch (err) {
-      const hit = (await cached()) || (req.mode === 'navigate' ? await cache.match('./index.html') : null);
-      if (hit) return hit;
-      throw err;
-    }
-  }));
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    // this build's own copy first (a consistent set of files), the network for anything it does not hold
+    const hit = await cache.match(req, { ignoreSearch: true }) || (req.mode === 'navigate' ? await cache.match(abs('./index.html')) : null);
+    if (hit) return hit;
+    return fetch(req);
+  })());
 });

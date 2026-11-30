@@ -238,7 +238,6 @@ export class Game {
   toHub() {
     if (this.open.active) this.open.leave();
     this.map.close();
-    if (this.pendingReload) { location.reload(); return; }      // a new build arrived during the last shift
     if (this.run) { this.run.dispose(); this.run = null; }
     this._clearLandmarkBeacons();
     this.state = 'hub';
@@ -365,6 +364,12 @@ export class Game {
     this.open.enter();
     // first time, the training card does the talking; the welcome note comes when training is done
     if (this.save.data.settings.tutorialDone) this.hud.toast(first ? 'New York is yours' : 'Back on the street', first ? 'Tap the minimap for the city map. Teal markers are jobs, gold ones are things to find.' : 'Tap the minimap for the city map');
+  }
+
+  /** A new build has installed in the background: offer it in the hub (never forced mid-shift). */
+  updateReady(apply) {
+    this.applyUpdate = apply;
+    if (this.state === 'hub') this.menus.showHub();
   }
 
   openMap() {

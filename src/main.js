@@ -4,12 +4,32 @@ import { World } from './world/world.js';
 import { Game } from './game/game.js';
 import { Save } from './game/save.js';
 import { BUILD } from './version.js';
+import { notice, closeNotice, hasNotice } from './ui/notice.js';
 
 const $ = (s) => document.querySelector(s);
 const loading = $('#loading'), bar = $('#loading .bar i'), msg = $('#loading .msg');
 const buildTag = document.createElement('div'); buildTag.className = 'build'; buildTag.textContent = 'build ' + BUILD; loading.append(buildTag);
 window.BUILD = BUILD;
 const progress = (p, text) => { bar.style.width = Math.round(p * 100) + '%'; if (text) msg.textContent = text; };
+
+// Anything that goes wrong after boot gets a card instead of a silently frozen screen.  The game keeps
+// running underneath if it can; an error that repeats every frame only offers a restart.
+let errorShown = false;
+function reportError(err, stuck = false) {
+  console.error(err);
+  if (!window.game) return;
+  if (errorShown && !stuck) return;
+  if (stuck && hasNotice('error') && errorShown === 'stuck') return;
+  errorShown = stuck ? 'stuck' : true;
+  const g = window.game;
+  if (g.state === 'play') { try { g.pause(); } catch (e) { /* the pause menu may be what broke */ } }
+  const msg = (err && (err.message || err.reason && err.reason.message)) || String(err);
+  notice({ id: 'error', title: 'Something went wrong', text: (stuck ? 'The game cannot carry on from here. ' : 'Your progress is saved. ') + 'Details: ' + msg.slice(0, 160) + ' (build ' + BUILD + ')',
+    actions: stuck ? [['Restart', () => location.reload(), true]] : [['Keep playing', null, true], ['Restart', () => location.reload()]] });
+}
+addEventListener('error', (e) => { if (e.filename && e.filename.startsWith(location.origin)) reportError(e.error || e.message); });
+// only our own failures: a rejected promise from a browser API we already handle elsewhere is not a crash
+addEventListener('unhandledrejection', (e) => { const r = e.reason; if (r && r.stack && r.stack.includes(location.origin)) reportError(r); else console.warn('unhandled rejection', r); });
 
 function fail(err) {
   console.error(err);
@@ -41,10 +61,27 @@ async function boot() {
   // turning the phone sideways pauses play behind the "turn upright" card
   const land = matchMedia('(orientation: landscape) and (max-height: 540px) and (pointer: coarse)');
   land.addEventListener('change', () => { if (land.matches && game.state === 'play') game.pause(); });
-  let last = performance.now();
+  // the save: tell the player when it cannot be written, when another copy took it over, or when it was rebuilt from the backup
+  save.on('saveFailed', () => game.hud.toast('Progress not saved', 'This browser is refusing storage (private mode, or full)'));
+  save.on('otherTab', () => {
+    if (game.state === 'play') game.pause();
+    notice({ id: 'otherTab', title: 'Open somewhere else', text: 'Skyhook was opened in another tab or window, so this copy stopped saving to keep that one\'s progress safe.', actions: [['Play here instead', () => location.reload(), true]] });
+  });
+  if (save.recovered) notice({ id: 'recovered', title: 'Save restored', text: 'Your save was damaged, so it was rebuilt from the last good copy (from when you last opened the game).', actions: [['OK', null, true]] });
+  // leaving the app (home button, app switcher, closing the tab) saves right away
+  const flush = () => { try { if (game.open && game.open.active) game.open._savePos(); save.commit(); } catch (e) { /* best effort */ } };
+  addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  // the browser can take the GPU away (memory pressure, a driver reset); three.js restores its resources when it comes back
+  canvas.addEventListener('webglcontextlost', () => { if (game.state === 'play') game.pause(); notice({ id: 'gl', title: 'Restoring graphics', text: 'The browser took the graphics away for a moment. Hang on…' }); });
+  canvas.addEventListener('webglcontextrestored', () => { closeNotice('gl'); game.warmShaders().catch(() => {}); });
+
+  let last = performance.now(), errRun = 0;
   function frame(t) {
     const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
-    if (!document.hidden) { game.update(dt); game.render(dt); }
+    if (!document.hidden) {
+      try { game.update(dt); game.render(dt); errRun = 0; } catch (e) { errRun++; reportError(e, errRun > 20); }
+    }
     window.__frames = (window.__frames || 0) + 1;
     requestAnimationFrame(frame);
   }
@@ -70,24 +107,32 @@ async function boot() {
   document.addEventListener('touchend', (e) => { const now = Date.now(); if (now - lastTouchEnd < 320 && !(e.target.closest && e.target.closest('button,input,[data-ui]'))) e.preventDefault(); lastTouchEnd = now; }, { passive: false });
 }
 
-boot().catch(fail);
+boot().then(registerSW).catch(fail);
 
-// Offline support, and updates that actually arrive.  When a new build takes
-// over while the game is open, reload into it as soon as that is safe (never in
-// the middle of a shift).
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+// Offline support, and updates that never interrupt play.  A build installed during an earlier
+// visit takes over the moment the app launches (before anything has loaded); one that arrives while
+// playing waits for the player to tap "update ready" in the hub.
+const swOk = 'serviceWorker' in navigator && location.protocol === 'https:';
+if (swOk) {
   const sw = navigator.serviceWorker, hadController = !!sw.controller;
   let reloading = false;
-  const reloadWhenSafe = () => {
-    if (reloading) return;
-    const g = window.game;
-    if (!g || g.state === 'hub' || g.state === 'boot') { reloading = true; location.reload(); } else g.pendingReload = true;
-  };
-  sw.addEventListener('controllerchange', () => { if (hadController) reloadWhenSafe(); });
-  addEventListener('load', () => {
-    sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
-      // an installed app can sit in memory for days: look for a new build whenever it comes back to the front
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
-    }).catch(() => {});
-  });
+  sw.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
+  sw.getRegistration().then((reg) => { if (reg && reg.waiting && hadController) reg.waiting.postMessage('activate'); }).catch(() => {});
+}
+/** Register once the game has loaded, so installing the offline copy never competes with the first load. */
+function registerSW() {
+  if (!swOk) return;
+  const sw = navigator.serviceWorker;
+  const ready = (reg) => { if (window.game) window.game.updateReady(() => reg.waiting && reg.waiting.postMessage('activate')); };
+  sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    if (reg.waiting && sw.controller) ready(reg);
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      if (nw) nw.addEventListener('statechange', () => { if (nw.state === 'installed' && sw.controller) ready(reg); });
+    });
+    // an installed app can sit in memory for days: look for a new build whenever it comes back to the front
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    // keep the offline copy from being evicted under storage pressure (granted silently for installed apps)
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {});
+  }).catch(() => {});
 }

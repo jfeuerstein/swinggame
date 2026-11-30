@@ -15,16 +15,25 @@ async function open(query = 'autostart&noquality', opts = {}) {
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
-  await ctx.route('http://game.local/**', (route) => {
+  // opts.origin: serve from another origin (https makes it a secure context, so the service worker runs);
+  // opts.net: { offline, overlay: Map(path -> Buffer | null for a 404), log: [] } to fake deploys and outages
+  const origin = opts.origin || 'http://game.local', net = opts.net || null;
+  await ctx.route(origin + '/**', (route) => {
     let p = decodeURIComponent(new URL(route.request().url()).pathname);
+    if (net) { net.log && net.log.push(p); if (net.offline) return route.abort('internetdisconnected'); }
     if (p.endsWith('/')) p += 'index.html';
+    const type = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream' };
+    if (net && net.overlay && net.overlay.has(p)) {
+      const body = net.overlay.get(p);
+      return body ? route.fulfill({ status: 200, body, headers: type }) : route.fulfill({ status: 404, body: 'not found' });
+    }
     const file = path.join(ROOT, p);
     if (!file.startsWith(ROOT) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: 'not found' });
     const body = fs.readFileSync(file);
-    route.fulfill({ status: 200, body, headers: { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'content-length': String(body.length) } });
+    route.fulfill({ status: 200, body, headers: { ...type, 'content-length': String(body.length) } });
   });
-  await page.goto('http://game.local/index.html?' + query);
+  await page.goto(origin + '/index.html?' + query);
   await page.waitForFunction(() => window.game && window.game.state === 'hub', null, { timeout: 120000 });
-  return { browser, page, errors };
+  return { browser, ctx, page, errors };
 }
 module.exports = { open };

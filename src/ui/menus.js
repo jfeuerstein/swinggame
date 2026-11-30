@@ -50,6 +50,9 @@ export class Menus {
       body,
       h('div', { class: 'tabs' }, ...[['shift', 'City'], ['gear', 'Gear'], ['cards', 'Album'], ['suits', 'Suits'], ['more', 'More']].map(([id, name]) =>
         h('button', { class: 'tab' + (tab === id ? ' on' : ''), onclick: this.click(() => this.showHub(id), 'tab') }, icon(id), name))));
+    if (this.game.applyUpdate) {
+      scr.append(h('button', { class: 'updchip', onclick: this.click(() => { this.game.applyUpdate(); }) }, 'New version ready · tap to restart'));
+    }
     L.append(scr);
     this.game.covered.hub = !overScene;        // a paper tab hides the city completely: no need to draw it
     this['_' + tab](body);
