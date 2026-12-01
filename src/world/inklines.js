@@ -63,10 +63,11 @@ export function buildLineGeometry(prisms) {
   for (const p of prisms) {
     const { pts, n, y0, y1 } = p;
     const cx = p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2, cz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
+    const top = p._corn || pts;           // with a cornice the roof edge is the ledge's outer edge
     for (let a = 0; a < n; a++) {
       const c = (a + 1) % n, pr = (a + n - 1) % n;
       const ax = pts[a * 2], az = pts[a * 2 + 1], bx = pts[c * 2], bz = pts[c * 2 + 1];
-      seg(ax, y1, az, bx, y1, bz, cx, cz);
+      seg(top[a * 2], y1, top[a * 2 + 1], top[c * 2], y1, top[c * 2 + 1], cx, cz);
       // a corner only where the outline really turns, so curved facades stay clean
       const ux = ax - pts[pr * 2], uz = az - pts[pr * 2 + 1], wx = bx - ax, wz = bz - az;
       const cos = (ux * wx + uz * wz) / ((Math.hypot(ux, uz) * Math.hypot(wx, wz)) || 1);

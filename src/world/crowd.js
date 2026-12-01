@@ -134,7 +134,7 @@ export class Crowd {
         if (c.s >= c.seg.len) {
           // carry on along a connected street, or turn back
           const p = c.seg.pts, m = p.length, ex = c.fwd ? p[m - 2] : p[0], ez = c.fwd ? p[m - 1] : p[1];
-          const opts = this.streets.nodeAt(ex, ez).filter((o) => o.seg !== c.seg && o.seg.type === 1);
+          const opts = this.streets.nodeAt(ex, ez).filter((o) => o.seg !== c.seg && o.seg.type === 1 && o.seg.atGrade);
           if (opts.length) { const o = opts[Math.floor(this.rnd() * opts.length)]; c.seg = o.seg; c.fwd = o.end === 0; c.s = 0; } else { c.fwd = !c.fwd; c.s = 0; }
         }
         const p = c.seg.pts, cnt = p.length / 2;

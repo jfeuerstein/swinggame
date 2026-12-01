@@ -42,6 +42,44 @@ export class Streets {
     }
   }
 
+  /**
+   * Which segments are really at street level.  The centreline data also has bridges, pedestrian
+   * overpasses, ramps, tunnel approaches and elevated highway decks; drawn flat on the ground they
+   * loop across blocks and out over the water.  Sets seg.atGrade on every segment.
+   */
+  classifyGrade(isLand) {
+    const BRIDGE = /Bridge|\bBr\b|Opas|Overpass|Viaduct|Tunnel|\bEn\b|\bEt\b|\bRp\b|Exit|Entrance|Ramp/i;
+    for (const s of this.segs) {
+      const p = s.pts, onLand = () => { for (let i = 0; i < p.length; i += 2) if (!isLand(p[i], p[i + 1])) return false; return true; };
+      if (s.type === 1) s.atGrade = !BRIDGE.test(s.name || '') || onLand();
+      else if (s.type === 3) s.atGrade = !BRIDGE.test(s.name || '') && onLand();      // park drives where they cross a transverse
+      else if (s.type === 2) s.atGrade = onLand() && !this._overStreet(s);          // highways, unless the deck runs over a street
+      else s.atGrade = false;                                                         // ramps and exits
+    }
+  }
+  /** A highway segment that runs along on top of an ordinary street for most of its length (an elevated deck). */
+  _overStreet(s) {
+    const p = s.pts; let n = 0, over = 0;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const mx = (p[i] + p[i + 2]) / 2, mz = (p[i + 1] + p[i + 3]) / 2, dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], L = Math.hypot(dx, dz) || 1;
+      n++;
+      const cell = this.grid.get(key(Math.floor(mx / CELL), Math.floor(mz / CELL)));
+      if (!cell) continue;
+      for (const o of cell) {
+        if (o === s || o.type !== 1) continue;
+        const q = o.pts;
+        for (let k = 0; k + 3 < q.length; k += 2) {
+          const ex = q[k + 2] - q[k], ez = q[k + 3] - q[k + 1], E = Math.hypot(ex, ez) || 1;
+          if (Math.abs((ex * dx + ez * dz) / (E * L)) < 0.85) continue;
+          let t = ((mx - q[k]) * ex + (mz - q[k + 1]) * ez) / (E * E); t = t < 0 ? 0 : t > 1 ? 1 : t;
+          if (Math.hypot(mx - q[k] - ex * t, mz - q[k + 1] - ez * t) < (s.w + o.w) * 0.4) { over++; k = q.length; }
+        }
+        if (over >= n) break;
+      }
+    }
+    return over > n * 0.5;
+  }
+
   _nk(x, z) { return Math.round(x / 2) + ',' + Math.round(z / 2); }
   _node(x, z) {
     const k = this._nk(x, z);
@@ -61,6 +99,7 @@ export class Streets {
       if (!cell) continue;
       for (const s of cell) {
         if (skipName && s.name === skipName) continue;
+        if (s.atGrade === false) continue;        // no "Brooklyn Bridge En Rp" under your feet
         const p = s.pts;
         for (let i = 0; i + 3 < p.length; i += 2) {
           const ex = p[i + 2] - p[i], ez = p[i + 3] - p[i + 1];
@@ -94,7 +133,7 @@ export class Streets {
     const cr = Math.ceil(r / CELL), cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
     for (let a = -cr; a <= cr; a++) for (let b = -cr; b <= cr; b++) {
       const cell = this.grid.get(key(cx + a, cz + b));
-      if (cell) for (const s of cell) if (s.type === 1 && s.dir !== 0 && s.len >= minLen) out.push(s);
+      if (cell) for (const s of cell) if (s.type === 1 && s.atGrade !== false && s.dir !== 0 && s.len >= minLen) out.push(s);
     }
     return out.length ? out[Math.floor(rnd() * out.length)] : null;
   }

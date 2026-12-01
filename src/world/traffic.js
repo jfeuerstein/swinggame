@@ -134,7 +134,7 @@ export class Traffic {
     const hl = Math.hypot(hx, hz) || 1;
     const opts = [];
     for (const o of this.streets.nodeAt(ex, ez)) {
-      if (o.seg === c.seg || o.seg.type !== 1 || o.seg.dir === 0) continue;
+      if (o.seg === c.seg || o.seg.type !== 1 || !o.seg.atGrade || o.seg.dir === 0) continue;
       const fwd = o.end === 0;
       if ((o.seg.dir === 1 && !fwd) || (o.seg.dir === 2 && fwd)) continue;
       const q = o.seg.pts, m = q.length;

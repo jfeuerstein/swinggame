@@ -45,10 +45,14 @@ export class CityMap {
     c.strokeStyle = 'rgba(22,28,54,.5)'; c.lineWidth = 3;
     for (const k of w.meta.parks) { poly(k.p); c.stroke(); }
     c.lineCap = 'round';
+    const line = (s) => { c.beginPath(); c.moveTo(s.pts[0], s.pts[1]); for (let i = 2; i < s.pts.length; i += 2) c.lineTo(s.pts[i], s.pts[i + 1]); c.stroke(); };
     for (const s of w.streets.segs) {
-      c.strokeStyle = s.w > 16 ? C.ave : C.street; c.lineWidth = Math.max(5, s.w * 0.75);
-      c.beginPath(); c.moveTo(s.pts[0], s.pts[1]); for (let i = 2; i < s.pts.length; i += 2) c.lineTo(s.pts[i], s.pts[i + 1]); c.stroke();
+      if (!s.atGrade) continue;            // ramps and elevated decks would scribble over the grid
+      c.strokeStyle = s.w > 16 ? C.ave : C.street; c.lineWidth = Math.max(5, s.w * 0.75); line(s);
     }
+    // the bridges, as inked lines out over the water
+    c.strokeStyle = 'rgba(22,28,54,.55)'; c.lineWidth = 7;
+    for (const s of w.streets.segs) if (s.type === 3 && /Bridge/i.test(s.name || '')) line(s);
     // neighbourhood boundaries and names
     c.setLineDash([26, 22]); c.strokeStyle = 'rgba(22,28,54,.45)'; c.lineWidth = 5;
     for (const hd of this.game.open.hoods) for (const r of hd.rings) { poly(r); c.stroke(); }
