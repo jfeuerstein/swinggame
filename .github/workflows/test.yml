@@ -39,3 +39,5 @@ jobs:
         run: node tools/test/platform.js
       - name: Offline and updates
         run: node tools/test/offline.js
+      - name: Art systems
+        run: node tools/test/art.js

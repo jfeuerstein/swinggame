@@ -60,6 +60,7 @@ export function addOutline(root, color = INK.ink, scale = 1) {
     else twin = new THREE.Mesh(m.geometry, mat);
     twin.position.copy(m.position); twin.quaternion.copy(m.quaternion); twin.scale.copy(m.scale);
     twin.frustumCulled = false; twin.userData.outline = true;
+    m.userData.twin = twin;          // so hiding a piece can hide its outline too
     m.parent.add(twin);
   }
   return mat;

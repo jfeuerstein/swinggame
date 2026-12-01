@@ -1,6 +1,7 @@
 // Loads the NYC data files and owns all static world objects.
 import { CityData } from './citydata.js';
 import { CityRenderer } from './cityrender.js';
+import { makeZones } from './buildinglook.js';
 import { Environment } from './sky.js';
 import { Ground } from './ground.js';
 import { Streets } from './streets.js';
@@ -50,8 +51,6 @@ export class World {
     w.ground.plantStreetTrees(w.streets, w.city);
     onProgress(0.82, 'Lighting the skyline');
     await tick();
-    w.render = new CityRenderer(w.city, scene, w.env);
-    w.ground.attachFarSkyline(w.render.material);
     w.named = worldJson.named;
     const o = worldJson.origin;
     const rot = (o.rotDeg * Math.PI) / 180, cr = Math.cos(rot), sr = Math.sin(rot);
@@ -60,6 +59,10 @@ export class World {
       const e = (lon - o.lon) * o.mLon, n = (lat - o.lat) * o.mLat;
       return { x: e * cr - n * sr, z: -(e * sr + n * cr) };
     };
+    // neighbourhood character for the buildings: cast iron, brownstone rows, limestone cores
+    w.zone = makeZones(w.project);
+    w.render = new CityRenderer(w.city, scene, w.env, w.zone);
+    w.ground.attachFarSkyline(w.render.material);
     w.unproject = (x, z) => {
       const u = x, v = -z;
       const e = u * cr + v * sr, n = -u * sr + v * cr;

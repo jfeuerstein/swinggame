@@ -45,7 +45,7 @@ export class StreetProps {
 
     // lamps: every 32 m along each street, alternating sides, lined up with the road shader's light pools
     for (const sg of streets.segs) {
-      if (sg.type !== 1 || sg.len < 24) continue;
+      if (sg.type !== 1 || !sg.atGrade || sg.len < 24) continue;
       const hw = sg.w / 2, p = sg.pts, e = Math.min(hw, 9);
       let along = -e, k = 0;
       for (let i = 0; i + 3 < p.length; i += 2) {
@@ -63,7 +63,7 @@ export class StreetProps {
     }
     // signals and hydrants at junctions of three or more real streets
     for (const ends of streets.nodes.values()) {
-      const real = ends.filter((o) => o.seg.type === 1);
+      const real = ends.filter((o) => o.seg.type === 1 && o.seg.atGrade);
       if (real.length < 3) continue;
       const a = real[0], b = real[1], pa = a.seg.pts, pb = b.seg.pts;
       const ox = a.end === 0 ? pa[0] : pa[pa.length - 2], oz = a.end === 0 ? pa[1] : pa[pa.length - 1];

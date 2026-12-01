@@ -62,10 +62,12 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap (mous
 ## What is in it
 
 - **Manhattan from open data.** 45,171 real building footprints extruded to their surveyed roof heights, 12,779 named street segments, 277 parks and the real shoreline, all from NYC Open Data. Street names in the HUD are the real ones under you. The grid is rotated 29° so avenues run straight up a portrait screen.
+- **A city with character.** Every building takes a material from its era, height and neighbourhood: painted cast iron and arched lofts in SoHo, brownstone rows in Harlem and the Village, limestone and buff brick towers in Midtown, white glazed brick and glass from later decades. Prewar blocks get projecting cornices, fire escapes and window units; shopfronts have sign boards and awnings; roofs are tar, silver, gravel or green. Only streets at street level are drawn (no bridges or ramps lying on the ground), with sidewalks, junction-aware markings and crossings.
+- **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the shops, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
 - **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line.
 - **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
 - **Builds.** 30 mods in four families drafted during a run; 16 gear items in 4 slots with 10 upgrade levels each.
-- **Collection.** 74 real landmarks to find as postcards, in six sets that grant permanent perks; 7 suits.
+- **Collection.** 74 real landmarks to find as postcards, in six sets that grant permanent perks; 7 designed suits, each with its own pattern and modelled headgear.
 - **The open city.** One continuous Manhattan with a persistent position, wallet and clock. 38 neighbourhoods (the city's own Neighborhood Tabulation Areas), 121 subway station complexes with their real names and lines, 125 repeatable jobs with medals, 273 parcels, 60 summits, street requests, hot dog carts, walking crowds that react to you, cabs you can ride, a day and night cycle, and a full map with waypoints and fast travel. Everything is placed deterministically from the real map, so every player's city is the same.
 - **Modes.** The open city, district shifts, a seeded Daily Shift.
 - **PWA.** Manifest, icons, safe-area aware portrait UI, adaptive resolution. Each build is cached as one consistent, hash-checked set, so it plays offline and a bad deploy can never replace a working one; new builds are offered in the hub, never forced mid-shift.
@@ -85,16 +87,18 @@ src/core/toon.js            toon materials, ink outlines, the fixed spot inks
 src/core/haptics.js         touch feedback (Android vibrate, iOS switch tick)
 src/world/                  the city
   citydata.js               parses city.bin; raycast / collision / height queries
-  cityrender.js             tile streaming, skyline mesh, building window shader
+  cityrender.js             tile streaming, skyline mesh, cornices, the facade shader (materials, windows, fire escapes, shopfronts)
+  buildinglook.js           what each building is made of: material, trim, window style, floors, features, by era, height and neighbourhood
   ground.js                 land, rivers, parks, roads, trees, far shores
   streets.js                street graph, names, spatial lookup
   traffic.js                instanced cars on the street graph (re-inked by part: paint, glass, tyres; cabs always gold)
-  crowd.js                  instanced pedestrians on the pavements, hot dog carts
+  crowd.js                  pedestrians in four builds on the pavements (dissolving in and out), hot dog carts
+  streetlife.js             Times Square billboards, neon blade signs, steam stacks, pigeons
   inklines.js               the ink linework: roof edges, building corners, shoreline and park edges
   streetprops.js            lamp posts, signals, hydrants and subway entrances placed from the street map and stations
   boats.js                  the Staten Island ferry, tour boats and tugs on the rivers
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
-src/player/                 player.js (movement model), avatar.js (hero, inked line, scarf, kit), camera.js, input.js
+src/player/                 player.js (movement model), avatar.js (hero, suits, inked line, scarf, kit, hats), outfit.js (suit painting), camera.js, input.js
   motionfx.js               speed lines, landing rings and cracks, the line-bite star, the misprint flash
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
@@ -170,6 +174,15 @@ node tools/blender/optimize_glb.mjs /tmp/hero_kit.glb assets/models/hero.glb
 
 It fits four skinned meshes to the body in the bind pose: a canvas messenger bag behind the right hip (bevelled body, flap with an ink hem, buckle strap, brass buckle and tabs), a cross-body strap laid on the body surface with weights copied from the nearest body vertices, goggles pushed up on the head, and a neck scarf whose tail hangs on six new bones (`scarf_01`..`scarf_06`). The game drives those bones with a small verlet simulation, so the tail streams behind at speed and drapes over the back and the bag at rest. The game inks each piece by material name (`Kit_Bag`, `Kit_Strap`, `Kit_Metal`, `Kit_Lens`, `Kit_Scarf`); the scarf takes the suit's accent colour. The script replaces its own clips if they already exist, so it can be re-run on its own output. To pin a pose in the running game, set `game.avatar.debugClip = { name: 'Swing_R', t: 0.5 }` in the console.
 
+The suit headgear is a third script, run after the kit:
+
+```bash
+blender -b --python tools/blender/make_suit_hats.py -- assets/models/hero.glb /tmp/hero_hats.glb --preview /tmp/hats
+node tools/blender/optimize_glb.mjs /tmp/hero_hats.glb assets/models/hero.glb
+```
+
+It fits six hats to the head in the bind pose, weighted to the head bone (the hood's hem follows the neck): a cab-yellow cap with a lit roof sign, the Liberty crown, a lined hood, a conductor's cap with a badge, a gold-banded top hat and a beanie. Each suit names the one it wears (`hat` in `SUITS`, `src/player/avatar.js`); the game shows only that one, hides the goggles and scarf when the suit says so, and inks the hats by material name (`Acc_Main` takes the suit colour, `Acc_Dark`, `Acc_Gold`, `Acc_Light`). The outfits themselves are painted onto the body by `src/player/outfit.js`, in the mesh's rest pose (its quantised positions), so stripes, panels, emblems and patterns stay put while it animates.
+
 ### Rebuilding models
 
 `tools/pack_models.mjs` trims the itch.io source packs into the small GLBs in `assets/models` (needs `@gltf-transform/core|functions|extensions` and `ffmpeg`). It rebuilds `hero.glb` without the swing set, so run the Blender step above afterwards.
@@ -193,9 +206,10 @@ node tools/test/audio.js                # music scenes, the open-city rotation, 
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
 node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
+node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians on the pavement fading in and out, pigeons, suit headgear
 ```
 
-`.github/workflows/test.yml` runs world, moves, control, facing, perf, audio, platform, offline on every pull request. The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
+`.github/workflows/test.yml` runs world, moves, control, facing, perf, audio, platform, offline, art on every pull request. The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
 
 ### After any change
 

@@ -52,6 +52,7 @@ export class OpenWorld {
     });
     this.stations = places.stations.map((s) => ({ id: s.id, name: s.n, routes: s.r, x: s.x, z: s.z }));
     this.crowd = new Crowd(game.scene, game.world);
+    this.crowd.camera = game.camera;          // new people arrive out of view
     this.active = false;
     this.shown = { parcels: new Map(), summits: new Map(), jobs: new Map(), stations: new Map() };
     this.t = 0; this.saveT = 0; this.standT = 0; this.standJob = null; this.cartCd = 0; this.clockT = 0;
@@ -224,7 +225,7 @@ export class OpenWorld {
     this._clock(0, true);
   }
   leave() {
-    this.active = false; this.crowd.enabled = false; this.crowd.people.length = 0; this.crowd.mesh.count = 0; this.carts.visible = false;
+    this.active = false; this.crowd.enabled = false; this.crowd.people.length = 0; this.crowd.update(0, 0, 0, 0, 0); this.carts.visible = false;
     for (const m of Object.values(this.shown)) m.clear();          // the entities themselves are cleared with the run
     if (this.request) this._endRequest(false, true);
     this.request = null; this._savePos(); this.save.commit();

@@ -105,10 +105,25 @@ export class Ground {
     // --- Manhattan land: sidewalk concrete
     const land = polyMesh(world.land.filter((l) => l.m).map((l) => l.p), 0, mat(env, /* glsl */ `
       void main(){
-        // pavement: one flat ink with scored flagstones up close
-        vec2 f = abs(fract(vW.xz / 1.6) - .5);
-        float line = smoothstep(.465, .5, max(f.x, f.y)) * smoothstep(70.0, 14.0, vDepth);
-        vec3 c = mix(uWalk, uShade, line * .45);
+        // between the sidewalks: lots, yards and plazas in a darker ink than the pavement, so streets read as streets.
+        // The world is laid out on the street grid, so plots are grid-aligned cells.
+        float lod = smoothstep(90.0, 16.0, vDepth);
+        vec3 c = mix(uWalk, uStreet, .3);
+        vec2 cell = floor(vW.xz / vec2(26.0, 34.0)), cf = fract(vW.xz / vec2(26.0, 34.0));
+        float h = hash(cell + 17.0), inset = step(.07, cf.x) * step(cf.x, .93) * step(.06, cf.y) * step(cf.y, .94);
+        // parking: asphalt with painted bays
+        float park = step(h, .3) * inset;
+        float bay = step(.88, fract(vW.x / 2.6)) * step(.08, fract(vW.z / 12.0)) * step(fract(vW.z / 12.0), .42);
+        c = mix(c, mix(mix(uStreet, uWalk, .2), uLow, bay * lod * .55), park);
+        // courtyards: lawn behind a hedge line
+        float yard = step(.3, h) * step(h, .42) * inset;
+        float hedge = yard * (1.0 - step(.11, cf.x) * step(cf.x, .89) * step(.1, cf.y) * step(cf.y, .9));
+        c = mix(c, mix(uPark, uWalk, .25), yard);
+        c = mix(c, mix(uPark, uDeep, .35), hedge);
+        // concrete on the rest, in big scored slabs
+        vec2 f = abs(fract(vW.xz / 3.2) - .5);
+        float line = smoothstep(.47, .5, max(f.x, f.y)) * lod * (1.0 - park) * (1.0 - yard);
+        c = mix(c, uDeep, line * .18);
         if (vW.y < -0.05) c = uDeep;                      // sea wall
         gl_FragColor = ink(c);
         #include <colorspace_fragment>
@@ -174,26 +189,67 @@ export class Ground {
   }
 
   _buildRoads(streets, env) {
+    // only what is really at street level (no bridges, ramps or elevated decks lying on the ground)
+    streets.classifyGrade((x, z) => this.isLand(x, z));
+    const segs = streets.segs.filter((s) => s.atGrade);
+    // junctions: every end that meets another street at an angle gets a setback, the distance from the
+    // node at which the crossing street's asphalt ends.  Kerbs, lane lines and centre lines stop there,
+    // so no street's markings ever print across another, and the crossings sit just outside it.
+    const nodes = new Map(), nk = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
+    const ends = (sg) => {
+      const p = sg.pts, m = p.length;
+      const dir = (ax, az, bx, bz) => { const L = Math.hypot(bx - ax, bz - az) || 1; return [(bx - ax) / L, (bz - az) / L]; };
+      return [{ x: p[0], z: p[1], d: dir(p[0], p[1], p[2], p[3]) }, { x: p[m - 2], z: p[m - 1], d: dir(p[m - 2], p[m - 1], p[m - 4], p[m - 3]) }];
+    };
+    for (const sg of segs) {
+      sg._ends = ends(sg);
+      sg._ends.forEach((e, k) => { const key = nk(e.x, e.z); let n = nodes.get(key); if (!n) nodes.set(key, (n = [])); n.push({ sg, k, e }); });
+    }
+    for (const sg of segs) {
+      sg._set = [0, 0]; sg._join = [false, false];
+      sg._ends.forEach((e, k) => {
+        const here = nodes.get(nk(e.x, e.z)) || [];
+        let set = 0, join = false;
+        for (const o of here) {
+          if (o.sg === sg) continue;
+          join = true;
+          const c = e.d[0] * o.e.d[0] + e.d[1] * o.e.d[1];
+          if (c < -0.9) continue;                                   // the same street carrying straight on
+          const sn = Math.max(0.34, Math.sqrt(Math.max(0, 1 - c * c)));
+          set = Math.max(set, (o.sg.w / 2) / sn + (sg.w / 2) * Math.abs(c) / sn);
+        }
+        sg._set[k] = Math.min(set, 30); sg._join[k] = join;
+      });
+    }
     const CH = 1536;
     const buckets = new Map();
-    for (const s of streets.segs) {
+    for (const s of segs) {
       const k = Math.floor(s.mx / CH) + ',' + Math.floor(s.mz / CH);
       let b = buckets.get(k);
       if (!b) buckets.set(k, (b = []));
       b.push(s);
     }
-    const material = mat(env, /* glsl */ `
+    const material = new THREE.ShaderMaterial({
+      uniforms: env.uniforms, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false,
+      vertexShader: /* glsl */ `
+        attribute vec3 aRoad; attribute vec3 aJ;           // aRoad: halfWidth, length, kind; aJ: setback at the start, at the end, one-way sense
+        varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol; varying vec3 vJ;
+        void main(){ vUv = uv; vCol = aRoad; vJ = aJ;
+          vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: HEAD_F + /* glsl */ `
+      varying vec3 vJ;
       void main(){
-        // vUv.x: metres from centreline, vUv.y: metres along; vCol: (halfWidth, length, kind)
-        float hw = vCol.x * 40.0, len = vCol.y * 1000.0, kind = vCol.z * 4.0;
+        // vUv.x: metres from centreline (+ is the left of travel), vUv.y: metres along
+        float hw = vCol.x, len = vCol.y, kind = vCol.z;
         float lod = smoothstep(240.0, 50.0, vDepth);
         vec3 c = uStreet;
-        float fromEnd = min(vUv.y, len - vUv.y);
-        float mid = smoothstep(7.0, 10.0, fromEnd);
+        float a0 = vUv.y - vJ.x, a1 = (len - vUv.y) - vJ.y;          // metres outside the junction at either end
+        float out0 = step(0.0, a0) * step(0.0, a1);                     // 0 inside a junction box: plain asphalt there
         float ax = abs(vUv.x);
-        // kerb line in the deepest ink
-        c = mix(c, uDeep, smoothstep(hw - .55, hw - .25, ax) * .8);
-        if (kind > 2.5) c = mix(c, uAccent, smoothstep(.13, .07, abs(ax - .2)) * mid * lod);        // two-way: double centre line
+        // kerb line in the deepest ink, which stops where the crossing street begins
+        c = mix(c, uDeep, smoothstep(hw - .55, hw - .25, ax) * .8 * out0);
+        float mid = out0 * smoothstep(5.0, 8.0, min(a0, a1));
+        if (kind > 2.5 && kind < 3.5) c = mix(c, uAccent, smoothstep(.13, .07, abs(ax - .2)) * mid * lod);        // two-way: double centre line
         float lanes = max(1.0, floor((hw * 2.0 - 4.4) / 3.2 + .5));
         if (lanes > 1.5) {
           float lw = (hw * 2.0 - 4.4) / lanes;
@@ -204,34 +260,98 @@ export class Ground {
           if (kind > 2.5 && abs(lx - lanes * .5) < .3) ln = 0.0;
           c = mix(c, uLow, ln * dash * inner * mid * lod * .8);
         }
-        // zebra crossings near intersections
-        float zeb = step(3.0, fromEnd) * step(fromEnd, 6.2) * step(.5, fract(vUv.x / 1.2)) * step(ax, hw - .6);
-        c = mix(c, uLow, zeb * lod * .8 * step(14.0, len) * step(kind, 3.5) * step(.5, kind));
+        // crossings just outside each junction, and a stop line across the lanes that arrive there
+        float z0 = step(.6, a0) * step(a0, 3.8) * step(.5, vJ.x), z1 = step(.6, a1) * step(a1, 3.8) * step(.5, vJ.y);
+        float zeb = max(z0, z1) * step(.5, fract(vUv.x / 1.2)) * step(ax, hw - .6) * step(kind, 3.5) * step(.5, kind);
+        c = mix(c, uLow, zeb * lod * .85);
+        float arrive = vJ.z > .5 ? step(4.3, a1) * step(a1, 4.8) * step(.5, vJ.y) : vJ.z < -.5 ? step(4.3, a0) * step(a0, 4.8) * step(.5, vJ.x) : 0.0;
+        c = mix(c, uLow, arrive * step(ax, hw - .6) * lod * .85);
+        // highways: a shoulder line each side, no crossings
+        if (kind > 3.5) c = mix(c, uLow, smoothstep(.12, .05, abs(ax - (hw - 1.4))) * out0 * lod * .7);
         // after dark the street lamps print discs of accent ink on the asphalt
         float lamp = step(length(vec2((fract(vUv.y / 32.0) - .5) * 32.0, ax - (hw - 1.6))), 2.3);
-        c = mix(c, uAccent, lamp * uNight * .3 * lod);
+        c = mix(c, uAccent, lamp * uNight * .3 * lod * out0);
         gl_FragColor = ink(c);
         #include <colorspace_fragment>
-      }`, { vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false });
+      }`,
+    });
+    // sidewalks: a strip of flagstones each side of every street, drawn under the asphalt
+    const walkMat = new THREE.ShaderMaterial({
+      uniforms: env.uniforms, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false,
+      vertexShader: /* glsl */ `varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol;
+        void main(){ vUv = uv; vCol = vec3(1.0); vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: HEAD_F + /* glsl */ `
+      void main(){
+        // vUv.x: metres out from the kerb, vUv.y: metres along
+        float lod = smoothstep(80.0, 12.0, vDepth);
+        vec3 c = uWalk;
+        vec2 f = abs(fract(vec2(vUv.x / 1.5, vUv.y / 1.5)) - .5);
+        float fwv = fwidth(vUv.y / 1.5) * 1.5 + .01;
+        float line = smoothstep(.5 - fwv, .5, max(f.x, f.y)) * lod;
+        c = mix(c, uShade, line * .35);
+        // the granite kerb, a lighter edge at the road
+        c = mix(c, mix(uLow, uWalk, .4), step(vUv.x, .32));
+        // tree pits and the odd grating along the outer edge
+        float pit = step(abs(fract(vUv.y / 9.0) - .5) * 9.0, .7) * step(.9, vUv.x) * step(vUv.x, 2.1);
+        c = mix(c, mix(uDeep, uPark, .3), pit * lod * .55);
+        gl_FragColor = ink(c);
+        #include <colorspace_fragment>
+      }`,
+    });
     for (const list of buckets.values()) {
-      const pos = [], uv = [], col = [], idx = [];
+      const wpos = [], wuv = [], widx = [];
       for (const s of list) {
-        const hw = s.w / 2, p = s.pts;
+        if (s.type === 2) continue;                           // no pavement along the highways
+        const hw = s.w / 2, p = s.pts, sw = s.w > 20 ? 5.5 : 4.3;
         let along = 0;
         for (let i = 0; i + 3 < p.length; i += 2) {
           const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3];
           const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
           if (L < 0.01) continue;
           const nx = -dz / L, nz = dx / L;
-          // extend each piece slightly so intersections are filled
-          const e = i === 0 || i + 4 >= p.length ? Math.min(hw, 9) : 0.3;
-          const sx = ax - (dx / L) * (i === 0 ? e : 0.3), sz = az - (dz / L) * (i === 0 ? e : 0.3);
-          const ex = bx + (dx / L) * (i + 4 >= p.length ? e : 0.3), ez = bz + (dz / L) * (i + 4 >= p.length ? e : 0.3);
+          for (const side of [1, -1]) {
+            const ox = nx * side, oz = nz * side, mx = (ax + bx) / 2 + ox * (hw + sw), mz = (az + bz) / 2 + oz * (hw + sw);
+            if (!this.isLand(mx, mz)) continue;               // never out over the water
+            const b = wpos.length / 3;
+            const i0 = hw - 0.05, i1 = hw + sw;
+            wpos.push(ax + ox * i0, 0, az + oz * i0, ax + ox * i1, 0, az + oz * i1, bx + ox * i1, 0, bz + oz * i1, bx + ox * i0, 0, bz + oz * i0);
+            wuv.push(0, along, sw, along, sw, along + L, 0, along + L);
+            if (side > 0) widx.push(b, b + 2, b + 1, b, b + 3, b + 2); else widx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+          }
+          along += L;
+        }
+      }
+      if (widx.length) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(wuv, 2));
+        g.setIndex(widx);
+        const m = new THREE.Mesh(g, walkMat);
+        m.renderOrder = 1; m.matrixAutoUpdate = false;
+        this.group.add(m);
+      }
+    }
+    for (const list of buckets.values()) {
+      const pos = [], uv = [], road = [], jn = [], idx = [];
+      for (const s of list) {
+        const hw = s.w / 2, p = s.pts, last = p.length - 4;
+        const kind = s.type === 2 ? 4 : s.dir === 3 ? 3 : s.dir === 0 ? 0 : 1;
+        // dir 1: traffic runs with the digitised direction (arrives at the end), 2: against it
+        const sense = s.dir === 1 ? 1 : s.dir === 2 ? -1 : 0;
+        let along = 0;
+        for (let i = 0; i + 3 < p.length; i += 2) {
+          const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3];
+          const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+          if (L < 0.01) continue;
+          const nx = -dz / L, nz = dx / L;
+          // into a junction the asphalt runs on to its centre; a continuing street overlaps a hair; a dead end stops
+          const e0 = i === 0 ? (s._join[0] ? (s._set[0] > 0 ? Math.min(hw, 9) : 0.3) : 0) : 0.3;
+          const e1 = i === last ? (s._join[1] ? (s._set[1] > 0 ? Math.min(hw, 9) : 0.3) : 0) : 0.3;
+          const sx = ax - (dx / L) * e0, sz = az - (dz / L) * e0, ex = bx + (dx / L) * e1, ez = bz + (dz / L) * e1;
           const b = pos.length / 3;
           pos.push(sx + nx * hw, 0, sz + nz * hw, sx - nx * hw, 0, sz - nz * hw, ex - nx * hw, 0, ez - nz * hw, ex + nx * hw, 0, ez + nz * hw);
-          uv.push(hw, along, -hw, along, -hw, along + L, hw, along + L);
-          const kind = s.type === 2 ? 4 : s.dir === 3 ? 3 : s.dir === 0 ? 0 : 1;
-          for (let k = 0; k < 4; k++) col.push(hw / 40, s.len / 1000, kind / 4);
+          uv.push(hw, along - e0, -hw, along - e0, -hw, along + L + e1, hw, along + L + e1);
+          for (let k = 0; k < 4; k++) { road.push(hw, s.len, kind); jn.push(s._set[0], s._set[1], sense); }
           idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
           along += L;
         }
@@ -239,7 +359,8 @@ export class Ground {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setAttribute('aRoad', new THREE.Float32BufferAttribute(road, 3));
+      g.setAttribute('aJ', new THREE.Float32BufferAttribute(jn, 3));
       g.setIndex(idx);
       const m = new THREE.Mesh(g, material);
       m.renderOrder = 2; m.matrixAutoUpdate = false;
@@ -334,7 +455,7 @@ export class Ground {
   plantStreetTrees(streets, city) {
     const rnd = mulberry32(5150), list = [];
     for (const sg of streets.segs) {
-      if (sg.type !== 1 || sg.len < 30) continue;
+      if (sg.type !== 1 || !sg.atGrade || sg.len < 30) continue;
       const side = sg.w < 14 ? 0.55 : 0.2;
       const p = sg.pts;
       for (let i = 0; i + 3 < p.length; i += 2) {
