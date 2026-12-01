@@ -74,6 +74,15 @@ export class CityData {
     }
   }
 
+  /** Takes a prism added with addSolid out again. */
+  removeSolid(pr) {
+    const c0x = Math.floor(pr.minx / CELL), c1x = Math.floor(pr.maxx / CELL), c0z = Math.floor(pr.minz / CELL), c1z = Math.floor(pr.maxz / CELL);
+    for (let a = c0x; a <= c1x; a++) for (let b = c0z; b <= c1z; b++) {
+      const cell = this.grid.get(ck(a, b)), i = cell ? cell.indexOf(pr) : -1;
+      if (i >= 0) cell.splice(i, 1);
+    }
+  }
+
   getTile(tx, tz) { return this.tiles.get(tx + ',' + tz); }
 
   /**

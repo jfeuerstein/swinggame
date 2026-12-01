@@ -29,6 +29,7 @@ What that genre gets right, and how it is answered here:
 | A city that shrinks as you learn it | Find a subway station once, fast travel to it forever |
 | One number to chase | "% explored", weighted across all of the above, with milestone bonuses at every quarter of each collection |
 | Places you can see from across town and want to reach | The five great bridges: real silhouettes on the skyline, twelve tower tops to stand on, decks to cross |
+| Finds that are not all alike | Ten line inks hidden at particular places, with a hint each and no marker: the reward is a colour you wear, and getting there is the puzzle |
 | A reason to comb a place, not just pass through | Each neighbourhood counts what is left in it (on entry, and on the map) and is stamped complete when it is all found |
 
 Rules that keep it honest:
@@ -128,7 +129,13 @@ Pipeline (`tools/build_city.py`): NYC Open Data → local metric projection → 
 
 **Bridges** (`src/world/bridges.js`). Each is a short spec (crossing point, heading, spans, heights, tower type) turned into two things kept in step: meshes for the eye, and prisms in the city's collision grid for the hero. Towers are face profiles (a pier with two pointed arches; two legs and an arched portal) extruded through their depth, so the openings are real. Decks and approach ramps are slabs; the ramps are *sloped* prisms, the one extension the collision code needed (`topAt` in `citydata.js`: a prism's top can be a tilted plane), because the ground controller walks flat tops and would hop up a staircase. The ramps find their own way down: the real length if the corridor is clear, a steeper one if a building is in the way, a wall to run up if neither fits. Bridges turn solid only after the open city has been laid out, so parcels and jobs sit exactly where they did before.
 
-**Trees.** Beyond about ninety metres a tree is a four-triangle card. Nearer, it is one of three modelled habits (a trunk and four or five lumpy lobes), drawn as three instanced meshes that are refilled as the camera moves; card and model swap through complementary halftone screens, so nothing pops. Forty to sixty modelled trees stand around the camera in a tree-lined street, some 20k triangles. With the bridges, parapets and roof furniture the frame costs about a tenth more triangles than before (roughly 480k where it was 440k over Bryant Park).
+**Monuments** (`src/world/monuments.js`) use the same builder for the things a flat-roofed survey leaves out: crowns, spires, domes, an arch, a lighthouse. Each is a few lines placed on the roof found at a real coordinate, and solid like the bridges.
+
+**Rooftop furniture is solid.** Tanks, bulkheads, plant, decks and skylights join the collision grid with their tile and leave with it. Low things are stepped onto, tall ones are walls to run up, and all of it gives lines something to bite on a roof.
+
+**People and cars come in two weights.** A pedestrian is about 1,100 triangles and a car about 2,000, twice that with their ink outlines: they were the heaviest things in the frame. Beyond 50 m a person is a 370-triangle version of the same figure with no outline; beyond 95 m a car drops its outline. That pays for half as many cars again and a quarter more people, with the frame lighter than before.
+
+**Trees.** Beyond about ninety metres a tree is a four-triangle card. Nearer, it is one of three modelled habits (a trunk and four or five lumpy lobes), drawn as three instanced meshes that are refilled as the camera moves; card and model swap through complementary halftone screens, so nothing pops. Forty to sixty modelled trees stand around the camera in a tree-lined street, some 20k triangles.
 
 Budget measured with `tools/test/visual.js` while swinging over Bryant Park: about 180 draw calls and 450k triangles (the open world's markers, linework, street furniture and trees included). Park and street trees are four-triangle cards, so the parks no longer dominate the count; far linework and far tree and prop batches are skipped each frame.
 

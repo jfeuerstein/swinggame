@@ -8,6 +8,7 @@ import { CHAPTERS, xpForLevel } from '../game/chapters.js';
 import { GEAR, GEAR_BY_ID, SLOTS, MAX_GEAR_LEVEL, upgradeCost } from '../game/gear.js';
 import { MODS, RARITY, TAGS, MOD_UNLOCK_LEVEL, MOD_BY_ID } from '../game/mods.js';
 import { LANDMARKS, SETS } from '../game/landmarks.js';
+import { INKS, INK_BY_ID } from '../game/inks.js';
 import { SUITS } from '../player/avatar.js';
 import { TIMES } from '../world/sky.js';
 import { todayStr } from '../game/run.js';
@@ -144,6 +145,17 @@ export class Menus {
       } }, h('div', { class: 'sw', style: `background:linear-gradient(135deg,${s.base} 0 58%,${s.accent} 58% 72%,${s.base} 72%);border-color:${s.trim}` }),
         h('div', { class: 'grow' }, h('h3', { style: 'font-size:18px' }, s.name), h('div', { class: 's' }, own ? (on ? 'Wearing now' : 'Tap to wear') : (SUIT_HINT[id] || 'Locked') + (price ? ' · or buy for ' + fmtNum(price) + ' tips' : ''))),
         own ? (on ? icon('check') : null) : price && afford ? h('span', { class: 'btn sm y', style: 'pointer-events:none' }, ...coins(price)) : icon('lock')));
+    }
+    // line inks: found in the city, each with a hint until then
+    const have = Object.keys(d.inks).length;
+    body.append(h('div', { class: 'sec' }, 'Line inks · ' + have + '/' + INKS.length));
+    const use = (id) => { d.ink = id; this.save.commit(); this.game.avatar.setInk(id ? INK_BY_ID[id].color : null); this.game.audio.play('equip'); this.showHub(); };
+    body.append(h('button', { class: 'card suit' + (d.ink ? '' : ' sel'), style: 'width:100%;text-align:left;display:flex', onclick: () => use('') },
+      h('div', { class: 'sw', style: `background:${SUITS[d.suit].rope};border-color:var(--ink)` }), h('div', { class: 'grow' }, h('h3', { style: 'font-size:18px' }, 'The suit\'s own'), h('div', { class: 's' }, d.ink ? 'Tap to use' : 'In use')), d.ink ? null : icon('check')));
+    for (const k of INKS) {
+      const own = !!d.inks[k.id], on = d.ink === k.id;
+      body.append(h('button', { class: 'card suit' + (on ? ' sel' : '') + (own ? '' : ' lock'), style: 'width:100%;text-align:left;display:flex', onclick: () => { if (own) use(k.id); else this.game.audio.play('deny', 0.6); } },
+        h('div', { class: 'sw', style: `background:${own ? k.color : 'transparent'};border-color:var(--ink)` }), h('div', { class: 'grow' }, h('h3', { style: 'font-size:18px' }, own ? k.name : 'Undiscovered ink'), h('div', { class: 's' }, own ? (on ? 'In use' : 'Tap to use') : k.hint)), own ? (on ? icon('check') : null) : icon('lock')));
     }
     this.game.previewSuit();
   }

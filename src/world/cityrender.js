@@ -406,7 +406,7 @@ export function buildPrismGeometry(prisms, zone = null) {
   return g;
 }
 
-const _rect = (x, z, w, d, y0, y1, style, seed) => ({ pts: Float32Array.from([x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d]), n: 4, y0, y1, style, seed, clutter: true, minx: x - w, maxx: x + w, minz: z - d, maxz: z + d });
+const _rect = (x, z, w, d, y0, y1, style, seed) => ({ pts: Float32Array.from([x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d]), n: 4, y0, y1, style, seed, clutter: true, minx: x - w, maxx: x + w, minz: z - d, maxz: z + d, cx: x, cz: z, stamp: 0, id: -1 });
 // fixed materials for some rooftop furniture (everything else takes its building's)
 const _fixed = (wall, trim) => ({ win: 0, floor: 3.3, base: 0, flags: 0, corn: 0, cornH: 0, wallRGB: wall, trimRGB: trim });
 const LOOK = { deck: _fixed([164, 122, 82], [70, 50, 38]), planter: _fixed([78, 128, 84], [60, 60, 66]), solar: _fixed([38, 62, 96], [200, 204, 210]) };
@@ -414,7 +414,7 @@ const _dress = (p, look) => { p._look = look; return p; };
 function _oct(x, z, r, y0, y1, style, seed) {
   const pts = new Float32Array(16);
   for (let i = 0; i < 8; i++) { pts[i * 2] = x + Math.cos(i * 0.7854 + 0.39) * r; pts[i * 2 + 1] = z + Math.sin(i * 0.7854 + 0.39) * r; }
-  return { pts, n: 8, y0, y1, style, seed, clutter: true, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r };
+  return { pts, n: 8, y0, y1, style, seed, clutter: true, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r, cx: x, cz: z, stamp: 0, id: -1 };
 }
 /**
  * Decorative rooftop furniture for a tile: stair bulkheads, the wooden water tanks
@@ -478,6 +478,8 @@ export class CityRenderer {
     this.group = new THREE.Group(); this.group.name = 'city';
     scene.add(this.group);
     this.live = new Map();      // key -> mesh
+    this.solids = new Map();    // key -> the tile's rooftop furniture, while it is in the collision grid
+    this.solidClutter = false;
     this.queue = [];
     this.radius = 1300;
     this._lastTx = 1e9; this._lastTz = 1e9;
@@ -538,6 +540,7 @@ export class CityRenderer {
         const t = mesh.userData;
         if (Math.hypot((t.tx + .5) * ts - x, (t.tz + .5) * ts - z) > drop) {
           this.group.remove(mesh); mesh.geometry.dispose(); for (const c of mesh.children || []) c.geometry.dispose(); this.live.delete(key);
+          this._unsolid(key);
         }
       }
     }
@@ -550,13 +553,31 @@ export class CityRenderer {
       const tile = this.city.tiles.get(key);
       const low = tile.prisms.filter((p) => p.y1 <= TALL);
       if (!low.length) { this.live.set(key, Object.assign(new THREE.Object3D(), { userData: tile, geometry: { dispose() {} } })); continue; }
-      const mesh = this._mesh(low.concat(roofClutter(low, this.city)));
+      const clutter = roofClutter(low, this.city);
+      const mesh = this._mesh(low.concat(clutter));
       mesh.userData = tile;
+      mesh.clutter = clutter;
+      if (this.solidClutter) this._solid(key, clutter);
       this.group.add(mesh);
       this.live.set(key, mesh);
       built++;
     }
     return this.queue.length;
+  }
+
+  // Rooftop furniture is solid: tanks, bulkheads and plant can be stood on, run up and swung from, and decks,
+  // skylights and ducts are stepped onto.  (Masts are too thin to be worth bumping into.)  It joins the collision
+  // grid with its tile and leaves with it.
+  _solid(key, clutter) {
+    const list = clutter.filter((q) => q.maxx - q.minx > 0.7 && q.maxz - q.minz > 0.7);
+    for (const q of list) this.city.addSolid(q);
+    this.solids.set(key, list);
+  }
+  _unsolid(key) { const list = this.solids.get(key); if (list) { for (const q of list) this.city.removeSolid(q); this.solids.delete(key); } }
+  /** Switched on once the open city has been laid out, so nothing it placed moves because of the furniture. */
+  setSolidClutter(on) {
+    this.solidClutter = on;
+    for (const [key, mesh] of this.live) { this._unsolid(key); if (on && mesh.clutter) this._solid(key, mesh.clutter); }
   }
 
   /** Synchronously build everything around a point (used behind loading screens). */

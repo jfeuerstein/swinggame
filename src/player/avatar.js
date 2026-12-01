@@ -193,7 +193,14 @@ export class Avatar {
       if (this.mats.scarf && suit.scarf) this.mats.scarf.color.set(suit.scarf);
       if (this.mats.bag) this.mats.bag.color.set(suit.bag || '#e3d3ae');
     }
-    this.ropeColor.set(suit.rope); this.ropeCore.copy(this.ropeColor);
+    this.suitRope = suit.rope;
+    this.ropeColor.set(this.ink || suit.rope); this.ropeCore.copy(this.ropeColor);
+  }
+
+  /** A found line ink recolours the tether, whatever suit is worn; null goes back to the suit's own. */
+  setInk(color) {
+    this.ink = color || null;
+    this.ropeColor.set(this.ink || this.suitRope || '#f6ead0'); this.ropeCore.copy(this.ropeColor);
   }
 
   has(name) { return !!this.actions[name]; }

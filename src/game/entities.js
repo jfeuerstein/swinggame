@@ -89,11 +89,14 @@ export class Entities extends Emitter {
     const balloon = new THREE.SphereGeometry(0.75, 10, 8).scale(1, 1.2, 1);
     const hat = new THREE.CylinderGeometry(0.34, 0.4, 0.34, 10).translate(0, 0.17, 0);
     const cat = new THREE.ConeGeometry(0.42, 0.9, 6).translate(0, 0.45, 0);
+    // a pot of ink: a squat can with a rim (each one is given its own colour where it is set down)
+    const pot = new THREE.LatheGeometry([[0, 0], [0.42, 0], [0.46, 0.08], [0.46, 0.62], [0.5, 0.66], [0.5, 0.74], [0.3, 0.74], [0.3, 0.7], [0, 0.7]].map(([x, y]) => new THREE.Vector2(x, y)), 12);
     this._late = () => { this.pickupKinds = {
       coin: [this.coinGeo, this.coinMat], health: [this.healthGeo, this.healthMat], package: [this.crateGeo, this.crateMat], signal: [this.signalGeo, this.signalMat, 1.3],
       parcel: [this.crateGeo, toonMaterial({ color: 0xf5b83d, emissive: 0xf5b83d, emissiveIntensity: 0.45 }), 1.25],
       balloon: [balloon, toonMaterial({ color: 0xe8452c, emissive: 0xe8452c, emissiveIntensity: 0.3 })],
       hat: [hat, toonMaterial({ color: 0x161c36 }), 1.4], cat: [cat, toonMaterial({ color: 0xf08a3c }), 1.2],
+      ink: [pot, toonMaterial({ color: 0xf6ead0, emissive: 0xf6ead0, emissiveIntensity: 0.45 }), 1.5],
     }; };
     this.crateMat = toonMaterial({ color: 0xd9a25a });
     this._late();

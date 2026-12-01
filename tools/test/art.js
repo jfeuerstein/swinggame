@@ -71,6 +71,19 @@ const { open } = require('./harness');
     ok('plain flat roofs get a parapet; corniced roofs and roof furniture do not', par > 0 && wrong === 0, { par, of: low.length });
     const dressed = clutter.filter((q) => q._look && q._look.wallRGB && q.clutter && [164, 78, 38].includes(q._look.wallRGB[0])).length;
     ok('roofs carry decks, planters or solar panels as well as tanks', dressed > 0, { dressed, clutter: clutter.length });
+    // rooftop furniture is solid where its tile is loaded, and goes when the tile goes
+    const R = world.render, solids = [...R.solids.values()].flat(), cap = solids.find((q) => q.n === 8 && q.y1 - q.y0 < 1);
+    const hp = game.player; hp.reset(cap.cx, cap.y1 + 0.56, cap.cz, 0); hp.mode = 'ground';
+    for (let k = 0; k < 40; k++) game.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+    ok('a water tank can be stood on', solids.length > 200 && hp.mode === 'ground' && Math.abs(hp.pos.y - 0.56 - cap.y1) < 0.05, { solids: solids.length, y: +(hp.pos.y - 0.56).toFixed(2), top: cap.y1 });
+    ok('masts stay out of the way', solids.every((q) => q.maxx - q.minx > 0.7 && q.maxz - q.minz > 0.7));
+    // people and cars far from the camera are drawn light: no outline, and for people a third of the triangles
+    const near = cr.groups.reduce((a, q) => a + q.mesh.count, 0), far2 = cr.farGroups.reduce((a, q) => a + q.mesh.count, 0);
+    const light = cr.farGroups.every((q, i) => q.geo.index.count < cr.groups[i].geo.index.count * 0.45 && !q.outline);
+    ok('most of the crowd is drawn in its light version', far2 > near && light, { near, far: far2 });
+    const T = game.traffic; for (let i = 0; i < 300; i++) T.update(1 / 60, p.pos.x, p.pos.z);
+    const carsDrawn = T.meshes.reduce((a, q) => a + q.count, 0), inked = T.outlines.reduce((a, q) => a + q.count, 0);
+    ok('only cars near the hero carry an ink outline', carsDrawn > 20 && inked < carsDrawn && T.outlines.every((q, i) => q.count <= T.meshes[i].count), { cars: carsDrawn, outlined: inked });
     // suits
     const av = game.avatar, mods = await import('/src/player/avatar.js'), bad = [];
     for (const [id, s] of Object.entries(mods.SUITS)) {

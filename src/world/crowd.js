@@ -42,13 +42,16 @@ function merge(list) {
   return out;
 }
 // tones: 0 trousers, 1 shirt, 2 skin, 3 ground shadow, 4 hair, 5 shoes, 6 bag
-const cap = (r, len, x, y, z, part, pivot, tone, sx = 1, sz = 1) => tag(new THREE.CapsuleGeometry(r, len, 2, 8).scale(sx, 1, sz).translate(x, y, z), part, pivot, tone);
-const cyl = (rt, rb, h, x, y, z, part, pivot, tone, sz = 1) => tag(new THREE.CylinderGeometry(rt, rb, h, 8).scale(1, 1, sz).translate(x, y, z), part, pivot, tone);
-const ball = (r, x, y, z, tone, sy = 1, part = 0, pivot = 0, seg = 8, rings = 6) => tag(new THREE.SphereGeometry(r, seg, rings).scale(1, sy, 1).translate(x, y, z), part, pivot, tone);
+// LO is set while the far-away versions of the builds are made: the same figures in a third of the triangles
+let LO = false;
+const cap = (r, len, x, y, z, part, pivot, tone, sx = 1, sz = 1) => tag(new THREE.CapsuleGeometry(r, len, LO ? 1 : 2, LO ? 5 : 8).scale(sx, 1, sz).translate(x, y, z), part, pivot, tone);
+const cyl = (rt, rb, h, x, y, z, part, pivot, tone, sz = 1) => tag(new THREE.CylinderGeometry(rt, rb, h, LO ? 5 : 8, 1, LO).scale(1, 1, sz).translate(x, y, z), part, pivot, tone);
+const ball = (r, x, y, z, tone, sy = 1, part = 0, pivot = 0, seg = 8, rings = 6) => tag(new THREE.SphereGeometry(r, LO ? 5 : seg, LO ? 3 : rings).scale(1, sy, 1).translate(x, y, z), part, pivot, tone);
 const shadow = () => tag(new THREE.CircleGeometry(0.36, 9).rotateX(-Math.PI / 2).translate(0.04, 0.012, 0.05), 0, 0, 3);
 
 /** The four builds, about 1.75 m tall.  aPart = (limb id, pivot height, tone): 0 body, 1/2 legs, 3/4 arms. */
-function builds() {
+function builds(lo = false) {
+  LO = lo;
   // legs a little long, shoulders narrow, head a little large: figures drawn for a poster, not mannequins
   const legs = (r = 0.07, tone = 0) => [cap(r, 0.72, -0.085, 0.5, 0, 1, 0.92, tone), cap(r, 0.72, 0.085, 0.5, 0, 2, 0.92, tone),
     box(0.1, 0.085, 0.25, -0.085, 0.045, 0.045, 1, 0.92, 5), box(0.1, 0.085, 0.25, 0.085, 0.045, 0.045, 2, 0.92, 5)];
@@ -57,7 +60,7 @@ function builds() {
   const head = () => [cyl(0.045, 0.05, 0.12, 0, 1.5, 0, 0, 0, 2), ball(0.125, 0, 1.655, 0.005, 2, 1.1, 0, 0, 10, 8)];
   // the torso tapers from the shoulders to the waist and is half as deep as it is wide, shoulders rounded off to match
   const torso = (tone = 1) => [cyl(0.175, 0.135, 0.56, 0, 1.17, 0, 0, 0, tone, 0.6),
-    tag(new THREE.SphereGeometry(0.175, 8, 5).scale(1, 0.42, 0.6).translate(0, 1.45, 0), 0, 0, tone), cyl(0.135, 0.13, 0.14, 0, 0.9, 0, 0, 0, 0, 0.68)];
+    tag(new THREE.SphereGeometry(0.175, LO ? 5 : 8, LO ? 3 : 5).scale(1, 0.42, 0.6).translate(0, 1.45, 0), 0, 0, tone), cyl(0.135, 0.13, 0.14, 0, 0.9, 0, 0, 0, 0, 0.68)];
   const hairShort = () => [ball(0.133, 0, 1.695, -0.014, 4, 0.9)];
   return [
     // casual: t-shirt and jeans
@@ -76,7 +79,7 @@ function builds() {
 export class Crowd {
   constructor(scene, world) {
     this.world = world; this.streets = world.streets; this.rnd = mulberry32(90210);
-    this.people = []; this.max = 130; this.t = 0; this.enabled = false; this.camera = null;
+    this.people = []; this.max = 165; this.t = 0; this.enabled = false; this.camera = null;
     const vert = (outline) => /* glsl */ `attribute vec3 aPart; attribute vec4 aWalk; attribute vec3 aShirt; attribute vec3 aPants; attribute vec3 aSkin; attribute vec3 aHair;      // aWalk: phase, stride, hop, fade
         uniform float uW, uAspect;
         varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade;
@@ -100,7 +103,7 @@ export class Crowd {
           vN = normalize(n); vTone = aPart.z; vFade = aWalk.w;
           vec4 mv = viewMatrix * modelMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
           if (vDepth > 150.0) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }        // specks this far off are not worth drawing
-          ${outline ? `if ((aPart.z > 2.5 && aPart.z < 3.5) || vDepth > 70.0) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+          ${outline ? `if (aPart.z > 2.5 && aPart.z < 3.5) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
           vec2 sn = normalize((viewMatrix * modelMatrix * vec4(n, 0.0)).xy + vec2(1e-5));
           gl_Position.xy += sn * vec2(uW / uAspect, uW) * clamp(14.0 / max(gl_Position.w, .1), .45, 1.4) * .75 * gl_Position.w;` : ''} }`;
     // palettes in linear floats, written per person into the instance colour attributes
@@ -127,18 +130,26 @@ export class Crowd {
         void main(){ if (vFade < .99 && halftone(vFade) < .5) discard; gl_FragColor = vec4(uInk, 1.0);
         #include <colorspace_fragment>
       }` });
-    this.groups = builds().map((geo) => {
+    // Each build is drawn twice over: people near the camera in full, with an ink outline; everyone further off as a
+    // lighter copy of the same figure without one (at that size the outline is a pixel and the facets are not seen).
+    const group = (geo, outlined) => {
       const walk = new Float32Array(PER * 4), cols = [0, 1, 2, 3].map(() => new Float32Array(PER * 3));
       geo.setAttribute('aWalk', new THREE.InstancedBufferAttribute(walk, 4));
       ['aShirt', 'aPants', 'aSkin', 'aHair'].forEach((n, i) => geo.setAttribute(n, new THREE.InstancedBufferAttribute(cols[i], 3)));
       const mesh = new THREE.InstancedMesh(geo, mat, PER);
       mesh.count = 0; mesh.frustumCulled = false;
       scene.add(mesh);
-      const outline = new THREE.InstancedMesh(geo, olMat, PER);
-      outline.instanceMatrix = mesh.instanceMatrix; outline.count = 0; outline.frustumCulled = false;
-      scene.add(outline);
+      let outline = null;
+      if (outlined) {
+        outline = new THREE.InstancedMesh(geo, olMat, PER);
+        outline.instanceMatrix = mesh.instanceMatrix; outline.count = 0; outline.frustumCulled = false;
+        scene.add(outline);
+      }
       return { mesh, outline, walk, cols, geo };
-    });
+    };
+    this.groups = builds().map((geo) => group(geo, true));
+    this.farGroups = builds(true).map((geo) => group(geo, false));
+    LO = false;
     this.mesh = this.groups[0].mesh;           // kept for older callers that reset .count
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1); this._up = new THREE.Vector3(0, 1, 0);
     this._fwd = new THREE.Vector3();
@@ -200,7 +211,7 @@ export class Crowd {
   remove(p) { const i = this.people.indexOf(p); if (i >= 0) this.people.splice(i, 1); }
 
   update(dt, px, py, pz, heroSpeed) {
-    if (!this.enabled) { for (const g of this.groups) { g.mesh.count = 0; g.outline.count = 0; } return; }
+    if (!this.enabled) { for (const g of this.groups) { g.mesh.count = 0; g.outline.count = 0; } for (const g of this.farGroups) g.mesh.count = 0; return; }
     this.t -= dt;
     if (this.t <= 0) {
       this.t = 0.3;
@@ -212,14 +223,12 @@ export class Crowd {
       const thin = live < this.max * 0.5;
       for (let i = 0; i < (thin ? 48 : 5) && this.people.length < this.max + 20; i++) this._spawn(px, pz, thin ? 14 : 60);
     }
-    const fill = this.groups.map(() => 0), near = this.groups.map(() => 0);
-    // two passes: people within outline range are written first in each build, so the outline mesh only draws those
+    const fill = this.groups.map(() => 0), fillFar = this.groups.map(() => 0);
     const cam = this.camera ? this.camera.position : null;
-    for (const c of this.people) c._near = !cam || Math.hypot(c.x - cam.x, c.z - cam.z) < 70;
-    for (let pass = 0; pass < 2; pass++)
     for (let k = this.people.length - 1; k >= 0; k--) {
       const c = this.people[k];
-      if (pass === 0) {
+      {
+
       c.fade = Math.max(0, Math.min(1, c.fade + (c.leaving ? -dt : dt) / 0.7));
       if (!c.fixed) {
         c.s += c.speed * dt;
@@ -247,11 +256,14 @@ export class Crowd {
       if (d < 7 && py < 4 && c.look <= 0 && (heroSpeed > 6 || c.fixed)) { c.look = 2.2; c.hop = 0.35; }
       if (c.look > 0) { c.look -= dt; c.yaw = Math.atan2(px - c.x, pz - c.z); }
       if (c.hop > 0) c.hop -= dt;
-      }
-      if (c._near !== (pass === 0)) continue;
-      const g = this.groups[c.build], n = fill[c.build];
+            }
+      // the full figure up close (with a little slack so nobody flickers between the two at the boundary)
+      const dc = cam ? Math.hypot(c.x - cam.x, c.z - cam.z) : 0;
+      c._near = dc < (c._near ? 58 : 50);
+      const set = c._near ? this.groups : this.farGroups, count = c._near ? fill : fillFar;
+      const g = set[c.build], n = count[c.build];
       if (n >= PER) continue;
-      fill[c.build]++; if (c._near) near[c.build]++;
+      count[c.build]++;
       const hopY = c.hop > 0 ? Math.sin((c.hop / 0.35) * Math.PI) * 0.45 : 0;
       this._q.setFromAxisAngle(this._up, c.yaw); this._p.set(c.x, 0.02, c.z); this._s.setScalar(c.scale);
       g.mesh.setMatrixAt(n, this._m.compose(this._p, this._q, this._s));
@@ -260,14 +272,16 @@ export class Crowd {
       W[n * 4] = c.phase; W[n * 4 + 1] = walking; W[n * 4 + 2] = hopY; W[n * 4 + 3] = c.fade;
       for (let k = 0; k < 4; k++) { const col = this.pal[k][c.pal[k]], arr = g.cols[k]; arr[n * 3] = col[0]; arr[n * 3 + 1] = col[1]; arr[n * 3 + 2] = col[2]; }
     }
-    this.groups.forEach((g, i) => {
-      const n = fill[i];
-      g.mesh.count = n; g.outline.count = near[i]; g.mesh.visible = n > 0; g.outline.visible = near[i] > 0;
+    const flush = (g, n) => {
+      g.mesh.count = n; g.mesh.visible = n > 0;
+      if (g.outline) { g.outline.count = n; g.outline.visible = n > 0; }
       if (!n) return;
       g.mesh.instanceMatrix.needsUpdate = true;
       g.geo.attributes.aWalk.needsUpdate = true;
       for (const nm of ['aShirt', 'aPants', 'aSkin', 'aHair']) g.geo.attributes[nm].needsUpdate = true;
-    });
+    };
+    this.groups.forEach((g, i) => flush(g, fill[i]));
+    this.farGroups.forEach((g, i) => flush(g, fillFar[i]));
   }
 }
 

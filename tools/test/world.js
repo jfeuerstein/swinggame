@@ -121,8 +121,24 @@ const { open } = require('./harness');
     put(tw.x, tw.y + 0.56, tw.z); tick(0.8); const first = !!d.towers[tw.id];
     put(tw2.x, tw2.y + 0.56, tw2.z); tick(0.8);
     ok('standing on a bridge tower claims it, and both claim the bridge', first && d.towers[tw2.id] && g.save.data.coins - c0 >= 300, { towers: Object.keys(d.towers).length, tips: g.save.data.coins - c0 });
+    for (const t of o.towers) { put(t.x, t.y + 0.56, t.z); tick(0.6); }
+    ok('all twelve towers can be reached and claimed (none lies outside the world\'s edge)', Object.keys(d.towers).length === 12, { claimed: Object.keys(d.towers).length });
     g.run.stat.time = 10; put(tw.x, tw.y + 0.56, tw.z); for (let k = 0; k < 40; k++) g._landmarks(1 / 60);
     ok('the bridge has its own postcard', !!g.save.data.landmarks.brooklynbr);
+    // --- landmarks with their own shapes, and the inks hidden on them
+    const M = world.monuments, arch = M.byId.wsq;
+    ok('the landmarks have their shapes', M.list.length >= 18 && M.list.every((q) => q.top > 10) && city.heightAt(arch.x, arch.z) > 20 && city.heightAt(arch.x + 2, arch.z) > 20, { monuments: M.list.length, archTop: +city.heightAt(arch.x, arch.z).toFixed(1) });
+    ok('the Statue of Liberty stands in the harbour as scenery', M.byId.liberty.scenery && M.byId.liberty.top > 90 && !world.isMainland(M.byId.liberty.x, M.byId.liberty.z),
+      { top: Math.round(M.byId.liberty.top), scenery: M.byId.liberty.scenery, mainland: world.isMainland(M.byId.liberty.x, M.byId.liberty.z) });
+    const inks = await import('/src/game/inks.js'), sv = g.save.data, found = [];
+    for (const k of o.inks) {
+      world.render.warm(k.x, k.z, 300);
+      put(k.x, city.heightAt(k.x, k.z) + 0.56, k.z); tick(1.2);
+      if (sv.inks[k.id] && p.mode === 'ground') found.push(k.id);
+    }
+    ok('ten line inks are hidden, each somewhere the hero can stand and pick it up', o.inks.length === 10 && found.length === 10 && o.inks.filter((k) => k.y > 20).length >= 6, { found: found.length, high: o.inks.filter((k) => k.y > 20).length });
+    const last = inks.INK_BY_ID[sv.ink];
+    ok('a found ink is worn at once and recolours the line', last && '#' + g.avatar.ropeColor.getHexString() === last.color && (g.avatar.setInk(null), '#' + g.avatar.ropeColor.getHexString() !== last.color), { ink: sv.ink });
     // --- neighbourhood stamps
     const small = o.hoods.filter((q) => !q.park).map((q) => ({ q, n: o.hoodProgress(q).total })).filter((e) => e.n > 0).sort((a, b) => a.n - b.n)[0].q;
     d.hoods[small.id] = 1;

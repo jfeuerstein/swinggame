@@ -18,6 +18,7 @@ function fresh() {
     chapters: {},                 // id -> { stars, best, clears }
     landmarks: {},                // id -> 1
     suits: { courier: 1 }, suit: 'courier',
+    inks: {}, ink: '',             // line inks found in the city, and the one in use ('' is the suit's own)
     stats: { shifts: 0, calls: 0, drones: 0, distance: 0, perfects: 0, bestFlow: 0, topSpeed: 0, playTime: 0 },
     daily: {},                    // yyyy-mm-dd -> best score
     // open world: everything found or finished in the city

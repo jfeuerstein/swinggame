@@ -12,6 +12,7 @@
 //   requests        people in the street who need a hand (short, unlisted errands)
 //   towers          the tops of the bridge towers: stand on each one
 //   stamps          a neighbourhood with everything in it found is stamped complete
+//   inks            pots of line ink hidden at particular places (no marker: each has a hint)
 //
 // To add a kind of thing: generate it in _generate(), show it in _nearby(),
 // resolve it in update(), count it in progress().
@@ -21,6 +22,8 @@ import { Crowd, buildCarts } from '../world/crowd.js';
 import { streetPath } from './calls.js';
 import { INK } from '../core/toon.js';
 import { LANDMARKS } from './landmarks.js';
+import { INKS, INK_BY_ID } from './inks.js';
+import { toonMaterial } from '../core/toon.js';
 
 export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' }, rings: { name: 'Ring Rush', verb: 'Race' }, signals: { name: 'Signal Sweep', verb: 'Collect' },
@@ -57,7 +60,8 @@ export class OpenWorld {
     this.crowd = new Crowd(game.scene, game.world);
     this.crowd.camera = game.camera;          // new people arrive out of view
     this.active = false;
-    this.shown = { parcels: new Map(), summits: new Map(), jobs: new Map(), stations: new Map(), towers: new Map() };
+    this.shown = { parcels: new Map(), summits: new Map(), jobs: new Map(), stations: new Map(), towers: new Map(), inks: new Map() };
+    this.inks = [];
     this.towers = game.world.bridges.towers;
     this.t = 0; this.saveT = 0; this.standT = 0; this.standJob = null; this.cartCd = 0; this.clockT = 0;
     this.hood = null; this.request = null; this.requestT = 12; this.waypoint = null; this.near = [];
@@ -187,6 +191,14 @@ export class OpenWorld {
     this.save.commit();
   }
 
+  /** Sets the ink pots down (once the bridges and monuments are solid, since most stand on one). */
+  placeInks() {
+    const w = this.world;
+    this.inks = INKS.map((k) => { const q = k.where(w); return { id: k.id, ink: k, x: q.x, y: this.city.heightAt(q.x, q.z) + 1.2, z: q.z }; });
+    const d = this.save.data; for (const id of Object.keys(d.inks)) if (!INK_BY_ID[id]) delete d.inks[id];
+    if (d.ink && !d.inks[d.ink]) d.ink = '';
+  }
+
   /** Collections pay out as they fill: a quarter, half, three quarters and all of each kind of thing. */
   _milestones() {
     const d = this.save.data.world, g = this.game, ms = (d.milestones ||= {});
@@ -254,6 +266,7 @@ export class OpenWorld {
       { key: 'parcels', label: 'Lost parcels', have: n(d.parcels), total: this.parcels.length },
       { key: 'summits', label: 'Summits', have: n(d.summits), total: this.summits.length },
       { key: 'towers', label: 'Bridge towers', have: n(d.towers), total: this.towers.length },
+      { key: 'inks', label: 'Line inks', have: n(this.save.data.inks), total: INKS.length },
       { key: 'jobs', label: 'Job medals', have: medals, total: this.jobs.length * 3 },
       { key: 'cards', label: 'Postcards', have: this.save.landmarkCount(), total: this.game.landmarkTotal },
     ];
@@ -441,6 +454,10 @@ export class OpenWorld {
       (it) => { const k = e.spawnPickup('parcel', it.x, it.y, it.z); k.ref = it; return { ref: it, pickup: k }; }, (s) => { if (!s.pickup.taken) e.removePickup(s.pickup); });
     sync(this.summits, sh.summits, (it) => d.summits[it.id], 620, 720,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 3.2, 46, 2) }), (s) => e.removeBeacon(s.beacon));
+    // ink pots: no marker, just the pot, in its own colour
+    sync(this.inks, sh.inks, (it) => this.save.data.inks[it.id], 260, 330,
+      (it) => { const k = e.spawnPickup('ink', it.x, it.y, it.z); k.ref = it; k.mesh.material = toonMaterial({ color: it.ink.color, emissive: it.ink.color, emissiveIntensity: 0.45 }); return { ref: it, pickup: k }; },
+      (s) => { if (!s.pickup.taken) e.removePickup(s.pickup); });
     // bridge towers show from a long way off: they stand out over open water
     sync(this.towers, sh.towers, (it) => d.towers[it.id], 1300, 1500,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 4.5, 40, 2) }), (s) => e.removeBeacon(s.beacon));
@@ -470,6 +487,14 @@ export class OpenWorld {
       g.hud.toast('Lost parcel recovered', n + ' of ' + this.parcels.length + (n % 20 === 0 ? ' · bonus 200 tips' : ''));
       if (n % 20 === 0) this.save.addCoins(200);
       g.audio.play('signal', 0.8, 1.2); g.haptic(16);
+      this._milestones();
+    } else if (k.type === 'ink' && k.ref) {
+      const sv = this.save.data, ink = k.ref.ink;
+      sv.inks[ink.id] = 1; sv.ink = ink.id; this.shown.inks.delete(ink.id);
+      g.avatar.setInk(ink.color);
+      this._pay(100, 120);
+      g.hud.banner('NEW LINE INK', ink.name + ' · ' + Object.keys(sv.inks).length + ' of ' + INKS.length + ' · your line is drawn in it now', 'good');
+      g.audio.play('landmark', 0.8, 1.3); g.haptic(30); g.misprint.hit(0.6);
       this._milestones();
     } else if (this.request && this.request.active && k === this.request.item) this.request.got = true;
   }

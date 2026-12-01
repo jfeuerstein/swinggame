@@ -22,6 +22,7 @@ import { Boats } from '../world/boats.js';
 import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
 import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
+import { INK_BY_ID } from './inks.js';
 import { CityMap } from '../ui/map.js';
 
 // hub postcards: where the hero perches for each district and the landmark they look out at
@@ -66,6 +67,7 @@ export class Game {
     onProgress(0.92, 'Suiting up');
     await Promise.all([this.avatar.load(), this.entities.load(), this.traffic.load()]);
     this.avatar.setSuit(save.data.suit);
+    this.avatar.setInk((INK_BY_ID[save.data.ink] || {}).color);
     this.cam = new ChaseCamera(this.camera, this.player, world);
     this.input = new Input(document.getElementById('gl'));
     this.input.enabled = false;
@@ -80,8 +82,11 @@ export class Game {
     this.open = new OpenWorld(this, places);
     // the bridges turn solid only now, so nothing the open city has just placed shifts because of them
     world.bridges.attach(world.city);
+    world.monuments.attach(world.city);
+    world.render.setSolidClutter(true);
     placeLandmarks(world);
     this.landmarkTotal = LANDMARKS.length;
+    this.open.placeInks();
     this.props = new StreetProps(this.scene, this.world, this.open.stations);
     this.life = new StreetLife(this.scene, this.world);
     this.boats = new Boats(this.scene, this.world);
@@ -548,6 +553,7 @@ export class Game {
     this.world.env.update(rawDt, this.camera);
     this.world.ground.update(this.camera.position);
     this.world.bridges.update(this.camera.position);
+    this.world.monuments.update(this.camera.position);
     const tier = this.run && playing ? this.run.tier : 1;
     this.speedLines.update(rawDt, this.camera, p, tier, playing, this.renderer.getPixelRatio());
     this.decals.update(dt);

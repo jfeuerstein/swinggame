@@ -32,7 +32,7 @@ export class Traffic {
   constructor(scene, world) {
     this.scene = scene; this.streets = world.streets; this.world = world;
     this.cars = []; this.meshes = []; this.rnd = mulberry32(4242);
-    this.max = 46; this.t = 0; this.enabled = true;
+    this.max = 62; this.t = 0; this.enabled = true;
     this.group = new THREE.Group(); this.group.name = 'traffic';
     scene.add(this.group);
   }
@@ -114,8 +114,13 @@ export class Traffic {
   }
 
   _spawn(px, pz, minD) {
-    const a = this.rnd() * Math.PI * 2, d = minD + this.rnd() * (300 - minD);
-    const seg = this.streets.randomNear(px + Math.cos(a) * d, pz + Math.sin(a) * d, 90, this.rnd, 40);
+    // two candidate streets, and the wider one gets the car: traffic gathers on the avenues, where you can see it
+    let seg = null;
+    for (let k = 0; k < 2; k++) {
+      const a = this.rnd() * Math.PI * 2, d = minD + this.rnd() * (270 - minD);
+      const sg = this.streets.randomNear(px + Math.cos(a) * d, pz + Math.sin(a) * d, 90, this.rnd, 40);
+      if (sg && (!seg || sg.w > seg.w)) seg = sg;
+    }
     if (!seg) return;
     let r = this.rnd() * this.wTotal, type = 0;
     while (type < this.weights.length - 1 && (r -= this.weights[type]) > 0) type++;
@@ -160,7 +165,7 @@ export class Traffic {
     if (this.t <= 0) {
       this.t = 0.25;
       this.cars = this.cars.filter((c) => Math.hypot(c.x - px, c.z - pz) < 430 || c.x === 0);
-      for (let i = 0; i < 4 && this.cars.length < this.max; i++) this._spawn(px, pz, this.cars.length < this.max * 0.5 ? 40 : 170);
+      for (let i = 0; i < 8 && this.cars.length < this.max; i++) this._spawn(px, pz, this.cars.length < this.max * 0.5 ? 40 : 170);
     }
     const counts = this.meshes.map(() => 0);
     for (let k = this.cars.length - 1; k >= 0; k--) {
@@ -183,10 +188,17 @@ export class Traffic {
       const half = c.seg.w / 2;
       const off = c.seg.dir === 3 ? Math.min(half * 0.5, 3.2) : (c.lane - 0.5) * Math.max(0, half * 2 - 7);
       const x = ax + (bx - ax) * t - dz * off, z = az + (bz - az) * t + dx * off;
-      c.x = x; c.z = z;
-      const yaw = Math.atan2(dx, dz);
+      c.x = x; c.z = z; c.yaw = Math.atan2(dx, dz);
+      c.near = Math.hypot(x - px, z - pz) < 95;
+    }
+    // near cars take the first slots of each type, so the ink outline (a second copy of the car) is drawn only for them
+    const near = this.meshes.map(() => 0);
+    for (let pass = 0; pass < 2; pass++) for (const c of this.cars) {
+      if (c.near !== (pass === 0)) continue;
+      const x = c.x, z = c.z, yaw = c.yaw;
       const idx = counts[c.type]++;
       if (idx >= PER_TYPE) { counts[c.type]--; continue; }
+      if (pass === 0) near[c.type]++;
       _q.setFromAxisAngle(UP, yaw); _p.set(x, 0.02, z);
       const mesh = this.meshes[c.type];
       mesh.setMatrixAt(idx, _m.compose(_p, _q, _s));
@@ -196,7 +208,7 @@ export class Traffic {
     }
     this.meshes.forEach((m, i) => {
       const n = counts[i], ol = this.outlines[i];
-      m.count = n; ol.count = n; m.visible = ol.visible = n > 0;
+      m.count = n; ol.count = near[i]; m.visible = n > 0; ol.visible = near[i] > 0;
       if (!n) return;
       // upload only the slots in use, not the whole capacity
       m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true;

@@ -31,8 +31,8 @@ const SPECS = [
     main: 1067, side: 186, towerH: 184, deckY: 65, thick: 9, w: 36, approach: 480, cables: [-19.5, 19.5], leg: 11, depth: 15, arch: 0.6,
     tower: [0.62, 0.65, 0.68], steel: [0.62, 0.65, 0.68] },
 ];
-const STONE = [0.70, 0.64, 0.55];
-const K = { stone: 0, steel: 1, lattice: 2, road: 3, truss: 4, girder: 5, cable: 6 };
+export const STONE = [0.70, 0.64, 0.55];
+export const K = { stone: 0, steel: 1, lattice: 2, road: 3, truss: 4, girder: 5, cable: 6 };
 const WATER = -2;
 
 const VERT = /* glsl */ `
@@ -125,7 +125,7 @@ void main(){
 }`;
 
 /** Collects one bridge's triangles, ink lines and collision boxes in the bridge's own frame (s along, u across, y up). */
-class Mesher {
+export class Mesher {
   constructor(cx, cz, dx, dz) {
     this.cx = cx; this.cz = cz; this.dx = dx; this.dz = dz; this.nx = -dz; this.nz = dx;
     this.pos = []; this.nor = []; this.uv = []; this.col = []; this.kind = []; this.aux = []; this.ctr = []; this.idx = [];
@@ -224,6 +224,45 @@ class Mesher {
       this.line([sA, u, yA + 1.1], [sB, u, yB + 1.1]); this.line([sA, u, yA], [sB, u, yB]); this.line([sA, u, yA - thick], [sB, u, yB - thick]);
     }
   }
+  /**
+   * A tapering block: a rectangle (n = 4, half-sizes a along s and b along u) or an n-sided ellipse at y0 that
+   * narrows or widens to another at y1.  Pyramids, spires, drums, domes (stacked) and cones are all this.
+   */
+  taper(s, u, y0, y1, a0, b0, a1, b1, n = 4, kind = this.k) {
+    const keep = this.k; this.k = kind;
+    const ring = (a, b) => { const r = []; for (let i = 0; i < n; i++) { if (n === 4) r.push([[1, 1], [-1, 1], [-1, -1], [1, -1]][i].map((q, j) => q * (j ? b : a))); else { const t = (i / n) * Math.PI * 2; r.push([Math.cos(t) * a, Math.sin(t) * b]); } } return r; };
+    const lo = ring(a0, b0), hi = ring(a1, b1), h = y1 - y0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, mx = (lo[i][0] + lo[j][0] + hi[i][0] + hi[j][0]) / 4, mu = (lo[i][1] + lo[j][1] + hi[i][1] + hi[j][1]) / 4;
+      // the face normal: outward in plan, tipped up by the taper
+      const ex = lo[j][0] - lo[i][0], eu = lo[j][1] - lo[i][1], eL = Math.hypot(ex, eu) || 1;
+      let nx = eu / eL, nu = -ex / eL; if (nx * mx + nu * mu < 0) { nx = -nx; nu = -nu; }
+      const run = Math.hypot((lo[i][0] + lo[j][0]) / 2 - (hi[i][0] + hi[j][0]) / 2, (lo[i][1] + lo[j][1]) / 2 - (hi[i][1] + hi[j][1]) / 2) * Math.sign((a0 + b0) - (a1 + b1));
+      const k = 1 / Math.hypot(h, run);
+      const w0 = Math.hypot(ex, eu), around = i * w0;
+      this.quad([[s + lo[i][0], u + lo[i][1], y0], [s + lo[j][0], u + lo[j][1], y0], [s + hi[j][0], u + hi[j][1], y1], [s + hi[i][0], u + hi[i][1], y1]], [nx * h * k, nu * h * k, run * k],
+        [[around, y0], [around + w0, y0], [around + w0, y1], [around, y1]]);
+      if (n <= 8) this.line([s + lo[i][0], u + lo[i][1], y0], [s + hi[i][0], u + hi[i][1], y1]);
+      this.line([s + lo[i][0], u + lo[i][1], y0], [s + lo[j][0], u + lo[j][1], y0]);
+      if (a1 + b1 > 0.2) this.line([s + hi[i][0], u + hi[i][1], y1], [s + hi[j][0], u + hi[j][1], y1]);
+    }
+    if (a1 + b1 > 0.2) {
+      // a flat top
+      const nrm = this._n(0, 0, 1), c = this._v(this.P(s, u, y1), nrm, 0, 0), v = hi.map((q) => this._v(this.P(s + q[0], u + q[1], y1), nrm, q[0], q[1]));
+      for (let i = 0; i < n; i++) this._tri(c, v[i], v[(i + 1) % n], nrm);
+    }
+    this.k = keep;
+  }
+  /** Collision for a taper or a drum: an upright n-sided prism of the given half-sizes. */
+  solidRound(s, u, y0, y1, a, b, n = 8) {
+    const c = []; for (let i = 0; i < n; i++) { const t = (i / n) * Math.PI * 2 + (n === 4 ? Math.PI / 4 : 0), k = n === 4 ? Math.SQRT2 : 1; c.push(this.P(s + Math.cos(t) * a * k, u + Math.sin(t) * b * k, 0)); }
+    let area = 0; for (let i = 0; i < n; i++) { const j = (i + 1) % n; area += c[i][0] * c[j][2] - c[j][0] * c[i][2]; }
+    if (area < 0) c.reverse();
+    const pts = new Float32Array(n * 2); let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, cx = 0, cz = 0;
+    c.forEach((p, i) => { pts[i * 2] = p[0]; pts[i * 2 + 1] = p[2]; minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); minz = Math.min(minz, p[2]); maxz = Math.max(maxz, p[2]); cx += p[0] / n; cz += p[2] / n; });
+    this.solids.push({ pts, n, y0: Math.max(0, y0), y1, style: 4, seed: 0, minx, maxx, minz, maxz, cx, cz, stamp: 0, id: -1, bridge: true });
+  }
+
   /** A cable or chord along a list of frame points, square in section. */
   tube(pts, r) {
     for (let i = 0; i + 1 < pts.length; i++) {
@@ -257,7 +296,7 @@ function pointedArch(cu, a, y0, spring, rise) {
   return pts;
 }
 /** A round-headed portal between two legs. */
-function roundArch(b, y0, spring, rise) {
+export function roundArch(b, y0, spring, rise) {
   const pts = [[-b, y0], [b, y0]];
   for (let i = 0; i <= 10; i++) { const t = (i / 10) * Math.PI; pts.push([b * Math.cos(t), spring + rise * Math.sin(t)]); }
   return pts;
@@ -398,12 +437,17 @@ function cantilever(m, sp, city) {
   return { start: end, end: sp.end + 30, towers: sp.piers };
 }
 
+/** The material bridges and monuments are drawn in (stone, steel, lattice, roadway, truss, girder, cable). */
+export function structureMaterial(env) {
+  return new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: env.uniforms, side: THREE.DoubleSide });
+}
+
 export class Bridges {
   constructor(world, scene) {
     const env = world.env, city = world.city;
     this.group = new THREE.Group(); this.group.name = 'bridges';
     scene.add(this.group);
-    this.material = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: env.uniforms, side: THREE.DoubleSide });
+    this.material = structureMaterial(env);
     this.lineMaterial = makeLineMaterial(env);
     this.list = []; this.towers = []; this._solids = [];
     for (const sp of SPECS) {
@@ -433,6 +477,9 @@ export class Bridges {
     if (this.attached) return;
     this.attached = true;
     for (const p of this._solids) city.addSolid(p);
+    // the hero is kept within 900 m of the city's bounds: widen them so every deck and tower lies well inside that
+    const b = city.bounds, pad = 900 - 150;
+    for (const p of this._solids) { b.minx = Math.min(b.minx, p.minx + pad); b.maxx = Math.max(b.maxx, p.maxx - pad); b.minz = Math.min(b.minz, p.minz + pad); b.maxz = Math.max(b.maxz, p.maxz - pad); }
   }
 
   /** The linework thins to nothing with distance, so far bridges skip that draw. */
