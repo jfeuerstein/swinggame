@@ -115,7 +115,7 @@ export class Menus {
     const d = this.save.data, n = this.save.landmarkCount();
     const pr = this.game.open.progress();
     body.append(h('div', { class: 'sec', style: 'margin-top:2px' }, 'The city · ' + Math.round(pr.pct * 100) + '% explored'),
-      h('div', { class: 'card' }, ...pr.rows.map((r) => h('div', { class: 'kv' }, h('span', {}, r.label), h('b', {}, r.have + ' / ' + r.total))), h('div', { class: 'kv' }, h('span', {}, 'Good deeds'), h('b', {}, pr.deeds))),
+      h('div', { class: 'card' }, ...pr.rows.map((r) => h('div', { class: 'kv' }, h('span', {}, r.label), h('b', {}, r.have + ' / ' + r.total))), h('div', { class: 'kv' }, h('span', {}, 'Neighbourhoods completed'), h('b', {}, pr.stamps + ' / ' + this.game.open.hoods.length)), h('div', { class: 'kv' }, h('span', {}, 'Good deeds'), h('b', {}, pr.deeds))),
       h('div', { class: 'sec' }, 'Postcards'));
     body.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'emb', style: '--rc:var(--red)' }, icon('cards')), h('div', { class: 'grow' }, h('h3', {}, n + ' / ' + LANDMARKS.length + ' postcards'),
       h('div', { class: 's' }, 'Swing right up to a real landmark in any mode to collect its postcard. Complete a set for a permanent perk.')))));

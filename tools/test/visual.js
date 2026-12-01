@@ -20,6 +20,7 @@ const SHOTS = [
   ['golden', `play(); clock(0.56); place(40.7560, -73.9850, 50, 0, 'air', -22); run(1.4, HOLD);`],
   ['dusk', `play(); clock(0.71); place(40.7560, -73.9850, 50, 0, 'air', -22); run(1.4, HOLD);`],
   ['night', `play(); clock(0.86); place(40.7560, -73.9850, 50, 0, 'air', -22); run(1.4, HOLD);`],
+  ['bridge', `play(); clock(0.56); { const b = world.bridges.list[0], t = b.towers[0], dx = b.x1 - b.x0, dz = b.z1 - b.z0, L = Math.hypot(dx, dz); p0(t.x - dx / L * 120 + dz / L * 6, 40.56, t.z - dz / L * 120 - dx / L * 6, Math.atan2(-dx, -dz)); } run(0.6, IDLE);`],
   ['rings', `play(); clock(0.3); rings(); run(1.0, HOLD);`],
   ['speed', `play(); clock(0.45); place(40.7480, -73.9870, 110, 0, 'air', -55); run(0.2, IDLE); game.state = 'play';`, 450],
   ['misprint', `play(); place(40.7535, -73.9845, 45, 0, 'air', -22); run(1.4, HOLD); game.misprint.hit(1, 6);`, 500],
@@ -42,6 +43,7 @@ const SHOTS = [
       const q = world.project(lat, lon); p.reset(q.x, y, q.z, heading); p.heading = heading; p.mode = mode;
       p.vel.set(-Math.sin(heading) * -vz, 0, -Math.cos(heading) * -vz); game.cam.snap();
     };
+    window.p0 = (x, y, z, heading) => { p.reset(x, y, z, heading); p.heading = heading; p.mode = 'ground'; p.onRoof = true; game.cam.snap(); };
     window.roof = (lat, lon, heading) => { const s = game.spawnPoint(lat, lon); p.reset(s.x, s.y, s.z, heading); p.heading = heading; p.mode = 'ground'; p.onRoof = true; game.cam.snap(); };
     window.street = (lat, lon) => {
       const q = world.project(lat, lon), s = world.streets.nearest(q.x, q.z, 120), h = Math.atan2(-s.dx, -s.dz);

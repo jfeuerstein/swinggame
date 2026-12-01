@@ -50,9 +50,16 @@ export class CityMap {
       if (!s.atGrade) continue;            // ramps and elevated decks would scribble over the grid
       c.strokeStyle = s.w > 16 ? C.ave : C.street; c.lineWidth = Math.max(5, s.w * 0.75); line(s);
     }
-    // the bridges, as inked lines out over the water
+    // the bridges, as inked lines out over the water: the small ones from the street data, the great ones as built
     c.strokeStyle = 'rgba(22,28,54,.55)'; c.lineWidth = 7;
-    for (const s of w.streets.segs) if (s.type === 3 && /Bridge/i.test(s.name || '')) line(s);
+    const big = /Brooklyn|Manhattan Br|Williamsburg|Queensboro|Qboro|George Washington|Gw Br/i;
+    for (const s of w.streets.segs) if (s.type === 3 && /Bridge/i.test(s.name || '') && !big.test(s.name)) line(s);
+    for (const br of w.bridges.list) {
+      c.lineCap = 'butt';
+      c.strokeStyle = C.ink; c.lineWidth = br.w + 14; c.beginPath(); c.moveTo(br.x0, br.z0); c.lineTo(br.x1, br.z1); c.stroke();
+      c.strokeStyle = C.ave; c.lineWidth = br.w; c.beginPath(); c.moveTo(br.x0, br.z0); c.lineTo(br.x1, br.z1); c.stroke();
+      c.lineCap = 'round';
+    }
     // neighbourhood boundaries and names
     c.setLineDash([26, 22]); c.strokeStyle = 'rgba(22,28,54,.45)'; c.lineWidth = 5;
     for (const hd of this.game.open.hoods) for (const r of hd.rings) { poly(r); c.stroke(); }
@@ -88,8 +95,8 @@ export class CityMap {
   _stats() {
     const pr = this.game.open.progress();
     this.stats.innerHTML = '';
-    const sw = { hoods: C.land, stations: C.mint, parcels: C.gold, summits: C.gold, jobs: C.teal, cards: C.red };
-    this.stats.append(h('b', {}, 'New York · ' + Math.round(pr.pct * 100) + '% explored'), ...pr.rows.map((r) => h('span', {}, h('i', { style: 'background:' + sw[r.key] + (r.key === 'jobs' ? ';transform:rotate(45deg) scale(.85)' : r.key === 'summits' ? ';clip-path:polygon(50% 0,100% 100%,0 100%)' : r.key === 'stations' || r.key === 'parcels' ? ';border-radius:50%' : '') }), r.label + ' ' + r.have + '/' + r.total)));
+    const sw = { hoods: C.land, stations: C.mint, parcels: C.gold, summits: C.gold, towers: C.gold, jobs: C.teal, cards: C.red };
+    this.stats.append(h('b', {}, 'New York · ' + Math.round(pr.pct * 100) + '% explored'), ...pr.rows.map((r) => h('span', {}, h('i', { style: 'background:' + sw[r.key] + (r.key === 'jobs' ? ';transform:rotate(45deg) scale(.85)' : r.key === 'summits' || r.key === 'towers' ? ';clip-path:polygon(50% 0,100% 100%,0 100%)' : r.key === 'stations' || r.key === 'parcels' ? ';border-radius:50%' : '') }), r.label + ' ' + r.have + '/' + r.total)));
   }
 
   // --- screen <-> world
@@ -102,6 +109,7 @@ export class CityMap {
     for (const s of o.stations) if (d.stations[s.id]) out.push({ kind: 'station', x: s.x, z: s.z, ref: s, min: 0.12 });
     for (const j of o.jobs) if (d.hoods[j.hood.id]) out.push({ kind: 'job', x: j.x, z: j.z, ref: j, min: 0.1 });
     for (const s of o.summits) out.push({ kind: 'summit', x: s.x, z: s.z, ref: s, done: !!d.summits[s.id], min: 0.07 });
+    for (const t of o.towers) out.push({ kind: 'tower', x: t.x, z: t.z, ref: t, done: !!d.towers[t.id], min: 0.05 });
     for (const q of o.parcels) if (!d.parcels[q.id] && d.hoods[q.hood.id]) out.push({ kind: 'parcel', x: q.x, z: q.z, ref: q, min: 0.3 });
     for (const l of LANDMARKS) out.push({ kind: 'card', x: l.x, z: l.z, ref: l, done: !!g.save.data.landmarks[l.id], min: 0.16 });
     return out;
@@ -129,6 +137,16 @@ export class CityMap {
         c.font = `400 ${Math.max(10, Math.min(15, 9 + z * 14))}px Napalm, sans-serif`;
         c.fillStyle = seen ? C.ink : 'rgba(246,234,208,.85)';
         c.fillText(seen ? hd.name.toUpperCase() : '?', this._sx(hd.cx), this._sy(hd.cz));
+        // under the name: how much of the neighbourhood has been found, or its stamp
+        if (seen && z > 0.16) {
+          const pr = o.hoodProgress(hd);
+          if (pr.total) {
+            const fs = Math.max(9, Math.min(12, 7 + z * 10));
+            c.font = `700 ${fs}px Jup, sans-serif`;
+            c.fillStyle = pr.stamped ? C.red : 'rgba(22,28,54,.7)';
+            c.fillText(pr.stamped ? 'COMPLETE' : pr.have + ' / ' + pr.total, this._sx(hd.cx), this._sy(hd.cz) + fs + 5);
+          }
+        }
       }
     }
     // symbols
@@ -141,9 +159,10 @@ export class CityMap {
       c.lineWidth = 2; c.strokeStyle = C.ink;
       c.beginPath();
       if (it.kind === 'job') { const m = (d.jobs[it.ref.id] || {}).medal || 0; c.fillStyle = m === 3 ? C.gold : m === 2 ? '#cfd3dc' : m === 1 ? '#c9874a' : C.teal; const q = r * 1.3; c.moveTo(x, y - q); c.lineTo(x + q, y); c.lineTo(x, y + q); c.lineTo(x - q, y); c.closePath(); }
-      else if (it.kind === 'summit') { c.fillStyle = it.done ? '#fff' : C.gold; c.moveTo(x, y - r - 2); c.lineTo(x + r, y + r - 1); c.lineTo(x - r, y + r - 1); c.closePath(); }
+      else if (it.kind === 'summit' || it.kind === 'tower') { c.fillStyle = it.done ? '#fff' : C.gold; c.moveTo(x, y - r - 2); c.lineTo(x + r, y + r - 1); c.lineTo(x - r, y + r - 1); c.closePath(); }
       else if (it.kind === 'station') { c.fillStyle = C.mint; c.arc(x, y, r, 0, 7); }
-      else if (it.kind === 'card') {
+      else if (it.kind === 'tower') card.append(h('h3', {}, r.name), h('div', { class: 's' }, r.which + ' · ' + Math.round(r.y * 3.281) + ' ft' + (it.done ? ' · climbed' : ' · stand on its top')), h('div', { class: 'btnrow' }, pin(r.x, r.y + 2, r.z)));
+    else if (it.kind === 'card') {
         // a little stepped-tower pictogram for each landmark
         c.fillStyle = it.done ? '#fff' : C.red;
         c.moveTo(x - 6, y + 8); c.lineTo(x - 6, y - 1); c.lineTo(x - 3.5, y - 1); c.lineTo(x - 3.5, y - 6); c.lineTo(x - 1.2, y - 6); c.lineTo(x, y - 12); c.lineTo(x + 1.2, y - 6);
@@ -176,12 +195,19 @@ export class CityMap {
     const g = this.game, o = g.open, d = g.save.data.world, card = this.card;
     card.innerHTML = ''; card.classList.remove('hide');
     const pin = (x, y, zz) => h('button', { class: 'btn sm g', onclick: () => { o.waypoint = { x, y, z: zz }; g.audio.play('click', 0.6); g.closeMap(); } }, 'Set waypoint');
-    if (!it) { card.append(h('h3', {}, g.world.streets.describe(wx, wz) || 'Open water'), h('div', { class: 's' }, (o.hoodAt(wx, wz) || { name: '' }).name), h('div', { class: 'btnrow' }, pin(wx, g.world.city.heightAt(wx, wz) + 2, wz))); return; }
+    if (!it) {
+      // an empty spot: where it is, and what is still to be found in that neighbourhood
+      const hd = o.hoodAt(wx, wz), seen = hd && d.hoods[hd.id], pr = seen ? o.hoodProgress(hd) : null;
+      const left = pr && pr.total ? (pr.stamped ? 'Complete' : pr.parts.map((q) => q.have + '/' + q.total + ' ' + q.label).join(' · ')) : '';
+      card.append(h('h3', {}, g.world.streets.describe(wx, wz) || 'Open water'), h('div', { class: 's' }, hd ? (seen ? hd.name + (left ? ' · ' + left : '') : 'Undiscovered neighbourhood') : ''), h('div', { class: 'btnrow' }, pin(wx, g.world.city.heightAt(wx, wz) + 2, wz)));
+      return;
+    }
     const r = it.ref;
     if (it.kind === 'station') card.append(h('h3', {}, r.name), h('div', { class: 's' }, 'Subway · lines ' + r.routes), h('div', { class: 'btnrow' },
       h('button', { class: 'btn sm', disabled: g.run.state === 'call', onclick: () => { g.closeMap(); o.travelTo(r); } }, 'Ride here'), pin(r.x, 2, r.z)));
     else if (it.kind === 'job') { const rec = d.jobs[r.id]; card.append(h('h3', {}, JOB_INFO[r.type].name), h('div', { class: 's' }, (r.where || r.hood.name) + ' · ' + (rec ? 'best: ' + MEDALS[rec.medal] : 'not attempted')), h('div', { class: 'btnrow' }, pin(r.x, 2, r.z))); }
     else if (it.kind === 'summit') card.append(h('h3', {}, r.name), h('div', { class: 's' }, 'Summit · ' + Math.round(r.y * 3.281) + ' ft' + (it.done ? ' · climbed' : '')), h('div', { class: 'btnrow' }, pin(r.x, r.y + 2, r.z)));
+    else if (it.kind === 'tower') card.append(h('h3', {}, r.name), h('div', { class: 's' }, r.which + ' · ' + Math.round(r.y * 3.281) + ' ft' + (it.done ? ' · climbed' : ' · stand on its top')), h('div', { class: 'btnrow' }, pin(r.x, r.y + 2, r.z)));
     else if (it.kind === 'card') card.append(h('h3', {}, it.done ? r.name : 'Unknown landmark'), h('div', { class: 's' }, it.done ? r.fact : 'Swing close to collect its postcard'), h('div', { class: 'btnrow' }, pin(r.x, r.top + 2, r.z)));
   }
 

@@ -63,7 +63,24 @@ export class CityData {
     }
   }
 
+  /** Adds a collision-only prism (a bridge tower, a deck): it is solid, but belongs to no tile and is drawn by its owner. */
+  addSolid(pr) {
+    const c0x = Math.floor(pr.minx / CELL), c1x = Math.floor(pr.maxx / CELL), c0z = Math.floor(pr.minz / CELL), c1z = Math.floor(pr.maxz / CELL);
+    for (let a = c0x; a <= c1x; a++) for (let b = c0z; b <= c1z; b++) {
+      const key = ck(a, b);
+      let cell = this.grid.get(key);
+      if (!cell) this.grid.set(key, (cell = []));
+      cell.push(pr);
+    }
+  }
+
   getTile(tx, tz) { return this.tiles.get(tx + ',' + tz); }
+
+  /**
+   * The top of a prism at a point.  Buildings are flat; a ramp (`slope`) has a tilted top, y = ta + tx*x + tz*z,
+   * and is `thick` deep under it, with y1 and y0 its highest and lowest points.
+   */
+  topAt(p, x, z) { return p.slope ? p.ta + p.tx * x + p.tz * z : p.y1; }
 
   /** Highest roof under (x,z); 0 when the point is on open ground. */
   heightAt(x, z) {
@@ -71,7 +88,7 @@ export class CityData {
     let h = 0;
     if (cell) for (let i = 0; i < cell.length; i++) {
       const p = cell[i];
-      if (p.y1 > h && x >= p.minx && x <= p.maxx && z >= p.minz && z <= p.maxz && pointInPoly(x, z, p.pts, p.n)) h = p.y1;
+      if (p.y1 > h && x >= p.minx && x <= p.maxx && z >= p.minz && z <= p.maxz && pointInPoly(x, z, p.pts, p.n)) { const t = p.slope ? p.ta + p.tx * x + p.tz * z : p.y1; if (t > h) h = t; }
     }
     return h;
   }
@@ -96,7 +113,11 @@ export class CityData {
     const cell = this.grid.get(ck(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (cell) for (let i = 0; i < cell.length; i++) {
       const p = cell[i];
-      if (y < p.y1 && y > p.y0 && x >= p.minx && x <= p.maxx && z >= p.minz && z <= p.maxz && pointInPoly(x, z, p.pts, p.n)) return true;
+      if (y < p.y1 && y > p.y0 && x >= p.minx && x <= p.maxx && z >= p.minz && z <= p.maxz && pointInPoly(x, z, p.pts, p.n)) {
+        if (!p.slope) return true;
+        const t = p.ta + p.tx * x + p.tz * z;
+        if (y < t && y > t - p.thick) return true;
+      }
     }
     return false;
   }
@@ -142,11 +163,25 @@ export class CityData {
           if (s < 0 || s > 1) continue;
           const y = oy + t * dy;
           if (y < p.y0 || y > p.y1) continue;
+          if (p.slope) { const tp = p.ta + p.tx * (ox + dx * t) + p.tz * (oz + dz * t); if (y > tp || y < tp - p.thick) continue; }
           best = t; found = true; bp = p;
           const il = 1 / Math.hypot(ex, ez);
           bnx = ez * il; bny = 0; bnz = -ex * il;
         }
-        if (dy < -1e-6 && oy > p.y1) {
+        if (p.slope) {
+          // a tilted top: where the ray meets its plane, coming from above
+          const den = dy - p.tx * dx - p.tz * dz;
+          if (den < -1e-6) {
+            const t = (p.ta + p.tx * ox + p.tz * oz - oy) / den;
+            if (t > 1e-4 && t < best) {
+              const hx = ox + dx * t, hz = oz + dz * t;
+              if (hx >= p.minx && hx <= p.maxx && hz >= p.minz && hz <= p.maxz && pointInPoly(hx, hz, pts, n)) {
+                const il = 1 / Math.hypot(p.tx, 1, p.tz);
+                best = t; found = true; bp = p; bnx = -p.tx * il; bny = il; bnz = -p.tz * il;
+              }
+            }
+          }
+        } else if (dy < -1e-6 && oy > p.y1) {
           const t = (p.y1 - oy) / dy;
           if (t < best) {
             const hx = ox + dx * t, hz = oz + dz * t;
@@ -198,19 +233,25 @@ export class CityData {
           const d = (x - qx) * (x - qx) + (z - qz) * (z - qz);
           if (d < bd) { bd = d; bx = qx; bz = qz; bex = ex; bez = ez; }
         }
+        // a ramp's top and underside are measured where the sphere is (or at the edge nearest it)
+        let top = p.y1, bot = p.y0;
+        if (p.slope) {
+          top = inside ? p.ta + p.tx * x + p.tz * z : p.ta + p.tx * bx + p.tz * bz; bot = Math.max(0, top - p.thick);
+          if (pos.y - r >= top || pos.y + r <= bot) continue;
+        }
         if (inside) {
-          const penTop = p.y1 - (pos.y - r);
+          const penTop = top - (pos.y - r);
           if (vy <= 0.5 && penTop < Math.max(1.3, -vy * 0.06 + 0.8)) {
-            pos.y = p.y1 + r; res.ground = true; res.roof = true; res.prism = p;
-          } else if (p.y0 > 0.5 && vy > 0 && pos.y + r - p.y0 < 1.2) {
-            pos.y = p.y0 - r; res.ceil = true;
+            pos.y = top + r; res.ground = true; res.roof = true; res.prism = p;
+          } else if (bot > 0.5 && vy > 0 && pos.y + r - bot < 1.2) {
+            pos.y = bot - r; res.ceil = true;
           } else {
             const il = 1 / (Math.hypot(bex, bez) || 1);
             const nx = bez * il, nz = -bex * il;
             pos.x = bx + nx * (r + 0.01); pos.z = bz + nz * (r + 0.01);
             res.wall = true; res.nx = nx; res.nz = nz; res.wallPrism = p;
           }
-        } else if (bd < r * r && pos.y < p.y1 + r * 0.35 && pos.y > p.y0) {
+        } else if (bd < r * r && pos.y < top + r * 0.35 && pos.y > bot && top - (pos.y - r) > 0.56) {      // a lip lower than a step is walked over, not bumped into
           const d = Math.sqrt(bd) || 1e-4;
           const nx = (x - bx) / d, nz = (z - bz) / d;
           pos.x = bx + nx * (r + 0.01); pos.z = bz + nz * (r + 0.01);

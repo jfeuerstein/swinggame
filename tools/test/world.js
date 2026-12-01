@@ -95,6 +95,46 @@ const { open } = require('./harness');
     g.closeMap(); g.state = 'draft';
     const n0 = world.env.name; d.clock = 0.85; o._clock(0, true);
     ok('the day turns', world.env.name === 'night' && world.env.uniforms.uNight.value > 0.9, { was: n0, now: world.env.name });
+    // --- the bridges: solid, walkable from the street, swingable, and something to collect
+    const B = world.bridges, hold = { hold: true, steer: 0, lift: 0, events: [] };
+    ok('five bridges stand, with twelve towers to climb', B.list.length === 5 && o.towers.length === 12, { bridges: B.list.map((b) => b.id), towers: o.towers.length });
+    const decks = B.list.map((b) => { const a = b.towers[0], c = b.towers[1]; return +city.heightAt((a.x + c.x) / 2, (a.z + c.z) / 2).toFixed(1); });
+    ok('every deck is solid out over the river', decks.every((h) => h >= 40 && h <= 66), { decks });
+    const walks = B.list.map((b) => {
+      // from a few metres up the ramp, hold to run: the hero should reach the first tower without ever leaving the ground
+      const dx = b.x1 - b.x0, dz = b.z1 - b.z0, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, need = (b.towers[0].x - b.x0) * ux + (b.towers[0].z - b.z0) * uz - 20;
+      p.reset(b.x0 + ux * 8, city.heightAt(b.x0 + ux * 8, b.z0 + uz * 8) + 0.56, b.z0 + uz * 8, Math.atan2(-dx, -dz)); p.mode = 'ground'; p.stats = g.run.player.stats;
+      for (let k = 0; k < 20; k++) g.step(1 / 60, idle);
+      let along = 0, flew = false;
+      for (let t = 0; t < 120 && along < need; t += 1 / 60) { g.step(1 / 60, hold); flew = flew || p.mode !== 'ground'; along = (p.pos.x - b.x0) * ux + (p.pos.z - b.z0) * uz; }
+      return { id: b.id, reached: along >= need, flew, y: +p.pos.y.toFixed(1) };
+    });
+    ok('each bridge can be walked from its ramp to its first tower', walks.every((w) => w.reached && !w.flew && w.y > 38), { walks });
+    const catches = B.list.map((b) => {
+      const dx = b.x1 - b.x0, dz = b.z1 - b.z0, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, tw = b.towers[0];
+      p.reset(tw.x - ux * 70, city.heightAt(tw.x - ux * 70, tw.z - uz * 70) + 14, tw.z - uz * 70, Math.atan2(-dx, -dz)); p.mode = 'air'; p.vel.set(ux * 18, 0, uz * 18);
+      let sw = false; for (let k = 0; k < 150; k++) { g.step(1 / 60, hold); sw = sw || p.mode === 'swing'; }
+      return sw;
+    });
+    ok('a line catches every bridge', catches.every(Boolean), { catches });
+    const tw = o.towers[0], tw2 = o.towers[1], c0 = g.save.data.coins;
+    put(tw.x, tw.y + 0.56, tw.z); tick(0.8); const first = !!d.towers[tw.id];
+    put(tw2.x, tw2.y + 0.56, tw2.z); tick(0.8);
+    ok('standing on a bridge tower claims it, and both claim the bridge', first && d.towers[tw2.id] && g.save.data.coins - c0 >= 300, { towers: Object.keys(d.towers).length, tips: g.save.data.coins - c0 });
+    g.run.stat.time = 10; put(tw.x, tw.y + 0.56, tw.z); for (let k = 0; k < 40; k++) g._landmarks(1 / 60);
+    ok('the bridge has its own postcard', !!g.save.data.landmarks.brooklynbr);
+    // --- neighbourhood stamps
+    const small = o.hoods.filter((q) => !q.park).map((q) => ({ q, n: o.hoodProgress(q).total })).filter((e) => e.n > 0).sort((a, b) => a.n - b.n)[0].q;
+    d.hoods[small.id] = 1;
+    for (const k of small.items.parcels) d.parcels[k.id] = 1;
+    for (const k of small.items.jobs) d.jobs[k.id] = { medal: 1, runs: 1 };
+    for (const k of small.items.stations) d.stations[k.id] = 1;
+    for (const k of small.items.summits) d.summits[k.id] = 1;
+    for (const k of small.items.cards) g.save.data.landmarks[k.id] = 1;
+    const before = Object.keys(d.stamps).length; o._milestones(); const after = Object.keys(d.stamps).length; o._milestones();
+    ok('a neighbourhood with everything found is stamped complete, once', before === 0 && after === 1 && Object.keys(d.stamps).length === 1 && o.hoodProgress(small).stamped, { hood: small.name });
+    const filed = o.hoods.reduce((a, q) => a + o.hoodProgress(q).total, 0);
+    ok('nearly everything in the city belongs to a neighbourhood', filed > (o.parcels.length + o.jobs.length + o.stations.length + o.summits.length) * 0.9, { filed });
     const pr = o.progress();
     ok('progress adds up', pr.pct > 0 && pr.pct < 1, { explored: Math.round(pr.pct * 1000) / 10 + '%' });
     return out;

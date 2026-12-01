@@ -75,11 +75,13 @@ export class Game {
     const ui = document.getElementById('ui');
     this.hud = new Hud(ui, this);
     this.menus = new Menus(ui, this);
-    placeLandmarks(world);
-    this.landmarkTotal = LANDMARKS.length;
     // the open city: everything there is to find and do while roaming
     const places = await fetch('assets/data/places.json').then((r) => r.json());
     this.open = new OpenWorld(this, places);
+    // the bridges turn solid only now, so nothing the open city has just placed shifts because of them
+    world.bridges.attach(world.city);
+    placeLandmarks(world);
+    this.landmarkTotal = LANDMARKS.length;
     this.props = new StreetProps(this.scene, this.world, this.open.stations);
     this.life = new StreetLife(this.scene, this.world);
     this.boats = new Boats(this.scene, this.world);
@@ -472,6 +474,7 @@ export class Game {
       if (b) { this.entities.removeBeacon(b); this.lmBeacons.delete(l.id); }
       for (const u of [...unlocked, ...xpUnl]) this.announce(u);
       if (this.run) this.run.rebuild();
+      if (this.open.active) this.open._stamps();
     }
   }
   _clearLandmarkBeacons() { for (const b of this.lmBeacons.values()) this.entities.removeBeacon(b); this.lmBeacons.clear(); }
@@ -544,6 +547,7 @@ export class Game {
     this.cam.update(rawDt);
     this.world.env.update(rawDt, this.camera);
     this.world.ground.update(this.camera.position);
+    this.world.bridges.update(this.camera.position);
     const tier = this.run && playing ? this.run.tier : 1;
     this.speedLines.update(rawDt, this.camera, p, tier, playing, this.renderer.getPixelRatio());
     this.decals.update(dt);

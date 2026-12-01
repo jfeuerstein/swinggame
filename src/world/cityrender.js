@@ -83,11 +83,36 @@ void main(){
       float near = 1.0 - smoothstep(.04, .3, fw);
       float seam = 1.0 - smoothstep(.0, fw * 1.5 + .004, abs(fract(r.x / per) - .5) - .484);
       float cross_ = 1.0 - smoothstep(.0, fw * 1.5 + .004, abs(fract(r.y / (per * 1.7)) - .5) - .49);
-      col = mix(col, mix(col, uDeep, .3), max(seam, cross_ * step(.5, fract(floor(r.x / per) * .5))) * near * .7);
+      col = mix(col, mix(col, uDeep, .42), max(seam, cross_ * step(.5, fract(floor(r.x / per) * .5))) * near * .8);
       vec2 gg = vUv / .55; vec2 gid = floor(gg);
       float gd = length(fract(gg) - .5 - (vec2(hash(gid), hash(gid + 5.0)) - .5) * .5);
       float gnear = 1.0 - smoothstep(.02, .09, fwidth(gg.x));
       col = mix(col, mix(col, uDeep, .25), (1.0 - smoothstep(.07, .1, gd)) * step(.5, hash(gid + seed)) * gnear * .5);
+      // the felt is laid in strips that have weathered to two tones, with big re-coated patches across them
+      float fade = 1.0 - smoothstep(.12, .5, vHaze);
+      col = mix(col, mix(col, uDeep, .17), step(.5, fract(floor(r.x / per) * .5)) * (1.0 - smoothstep(.2, .6, fw)) * fade);
+      float pn = noise(vUv * .085 + seed * 40.0);
+      col = mix(col, mix(col, uLow, .26), step(.62, pn) * fade);
+      col = mix(col, mix(col, uDeep, .2), step(pn, .3) * fade);
+      // roof furniture drawn flat: drains, vent caps and access hatches, one to a bay
+      vec2 bg = vUv / 7.5 + seed * 7.0, bid = floor(bg), bf = (fract(bg) - .5) * 7.5;
+      float bh = hash(bid + 3.0), bnear = (1.0 - smoothstep(.08, .4, fwidth(vUv.x) + fwidth(vUv.y))) * fade;
+      vec2 bo = bf - (vec2(hash(bid + 9.0), hash(bid + 5.0)) - .5) * 3.6;
+      float bl = length(bo);
+      if (bh < .3) {
+        // a vent: dark cap, pale collar
+        col = mix(col, mix(uLow, col, .35), (1.0 - smoothstep(.44, .49, bl)) * bnear);
+        col = mix(col, mix(uDeep, col, .25), (1.0 - smoothstep(.27, .31, bl)) * bnear);
+      } else if (bh < .48) {
+        // a hatch: a pale lid with an inked edge
+        float hx = max(abs(bo.x), abs(bo.y));
+        col = mix(col, mix(uDeep, col, .3), (1.0 - smoothstep(.78, .83, hx)) * bnear);
+        col = mix(col, mix(uLow, col, .3), (1.0 - smoothstep(.62, .67, hx)) * bnear);
+      } else if (bh < .62) {
+        // a drain: a ring and a dot
+        col = mix(col, mix(uDeep, col, .35), (1.0 - smoothstep(.03, .07, abs(bl - .42))) * bnear);
+        col = mix(col, mix(uDeep, col, .35), (1.0 - smoothstep(.13, .17, bl)) * bnear);
+      }
     }
   } else {
     vec3 tone = grade(vCol, band);
@@ -230,6 +255,11 @@ void main(){
         col = mix(col, sc, mix(1.0, .5, slod));
       }
     }
+    // the parapet: the wall carries on past the roof under a pale coping
+    if (style < 3.5 && vUv.y > vTop + .01) {
+      col = mix(tone, trim, .3);
+      col = mix(col, mix(grade(vTrim, 2.0), uLow, .2), step(vTop + 0.57, vUv.y));
+    }
     // a flat band of shadow at the foot of the canyon grounds every block
     col = mix(col, uDeep, (1.0 - smoothstep(0.0, 9.0, vW.y)) * .2 * detail);
   }
@@ -245,6 +275,7 @@ export function makeBuildingMaterial(env) {
 const _v2pool = [];
 function v2(i) { return _v2pool[i] || (_v2pool[i] = new THREE.Vector2()); }
 
+export const PARAPET = 0.75;      // metres a flat roof's walls stand above it
 // window cell width by style (metres), varied a little per building
 const CELL = [2.6, 5.4, 2.8, 1.6, 1.5, 3.1, 2.15, 1.7];
 
@@ -253,7 +284,10 @@ export function buildPrismGeometry(prisms, zone = null) {
   let nv = 0, ni = 0;
   for (const p of prisms) {
     const L = lookFor(p, zone), c = L.corn > 0 ? 1 : 0;
-    nv += p.n * 4 + p.n + c * p.n * 8; ni += p.n * 6 + (p.n - 2) * 3 + c * p.n * 12;
+    // a parapet: the walls of a flat-roofed building carry on a little past the roof (rooftop furniture and crowns do not)
+    // (only on roofs big and plain enough to stand about on: it costs two triangles an edge)
+    const par = (p._par = !c && !p.clutter && p.style <= 3 && p.y1 - p.y0 > 5 && p.n <= 10 && p.maxx - p.minx > 12 && p.maxz - p.minz > 12 ? PARAPET : 0) > 0 ? 1 : 0;
+    nv += p.n * 4 + p.n + c * p.n * 8 + par * p.n * 4; ni += p.n * 6 + (p.n - 2) * 3 + c * p.n * 12 + par * p.n * 6;
   }
   const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
   const nrm = new Int8Array(nv * 3), info = new Uint8Array(nv * 4), ctr = new Float32Array(nv * 3);
@@ -283,16 +317,29 @@ export function buildPrismGeometry(prisms, zone = null) {
       const nx = Math.round((ez / len) * 127), nz = Math.round((-ex / len) * 127);
       // each facade's window grid is centred on it, so windows never straddle a corner; jogs too short for a window stay blank
       const margin = (len % cell) / 2, u0 = len < cell * 0.85 ? -500 - len : cell * (4 + 40 * a) - margin, u1 = u0 + len;
-      const o = v * 3, t = v * 2, m = v * 3;
+      const o = v * 3, t = v * 2, m = v * 3, yt = y1 + p._par;
       pos[o] = ax; pos[o + 1] = y0; pos[o + 2] = az;
       pos[o + 3] = bx; pos[o + 4] = y0; pos[o + 5] = bz;
-      pos[o + 6] = bx; pos[o + 7] = y1; pos[o + 8] = bz;
-      pos[o + 9] = ax; pos[o + 10] = y1; pos[o + 11] = az;
-      uv[t] = u0; uv[t + 1] = y0; uv[t + 2] = u1; uv[t + 3] = y0; uv[t + 4] = u1; uv[t + 5] = y1; uv[t + 6] = u0; uv[t + 7] = y1;
+      pos[o + 6] = bx; pos[o + 7] = yt; pos[o + 8] = bz;
+      pos[o + 9] = ax; pos[o + 10] = yt; pos[o + 11] = az;
+      uv[t] = u0; uv[t + 1] = y0; uv[t + 2] = u1; uv[t + 3] = y0; uv[t + 4] = u1; uv[t + 5] = yt; uv[t + 6] = u0; uv[t + 7] = yt;
       for (let k = 0; k < 4; k++) { nrm[m + k * 3] = nx; nrm[m + k * 3 + 1] = 0; nrm[m + k * 3 + 2] = nz; setV(v + k, 0); }
       idx[ii++] = v; idx[ii++] = v + 2; idx[ii++] = v + 1;
       idx[ii++] = v; idx[ii++] = v + 3; idx[ii++] = v + 2;
       v += 4;
+      if (p._par) {
+        // the parapet's inner face, seen from the roof
+        const o2 = v * 3, t2 = v * 2;
+        pos[o2] = ax; pos[o2 + 1] = y1; pos[o2 + 2] = az;
+        pos[o2 + 3] = bx; pos[o2 + 4] = y1; pos[o2 + 5] = bz;
+        pos[o2 + 6] = bx; pos[o2 + 7] = yt; pos[o2 + 8] = bz;
+        pos[o2 + 9] = ax; pos[o2 + 10] = yt; pos[o2 + 11] = az;
+        uv[t2] = -600; uv[t2 + 1] = y1; uv[t2 + 2] = -600 + len; uv[t2 + 3] = y1; uv[t2 + 4] = -600 + len; uv[t2 + 5] = yt; uv[t2 + 6] = -600; uv[t2 + 7] = yt;
+        for (let k = 0; k < 4; k++) { nrm[o2 + k * 3] = -nx; nrm[o2 + k * 3 + 1] = 0; nrm[o2 + k * 3 + 2] = -nz; setV(v + k, 0); }
+        idx[ii++] = v; idx[ii++] = v + 1; idx[ii++] = v + 2;
+        idx[ii++] = v; idx[ii++] = v + 2; idx[ii++] = v + 3;
+        v += 4;
+      }
     }
     // roof
     const contour = [];
@@ -359,11 +406,15 @@ export function buildPrismGeometry(prisms, zone = null) {
   return g;
 }
 
-const _rect = (x, z, w, d, y0, y1, style, seed) => ({ pts: Float32Array.from([x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d]), n: 4, y0, y1, style, seed, minx: x - w, maxx: x + w, minz: z - d, maxz: z + d });
+const _rect = (x, z, w, d, y0, y1, style, seed) => ({ pts: Float32Array.from([x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d]), n: 4, y0, y1, style, seed, clutter: true, minx: x - w, maxx: x + w, minz: z - d, maxz: z + d });
+// fixed materials for some rooftop furniture (everything else takes its building's)
+const _fixed = (wall, trim) => ({ win: 0, floor: 3.3, base: 0, flags: 0, corn: 0, cornH: 0, wallRGB: wall, trimRGB: trim });
+const LOOK = { deck: _fixed([164, 122, 82], [70, 50, 38]), planter: _fixed([78, 128, 84], [60, 60, 66]), solar: _fixed([38, 62, 96], [200, 204, 210]) };
+const _dress = (p, look) => { p._look = look; return p; };
 function _oct(x, z, r, y0, y1, style, seed) {
   const pts = new Float32Array(16);
   for (let i = 0; i < 8; i++) { pts[i * 2] = x + Math.cos(i * 0.7854 + 0.39) * r; pts[i * 2 + 1] = z + Math.sin(i * 0.7854 + 0.39) * r; }
-  return { pts, n: 8, y0, y1, style, seed, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r };
+  return { pts, n: 8, y0, y1, style, seed, clutter: true, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r };
 }
 /**
  * Decorative rooftop furniture for a tile: stair bulkheads, the wooden water tanks
@@ -398,6 +449,21 @@ export function roofClutter(prisms, city) {
     for (let k = 0; k < units; k++) { const u = spot(1.4); if (u) out.push(_rect(u.x, u.z, 0.9 + rnd() * 0.6, 0.7 + rnd() * 0.4, y, y + 1.0 + rnd() * 0.5, 7, s + k)); }
     // skylights on older roofs
     if (p.style <= 1 && rnd() < 0.5) { const k = spot(1.6); if (k) out.push(_rect(k.x, k.z, 1.3, 0.8, y, y + 0.45, 2, s)); }
+    // a roof deck on some of the older, lower buildings: boards, with planters at the corners
+    if (p.style <= 1 && y < 60 && rnd() < 0.3) {
+      const k = spot(4.2);
+      if (k) {
+        out.push(_dress(_rect(k.x, k.z, 3.4, 2.5, y, y + 0.22, 6, s), LOOK.deck));
+        for (const [ox, oz] of [[-3.0, -2.1], [3.0, 2.1]]) out.push(_dress(_rect(k.x + ox, k.z + oz, 0.45, 0.45, y + 0.22, y + 0.95, 7, s), LOOK.planter));
+      }
+    }
+    // solar panels in a tidy block on newer and larger roofs
+    if ((p.style >= 1 || w * d > 500) && rnd() < 0.3) {
+      const k = spot(4.6);
+      if (k) for (let b = 0; b < 2; b++) out.push(_dress(_rect(k.x, k.z + (b - 0.5) * 3.6, 4.2, 1.5, y + 0.25, y + 0.45, 7, s), LOOK.solar));      // two rows; the shader's louvre lines divide them into panels
+    }
+    // a run of ductwork
+    if (units >= 2) { const k = spot(3.2); if (k) out.push(_rect(k.x, k.z, rnd() < 0.5 ? 3.0 : 0.4, rnd() < 0.5 ? 0.4 : 3.0, y, y + 0.55, 7, s + 9)); }
     // a mast on taller buildings
     if (y > 55 && rnd() < 0.45) { const m = spot(0.4); if (m) out.push(_rect(m.x, m.z, 0.12, 0.12, y, y + 5 + rnd() * 6, 4, s)); }
   }

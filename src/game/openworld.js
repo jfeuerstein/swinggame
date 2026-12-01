@@ -10,6 +10,8 @@
 //   jobs            repeatable street jobs with bronze / silver / gold medals
 //   carts           hot-dog carts: a bite restores integrity
 //   requests        people in the street who need a hand (short, unlisted errands)
+//   towers          the tops of the bridge towers: stand on each one
+//   stamps          a neighbourhood with everything in it found is stamped complete
 //
 // To add a kind of thing: generate it in _generate(), show it in _nearby(),
 // resolve it in update(), count it in progress().
@@ -18,6 +20,7 @@ import { climbTargetNear } from './calls.js';
 import { Crowd, buildCarts } from '../world/crowd.js';
 import { streetPath } from './calls.js';
 import { INK } from '../core/toon.js';
+import { LANDMARKS } from './landmarks.js';
 
 export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' }, rings: { name: 'Ring Rush', verb: 'Race' }, signals: { name: 'Signal Sweep', verb: 'Collect' },
@@ -54,7 +57,8 @@ export class OpenWorld {
     this.crowd = new Crowd(game.scene, game.world);
     this.crowd.camera = game.camera;          // new people arrive out of view
     this.active = false;
-    this.shown = { parcels: new Map(), summits: new Map(), jobs: new Map(), stations: new Map() };
+    this.shown = { parcels: new Map(), summits: new Map(), jobs: new Map(), stations: new Map(), towers: new Map() };
+    this.towers = game.world.bridges.towers;
     this.t = 0; this.saveT = 0; this.standT = 0; this.standJob = null; this.cartCd = 0; this.clockT = 0;
     this.hood = null; this.request = null; this.requestT = 12; this.waypoint = null; this.near = [];
     this._generate();
@@ -178,7 +182,7 @@ export class OpenWorld {
       d.v = 2;
     }
     const keep = (saved, list) => { const ids = new Set(list.map((q) => q.id)); for (const id of Object.keys(saved)) if (!ids.has(id)) delete saved[id]; };
-    keep(d.parcels, this.parcels); keep(d.jobs, this.jobs); keep(d.summits, this.summits); keep(d.stations, this.stations);
+    keep(d.parcels, this.parcels); keep(d.jobs, this.jobs); keep(d.summits, this.summits); keep(d.stations, this.stations); keep(d.towers, this.towers);
     const hoodIds = new Set(this.hoods.map((h) => h.id)); for (const id of Object.keys(d.hoods)) if (!hoodIds.has(id)) delete d.hoods[id];
     this.save.commit();
   }
@@ -199,6 +203,45 @@ export class OpenWorld {
       g.hud.toast(NAMES[i - 1] + ' of the ' + r.label.toLowerCase(), r.have + ' of ' + r.total + ' · +' + tips + ' tips');
       g.audio.play('levelup', 0.5);
     }
+    this._stamps();
+  }
+
+  /**
+   * What there is to find inside one neighbourhood, and how much of it has been found.  A job counts once it
+   * has any medal.  Postcards are sorted into neighbourhoods the first time this is asked (they are placed late).
+   */
+  hoodProgress(h) {
+    if (!this._sorted) {
+      this._sorted = true;
+      for (const hd of this.hoods) hd.items = { parcels: [], jobs: [], stations: [], summits: [], cards: [] };
+      const keep = this.hood;
+      const file = (list, key) => { for (const it of list) { const hd = it.hood || this.hoodAt(it.x, it.z); if (hd && hd.items) hd.items[key].push(it); } };
+      file(this.parcels, 'parcels'); file(this.jobs, 'jobs'); file(this.stations, 'stations'); file(this.summits, 'summits'); file(LANDMARKS, 'cards');
+      this.hood = keep;
+    }
+    const d = this.save.data.world, it = h.items, lm = this.save.data.landmarks;
+    const parts = [
+      { label: 'parcels', have: it.parcels.filter((q) => d.parcels[q.id]).length, total: it.parcels.length },
+      { label: 'jobs', have: it.jobs.filter((q) => (d.jobs[q.id] || {}).medal).length, total: it.jobs.length },
+      { label: 'stations', have: it.stations.filter((q) => d.stations[q.id]).length, total: it.stations.length },
+      { label: 'summits', have: it.summits.filter((q) => d.summits[q.id]).length, total: it.summits.length },
+      { label: 'postcards', have: it.cards.filter((q) => lm[q.id]).length, total: it.cards.length },
+    ].filter((r) => r.total);
+    return { parts, have: parts.reduce((a, r) => a + r.have, 0), total: parts.reduce((a, r) => a + r.total, 0), stamped: !!d.stamps[h.id] };
+  }
+
+  /** A discovered neighbourhood with nothing left to find in it is stamped complete, once, with a bonus. */
+  _stamps() {
+    const d = this.save.data.world, g = this.game;
+    for (const h of this.hoods) {
+      if (d.stamps[h.id] || !d.hoods[h.id]) continue;
+      const pr = this.hoodProgress(h);
+      if (!pr.total || pr.have < pr.total) continue;
+      d.stamps[h.id] = 1;
+      this._pay(150, 120);
+      g.hud.banner('NEIGHBOURHOOD COMPLETE', h.name + ' · stamp ' + Object.keys(d.stamps).length + ' of ' + this.hoods.length + ' · +150 tips', 'good');
+      g.audio.play('levelup', 0.7); g.haptic(30); g.misprint.hit(0.6);
+    }
   }
 
   /** Counts for the collection screen and the map legend. */
@@ -210,11 +253,12 @@ export class OpenWorld {
       { key: 'stations', label: 'Subway stations', have: n(d.stations), total: this.stations.length },
       { key: 'parcels', label: 'Lost parcels', have: n(d.parcels), total: this.parcels.length },
       { key: 'summits', label: 'Summits', have: n(d.summits), total: this.summits.length },
+      { key: 'towers', label: 'Bridge towers', have: n(d.towers), total: this.towers.length },
       { key: 'jobs', label: 'Job medals', have: medals, total: this.jobs.length * 3 },
       { key: 'cards', label: 'Postcards', have: this.save.landmarkCount(), total: this.game.landmarkTotal },
     ];
     const pct = rows.reduce((a, r) => a + r.have / r.total, 0) / rows.length;
-    return { rows, pct, deeds: d.deeds };
+    return { rows, pct, deeds: d.deeds, stamps: n(d.stamps) };
   }
 
   // ------------------------------------------------------------------ enter / leave
@@ -297,7 +341,11 @@ export class OpenWorld {
         g.hud.banner(hood.name.toUpperCase(), 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
         this._milestones();
         g.audio.play('landmark', 0.5, 1.2);
-      } else if (!busy) g.hud.toast(hood.name, '');
+      } else if (!busy) {
+        // coming back to a neighbourhood says what is still left to find in it
+        const pr = this.hoodProgress(hood);
+        g.hud.toast(hood.name, pr.stamped ? 'Complete' : pr.total ? pr.have + ' of ' + pr.total + ' found here' : '');
+      }
     }
     g.districtName = hood ? hood.name.toUpperCase() : this.world.isLand(x, z) ? 'MANHATTAN' : 'ON THE WATER';
 
@@ -310,6 +358,18 @@ export class OpenWorld {
         this._pay(60, 80); run.addFlow(15);
         g.hud.banner('SUMMIT', s.ref.name + ' · ' + Math.round(s.ref.y * 3.281) + ' ft · ' + Object.keys(d.summits).length + ' of ' + this.summits.length, 'good');
         g.audio.play('landmark', 0.8, 0.9); g.haptic(30); g.misprint.hit(0.6);
+        this._milestones();
+      }
+    }
+    // --- bridge towers: stand on the top of one
+    for (const [id, s] of this.shown.towers) {
+      if (Math.hypot(s.ref.x - x, s.ref.z - z) < 24 && Math.abs(feet - s.ref.y) < 3.5 && p.mode === 'ground') {
+        d.towers[id] = 1; e.removeBeacon(s.beacon); this.shown.towers.delete(id);
+        this._pay(80, 100); run.addFlow(20);
+        const mine = this.towers.filter((t) => t.bridge === s.ref.bridge), whole = mine.every((t) => d.towers[t.id]);
+        g.hud.banner(whole ? 'BRIDGE CONQUERED' : 'BRIDGE TOWER', s.ref.name + ' · ' + s.ref.which + ' · ' + Object.keys(d.towers).length + ' of ' + this.towers.length, 'good');
+        if (whole) this._pay(150, 0);
+        g.audio.play('landmark', 0.8, 0.8); g.haptic(30); g.misprint.hit(whole ? 0.8 : 0.6);
         this._milestones();
       }
     }
@@ -381,6 +441,9 @@ export class OpenWorld {
       (it) => { const k = e.spawnPickup('parcel', it.x, it.y, it.z); k.ref = it; return { ref: it, pickup: k }; }, (s) => { if (!s.pickup.taken) e.removePickup(s.pickup); });
     sync(this.summits, sh.summits, (it) => d.summits[it.id], 620, 720,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 3.2, 46, 2) }), (s) => e.removeBeacon(s.beacon));
+    // bridge towers show from a long way off: they stand out over open water
+    sync(this.towers, sh.towers, (it) => d.towers[it.id], 1300, 1500,
+      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 4.5, 40, 2) }), (s) => e.removeBeacon(s.beacon));
     sync(this.stations, sh.stations, (it) => d.stations[it.id], 250, 320,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, 0x7fdca4, 2.6, 22, 4) }), (s) => e.removeBeacon(s.beacon));
     sync(this.jobs, sh.jobs, () => busy, 430, 520,
@@ -389,6 +452,7 @@ export class OpenWorld {
     this.near.length = 0;
     for (const s of sh.jobs.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'job' });
     for (const s of sh.summits.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'summit' });
+    for (const s of sh.towers.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'summit' });
     for (const s of sh.stations.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'station' });
     for (const s of sh.parcels.values()) if (Math.hypot(s.ref.x - x, s.ref.z - z) < 130) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'parcel' });
     for (const c of this.cartSpots) if (Math.abs(c.x - x) < 220 && Math.abs(c.z - z) < 220) this.near.push({ x: c.x, z: c.z, kind: 'cart' });

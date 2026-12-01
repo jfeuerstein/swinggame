@@ -607,8 +607,9 @@ export class Player extends Emitter {
     this.city.collide(p, R, -1, _res);
     if (_res.wall) {
       const pr = _res.wallPrism, vn = v.x * _res.nx + v.z * _res.nz;
-      if (pr && pr.y1 - (y0 - R) < 1.35 && pr.y1 > y0 - R) { p.y = pr.y1 + R; p.x -= _res.nx * 0.2; p.z -= _res.nz * 0.2; _res.ground = true; }
-      else if (hold && pr && pr.y1 - (y0 - R) >= 1.35 && this.wallCooldown <= 0 && (vn < -5 || (this.pushT += h) > 0.22) && this.fx * _res.nx + this.fz * _res.nz < -0.3) {
+      const top = pr ? this.city.topAt(pr, p.x - _res.nx * 0.6, p.z - _res.nz * 0.6) : 0;      // a ramp's kerb is as high as the ramp is there
+      if (pr && top - (y0 - R) < 1.35 && top > y0 - R) { p.y = top + R; p.x -= _res.nx * 0.2; p.z -= _res.nz * 0.2; _res.ground = true; }
+      else if (hold && pr && top - (y0 - R) >= 1.35 && this.wallCooldown <= 0 && (vn < -5 || (this.pushT += h) > 0.22) && this.fx * _res.nx + this.fz * _res.nz < -0.3) {
         // sprinting (or leaning) into a wall turns into a wall-run
         p.y = y0; this.speed = Math.hypot(v.x, v.z); this.pushT = 0;
         this._enterWall(_res.nx, _res.nz, pr, Math.min(vn, -6)); this.wallKind = 'up'; this.heading = Math.atan2(_res.nx, _res.nz);
@@ -621,7 +622,7 @@ export class Player extends Emitter {
     if (!_res.ground) {
       // a small drop (a lower roof tier, a step) is walked down, not fallen off
       const below = this.city.heightAt(p.x, p.z), drop = (y0 - R) - below;
-      if (drop > 0 && drop < STEP_DOWN && this.city.heightAt(p.x + v.x * 0.05, p.z + v.z * 0.05) === below) { p.y = below + R; this.onRoof = below > 0.5; return; }
+      if (drop > 0 && drop < STEP_DOWN && Math.abs(this.city.heightAt(p.x + v.x * 0.05, p.z + v.z * 0.05) - below) < 0.3) { p.y = below + R; this.onRoof = below > 0.5; return; }
       // ran off an edge
       p.y = y0; this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
       v.y = 1.5; this.swingLock = 0.1;

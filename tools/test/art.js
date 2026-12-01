@@ -54,6 +54,23 @@ const { open } = require('./harness');
     L.update(1 / 30, game.camera.position, h2);
     ok('pigeons scatter when the hero comes through', b && b.fly && b.vy > 0);
     ok('the street-life props are placed', L.boardCount > 100 && L.bladeCount > 500 && L.ventCount > 10, { boards: L.boardCount, blades: L.bladeCount, vents: L.ventCount });
+    // trees: modelled up close, in three habits, and standing where the cards stood
+    const G = world.ground, vq = world.project(40.7336, -73.9967);
+    G._treeAt.x = 1e9; G._nearTrees({ x: vq.x, z: vq.z });
+    const habits = G.nearTrees.filter((t) => t.mesh.geometry.instanceCount > 0).length;
+    ok('trees near the camera are modelled, in three habits', G.nearTreeCount > 20 && G.nearTreeCount < 420 && habits === 3, { near: G.nearTreeCount, habits });
+    G._treeAt.x = 1e9; G._nearTrees({ x: 1e6, z: 1e6 });
+    ok('and none are drawn where there are no trees', G.nearTreeCount === 0);
+    G._treeAt.x = 1e9;
+    // roofs: parapets on plain flat roofs (not on corniced ones or on rooftop furniture), and furniture beyond tanks and bulkheads
+    const mods2 = await import('/src/world/cityrender.js');
+    const tile = [...world.city.tiles.values()].find((t) => t.prisms.length > 60), low = tile.prisms.filter((q) => q.y1 <= 60);
+    const clutter = mods2.roofClutter(low, world.city);
+    mods2.buildPrismGeometry(low.concat(clutter), world.zone);
+    const par = low.filter((q) => q._par > 0).length, wrong = low.filter((q) => q._par > 0 && q._look.corn > 0).length + clutter.filter((q) => q._par > 0).length;
+    ok('plain flat roofs get a parapet; corniced roofs and roof furniture do not', par > 0 && wrong === 0, { par, of: low.length });
+    const dressed = clutter.filter((q) => q._look && q._look.wallRGB && q.clutter && [164, 78, 38].includes(q._look.wallRGB[0])).length;
+    ok('roofs carry decks, planters or solar panels as well as tanks', dressed > 0, { dressed, clutter: clutter.length });
     // suits
     const av = game.avatar, mods = await import('/src/player/avatar.js'), bad = [];
     for (const [id, s] of Object.entries(mods.SUITS)) {

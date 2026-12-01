@@ -42,31 +42,34 @@ function merge(list) {
   return out;
 }
 // tones: 0 trousers, 1 shirt, 2 skin, 3 ground shadow, 4 hair, 5 shoes, 6 bag
-const cap = (r, len, x, y, z, part, pivot, tone, sx = 1, sz = 1) => tag(new THREE.CapsuleGeometry(r, len, 1, 6).scale(sx, 1, sz).translate(x, y, z), part, pivot, tone);
+const cap = (r, len, x, y, z, part, pivot, tone, sx = 1, sz = 1) => tag(new THREE.CapsuleGeometry(r, len, 2, 8).scale(sx, 1, sz).translate(x, y, z), part, pivot, tone);
 const cyl = (rt, rb, h, x, y, z, part, pivot, tone, sz = 1) => tag(new THREE.CylinderGeometry(rt, rb, h, 8).scale(1, 1, sz).translate(x, y, z), part, pivot, tone);
 const ball = (r, x, y, z, tone, sy = 1, part = 0, pivot = 0, seg = 8, rings = 6) => tag(new THREE.SphereGeometry(r, seg, rings).scale(1, sy, 1).translate(x, y, z), part, pivot, tone);
 const shadow = () => tag(new THREE.CircleGeometry(0.36, 9).rotateX(-Math.PI / 2).translate(0.04, 0.012, 0.05), 0, 0, 3);
 
 /** The four builds, about 1.75 m tall.  aPart = (limb id, pivot height, tone): 0 body, 1/2 legs, 3/4 arms. */
 function builds() {
-  const legs = (r = 0.075, tone = 0) => [cap(r, 0.66, -0.095, 0.47, 0, 1, 0.88, tone), cap(r, 0.66, 0.095, 0.47, 0, 2, 0.88, tone),
-    box(0.11, 0.09, 0.24, -0.095, 0.05, 0.04, 1, 0.88, 5), box(0.11, 0.09, 0.24, 0.095, 0.05, 0.04, 2, 0.88, 5)];
-  const arms = (tone = 1) => [cap(0.058, 0.5, -0.255, 1.13, 0, 3, 1.42, tone), cap(0.058, 0.5, 0.255, 1.13, 0, 4, 1.42, tone),
-    ball(0.055, -0.255, 0.83, 0, 2, 1, 3, 1.42, 5, 4), ball(0.055, 0.255, 0.83, 0, 2, 1, 4, 1.42, 5, 4)];
-  const head = () => [cyl(0.05, 0.055, 0.12, 0, 1.5, 0, 0, 0, 2), ball(0.115, 0, 1.64, 0.005, 2, 1.12)];
-  const torso = (tone = 1) => [cyl(0.2, 0.165, 0.6, 0, 1.17, 0, 0, 0, tone, 0.62), ball(0.2, 0, 1.43, 0, tone, 0.45), cyl(0.165, 0.15, 0.16, 0, 0.88, 0, 0, 0, 0, 0.66)];
-  const hairShort = () => [ball(0.123, 0, 1.68, -0.012, 4, 0.92)];
+  // legs a little long, shoulders narrow, head a little large: figures drawn for a poster, not mannequins
+  const legs = (r = 0.07, tone = 0) => [cap(r, 0.72, -0.085, 0.5, 0, 1, 0.92, tone), cap(r, 0.72, 0.085, 0.5, 0, 2, 0.92, tone),
+    box(0.1, 0.085, 0.25, -0.085, 0.045, 0.045, 1, 0.92, 5), box(0.1, 0.085, 0.25, 0.085, 0.045, 0.045, 2, 0.92, 5)];
+  const arms = (tone = 1) => [cap(0.048, 0.5, -0.215, 1.14, 0, 3, 1.42, tone), cap(0.048, 0.5, 0.215, 1.14, 0, 4, 1.42, tone),
+    ball(0.052, -0.215, 0.83, 0, 2, 1, 3, 1.42, 6, 4), ball(0.052, 0.215, 0.83, 0, 2, 1, 4, 1.42, 6, 4)];
+  const head = () => [cyl(0.045, 0.05, 0.12, 0, 1.5, 0, 0, 0, 2), ball(0.125, 0, 1.655, 0.005, 2, 1.1, 0, 0, 10, 8)];
+  // the torso tapers from the shoulders to the waist and is half as deep as it is wide, shoulders rounded off to match
+  const torso = (tone = 1) => [cyl(0.175, 0.135, 0.56, 0, 1.17, 0, 0, 0, tone, 0.6),
+    tag(new THREE.SphereGeometry(0.175, 8, 5).scale(1, 0.42, 0.6).translate(0, 1.45, 0), 0, 0, tone), cyl(0.135, 0.13, 0.14, 0, 0.9, 0, 0, 0, 0, 0.68)];
+  const hairShort = () => [ball(0.133, 0, 1.695, -0.014, 4, 0.9)];
   return [
     // casual: t-shirt and jeans
     merge([...legs(), ...arms(), ...torso(), ...head(), ...hairShort(), shadow()]),
     // long coat: a coat flaring to the knee over the trousers, a beanie
-    merge([...legs(0.07), ...arms(1), ...torso(1), cyl(0.2, 0.27, 0.52, 0, 0.67, 0, 0, 0, 1, 0.7), ...head(), ball(0.128, 0, 1.69, -0.005, 4, 0.85), shadow()]),
+    merge([...legs(0.066), ...arms(1), ...torso(1), cyl(0.165, 0.23, 0.52, 0, 0.68, 0, 0, 0, 1, 0.66), ...head(), ball(0.138, 0, 1.7, -0.005, 4, 0.85), shadow()]),
     // skirt or dress: slimmer, longer hair in a bun
-    merge([...legs(0.062, 2), ...arms(1), cyl(0.18, 0.15, 0.56, 0, 1.18, 0, 0, 0, 1, 0.6), ball(0.18, 0, 1.43, 0, 1, 0.45), cyl(0.15, 0.3, 0.42, 0, 0.72, 0, 0, 0, 0, 0.75),
-      ...head(), ball(0.124, 0, 1.67, -0.02, 4, 1.0), ball(0.065, 0, 1.7, -0.13, 4), shadow()]),
+    merge([...legs(0.056, 2), ...arms(1), ...torso(1), cyl(0.135, 0.27, 0.44, 0, 0.71, 0, 0, 0, 0, 0.72),
+      ...head(), ball(0.134, 0, 1.685, -0.02, 4, 1.0), ball(0.07, 0, 1.72, -0.14, 4), shadow()]),
     // backpacker: hoodie, backpack, cap
-    merge([...legs(), ...arms(), ...torso(), tag(new THREE.BoxGeometry(0.3, 0.38, 0.16).translate(0, 1.18, -0.2), 0, 0, 6), ...head(),
-      ball(0.122, 0, 1.69, -0.005, 0, 0.7), tag(new THREE.BoxGeometry(0.17, 0.02, 0.13).translate(0, 1.7, 0.13), 0, 0, 0), shadow()]),
+    merge([...legs(), ...arms(), ...torso(), tag(new THREE.BoxGeometry(0.27, 0.36, 0.15).translate(0, 1.19, -0.17), 0, 0, 6), ...head(),
+      ball(0.132, 0, 1.7, -0.005, 0, 0.7), tag(new THREE.BoxGeometry(0.18, 0.02, 0.14).translate(0, 1.71, 0.14), 0, 0, 0), shadow()]),
   ];
 }
 
@@ -112,7 +115,7 @@ export class Crowd {
           if (vFade < .99 && halftone(vFade) < .5) discard;           // arriving or leaving: dissolve through the halftone screen
           float l = dot(normalize(vN), uSunDir), band = l > .35 ? 2.0 : l > -.1 ? 1.0 : 0.0;
           vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
-          vec3 c = mix(vCol * (band > 1.5 ? 1.0 : band > .5 ? .8 : .6), inkc, .22 + .3 * uNight);
+          vec3 c = mix(vCol * (band > 1.5 ? 1.0 : band > .5 ? .8 : .62), inkc, .1 + .34 * uNight);
           if (vTone > 2.5 && vTone < 3.5) c = mix(uWalk, uDeep, .4);
           gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
           #include <colorspace_fragment>

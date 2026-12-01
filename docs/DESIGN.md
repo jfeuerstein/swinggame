@@ -28,6 +28,8 @@ What that genre gets right, and how it is answered here:
 | Things that happen *to* you | Street requests appear a block ahead while you travel: balloon, hat, cat, lunch orders |
 | A city that shrinks as you learn it | Find a subway station once, fast travel to it forever |
 | One number to chase | "% explored", weighted across all of the above, with milestone bonuses at every quarter of each collection |
+| Places you can see from across town and want to reach | The five great bridges: real silhouettes on the skyline, twelve tower tops to stand on, decks to cross |
+| A reason to comb a place, not just pass through | Each neighbourhood counts what is left in it (on entry, and on the map) and is stamped complete when it is all found |
 
 Rules that keep it honest:
 
@@ -35,6 +37,8 @@ Rules that keep it honest:
 - **Nothing starts by accident.** A job needs you to stand still on its marker; a finished job will not restart until you step off. Requests need you to stop next to the person.
 - **No fail states while roaming.** Running out of integrity ends the job you were on and nothing else: you are patched up on the spot. Tips are banked the moment you earn them. A missed job or request costs nothing but the attempt.
 - **Money is one wallet.** Tips earned anywhere buy gear in the hub and hot dogs on the street.
+
+- **Collections say where you stand.** "7 of 19 found here" on coming back to a neighbourhood, the same count under its name on the map, and a breakdown on tapping it. Completion is per place, so there is always a near goal as well as the far one.
 
 Code: `src/game/openworld.js` owns all of it; `Run.startJob(site)` borrows the shift machinery for a single call; `src/ui/map.js` is the map; `src/world/crowd.js` the people and carts.
 
@@ -121,6 +125,10 @@ Numbers live at the top of `src/player/player.js` (`BASE_STATS`, gravity) and ar
 ## World
 
 Pipeline (`tools/build_city.py`): NYC Open Data → local metric projection → rotate 29° → simplify → quantise → 256 m tiles in one 1.8 MB binary. Towers over 60 m live in an always-loaded skyline mesh; everything else streams around the player. Buildings are drawn with one procedural shader (stepped light, window patterns per building era, storefronts, lit windows) so there are no building textures to download. Six palettes re-ink the whole scene, one per district.
+
+**Bridges** (`src/world/bridges.js`). Each is a short spec (crossing point, heading, spans, heights, tower type) turned into two things kept in step: meshes for the eye, and prisms in the city's collision grid for the hero. Towers are face profiles (a pier with two pointed arches; two legs and an arched portal) extruded through their depth, so the openings are real. Decks and approach ramps are slabs; the ramps are *sloped* prisms, the one extension the collision code needed (`topAt` in `citydata.js`: a prism's top can be a tilted plane), because the ground controller walks flat tops and would hop up a staircase. The ramps find their own way down: the real length if the corridor is clear, a steeper one if a building is in the way, a wall to run up if neither fits. Bridges turn solid only after the open city has been laid out, so parcels and jobs sit exactly where they did before.
+
+**Trees.** Beyond about ninety metres a tree is a four-triangle card. Nearer, it is one of three modelled habits (a trunk and four or five lumpy lobes), drawn as three instanced meshes that are refilled as the camera moves; card and model swap through complementary halftone screens, so nothing pops. Forty to sixty modelled trees stand around the camera in a tree-lined street, some 20k triangles. With the bridges, parapets and roof furniture the frame costs about a tenth more triangles than before (roughly 480k where it was 440k over Bryant Park).
 
 Budget measured with `tools/test/visual.js` while swinging over Bryant Park: about 180 draw calls and 450k triangles (the open world's markers, linework, street furniture and trees included). Park and street trees are four-triangle cards, so the parks no longer dominate the count; far linework and far tree and prop batches are skipped each frame.
 

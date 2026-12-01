@@ -7,6 +7,7 @@ export const SETS = {
   midtown: { name: 'Midtown', perk: '+10% Flow gain', apply: (s, m) => { m.flowGain *= 1.1; } },
   uptown: { name: 'Uptown', perk: '+15 max integrity', apply: (s) => { s.maxHp += 15; } },
   harlem: { name: 'Harlem & The Heights', perk: '+6% time on calls', apply: (s, m) => { m.timeMult *= 1.06; } },
+  bridges: { name: 'The Bridges', perk: '+6% swing speed', apply: (s) => { s.swingSpeed *= 1.06; } },
 };
 
 const L = (id, name, lat, lon, set, fact) => ({ id, name, lat, lon, set, fact });
@@ -90,6 +91,13 @@ export const LANDMARKS = [
   L('lighthouse', 'Little Red Lighthouse', 40.8502, -73.9469, 'harlem', 'A beloved children\'s-book hero that sits beneath the George Washington Bridge.'),
   L('cloisters', 'The Cloisters', 40.8649, -73.9317, 'harlem', 'A museum of medieval art assembled from parts of real French and Spanish monasteries.'),
   L('dyckman', 'Dyckman Farmhouse', 40.8674, -73.9228, 'harlem', 'Built around 1785, it is the last Dutch colonial farmhouse left in Manhattan.'),
+
+  // the bridges themselves: `bridge` pins the postcard to the Manhattan tower of the modelled bridge
+  { ...L('brooklynbr', 'Brooklyn Bridge', 40.7074, -73.9989, 'bridges', 'When it opened in 1883 its granite towers were the tallest things in New York after Trinity Church\'s spire.'), bridge: 'brooklyn' },
+  { ...L('manhattanbr', 'Manhattan Bridge', 40.7090, -73.9921, 'bridges', 'Opened in 1909: the first suspension bridge designed with modern deflection theory, the model for those that followed.'), bridge: 'manhattan' },
+  { ...L('williamsburgbr', 'Williamsburg Bridge', 40.7146, -73.9752, 'bridges', 'The longest suspension span on Earth from 1903 until 1924, and the first big one with steel towers.'), bridge: 'williamsburg' },
+  { ...L('queensborobr', 'Queensboro Bridge', 40.7586, -73.9588, 'bridges', 'A double-decked cantilever of 1909 that steps across Roosevelt Island: no cables, all truss.'), bridge: 'queensboro' },
+  { ...L('gwbr', 'George Washington Bridge', 40.8502, -73.9475, 'bridges', 'Its 1931 main span nearly doubled the record. The steel towers were meant to be clad in granite; the money ran out, and the bare lattice stayed.'), bridge: 'gw' },
 ];
 export const LANDMARK_BY_ID = Object.fromEntries(LANDMARKS.map((l) => [l.id, l]));
 
@@ -102,6 +110,8 @@ export function placeLandmarks(world) {
     const here = world.city.heightAt(p.x, p.z);
     if (here > top * 0.6) top = Math.max(here, top);
     l.x = p.x; l.z = p.z; l.top = top;
+    const t = l.bridge && world.bridges && world.bridges.towers.find((q) => q.bridge === l.bridge);
+    if (t) { l.x = t.x; l.z = t.z; l.top = t.y; }
   }
   return LANDMARKS;
 }

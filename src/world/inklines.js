@@ -64,14 +64,15 @@ export function buildLineGeometry(prisms) {
     const { pts, n, y0, y1 } = p;
     const cx = p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2, cz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
     const top = p._corn || pts;           // with a cornice the roof edge is the ledge's outer edge
+    const yt = y1 + (p._par || 0);        // with a parapet it is the coping
     for (let a = 0; a < n; a++) {
       const c = (a + 1) % n, pr = (a + n - 1) % n;
       const ax = pts[a * 2], az = pts[a * 2 + 1], bx = pts[c * 2], bz = pts[c * 2 + 1];
-      seg(top[a * 2], y1, top[a * 2 + 1], top[c * 2], y1, top[c * 2 + 1], cx, cz);
+      seg(top[a * 2], yt, top[a * 2 + 1], top[c * 2], yt, top[c * 2 + 1], cx, cz);
       // a corner only where the outline really turns, so curved facades stay clean
       const ux = ax - pts[pr * 2], uz = az - pts[pr * 2 + 1], wx = bx - ax, wz = bz - az;
       const cos = (ux * wx + uz * wz) / ((Math.hypot(ux, uz) * Math.hypot(wx, wz)) || 1);
-      if (cos < 0.76 && y1 - y0 > 1.2) seg(ax, y0, az, ax, y1, az, cx, cz);
+      if (cos < 0.76 && y1 - y0 > 1.2) seg(ax, y0, az, ax, yt, az, cx, cz);
     }
   }
   const idx = new Uint32Array((v / 4) * 6);
@@ -81,6 +82,27 @@ export function buildLineGeometry(prisms) {
   g.setAttribute('aB', new THREE.BufferAttribute(b.subarray(0, v * 3), 3));
   g.setAttribute('aSide', new THREE.BufferAttribute(side.subarray(0, v), 1));
   g.setAttribute('aCenter', new THREE.BufferAttribute(ctr.subarray(0, v * 2), 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+
+/** Line ribbons from a flat list of segments: ax, ay, az, bx, by, bz, then the x, z its haze layer is measured from. */
+export function lineGeometry(segs) {
+  const n = segs.length / 8;
+  const pos = new Float32Array(n * 12), b = new Float32Array(n * 12), side = new Float32Array(n * 4), ctr = new Float32Array(n * 8), idx = new Uint32Array(n * 6);
+  for (let s = 0; s < n; s++) {
+    const o = s * 8, ax = segs[o], ay = segs[o + 1], az = segs[o + 2], bx = segs[o + 3], by = segs[o + 4], bz = segs[o + 5], v = s * 4;
+    pos.set([ax, ay, az, ax, ay, az, bx, by, bz, bx, by, bz], v * 3);
+    b.set([bx, by, bz, bx, by, bz, ax, ay, az, ax, ay, az], v * 3);
+    side.set([1, -1, -1, 1], v);
+    for (let k = 0; k < 4; k++) { ctr[(v + k) * 2] = segs[o + 6]; ctr[(v + k) * 2 + 1] = segs[o + 7]; }
+    idx.set([v, v + 1, v + 2, v, v + 2, v + 3], s * 6);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aB', new THREE.BufferAttribute(b, 3));
+  g.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
+  g.setAttribute('aCenter', new THREE.BufferAttribute(ctr, 2));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }

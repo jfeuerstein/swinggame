@@ -25,6 +25,17 @@ function mat(env, frag, opts = {}) {
   return new THREE.ShaderMaterial({ uniforms: env.uniforms, vertexShader: COMMON_V, fragmentShader: HEAD_F + frag, ...opts });
 }
 
+const TREE_CELL = 64, NEAR_MAX = 420;
+
+/** Merges non-indexed parts that all carry position, normal and aPart. */
+function mergeParts(parts) {
+  let n = 0; for (const g of parts) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), part = new Float32Array(n);
+  let o = 0;
+  for (const g of parts) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); part.set(g.attributes.aPart.array, o); o += g.attributes.position.count; }
+  return { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(nor, 3), aPart: new THREE.BufferAttribute(part, 1) };
+}
+
 function triangulate(flat) {
   const n = flat.length / 2, contour = [];
   for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(flat[i * 2], flat[i * 2 + 1]));
@@ -369,8 +380,11 @@ export class Ground {
   }
 
   _buildTrees(env, city) {
-    // Poster trees: a scalloped paper disc for the crown that always faces the camera, two-step lit
-    // from a fake sphere normal with an ink rim, on an upright ink trunk.  Four triangles a tree.
+    // Far trees are poster cards: a scalloped paper disc for the crown that always faces the camera, two-step lit
+    // from a fake sphere normal with an ink rim, on an upright ink trunk.  Four triangles a tree.  Within
+    // `treeSwap` metres they hand over to modelled trees (_buildNearTrees), which have real volume to move around.
+    this.treeSwap = { value: 90 };
+    this.treeGrid = new Map();
     const corner = [], part = [];
     for (const pt of [0, 1]) corner.push(-1, -1, 1, -1, 1, 1, -1, 1), part.push(pt, pt, pt, pt);
     const base = new THREE.BufferGeometry();
@@ -380,11 +394,11 @@ export class Ground {
     base.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
     this.treeBase = base;
     this.treeMaterial = new THREE.ShaderMaterial({
-      uniforms: { ...env.uniforms, ...lineUniforms, uFar: { value: 2600 } },
+      uniforms: { ...env.uniforms, ...lineUniforms, uFar: { value: 2600 }, uSwap: this.treeSwap },
       vertexShader: /* glsl */ `
         attribute vec2 aCorner; attribute float aPart; attribute vec4 aTree;     // x, z, size, seed
-        uniform vec3 uSunDir; uniform float uFar;
-        varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying vec3 vSunV; varying vec2 vNdc;
+        uniform vec3 uSunDir; uniform float uFar, uSwap;
+        varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying vec3 vSunV; varying vec2 vNdc; varying float vRoot;
         void main(){
           float sz = aTree.z; vec3 root = vec3(aTree.x, 0.0, aTree.y);
           vec4 mv;
@@ -400,15 +414,17 @@ export class Ground {
           vSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
           gl_Position = projectionMatrix * mv;
           vNdc = gl_Position.xy / gl_Position.w;
-          // a card right on top of the camera would fill the screen: those are not drawn at all
-          float cd = -(viewMatrix * vec4(root + vec3(0.0, 4.0 * sz, 0.0), 1.0)).z;
-          if (vDepth > uFar || cd < 2.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+          // up close the modelled trees take over (see _buildNearTrees); cards nearer than the hand-over are not drawn at all
+          vRoot = distance(cameraPosition.xz, root.xz);
+          if (vDepth > uFar || vRoot < uSwap - 10.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `precision highp float;
-        varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying vec3 vSunV; varying vec2 vNdc;
-        uniform vec2 uRes;
+        varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying vec3 vSunV; varying vec2 vNdc; varying float vRoot;
+        uniform vec2 uRes; uniform float uSwap;
         ${INK_GLSL}
         void main(){
+          // the hand-over to the modelled trees: the card prints through the halftone screen, the model through its gaps
+          if (halftone(smoothstep(uSwap - 8.0, uSwap + 8.0, vRoot)) < .5) discard;
           vec3 c;
           if (vPart > .5) {
             float a = atan(vC.y, vC.x), r = length(vC);
@@ -422,13 +438,6 @@ export class Ground {
             float rimW = max(.075, fwidth(r) * 1.6);
             c = mix(c, uDeep, step(edge - rimW, r));
           } else c = uDeep;
-          // close to the camera a tree dissolves through a halftone instead of filling the screen
-          float near = 1.0 - smoothstep(4.0, 9.0, vDepth);
-          if (near > 0.0 && halftone(1.0 - near) < .5) discard;
-          // trees between the camera and the hero open up into a halftone so the hero is never lost
-          vec2 dv = (vNdc - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
-          float clear = (1.0 - smoothstep(uHero.w * .7, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
-          if (clear > 0.0 && halftone(1.0 - clear) < .5) discard;
           gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
           #include <colorspace_fragment>
         }`,
@@ -449,6 +458,146 @@ export class Ground {
     }
     this.treeCount = list.length / 4;
     this.treeBuckets = this._plant(list, 640, 2600);
+    this._index(list, true);
+    this._buildNearTrees(env);
+  }
+
+  /** Files trees into a coarse grid so the ones around the camera can be found each time it moves. */
+  _index(list, park) {
+    for (let i = 0; i < list.length; i += 4) {
+      const key = Math.floor(list[i] / TREE_CELL) + ',' + Math.floor(list[i + 1] / TREE_CELL);
+      let c = this.treeGrid.get(key); if (!c) this.treeGrid.set(key, (c = []));
+      c.push(list[i], list[i + 1], list[i + 2], list[i + 3] + (park ? 2 : 0));       // seed 0..1, +2 for a tree standing on a lawn
+    }
+  }
+
+  /**
+   * The trees around the camera are modelled: a tapered trunk under a crown of overlapping lobes, in three
+   * habits (round, upright, spreading).  Each lobe is lit in the print's three park inks from its own sphere
+   * normal and rimmed in ink where it turns away from the eye, so a crown reads as cut paper with real depth.
+   * One instanced draw per habit; the instance lists are refilled as the camera moves.
+   */
+  _buildNearTrees(env) {
+    const lobe = (cx, cy, cz, rx, ry, rz, seed, detail = 1) => {
+      // the main lobe is rounder than the ones clustered on it
+      const g = detail ? new THREE.IcosahedronGeometry(1, 1) : new THREE.SphereGeometry(1, 7, 5).toNonIndexed(), pos = g.attributes.position, nor = g.attributes.normal;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        // a lumpy outline, the same for every copy of a vertex so the surface stays closed
+        const k = 1 + 0.17 * Math.sin(x * 3.1 + seed) * Math.sin(y * 2.7 + seed * 2.3) + 0.09 * Math.sin(z * 5.3 + seed * 1.7);
+        pos.setXYZ(i, cx + x * rx * k, cy + y * ry * k, cz + z * rz * k);
+        const nx = x / rx, ny = y / ry, nz = z / rz, L = Math.hypot(nx, ny, nz) || 1;
+        nor.setXYZ(i, nx / L, ny / L, nz / L);
+      }
+      return part(g, 1);
+    };
+    const part = (g, id) => { g.deleteAttribute('uv'); g.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(id), 1)); return g.index ? g.toNonIndexed() : g; };
+    const trunk = (h, r0 = 0.22, r1 = 0.12) => part(new THREE.CylinderGeometry(r1, r0, h, 6, 1, true).translate(0, h / 2, 0), 0);
+    const limb = (h, r, y, yaw, lean) => part(new THREE.CylinderGeometry(r * 0.6, r, h, 5, 1, true).translate(0, h / 2, 0).rotateZ(lean).rotateY(yaw).translate(0, y, 0), 0);
+    const shade = () => part(new THREE.CircleGeometry(2.7, 12).rotateX(-Math.PI / 2).translate(0, 0.05, 0), 2);
+    const habits = [
+      // round: a plane or a maple
+      [trunk(4.6), limb(1.8, 0.14, 3.0, 0.4, 0.7), limb(1.6, 0.13, 3.2, 3.3, 0.75), shade(),
+        lobe(0, 5.2, 0, 2.6, 2.3, 2.6, 1), lobe(1.7, 4.6, 0.5, 1.7, 1.45, 1.7, 2, 0), lobe(-1.5, 4.9, 1.0, 1.8, 1.5, 1.8, 3, 0), lobe(-0.3, 4.5, -1.7, 1.7, 1.4, 1.7, 4, 0), lobe(0.3, 6.7, -0.2, 1.6, 1.3, 1.6, 5, 0)],
+      // upright: a pear or a ginkgo
+      [trunk(4.2, 0.19, 0.1), shade(),
+        lobe(0, 4.4, 0, 2.0, 1.9, 2.0, 6), lobe(0.35, 6.0, 0.25, 1.75, 1.7, 1.75, 7, 0), lobe(-0.15, 7.5, -0.1, 1.25, 1.5, 1.25, 8, 0), lobe(-0.9, 5.0, -0.7, 1.3, 1.2, 1.3, 9, 0)],
+      // spreading: a honey locust or an elm
+      [trunk(4.4, 0.23, 0.13), limb(2.6, 0.15, 3.1, 1.2, 0.95), limb(2.6, 0.15, 3.1, 4.3, 0.95), shade(),
+        lobe(0, 5.5, 0, 3.0, 1.75, 2.7, 10), lobe(2.2, 5.0, 0.6, 1.9, 1.25, 1.8, 11, 0), lobe(-2.2, 5.1, -0.5, 2.0, 1.3, 1.9, 12, 0), lobe(0.2, 6.5, 0.4, 1.9, 1.1, 1.8, 13, 0), lobe(-0.4, 4.9, 2.0, 1.6, 1.1, 1.5, 14, 0)],
+    ];
+    const material = new THREE.ShaderMaterial({
+      uniforms: { ...env.uniforms, ...lineUniforms, uSwap: this.treeSwap },
+      vertexShader: /* glsl */ `
+        attribute float aPart; attribute vec4 aTree;     // x, z, size, seed (+2 on a lawn)
+        uniform float uTime; uniform vec3 uSunDir;
+        varying vec3 vN; varying vec3 vV; varying float vPart; varying float vDepth; varying float vRoot; varying float vSeed; varying float vLawn; varying vec2 vNdc;
+        void main(){
+          float lawn = step(1.5, aTree.w), seed = aTree.w - lawn * 2.0, sz = aTree.z;
+          float a = seed * 6.2832, c = cos(a), s = sin(a);
+          vec3 p = position, n = normal;
+          // no two alike: each tree is turned, and stretched or squashed a little
+          float tall = .88 + .3 * fract(seed * 13.7);
+          p.y *= tall;
+          if (aPart > .5 && aPart < 1.5) {
+            // the crown stirs in the wind, more toward the top
+            float w = max(0.0, p.y - 3.0);
+            p.x += sin(uTime * 1.1 + seed * 40.0 + p.y * .6) * .035 * w; p.z += cos(uTime * .9 + seed * 23.0 + p.x * .5) * .03 * w;
+          }
+          p = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c) * sz; n = vec3(n.x * c - n.z * s, n.y, n.x * s + n.z * c);
+          vec3 root = vec3(aTree.x, 0.0, aTree.y);
+          // the shadow is a flat disc thrown away from the sun
+          if (aPart > 1.5) p.xz -= normalize(uSunDir.xz + vec2(1e-4)) * 1.3 * sz;
+          vec4 wp = vec4(root + p, 1.0);
+          vec4 mv = viewMatrix * wp;
+          vN = n; vV = cameraPosition - wp.xyz; vPart = aPart; vDepth = -mv.z; vSeed = seed; vLawn = lawn;
+          vRoot = distance(cameraPosition.xz, root.xz);
+          gl_Position = projectionMatrix * mv;
+          vNdc = gl_Position.xy / gl_Position.w;
+        }`,
+      fragmentShader: /* glsl */ `precision highp float;
+        varying vec3 vN; varying vec3 vV; varying float vPart; varying float vDepth; varying float vRoot; varying float vSeed; varying float vLawn; varying vec2 vNdc;
+        uniform vec2 uRes; uniform float uSwap;
+        ${INK_GLSL}
+        void main(){
+          // beyond the hand-over the card prints instead (through the dots this leaves open)
+          if (halftone(smoothstep(uSwap - 8.0, uSwap + 8.0, vRoot)) > .5) discard;
+          vec3 n = normalize(vN), c;
+          if (vPart > 1.5) {
+            c = mix(vLawn > .5 ? uPark : uWalk, uDeep, vLawn > .5 ? .3 : .34);
+          } else if (vPart > .5) {
+            float l = dot(n, uSunDir);
+            // three park inks: sunlit, turned away, and the underside of the crown
+            c = l > .22 ? uParkLit : l > -.4 ? uPark : mix(uPark, uDeep, .38);
+            c = mix(c, mix(uPark, uDeep, .25), step(.72, fract(vSeed * 7.13)) * .5);
+            // ink where a lobe turns away from the eye: every lobe gets its own outline
+            float rim = 1.0 - abs(dot(n, normalize(vV)));
+            c = mix(c, uDeep, step(mix(.66, .86, smoothstep(8.0, 80.0, vDepth)), rim));
+          } else c = mix(uDeep, uShade, step(.3, dot(n, uSunDir)) * .3);
+          // close to the camera a tree dissolves through a halftone instead of filling the screen
+          float near = 1.0 - smoothstep(2.5, 6.0, vDepth);
+          if (near > 0.0 && halftone(1.0 - near) < .5) discard;
+          // trees between the camera and the hero open up into a halftone so the hero is never lost
+          vec2 dv = (vNdc - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
+          float clear = (1.0 - smoothstep(uHero.w * .7, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0) * step(vPart, 1.5);
+          if (clear > 0.0 && halftone(1.0 - clear) < .5) discard;
+          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.nearTrees = habits.map((parts) => {
+      const base = mergeParts(parts), g = new THREE.InstancedBufferGeometry();
+      g.setAttribute('position', base.position); g.setAttribute('normal', base.normal); g.setAttribute('aPart', base.aPart);
+      const data = new Float32Array(NEAR_MAX * 4), attr = new THREE.InstancedBufferAttribute(data, 4);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('aTree', attr); g.instanceCount = 0;
+      const m = new THREE.Mesh(g, material);
+      m.frustumCulled = false; m.matrixAutoUpdate = false; m.visible = false;
+      this.group.add(m);
+      return { mesh: m, data, attr };
+    });
+    this._treeAt = { x: 1e9, z: 1e9 };
+  }
+
+  /** Refill the modelled trees with whatever stands within reach of the camera (only when it has moved a few metres). */
+  _nearTrees(cam) {
+    const at = this._treeAt, R = this.treeSwap.value + 22;
+    if (Math.hypot(cam.x - at.x, cam.z - at.z) < 9) return;
+    at.x = cam.x; at.z = cam.z;
+    const n = this.nearTrees.map(() => 0);
+    const c0x = Math.floor((cam.x - R) / TREE_CELL), c1x = Math.floor((cam.x + R) / TREE_CELL), c0z = Math.floor((cam.z - R) / TREE_CELL), c1z = Math.floor((cam.z + R) / TREE_CELL);
+    for (let a = c0x; a <= c1x; a++) for (let b = c0z; b <= c1z; b++) {
+      const c = this.treeGrid.get(a + ',' + b);
+      if (!c) continue;
+      for (let i = 0; i < c.length; i += 4) {
+        if (Math.hypot(c[i] - cam.x, c[i + 1] - cam.z) > R) continue;
+        const seed = c[i + 3] % 2, h = Math.min(2, Math.floor(((seed * 5.71) % 1) * 3)), k = n[h];
+        if (k >= NEAR_MAX) continue;
+        this.nearTrees[h].data.set([c[i], c[i + 1], c[i + 2], c[i + 3]], k * 4); n[h]++;
+      }
+    }
+    this.nearTrees.forEach((t, i) => { t.mesh.geometry.instanceCount = n[i]; t.mesh.visible = n[i] > 0; t.attr.needsUpdate = true; });
+    this.nearTreeCount = n.reduce((a, b) => a + b, 0);
   }
 
   /** Street trees along the narrower streets (and a few avenues), on the kerb side of the pavement. */
@@ -474,6 +623,7 @@ export class Ground {
     }
     this.streetTreeCount = list.length / 4;
     this.streetTreeBuckets = this._plant(list, 768, 650);
+    this._index(list, false);
   }
 
   /** Groups trees into buckets of size `ch`; buckets further than `far` are hidden each frame. */
@@ -509,6 +659,7 @@ export class Ground {
       if (!list) continue;
       for (const m of list) { const u = m.userData; m.visible = Math.hypot(u.cx - cam.x, u.cz - cam.z) - u.r < u.far; }
     }
+    this._nearTrees(cam);
   }
 
   _buildFarSkyline(world, env) {

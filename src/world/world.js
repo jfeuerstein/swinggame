@@ -5,6 +5,7 @@ import { makeZones } from './buildinglook.js';
 import { Environment } from './sky.js';
 import { Ground } from './ground.js';
 import { Streets } from './streets.js';
+import { Bridges } from './bridges.js';
 
 async function fetchProgress(url, onProgress) {
   const res = await fetch(url);
@@ -63,6 +64,7 @@ export class World {
     w.zone = makeZones(w.project);
     w.render = new CityRenderer(w.city, scene, w.env, w.zone);
     w.ground.attachFarSkyline(w.render.material);
+    w.bridges = new Bridges(w, scene);
     w.unproject = (x, z) => {
       const u = x, v = -z;
       const e = u * cr + v * sr, n = -u * sr + v * cr;
