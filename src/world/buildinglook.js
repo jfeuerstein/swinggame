@@ -44,7 +44,7 @@ export function makeZones(project) {
   const box = (s, w, n, e) => [project(s, w), project(n, e), project(s, e), project(n, w)];
   const zones = [
     // order matters: first match wins
-    ['times', box(40.7548, -73.9905, 40.7612, -73.9832)],
+    ['times', box(40.7562, -73.9885, 40.7598, -73.9840)],      // the bow tie of Broadway and 7th Avenue, 42nd to 47th
     ['castIron', box(40.7155, -74.0110, 40.7295, -73.9935)],
     ['rowhouse', box(40.7985, -73.9620, 40.8350, -73.9330)],       // Harlem
     ['rowhouse', box(40.7760, -73.9850, 40.7985, -73.9650)],       // Upper West Side side streets
@@ -72,7 +72,7 @@ export function lookFor(p, zone) {
   const h = p.y1, st = p.style, z = zone ? zone(p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2, p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2) : '';
   const L = { wall: '#c0644a', trim: TRIM.stone, win: WIN.PUNCHED, floor: 3.3, base: 0, flags: 0, corn: 0, cornH: 0.9 };
   if (st === 0) {
-    if (z === 'castIron' && h >= 8 && h <= 48) {
+    if (z === 'castIron' && h >= 8 && h <= 48 && r() < 0.82) {
       Object.assign(L, { wall: pick(r, SW.castIron), trim: pick(r, [TRIM.dark, TRIM.green, TRIM.white, TRIM.dark]), win: WIN.LOFT, floor: 4.3, corn: 0.6, cornH: 1.2, flags: F.SHOP | (r() < 0.5 ? F.ARCH : 0) | (r() < 0.45 ? F.ESCAPE : 0) | (r() < 0.6 ? F.SIGNS : 0) | (r() < 0.4 ? F.AWNING : 0) });
     } else if (z === 'rowhouse' && h < 22 && areaOf(p) < 340) {
       const kind = weighted(r, [['brownstone', 55], ['red', 28], ['pastel', 17]]);

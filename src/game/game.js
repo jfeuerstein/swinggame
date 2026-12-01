@@ -17,6 +17,7 @@ import { clamp, hashStr } from '../core/util.js';
 import { setOutlineViewport } from '../core/toon.js';
 import { setLineViewport } from '../world/inklines.js';
 import { StreetProps } from '../world/streetprops.js';
+import { StreetLife } from '../world/streetlife.js';
 import { Boats } from '../world/boats.js';
 import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
 import { Haptics } from '../core/haptics.js';
@@ -80,6 +81,7 @@ export class Game {
     const places = await fetch('assets/data/places.json').then((r) => r.json());
     this.open = new OpenWorld(this, places);
     this.props = new StreetProps(this.scene, this.world, this.open.stations);
+    this.life = new StreetLife(this.scene, this.world);
     this.boats = new Boats(this.scene, this.world);
     this.map = new CityMap(ui, this);
     this.entities.on('pickup', (k) => this.open.onPickup(k));
@@ -549,6 +551,11 @@ export class Game {
     fu.value += ((tier >= 3 ? (tier - 2) / 3 : 0) - fu.value) * Math.min(1, rawDt * 2);
     this.avatar.flowTier = tier;
     if (this.props) this.props.update(this.camera.position);
+    if (this.life) {
+      this.life.enabled = !!(this.open && this.open.active);
+      const h = (this._heroInfo ||= {}); h.x = p.pos.x; h.y = p.pos.y; h.z = p.pos.z; h.speed = p.speed;
+      this.life.update(playing ? dt : 0, this.camera.position, h);
+    }
     if (this.boats) this.boats.update(rawDt, this.world.env.uniforms.uTime.value);
     this._heroOnScreen();
     this.world.render.update(p.pos.x, p.pos.z, 1);
