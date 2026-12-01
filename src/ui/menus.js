@@ -141,7 +141,7 @@ export class Menus {
           this.save.addCoins(-price); d.suits[id] = 1;
         }
         d.suit = id; this.save.commit(); this.game.avatar.setSuit(id); this.game.audio.play(own ? 'equip' : 'upgrade'); this.showHub();
-      } }, h('div', { class: 'sw', style: `background:${s.main};border-color:${s.accent}` }),
+      } }, h('div', { class: 'sw', style: `background:linear-gradient(135deg,${s.base} 0 58%,${s.accent} 58% 72%,${s.base} 72%);border-color:${s.trim}` }),
         h('div', { class: 'grow' }, h('h3', { style: 'font-size:18px' }, s.name), h('div', { class: 's' }, own ? (on ? 'Wearing now' : 'Tap to wear') : (SUIT_HINT[id] || 'Locked') + (price ? ' · or buy for ' + fmtNum(price) + ' tips' : ''))),
         own ? (on ? icon('check') : null) : price && afford ? h('span', { class: 'btn sm y', style: 'pointer-events:none' }, ...coins(price)) : icon('lock')));
     }

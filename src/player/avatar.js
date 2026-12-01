@@ -9,17 +9,29 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { damp, clamp } from '../core/util.js';
 import { toonMaterial, addOutline, INK } from '../core/toon.js';
+import { outfitUniforms, applyOutfit } from './outfit.js';
 
-// Suits are two-ink figures: a body ink and one accent, like a poster silhouette.
+// Suits are designed outfits (src/player/outfit.js paints them onto the body) with their own headgear,
+// modelled in Blender (tools/blender/make_suit_hats.py).  `pattern` picks the outfit design; `hat` names the
+// headgear mesh (null keeps the courier's goggles); `scarf` null leaves the scarf off.
 export const SUITS = {
-  courier: { name: 'Night Courier', main: '#1f2a52', accent: '#e8452c', glow: '#e8452c', rope: '#f6ead0' },
-  ember: { name: 'Ember', main: '#8a2f24', accent: '#f5b83d', glow: '#f5b83d', rope: '#f6ead0' },
-  taxi: { name: 'Checker Cab', main: '#f2b632', accent: '#161c36', glow: '#161c36', rope: '#f6ead0' },
-  liberty: { name: 'Liberty Patina', main: '#3f9a8a', accent: '#f6ead0', glow: '#f6ead0', rope: '#f6ead0' },
-  midnight: { name: 'Midnight Violet', main: '#43307a', accent: '#39c9bd', glow: '#39c9bd', rope: '#f6ead0' },
-  subway: { name: 'Express Line', main: '#f1e6cf', accent: '#e8452c', glow: '#e8452c', rope: '#f6ead0' },
-  gold: { name: 'Gilded Age', main: '#161c36', accent: '#f5b83d', glow: '#f5b83d', rope: '#f6ead0' },
+  courier: { name: 'Night Courier', pattern: 0, visor: '#f1e6cf',  base: '#1f2a52', second: '#121a38', accent: '#e8452c', trim: '#f1e6cf', glove: '#f1e6cf', boot: '#161c36',
+    hat: null, goggles: true, scarf: '#e8452c', bag: '#e3d3ae', rope: '#f6ead0', glow: 0 },
+  ember: { name: 'Ember', pattern: 1, visor: '#f5b83d',  base: '#6e2419', second: '#f5b83d', accent: '#f08a3c', trim: '#f5b83d', glove: '#f5b83d', boot: '#2a1715',
+    hat: 'Acc_Beanie', hatMain: '#3a1712', hatDark: '#f5b83d', goggles: false, scarf: '#f5b83d', bag: '#c9a56a', rope: '#ffd38a', glow: 0.5 },
+  taxi: { name: 'Checker Cab', pattern: 2, visor: '#161c36',  base: '#f2b632', second: '#161c36', accent: '#f6ead0', trim: '#161c36', glove: '#161c36', boot: '#161c36',
+    hat: 'Acc_TaxiCap', hatMain: '#f2b632', hatDark: '#161c36', goggles: false, scarf: null, bag: '#161c36', rope: '#f6ead0', glow: 0 },
+  liberty: { name: 'Liberty Patina', pattern: 3, base: '#3f9a8a', second: '#a6dccb', accent: '#2a6b60', trim: '#f5b83d', glove: '#2a6b60', boot: '#22524a',
+    hat: 'Acc_Crown', hatMain: '#56b29f', hatDark: '#2a6b60', goggles: false, scarf: null, bag: '#e3d3ae', rope: '#c9f0e2', glow: 0 },
+  midnight: { name: 'Midnight Violet', pattern: 4, visor: '#39c9bd', visorGlow: 1,  base: '#2a1d5c', second: '#3b2a78', accent: '#39c9bd', trim: '#39c9bd', glove: '#161033', boot: '#161033',
+    hat: 'Acc_Hood', hatMain: '#3b2a78', hatDark: '#161033', goggles: false, scarf: null, bag: '#161033', rope: '#7ff0e4', glow: 1.4 },
+  subway: { name: 'Express Line', pattern: 5, visor: '#161c36',  base: '#f3eee2', second: '#cfc8b6', accent: '#e8452c', trim: '#161c36', glove: '#161c36', boot: '#161c36',
+    hat: 'Acc_Conductor', hatMain: '#1f2a52', hatDark: '#161c36', goggles: false, scarf: null, bag: '#e8452c', rope: '#f6ead0', glow: 0 },
+  gold: { name: 'Gilded Age', pattern: 6, visor: '#f5b83d',  base: '#151a30', second: '#0b0e1d', accent: '#f5b83d', trim: '#f5b83d', glove: '#f5b83d', boot: '#0b0e1d',
+    hat: 'Acc_TopHat', hatMain: '#151a30', hatDark: '#0b0e1d', goggles: false, scarf: '#f5b83d', bag: '#3a2f1c', rope: '#ffe6a3', glow: 0 },
 };
+// the two inks a suit shows in the menus
+export const suitInks = (s) => [s.base, s.accent];
 
 /** Camera-facing ribbon material: vS runs across the ribbon (-1..1), vT along it (0..1). */
 function ribbonMaterial(body) {
@@ -105,10 +117,11 @@ export class Avatar {
         o.frustumCulled = false;
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         const out = mats.map((mm) => {
-          // the courier kit (tools/blender/make_courier_kit.py) is keyed by material name
+          // the courier kit (tools/blender/make_courier_kit.py) and the suit hats (make_suit_hats.py) are keyed by material name
           const n = mm.name || '';
           const key = /joint/i.test(n) ? 'accent' : /kit_bag/i.test(n) ? 'bag' : /kit_strap/i.test(n) ? 'strap' : /kit_metal/i.test(n) ? 'metal'
-            : /kit_lens/i.test(n) ? 'lens' : /kit_scarf/i.test(n) ? 'scarf' : 'main';
+            : /kit_lens/i.test(n) ? 'lens' : /kit_scarf/i.test(n) ? 'scarf' : /acc_main/i.test(n) ? 'accMain' : /acc_dark/i.test(n) ? 'accDark'
+            : /acc_gold/i.test(n) ? 'accGold' : /acc_light/i.test(n) ? 'accLight' : 'main';
           return (this.mats[key] ||= toonMaterial({ color: 0xffffff }));
         });
         o.material = Array.isArray(o.material) ? out : out[0];
@@ -122,6 +135,15 @@ export class Avatar {
     });
     // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out
     this.outline = addOutline(model, INK.ink, 1);
+    // the outfit is painted on the body and its joints from the suit's uniforms
+    this.outfit = outfitUniforms();
+    if (this.mats.main) applyOutfit(this.mats.main, this.outfit, false);
+    if (this.mats.accent) applyOutfit(this.mats.accent, this.outfit, true);
+    if (this.mats.accGold) { this.mats.accGold.color.set(INK.gold); this.mats.accGold.emissive.set(INK.gold); this.mats.accGold.emissiveIntensity = 0.2; }
+    if (this.mats.accLight) { this.mats.accLight.color.set('#fff3d2'); this.mats.accLight.emissive.set('#ffd866'); this.mats.accLight.emissiveIntensity = 0.7; }
+    // pieces a suit can show or hide: every hat, the goggles and the scarf (with their outline twins)
+    this.pieces = {};
+    model.traverse((o) => { const m = /^(Acc_[A-Za-z]+|Kit_Goggles|Kit_Scarf)$/.exec(o.name); if (m && !this.pieces[m[1]]) this.pieces[m[1]] = o; });
     if (this.mats.strap) this.mats.strap.color.set(INK.ink);
     if (this.mats.metal) { this.mats.metal.color.set(INK.gold); this.mats.metal.emissive.set(INK.gold); this.mats.metal.emissiveIntensity = 0.2; }
     if (this.mats.lens) this.mats.lens.color.set(INK.teal);
@@ -153,13 +175,25 @@ export class Avatar {
   setSuit(suit) {
     if (typeof suit === 'string') suit = SUITS[suit] || SUITS.courier;
     this.suit = suit;
+    if (this.outfit) {
+      const u = this.outfit;
+      for (const k of ['base', 'second', 'accent', 'trim', 'glove', 'boot']) u['u' + k[0].toUpperCase() + k.slice(1)].value.set(suit[k]);
+      u.uPattern.value = suit.pattern; u.uGlow.value = suit.glow || 0;
+      u.uVisorOn.value = suit.visor ? 1 : 0; if (suit.visor) u.uVisor.value.set(suit.visor); u.uVisorGlow.value = suit.visorGlow || 0;
+    }
+    if (this.pieces) {
+      const show = (o, on) => { if (!o) return; o.visible = on; o.traverse((c) => { if (c.userData.twin) c.userData.twin.visible = on; }); if (o.userData.twin) o.userData.twin.visible = on; };
+      for (const [k, o] of Object.entries(this.pieces)) if (k.startsWith('Acc_')) show(o, k === suit.hat);
+      show(this.pieces.Kit_Goggles, !!suit.goggles);
+      show(this.pieces.Kit_Scarf, !!suit.scarf);
+    }
     if (this.mats) {
-      if (this.mats.main) this.mats.main.color.set(suit.main);
-      if (this.mats.accent) { this.mats.accent.color.set(suit.accent); this.mats.accent.emissive.set(suit.glow); this.mats.accent.emissiveIntensity = 0.35; }
+      if (this.mats.accMain && suit.hatMain) this.mats.accMain.color.set(suit.hatMain);
+      if (this.mats.accDark && suit.hatDark) this.mats.accDark.color.set(suit.hatDark);
+      if (this.mats.scarf && suit.scarf) this.mats.scarf.color.set(suit.scarf);
+      if (this.mats.bag) this.mats.bag.color.set(suit.bag || '#e3d3ae');
     }
     this.ropeColor.set(suit.rope); this.ropeCore.copy(this.ropeColor);
-    if (this.mats && this.mats.scarf) this.mats.scarf.color.set(suit.accent);
-    if (this.mats && this.mats.bag) this.mats.bag.color.set(/^#f/i.test(suit.main) ? '#c9a56a' : '#e3d3ae');     // canvas, darker on a light suit
   }
 
   has(name) { return !!this.actions[name]; }
@@ -301,6 +335,7 @@ export class Avatar {
   }
 
   update(dt) {
+    if (this.outfit) this.outfit.uTimeO.value += dt;            // Ember's flames flicker
     const p = this.player, v = p.vel;
     if (!this.model) return;
     const hs = Math.hypot(v.x, v.z);
