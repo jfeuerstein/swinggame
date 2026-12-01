@@ -28,8 +28,9 @@ function carGeometry() {
 }
 
 export class Parked {
-  constructor(scene, world) {
-    this.world = world; this.streets = world.streets; this.city = world.city;
+  /** `clear` is a list of { x, z } nobody parks on top of (job markers stand in the street). */
+  constructor(scene, world, clear = []) {
+    this.world = world; this.streets = world.streets; this.city = world.city; this.clear = clear;
     this.pal = PAINT.map((h) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; });
     const vert = (outline) => /* glsl */ `
       attribute float aPart; attribute vec4 aCar; attribute vec3 aCol;      // x, z, yaw, seed
@@ -109,6 +110,7 @@ export class Parked {
             if (r > full || s < set[0] + 9 || s > sg.len - set[1] - 9) continue;
             const off = (hw - 1.3) * side, x = ax + ux * t - uz * off, z = az + uz * t + ux * off;
             if (this.city.heightAt(x, z) > 0 || !this.world.isLand(x, z)) continue;
+            if (this.clear.some((q) => Math.abs(q.x - x) < 9 && Math.abs(q.z - z) < 9)) continue;
             // parked the way the traffic on that side runs
             const fwd = sg.dir === 1 ? true : sg.dir === 2 ? false : side < 0;
             out.push(x, z, Math.atan2(fwd ? ux : -ux, fwd ? uz : -uz), seed);

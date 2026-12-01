@@ -91,7 +91,7 @@ export class Game {
     this.props = new StreetProps(this.scene, this.world, this.open.stations);
     this.life = new StreetLife(this.scene, this.world);
     this.boats = new Boats(this.scene, this.world);
-    this.parked = new Parked(this.scene, this.world);
+    this.parked = new Parked(this.scene, this.world, this.open.jobs);
     this.map = new CityMap(ui, this);
     this.entities.on('pickup', (k) => this.open.onPickup(k));
     this.player.getStrikeTarget = () => this.strikeTarget;
