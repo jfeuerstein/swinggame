@@ -19,6 +19,7 @@ import { setLineViewport } from '../world/inklines.js';
 import { StreetProps } from '../world/streetprops.js';
 import { StreetLife } from '../world/streetlife.js';
 import { Boats } from '../world/boats.js';
+import { Parked } from '../world/parked.js';
 import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
 import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
@@ -90,6 +91,7 @@ export class Game {
     this.props = new StreetProps(this.scene, this.world, this.open.stations);
     this.life = new StreetLife(this.scene, this.world);
     this.boats = new Boats(this.scene, this.world);
+    this.parked = new Parked(this.scene, this.world);
     this.map = new CityMap(ui, this);
     this.entities.on('pickup', (k) => this.open.onPickup(k));
     this.player.getStrikeTarget = () => this.strikeTarget;
@@ -383,7 +385,8 @@ export class Game {
     }
     this.open.enter();
     // first time, the training card does the talking; the welcome note comes when training is done
-    if (this.save.data.settings.tutorialDone) this.hud.toast(first ? 'New York is yours' : 'Back on the street', first ? 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.' : 'Tap the minimap for the city map');
+    // no welcome note: the first time, the minimap pulses to show it can be opened
+    if (this.save.data.settings.tutorialDone && first) this.hud.pingMap();
   }
 
   /** A new build has installed in the background: offer it in the hub (never forced mid-shift). */
@@ -402,12 +405,12 @@ export class Game {
 
   /** One line of feedback for something newly unlocked. */
   announce(u) {
-    if (u.type === 'set') this.hud.toast('Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
-    else if (u.type === 'gear') this.hud.toast('New gear: ' + u.gear.name, 'Equip it from the hub');
-    else if (u.type === 'suit') this.hud.toast('New suit unlocked', 'Find it in the Suits tab');
-    else if (u.type === 'level') { this.hud.toast('Courier level ' + u.level, ''); this.audio.play('levelup', 0.6); }
-    else if (u.type === 'mod') this.hud.toast('New mod in the pool: ' + u.mod.name, u.mod.desc);
-    else if (u.type === 'tips') this.hud.toast('Level ' + u.level + ' bonus', '+' + u.n + ' tips');
+    if (u.type === 'set') this.hud.chip(u.set.name + ' · ' + u.set.perk, 'cards');
+    else if (u.type === 'gear') this.hud.chip(u.gear.name, 'gear');
+    else if (u.type === 'suit') this.hud.chip('New suit', 'suits');
+    else if (u.type === 'level') { this.hud.chip('Level ' + u.level, 'level'); this.audio.play('levelup', 0.6); }
+    else if (u.type === 'mod') this.hud.chip(u.mod.name, 'swing');
+    else if (u.type === 'tips') this.hud.chip('+' + u.n, 'coin');
   }
 
   pause() {
@@ -426,7 +429,7 @@ export class Game {
     this.state = 'draft'; this.input.enabled = false; this.input.reset(); this.player.holdGrace = true;
     this.menus.draft(choices, this.run, (mod) => {
       this.run.pickMod(mod);
-      this.hud.toast(mod.name, mod.desc);
+      this.hud.chip(mod.name, 'swing');
       this.state = 'play'; this.input.enabled = true;
     });
   }
@@ -519,8 +522,8 @@ export class Game {
       this.audio.play('perfect', 0.4);
       if (t.step >= TUTORIAL.length) {
         this.hud.tutorial(null); this.save.data.settings.tutorialDone = true; this.save.commit();
-        this.hud.toast('Training complete', 'Chain swings without touching the street to build Flow.');
-        if (this.run && this.run.roam) this.hud.toast('New York is yours', 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.');
+        this.hud.chip('Training complete', 'check');
+        if (this.run && this.run.roam) this.hud.pingMap();
       }
       else this.hud.tutorial(TUTORIAL[t.step]);
     }
@@ -567,6 +570,7 @@ export class Game {
       this.life.update(playing ? dt : 0, this.camera.position, h);
     }
     if (this.boats) this.boats.update(rawDt, this.world.env.uniforms.uTime.value);
+    if (this.parked) { this.parked.enabled = this.state !== 'hub'; this.parked.update(this.camera.position, p.pos); }
     this._heroOnScreen();
     this.world.render.update(p.pos.x, p.pos.z, 1);
     this.traffic.update(playing || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);

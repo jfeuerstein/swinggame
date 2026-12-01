@@ -62,6 +62,14 @@ export function makeZones(project) {
   return (x, z) => { for (const zn of zones) if (inQuad(x, z, zn.pts)) return zn.name; return ''; };
 }
 
+/** A look given outright (for landmarks whose walls should not be left to chance). */
+export function customLook(o) {
+  const L = { wall: '#d9d4c8', trim: TRIM.stone, win: WIN.PUNCHED, floor: 3.3, base: 0, flags: 0, corn: 0, cornH: 0.9, ...o };
+  if (L.corn > 0) L.flags |= F.CORN;
+  L.wallRGB = srgb(L.wall); L.trimRGB = srgb(L.trim);
+  return L;
+}
+
 function areaOf(p) { let a = 0; const t = p.pts, n = p.n; for (let i = 0, j = n - 1; i < n; j = i++) a += (t[j * 2] + t[i * 2]) * (t[j * 2 + 1] - t[i * 2 + 1]); return Math.abs(a) / 2; }
 
 /** The look of one prism (cached on it).  Tiers of one building share a seed, so they share a look. */

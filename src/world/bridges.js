@@ -356,7 +356,22 @@ function approach(m, sp, from, len, city, hw) {
     if (yp > 4 && s1 > end + 1) for (const u of [-hw + 2.5, hw - 2.5]) { m.around(s1).style(pierKind, stoneCol); m.box(s1 - 1.5, s1 + 1.5, u - 1.6, u + 1.6, 0, yp); }
   }
   const yEnd = yAt(end);
-  if (yEnd > 1.5) { m.around(end).style(K.stone, STONE); m.box(end - 0.2, end + 7, -hw - 0.8, hw + 0.8, 0, yEnd - 0.25); }
+  if (yEnd > 1.5) {
+    m.around(end).style(K.stone, STONE); m.box(end - 0.2, end + 7, -hw - 0.8, hw + 0.8, 0, yEnd - 0.25);
+    // stopped short by a building: a narrow ramp turns off the side and runs down to the street, if either side is clear
+    const L2 = Math.max(18, yEnd / 0.16), w2 = 3.6;
+    for (const side of [1, -1]) {
+      let clear = true;
+      for (let t = 2; t <= L2 + 4 && clear; t += 4) for (const ds of [0.5, 3.5, 6.5]) { const p = m.P(end + ds, side * (hw + t), 0); if (city.heightAt(p[0], p[2]) > 0) clear = false; }
+      if (!clear) continue;
+      // a second frame: along the side ramp (s) and across it (u)
+      const o = m.P(end + 3.5, side * hw, 0), keep = [m.cx, m.cz, m.dx, m.dz, m.nx, m.nz];
+      m.cx = o[0]; m.cz = o[2]; m.dx = keep[4] * side; m.dz = keep[5] * side; m.nx = -m.dz; m.nz = m.dx;
+      m.slab(0, L2, yEnd, 0, w2, Math.min(th, 1.2), sp.steel); m.ramp(0, L2, yEnd, 0, w2, Math.min(th, 1.2));
+      [m.cx, m.cz, m.dx, m.dz, m.nx, m.nz] = keep;
+      break;
+    }
+  }
   return end;
 }
 

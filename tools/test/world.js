@@ -17,7 +17,7 @@ const { open } = require('./harness');
     ok('content generated', o.hoods.length === 38 && o.stations.length > 100 && o.parcels.length > 150 && o.summits.length >= 40 && o.jobs.length > 60 && o.cartSpots.length > 40,
       { hoods: o.hoods.length, stations: o.stations.length, parcels: o.parcels.length, summits: o.summits.length, jobs: o.jobs.length, carts: o.cartSpots.length });
     const types = {}; for (const j of o.jobs) types[j.type] = (types[j.type] || 0) + 1;
-    ok('all six job types are placed', Object.keys(types).length === 6, { types });
+    ok('all six street job types are placed, and a bridge run at each bridge', Object.keys(types).length === 7 && types.crossing === 5, { types });
     ok('parcels sit on a surface, on land, outside walls', o.parcels.every((q) => world.isLand(q.x, q.z) && Math.abs(q.y - 1.3 - city.heightAt(q.x, q.z)) < 0.01));
     ok('jobs start on a street', o.jobs.every((j) => city.heightAt(j.x, j.z) === 0 && world.isLand(j.x, j.z)));
     ok('every parcel and job belongs to a neighbourhood', o.parcels.every((q) => q.hood) && o.jobs.every((j) => j.hood));
@@ -125,6 +125,18 @@ const { open } = require('./harness');
     ok('all twelve towers can be reached and claimed (none lies outside the world\'s edge)', Object.keys(d.towers).length === 12, { claimed: Object.keys(d.towers).length });
     g.run.stat.time = 10; put(tw.x, tw.y + 0.56, tw.z); for (let k = 0; k < 40; k++) g._landmarks(1 / 60);
     ok('the bridge has its own postcard', !!g.save.data.landmarks.brooklynbr);
+    // --- a bridge run: past both towers to the far end, for a medal
+    if (g.run.call) g.run.finishCall(false, 0, 'x');
+    const bj = o.jobs.find((j) => j.id === 'jb_brooklyn'), bb = B.list[0];
+    put(bj.x, 0.56, bj.z); tick(0.3); o._startJob(bj);
+    const cc = g.run.call, gates = cc ? cc.gates.length : 0;
+    for (const gt of (cc ? cc.gates : [])) { put(gt.x, gt.y + 0.56, gt.z); tick(0.4); }
+    ok('a bridge run goes past both towers to the far end and pays a medal', gates === 3 && !g.run.call && (d.jobs[bj.id] || {}).medal >= 1, { gates, medal: (d.jobs[bj.id] || {}).medal });
+    // --- traffic on the nearest bridge's deck
+    const mid = { x: (bb.towers[0].x + bb.towers[1].x) / 2, z: (bb.towers[0].z + bb.towers[1].z) / 2 };
+    for (let i = 0; i < 900; i++) g.traffic.update(1 / 30, bb.towers[0].x, bb.towers[0].z);
+    const deckCars = g.traffic.cars.filter((c) => c.deck);
+    ok('cars cross the nearest bridge at deck height', deckCars.length >= 6 && deckCars.every((c) => c.deck === bb) && deckCars.filter((c) => c.y > 30).length >= 3, { cars: deckCars.length, onDeck: deckCars.filter((c) => c.y > 30).length });
     // --- landmarks with their own shapes, and the inks hidden on them
     const M = world.monuments, arch = M.byId.wsq;
     ok('the landmarks have their shapes', M.list.length >= 18 && M.list.every((q) => q.top > 10) && city.heightAt(arch.x, arch.z) > 20 && city.heightAt(arch.x + 2, arch.z) > 20, { monuments: M.list.length, archTop: +city.heightAt(arch.x, arch.z).toFixed(1) });
@@ -139,6 +151,14 @@ const { open } = require('./harness');
     ok('ten line inks are hidden, each somewhere the hero can stand and pick it up', o.inks.length === 10 && found.length === 10 && o.inks.filter((k) => k.y > 20).length >= 6, { found: found.length, high: o.inks.filter((k) => k.y > 20).length });
     const last = inks.INK_BY_ID[sv.ink];
     ok('a found ink is worn at once and recolours the line', last && '#' + g.avatar.ropeColor.getHexString() === last.color && (g.avatar.setInk(null), '#' + g.avatar.ropeColor.getHexString() !== last.color), { ink: sv.ink });
+    // --- said with chips and the location plate, not with message cards
+    g.hud.toastQ.length = 0; g.hud.lastChip = '';
+    const pq = o.parcels.find((q) => !d.parcels[q.id]); world.render.warm(pq.x, pq.z, 300);
+    put(pq.x, pq.y - 0.74, pq.z); tick(0.8);
+    ok('finding a parcel shows a tally, not a message', d.parcels[pq.id] && /^\d+\/\d+$/.test(g.hud.lastChip) && g.hud.toastQ.length === 0 && !g.hud.toastEl.classList.contains('on'), { chip: g.hud.lastChip });
+    const hd = o.hood, bar = g.hud.locBar;
+    ok('the location plate carries the neighbourhood\'s progress', hd && bar.style.display !== 'none' && parseInt(bar.firstChild.style.width, 10) === Math.round((o.hoodProgress(hd).have / o.hoodProgress(hd).total) * 100), { hood: hd && hd.name, bar: bar.firstChild.style.width });
+    ok('tips are whole numbers', Number.isInteger(g.save.data.coins), { coins: g.save.data.coins });
     // --- neighbourhood stamps
     const small = o.hoods.filter((q) => !q.park).map((q) => ({ q, n: o.hoodProgress(q).total })).filter((e) => e.n > 0).sort((a, b) => a.n - b.n)[0].q;
     d.hoods[small.id] = 1;

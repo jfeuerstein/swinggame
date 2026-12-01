@@ -49,6 +49,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const _hit = {};
 
+const _pq = new THREE.Quaternion(), _pl = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3(), _pd = new THREE.Vector3();
 export class Avatar {
   constructor(scene, player, world) {
     this.scene = scene; this.player = player; this.world = world;
@@ -204,6 +206,74 @@ export class Avatar {
   }
 
   has(name) { return !!this.actions[name]; }
+
+  /**
+   * Touches added on top of the clips, in world space, after the body has been placed:
+   *  - standing or walking, the head turns to whatever nearby is worth a look (`gaze`, set by the open city:
+   *    a parcel on a roof, someone waving, a job marker), so the hero points things out without a word;
+   *  - running along a wall, the arm on the wall's side reaches out and trails a hand on it (the sprint clip is
+   *    otherwise used as it is).
+   */
+  _pose(dt, p) {
+    const B = (this._bones ||= (() => { const o = {}; this.root.traverse((q) => { if (q.isBone) o[q.name] = q; }); return o; })());
+    // The mixer only rewrites a bone when its animated value changes, so a held pose would let an added turn pile up
+    // frame after frame.  Each touched bone remembers the clip's own rotation and starts from it every time.
+    const begin = (bone) => {
+      const st = (bone.userData.pose ||= { base: new THREE.Quaternion(), mine: new THREE.Quaternion(), on: false });
+      if (st.on && bone.quaternion.equals(st.mine)) bone.quaternion.copy(st.base); else st.base.copy(bone.quaternion);
+      st.on = false;
+    };
+    const turn = (bone, qWorld) => {
+      // a world-space rotation applied to a bone: into its parent's frame and back
+      bone.parent.getWorldQuaternion(_pq); _pl.copy(_pq).invert().multiply(qWorld).multiply(_pq);
+      bone.quaternion.premultiply(_pl);
+      bone.userData.pose.mine.copy(bone.quaternion); bone.userData.pose.on = true;
+    };
+    const touched = [B.neck_01, B.Head, B.upperarm_l, B.lowerarm_l, B.upperarm_r, B.lowerarm_r].filter(Boolean);
+    for (const b of touched) begin(b);
+    // the head
+    let yaw = 0, pitch = 0;
+    const g = this.gaze, calm = (p.mode === 'ground' && p.speed < 7) && !this.perch;
+    if (g && calm && B.Head && this._fwd) {
+      B.Head.getWorldPosition(_pa);
+      const dx = g.x - _pa.x, dy = g.y - _pa.y, dz = g.z - _pa.z, d = Math.hypot(dx, dz);
+      if (d > 1.5 && d < 90) {
+        // the turn from straight ahead to the target, about the vertical (positive is to the left)
+        const cross = this._fwd.z * dx - this._fwd.x * dz, dot = this._fwd.x * dx + this._fwd.z * dz, rel = Math.atan2(cross, dot);
+        if (Math.abs(rel) < 2.3) { yaw = clamp(rel, -1.15, 1.15); pitch = clamp(Math.atan2(dy, d), -0.5, 0.7); }      // behind: do not crane round
+      }
+    }
+    const k = 1 - Math.exp(-5 * dt);
+    this.lookYaw = (this.lookYaw || 0) + (yaw - (this.lookYaw || 0)) * k; this.lookPitch = (this.lookPitch || 0) + (pitch - (this.lookPitch || 0)) * k;
+    if (B.Head && (Math.abs(this.lookYaw) > 0.01 || Math.abs(this.lookPitch) > 0.01)) {
+      // the neck takes a third of the turn, the head the rest; looking up tips the head back about the hero's right
+      _pb.set(-this._fwd.z, 0, this._fwd.x);
+      for (const [bone, share] of [[B.neck_01, 0.35], [B.Head, 0.65]]) {
+        if (!bone) continue;
+        _qa.setFromAxisAngle(UP, this.lookYaw * share); _qb.setFromAxisAngle(_pb, this.lookPitch * share);
+        turn(bone, _qa.multiply(_qb));
+      }
+    }
+    // the trailing hand
+    const want = p.mode === 'wall' && p.wallKind === 'side' ? 1 : 0;
+    this.reach = (this.reach || 0) + (want - (this.reach || 0)) * (1 - Math.exp(-10 * dt));
+    if (this.reach > 0.02 && B.upperarm_l && B.upperarm_r) {
+      B.upperarm_l.getWorldPosition(_pa); B.upperarm_r.getWorldPosition(_pb);
+      // whichever shoulder is nearer the wall (the wall lies against its normal)
+      const side = (_pb.x - _pa.x) * -p.wallN.x + (_pb.z - _pa.z) * -p.wallN.z > 0 ? 'r' : 'l';
+      const up = B['upperarm_' + side], lo = B['lowerarm_' + side], hand = B['hand_' + side];
+      // out to the wall, a little up and a little behind
+      _pd.set(-p.wallN.x, 0.3, -p.wallN.z); if (this._fwd) _pd.addScaledVector(this._fwd, -0.35); _pd.normalize();
+      for (const [bone, next] of [[up, lo], [lo, hand]]) {
+        if (!bone || !next) continue;
+        bone.updateWorldMatrix(true, true);
+        bone.getWorldPosition(_pa); next.getWorldPosition(_pc);
+        _pc.sub(_pa).normalize();
+        _qa.setFromUnitVectors(_pc, _pd); _qb.identity().slerp(_qa, this.reach);
+        turn(bone, _qb);
+      }
+    }
+  }
 
   play(name, fade = 0.16, timeScale = 1) {
     const a = this.actions[name];
@@ -436,6 +506,7 @@ export class Avatar {
 
     // --- tether
     this.root.updateMatrixWorld(true);
+    this._pose(dt, p);
     const gripBone = this.grip === 'L' && this.handL && p.mode === 'swing' ? this.handL : this.hand;
     if (gripBone) gripBone.getWorldPosition(this.handPos); else this.handPos.copy(p.pos).y += 0.6;
     let show = false;

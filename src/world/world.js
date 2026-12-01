@@ -6,7 +6,7 @@ import { Environment } from './sky.js';
 import { Ground } from './ground.js';
 import { Streets } from './streets.js';
 import { Bridges } from './bridges.js';
-import { Monuments } from './monuments.js';
+import { Monuments, dressLandmarks } from './monuments.js';
 
 async function fetchProgress(url, onProgress) {
   const res = await fetch(url);
@@ -63,6 +63,7 @@ export class World {
     };
     // neighbourhood character for the buildings: cast iron, brownstone rows, limestone cores
     w.zone = makeZones(w.project);
+    dressLandmarks(w.city, w.project);          // landmark walls, before anything is meshed
     w.render = new CityRenderer(w.city, scene, w.env, w.zone);
     w.ground.attachFarSkyline(w.render.material);
     w.bridges = new Bridges(w, scene);

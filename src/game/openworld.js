@@ -28,9 +28,12 @@ import { toonMaterial } from '../core/toon.js';
 export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' }, rings: { name: 'Ring Rush', verb: 'Race' }, signals: { name: 'Signal Sweep', verb: 'Collect' },
   hunt: { name: 'Drone Sweep', verb: 'Fight' }, chase: { name: 'Hot Pursuit', verb: 'Chase' }, climb: { name: 'High Ground', verb: 'Climb' },
+  crossing: { name: 'Bridge Run', verb: 'Cross' },
 };
 export const MEDALS = ['', 'Bronze', 'Silver', 'Gold'];
 const MEDAL_PAY = [0, 60, 100, 150];
+// the glyph each collection is tallied under
+const GLYPH = { hoods: 'hood', stations: 'station', parcels: 'delivery', summits: 'climb', towers: 'bridge', inks: 'ink', jobs: 'star', cards: 'cards' };
 export const fmtSecs = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 /** Pay grows with the job's level (1 near the start, 4 far uptown). */
 const levelPay = (level) => 1 + 0.3 * ((level || 1) - 1);
@@ -160,6 +163,20 @@ export class OpenWorld {
       s.hood = this.hoodAt(s.x, s.z);
     }
     this.stations = this.stations.filter((s) => onLand(s.x, s.z));
+    // --- a bridge run at the foot of each bridge: out past its towers to the far end
+    for (const b of w.bridges.list) {
+      // the marker stands on a street beside or just before the foot of the ramp, never under it
+      const L = Math.hypot(b.x1 - b.x0, b.z1 - b.z0), ux = (b.x1 - b.x0) / L, uz = (b.z1 - b.z0) / L, hw = b.w / 2;
+      let at = { x: b.x0 - ux * 8, z: b.z0 - uz * 8 };
+      for (const [da, dl] of [[-14, 0], [-28, 0], [6, hw + 14], [6, -hw - 14], [-45, 0], [-20, hw + 20], [-20, -hw - 20]]) {
+        const n = streets.nearest(b.x0 + ux * da - uz * dl, b.z0 + uz * da + ux * dl, 40);
+        if (!n || city.heightAt(n.x, n.z) > 0 || !onLand(n.x, n.z)) continue;
+        const along = (n.x - b.x0) * ux + (n.z - b.z0) * uz, lat = Math.abs(-(n.x - b.x0) * uz + (n.z - b.z0) * ux);
+        if (along < -3 || lat > hw + 5) { at = n; break; }
+      }
+      const dist = Math.hypot(at.x - startPt.x, at.z - startPt.z);
+      this.jobs.push({ id: 'jb_' + b.id, seed: 'jb_' + b.id, type: 'crossing', bridge: b.id, x: at.x, y: 0, z: at.z, hood: this.hoodAt(at.x, at.z) || this.hoods[0], level: dist < 2600 ? 1 : dist < 5600 ? 2 : dist < 9000 ? 3 : 4, where: b.name });
+    }
     this.hood = null;
     this._migrate();
   }
@@ -202,7 +219,7 @@ export class OpenWorld {
   /** Collections pay out as they fill: a quarter, half, three quarters and all of each kind of thing. */
   _milestones() {
     const d = this.save.data.world, g = this.game, ms = (d.milestones ||= {});
-    const STEPS = [0.25, 0.5, 0.75, 1], NAMES = ['A quarter', 'Half', 'Three quarters', 'Every one'];
+    const STEPS = [0.25, 0.5, 0.75, 1];
     for (const r of this.progress().rows) {
       if (r.key === 'cards') continue;                 // postcards have their own set perks
       const done = ms[r.key] || 0, frac = r.have / r.total;
@@ -212,11 +229,15 @@ export class OpenWorld {
       ms[r.key] = i;
       const tips = 120 * i * i, xp = 150 * i;
       this._pay(tips, xp);
-      g.hud.toast(NAMES[i - 1] + ' of the ' + r.label.toLowerCase(), r.have + ' of ' + r.total + ' · +' + tips + ' tips');
+      g.hud.chip('★ ' + r.have + '/' + r.total, GLYPH[r.key] || 'star');
       g.audio.play('levelup', 0.5);
     }
     this._stamps();
+    this._plate();
   }
+
+  /** Keeps the location plate's progress bar in step with the neighbourhood the hero is in. */
+  _plate() { const h = this.hood, d = this.save.data.world; this.game.hud.place(h && d.hoods[h.id] ? this.hoodProgress(h) : null); }
 
   /**
    * What there is to find inside one neighbourhood, and how much of it has been found.  A job counts once it
@@ -251,7 +272,9 @@ export class OpenWorld {
       if (!pr.total || pr.have < pr.total) continue;
       d.stamps[h.id] = 1;
       this._pay(150, 120);
-      g.hud.banner('NEIGHBOURHOOD COMPLETE', h.name + ' · stamp ' + Object.keys(d.stamps).length + ' of ' + this.hoods.length + ' · +150 tips', 'good');
+      // the plate itself is stamped; no announcement
+      if (h === this.hood) g.hud.plateFlash('stamp');
+      g.hud.tally('stamp', Object.keys(d.stamps).length, this.hoods.length);
       g.audio.play('levelup', 0.7); g.haptic(30); g.misprint.hit(0.6);
     }
   }
@@ -282,6 +305,7 @@ export class OpenWorld {
     this._clock(0, true);
   }
   leave() {
+    this.game.avatar.gaze = null;
     this.active = false; this.crowd.enabled = false; this.crowd.people.length = 0; this.crowd.update(0, 0, 0, 0, 0); this.carts.visible = false;
     for (const m of Object.values(this.shown)) m.clear();          // the entities themselves are cleared with the run
     if (this.request) this._endRequest(false, true);
@@ -329,7 +353,7 @@ export class OpenWorld {
       for (const m of Object.values(this.shown)) m.clear();
       g.entities.clear(); g._clearLandmarkBeacons(); this.hood = null;
       this._clock(0, true); this._savePos(); this.save.commit();
-      g.hud.toast(station.name, 'Lines ' + station.routes);
+      g.hud.chip(station.name, 'station');
     };
     if (g.transition && !g._wiping && g.state !== 'draft') g.transition(ride); else ride();
   }
@@ -351,14 +375,13 @@ export class OpenWorld {
       if (!d.hoods[hood.id]) {
         d.hoods[hood.id] = 1;
         this._pay(15, 40);
-        g.hud.banner(hood.name.toUpperCase(), 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
+        // a new neighbourhood: its name jumps up off the location plate, and the count ticks over
+        g.districtName = hood.name.toUpperCase(); g.hud.locA.textContent = g.districtName;
+        g.hud.plateFlash('new'); g.hud.tally('hood', Object.keys(d.hoods).length, this.hoods.length);
         this._milestones();
         g.audio.play('landmark', 0.5, 1.2);
-      } else if (!busy) {
-        // coming back to a neighbourhood says what is still left to find in it
-        const pr = this.hoodProgress(hood);
-        g.hud.toast(hood.name, pr.stamped ? 'Complete' : pr.total ? pr.have + ' of ' + pr.total + ' found here' : '');
       }
+      this._plate();
     }
     g.districtName = hood ? hood.name.toUpperCase() : this.world.isLand(x, z) ? 'MANHATTAN' : 'ON THE WATER';
 
@@ -369,7 +392,7 @@ export class OpenWorld {
       if (Math.hypot(s.ref.x - x, s.ref.z - z) < 9 && Math.abs(feet - s.ref.y) < 3.5 && p.mode === 'ground') {
         d.summits[id] = 1; e.removeBeacon(s.beacon); this.shown.summits.delete(id);
         this._pay(60, 80); run.addFlow(15);
-        g.hud.banner('SUMMIT', s.ref.name + ' · ' + Math.round(s.ref.y * 3.281) + ' ft · ' + Object.keys(d.summits).length + ' of ' + this.summits.length, 'good');
+        g.hud.tally('climb', Object.keys(d.summits).length, this.summits.length);
         g.audio.play('landmark', 0.8, 0.9); g.haptic(30); g.misprint.hit(0.6);
         this._milestones();
       }
@@ -380,7 +403,8 @@ export class OpenWorld {
         d.towers[id] = 1; e.removeBeacon(s.beacon); this.shown.towers.delete(id);
         this._pay(80, 100); run.addFlow(20);
         const mine = this.towers.filter((t) => t.bridge === s.ref.bridge), whole = mine.every((t) => d.towers[t.id]);
-        g.hud.banner(whole ? 'BRIDGE CONQUERED' : 'BRIDGE TOWER', s.ref.name + ' · ' + s.ref.which + ' · ' + Object.keys(d.towers).length + ' of ' + this.towers.length, 'good');
+        g.hud.tally('bridge', Object.keys(d.towers).length, this.towers.length);
+        if (whole) g.hud.chip(s.ref.name, 'stamp');
         if (whole) this._pay(150, 0);
         g.audio.play('landmark', 0.8, 0.8); g.haptic(30); g.misprint.hit(whole ? 0.8 : 0.6);
         this._milestones();
@@ -391,7 +415,7 @@ export class OpenWorld {
       if (Math.hypot(s.ref.x - x, s.ref.z - z) < 20 && feet < 30) {
         d.stations[id] = 1; e.removeBeacon(s.beacon); this.shown.stations.delete(id);
         this._pay(20, 25);
-        g.hud.toast('Station found: ' + s.ref.name, 'Lines ' + s.ref.routes + ' · fast travel from the map');
+        g.hud.tally('station', Object.keys(d.stations).length, this.stations.length, s.ref.name);
         g.audio.play('signal', 0.7, 0.8);
         this._milestones();
       }
@@ -408,9 +432,9 @@ export class OpenWorld {
         const on = bd < 4.6 && p.mode === 'ground' && p.speed < 5 && !this.jobLock;
         if (on) { this.standT = this.standJob === best ? this.standT + dt : 0; this.standJob = best; } else { this.standT = 0; this.standJob = null; }
         // the marker says what it is, how hard, and what to beat
-        const lvl = 'Level ' + best.level, targets = rec && rec.par ? 'Gold ' + fmtSecs(rec.par.gold) + (rec.best ? ' · best ' + fmtSecs(rec.best) : '') : 'Bronze, silver and gold by time';
+        const targets = rec && rec.par ? 'Gold ' + fmtSecs(rec.par.gold) + (rec.best ? ' · best ' + fmtSecs(rec.best) : '') : '';
         const medalTxt = rec && rec.medal ? ' · ' + MEDALS[rec.medal] : '';
-        prompt = { title: info.name + ' · ' + lvl + medalTxt, sub: on ? 'Hold still to start' : this.jobLock ? 'Step off the marker to go again' : targets, k: on ? this.standT / 0.8 : 0, icon: best.type };
+        prompt = { title: info.name + ' ' + '★'.repeat(best.level) + medalTxt, sub: targets, k: on ? this.standT / 0.8 : 0, icon: best.type };
         if (on && this.standT >= 0.8) { this.standT = 0; this.standJob = null; this._startJob(best); prompt = null; }
       } else { this.standT = 0; this.standJob = null; }
     }
@@ -418,17 +442,17 @@ export class OpenWorld {
     if (p.mode === 'ground' && feet < 2 && p.speed < 2.5 && this.cartCd <= 0) {
       for (const c of this.cartSpots) {
         if (Math.abs(c.x - x) > 4 || Math.abs(c.z - z) > 4) continue;
-        if (p.hp >= p.stats.maxHp - 1) { prompt = prompt || { title: 'Hot dog cart', sub: 'Come back hungry: a bite patches you up', k: 0, icon: 'plus' }; break; }
-        if (this.save.data.coins < 8) { prompt = prompt || { title: 'Hot dog cart', sub: 'A dog is 8 tips', k: 0, icon: 'plus' }; break; }
+        if (p.hp >= p.stats.maxHp - 1) break;                                   // not hungry: nothing happens, and nothing is said
+        if (this.save.data.coins < 8) { g.hud.shakeCoins(); g.audio.play('deny', 0.5); this.cartCd = 2.5; break; }
         this.save.addCoins(-8); run.heal(40); this.cartCd = 6;
-        g.hud.pop('+40 INTEGRITY', INK.mint); g.hud.toast('Hot dog!', 'With everything. -8 tips'); g.audio.play('heal');
+        g.hud.pop('+40', INK.mint); g.audio.play('heal');
         break;
       }
     }
     this._requests(dt, busy);
     if (this.request && !this.request.active && !prompt) {
       const r = this.request, dd = Math.hypot(r.x - x, r.z - z);
-      if (dd < 14 && feet < 10) prompt = { title: r.title, sub: dd < 4.5 && p.mode === 'ground' ? 'Hold still to help' : 'Someone needs a hand', k: r.standT / 0.6, icon: 'hold' };
+      if (dd < 14 && feet < 10) prompt = { title: r.title, sub: '', k: r.standT / 0.6, icon: 'heart' };
     }
     g.hud.prompt(prompt);
     this._surf(dt);
@@ -465,6 +489,14 @@ export class OpenWorld {
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, 0x7fdca4, 2.6, 22, 4) }), (s) => e.removeBeacon(s.beacon));
     sync(this.jobs, sh.jobs, () => busy, 430, 520,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd, 4.6, 80) }), (s) => e.removeBeacon(s.beacon));
+    // what the hero glances at while standing or walking: someone asking for help, then the nearest thing to pick up, then a job
+    let gaze = null, gd = 1e9;
+    const look = (px, py, pz, reach, bias = 0) => { const dd = Math.hypot(px - x, pz - z) + bias; if (dd < reach && dd < gd) { gd = dd; gaze = { x: px, y: py, z: pz }; } };
+    if (this.request && !this.request.active) look(this.request.x, 1.6, this.request.z, 45, -30);
+    for (const s of sh.inks.values()) look(s.ref.x, s.ref.y, s.ref.z, 80, -10);
+    for (const s of sh.parcels.values()) look(s.ref.x, s.ref.y, s.ref.z, 70);
+    for (const s of sh.jobs.values()) look(s.ref.x, 3, s.ref.z, 45, 12);
+    this.game.avatar.gaze = gaze;
     // things worth a blip on the minimap
     this.near.length = 0;
     for (const s of sh.jobs.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'job' });
@@ -484,8 +516,8 @@ export class OpenWorld {
       d.parcels[k.ref.id] = 1; this.shown.parcels.delete(k.ref.id);
       const n = Object.keys(d.parcels).length;
       this._pay(30, 25);
-      g.hud.toast('Lost parcel recovered', n + ' of ' + this.parcels.length + (n % 20 === 0 ? ' · bonus 200 tips' : ''));
-      if (n % 20 === 0) this.save.addCoins(200);
+      g.hud.tally('delivery', n, this.parcels.length);
+      if (n % 20 === 0) this._pay(200, 0);
       g.audio.play('signal', 0.8, 1.2); g.haptic(16);
       this._milestones();
     } else if (k.type === 'ink' && k.ref) {
@@ -493,7 +525,8 @@ export class OpenWorld {
       sv.inks[ink.id] = 1; sv.ink = ink.id; this.shown.inks.delete(ink.id);
       g.avatar.setInk(ink.color);
       this._pay(100, 120);
-      g.hud.banner('NEW LINE INK', ink.name + ' · ' + Object.keys(sv.inks).length + ' of ' + INKS.length + ' · your line is drawn in it now', 'good');
+      // the line itself changes colour: that is the announcement
+      g.hud.chip(ink.name + ' · ' + Object.keys(sv.inks).length + '/' + INKS.length, 'ink', ink.color);
       g.audio.play('landmark', 0.8, 1.3); g.haptic(30); g.misprint.hit(0.6);
       this._milestones();
     } else if (this.request && this.request.active && k === this.request.item) this.request.got = true;
@@ -502,7 +535,7 @@ export class OpenWorld {
   // ------------------------------------------------------------------ jobs
   _startJob(site) {
     const g = this.game;
-    if (!g.run.startJob(site)) { g.hud.toast('Not right now', 'That job is not available at the moment'); return; }
+    if (!g.run.startJob(site)) { g.audio.play('deny', 0.5); return; }
     for (const s of this.shown.jobs.values()) g.entities.removeBeacon(s.beacon);
     this.shown.jobs.clear();
     if (this.request) this._endRequest(false, true);
@@ -514,7 +547,7 @@ export class OpenWorld {
     this.t = 0; this.jobLock = site;
     const rec = d.jobs[site.id] || { medal: 0, runs: 0 };
     if (call && call.par) rec.par = { gold: Math.round(call.par.gold), silver: Math.round(call.par.silver) };      // remembered so the marker can show the targets next time
-    if (!medal) { d.jobs[site.id] = rec.runs || rec.par ? rec : d.jobs[site.id]; g.hud.banner((label || 'JOB FAILED').toUpperCase(), info.name + ' · the marker is still there', 'bad'); g.audio.play('fail'); this.save.commit(); return; }
+    if (!medal) { d.jobs[site.id] = rec.runs || rec.par ? rec : d.jobs[site.id]; g.hud.banner((label || 'JOB FAILED').toUpperCase(), '', 'bad'); g.audio.play('fail'); this.save.commit(); return; }
     const better = medal > rec.medal, faster = !rec.best || time < rec.best;
     // a better medal pays the difference; a replay pays a little, and less again once the job is gold
     const k = levelPay(site.level);
@@ -575,7 +608,7 @@ export class OpenWorld {
       if (r.got) return this._endRequest(true);
     } else if (r.kind === 'cat') {
       if (!r.got) r.target = r.item.pos;
-      else { r.target = { x: r.x, y: 1, z: r.z }; if (!r.back) { r.back = e.spawnBeacon(r.x, 0, r.z, 0x7fdca4, 3, 30); g.hud.toast('Got her', 'Bring the cat back down'); } if (d < 6 && feet < 6) return this._endRequest(true); }
+      else { r.target = { x: r.x, y: 1, z: r.z }; if (!r.back) { r.back = e.spawnBeacon(r.x, 0, r.z, 0x7fdca4, 3, 30); } if (d < 6 && feet < 6) return this._endRequest(true); }
     } else if (r.kind === 'orders') {
       const c = r.stops[r.stopI];
       r.target = { x: c.x, y: c.y + 1.5, z: c.z };
@@ -593,7 +626,6 @@ export class OpenWorld {
     e.removeBeacon(r.beacon); r.beacon = null; r.active = true;
     if (r.kind === 'balloon') {
       r.item = e.spawnPickup('balloon', r.x + 3, 9, r.z + 2); r.timer = 34;
-      g.hud.toast('"My balloon!"', 'Catch it before it floats away');
     } else if (r.kind === 'hat') {
       const path = streetPath(this.streets, r.x, r.z, 420, Math.random, -Math.sin(p.heading), -Math.cos(p.heading));
       r.path = path ? path.pts : [{ x: r.x, z: r.z }, { x: r.x + 60, z: r.z }];
@@ -604,19 +636,16 @@ export class OpenWorld {
         if (dl > lead) { hx += ((t.x - hx) / dl) * lead; hz += ((t.z - hz) / dl) * lead; lead = 0; } else { hx = t.x; hz = t.z; lead -= dl; r.pathI++; }
       }
       r.item = e.spawnPickup('hat', hx, 2, hz); r.timer = 30;
-      g.hud.toast('"My hat!"', 'It is blowing down the street: grab it');
     } else if (r.kind === 'cat') {
       let spot = null;
       for (let i = 0; i < 60 && !spot; i++) { const a = Math.random() * TAU, dd = 25 + Math.random() * 70, x = r.x + Math.cos(a) * dd, z = r.z + Math.sin(a) * dd, h = city.heightAt(x, z); if (h > 10 && h < 70 && city.heightAt(x + 1.5, z + 1.5) === h) spot = { x, y: h, z }; }
       if (!spot) spot = { x: r.x, y: 14, z: r.z };
       r.item = e.spawnPickup('cat', spot.x, spot.y + 0.3, spot.z); r.timer = 70;
-      g.hud.toast('"She is stuck up there!"', 'Fetch the cat from the roof, then bring her back');
     } else {
       r.stops = [];
       for (let i = 0; i < 3; i++) { const s = run.pickSpot(60 + i * 30, 150 + i * 30, 'any', { x: r.x, y: 0, z: r.z }); if (s) r.stops.push(s); }
       if (r.stops.length < 2) return this._endRequest(false, true);
       r.stopI = 0; r.stopBeacon = e.spawnBeacon(r.stops[0].x, r.stops[0].y, r.stops[0].z, 0x7fdca4, 5, 70); r.timer = 28 + r.stops.length * 16;
-      g.hud.toast('"Three orders, still hot"', 'Drop them off before they go cold');
     }
     g.audio.play('call', 0.7);
   }
@@ -628,15 +657,17 @@ export class OpenWorld {
     if (r.back) e.removeBeacon(r.back);
     if (r.stopBeacon) e.removeBeacon(r.stopBeacon);
     if (r.item && !r.item.taken) e.removePickup(r.item);
-    this.crowd.remove(r.person);
+    // someone who was helped jumps for joy, then goes on their way; anyone else just leaves
+    const person = r.person;
+    if (ok && !silent && person) { person.hop = 0.35; person.look = 1.6; person.wave = false; person.leaving = true; }
+    else this.crowd.remove(person);
     this.request = null; this.requestT = ok ? 30 : 18;
     if (silent) return;
     if (ok) {
       this.save.data.world.deeds++;
       this._pay(45, 35); g.run.addFlow(10);
-      const thanks = { balloon: 'One very happy kid.', hat: 'Tipped, in every sense.', cat: 'She did not thank you. Her owner did.', orders: 'Hot, on time, slightly windswept.' }[r.kind];
-      g.hud.banner('GOOD DEED', thanks, 'good'); g.audio.play('success', 0.7);
-    } else { g.hud.toast('Too late', r.kind === 'orders' ? 'The orders went cold' : 'It got away'); g.audio.play('fail', 0.5); }
+      g.hud.chip(String(this.save.data.world.deeds), 'heart'); g.audio.play('success', 0.7);
+    } else { g.hud.pop('MISSED', INK.red); g.audio.play('fail', 0.5); }
   }
 
   /** HUD waypoint while roaming: the active request, else whatever the player pinned on the map. */
@@ -657,17 +688,18 @@ export class OpenWorld {
     if (p.platform) {
       const c = p.platform.car;
       if (p.mode !== 'ground' || !cars.includes(c)) { p.platform = null; return; }
-      p.platform.dx = c.x - p.platform.x; p.platform.dz = c.z - p.platform.z; p.platform.x = c.x; p.platform.z = c.z;
+      p.platform.dx = c.x - p.platform.x; p.platform.dz = c.z - p.platform.z; p.platform.x = c.x; p.platform.z = c.z; p.platform.top = (c.y || 0) + 1.5;
       if (dt > 0) { p.platform.vx = p.platform.dx / dt; p.platform.vz = p.platform.dz / dt; }
       this.surfT = (this.surfT || 0) + dt;
       if (this.surfT > 1.5) { this.surfT = 0; g.run.addFlow(3); g.run.addScore(25, null); }
       return;
     }
-    if (p.mode !== 'air' || p.vel.y > 0 || p.pos.y > 3.4 || p.pos.y < 1.4) return;
+    if (p.mode !== 'air' || p.vel.y > 0) return;
     for (const c of cars) {
-      if (Math.abs(c.x - p.pos.x) > 1.7 || Math.abs(c.z - p.pos.z) > 1.7) continue;
-      p.land(1.5 + 0.56, true);
-      p.platform = { car: c, x: c.x, z: c.z, dx: 0, dz: 0, top: 1.5, r: 2.3 };
+      const cy = c.y || 0;
+      if (Math.abs(c.x - p.pos.x) > 1.7 || Math.abs(c.z - p.pos.z) > 1.7 || p.pos.y > cy + 3.4 || p.pos.y < cy + 1.4) continue;
+      p.land(cy + 1.5 + 0.56, true);
+      p.platform = { car: c, x: c.x, z: c.z, dx: 0, dz: 0, top: cy + 1.5, r: 2.3 };
       g.hud.pop('CAB SURF', INK.gold); g.audio.play('land', 0.6);
       break;
     }

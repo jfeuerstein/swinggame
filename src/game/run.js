@@ -145,6 +145,7 @@ export class Run {
   heal(n) { const p = this.player; p.hp = Math.min(p.stats.maxHp, p.hp + n); }
   pop(text, color = '#fff') { this.game.hud.pop(text, color); }
   toast(title, sub) { this.game.hud.toast(title, sub); }
+  chip(text, glyph) { this.game.hud.chip(text, glyph); }
 
   /**
    * A reachable spot inside the district, between minD and maxD metres from
@@ -213,7 +214,7 @@ export class Run {
     this.state = 'travel';
     const s = call.start;
     this.startBeacon = this.ents.spawnBeacon(s.x, s.y, s.z, call.isBoss ? 0xe8452c : 0x39c9bd, 8);
-    g.hud.toast((call.isBoss ? 'Boss inbound: ' : 'Incoming call: ') + call.title, call.brief);
+    g.hud.chip(call.title, call.isBoss ? 'boss' : call.type);
     g.audio.play('call');
     this._coinTrail(s);
   }
@@ -249,7 +250,10 @@ export class Run {
     if (!c.instant) c.start = { x: site.x, y: site.y, z: site.z };
     c.site = site; this.call = c; this.hpAtCall = this.player.hp; this.hurtThisCall = false; this.state = 'call';
     c.begin(this);
-    this.game.hud.banner(c.title.toUpperCase(), c.brief);
+    // what a kind of job asks for is explained the first time it is ever taken; after that its name is enough
+    const seen = (this.save.data.seen ||= {}), first = !seen[c.type];
+    seen[c.type] = 1;
+    this.game.hud.banner(c.title.toUpperCase(), first ? c.brief : '');
     this.game.audio.play('start');
     return true;
   }
@@ -353,7 +357,7 @@ export class Run {
     if ((p.mode === 'ground' && p.pos.y < 1.5 && !w.isLand(p.pos.x, p.pos.z)) || p.pos.y < -5) {
       g.audio.play('splash'); this.ents.fx.burst(p.pos.x, 0.5, p.pos.z, 0xf6ead0, 40, 12, 0.7, 0.8, 14);
       p.pos.copy(this.lastSafe); p.pos.y += 1.5; p.vel.set(0, 0, 0); p.mode = 'air'; p.invuln = 0;
-      p.hurt(12); this.toast('Splash!', 'Fished out — stay over the island');
+      p.hurt(12);
       g.cam.snap();
     }
 
@@ -361,14 +365,14 @@ export class Run {
     if (p.hp <= 0) {
       if (this.mods.revive && !this.usedRevive) {
         this.usedRevive = true; p.hp = p.stats.maxHp * 0.5; p.invuln = 2.5;
-        this.toast('Second Wind', 'Back in the fight'); g.audio.play('heal');
+        this.chip('Second wind', 'guard'); g.audio.play('heal');
       } else if (this.roam) {
         // a knock-out in the city costs a little: the medics want paying (a hot dog beforehand is cheaper)
         const fee = Math.min(60, Math.floor(this.save.data.coins * 0.1));
         if (fee > 0) this.save.addCoins(-fee);
         p.hp = p.stats.maxHp; p.invuln = 2;
         if (this.state === 'call') this.finishCall(false, 0, 'Knocked out of the sky');
-        this.toast('Patched up', fee > 0 ? 'The medics charged ' + fee + ' tips' : 'Back on your feet');
+        this.chip(fee > 0 ? '-' + fee : 'Patched up', fee > 0 ? 'coin' : 'plus');
       }
       else return this.end(false, 'Suit integrity failed');
     }

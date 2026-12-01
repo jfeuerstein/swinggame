@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { Mesher, K, STONE, structureMaterial, roundArch } from './bridges.js';
 import { makeLineMaterial, lineGeometry } from './inklines.js';
+import { customLook, WIN, F } from './buildinglook.js';
 
 const COPPER = [0.40, 0.64, 0.56], GOLD = [0.88, 0.69, 0.22], BROWN = [0.47, 0.32, 0.26], MARBLE = [0.93, 0.91, 0.85], RED = [0.76, 0.2, 0.15];
 const STEEL = [0.62, 0.65, 0.68], GLASS = [0.42, 0.56, 0.68], BRICK = [0.63, 0.31, 0.23], DARK = [0.2, 0.2, 0.25], CREAM = [0.87, 0.83, 0.73], SLATE = [0.36, 0.4, 0.46];
@@ -174,6 +175,48 @@ const MONUMENTS = [
     m.style(K.steel, GOLD); m.taper(1.0, 5.2, 90.5, 91.6, 1.7, 1.7, 1.7, 1.7, 8); m.taper(1.0, 5.2, 91.6, 95.5, 1.2, 1.2, 0.05, 0.05, 6);
   }, { free: true, scenery: true, turn: 0.6 }],
 ];
+
+// ---- the walls of landmark buildings.  Left to the general rules, Grant's Tomb gets apartment windows and Federal
+// Hall a shopfront.  These looks are pinned on before the city is meshed: solid dressed stone (a stone base as tall
+// as the wall) or tall arched church windows.
+const stone = (wall, trim = wall) => customLook({ wall: trim, trim: wall, base: 51, flags: F.BASE, corn: 0.5, cornH: 1.2 });
+const church = (wall, trim, floor = 12) => customLook({ wall, trim, win: WIN.LOFT, floor, base: 2, flags: F.BASE | F.ARCH });
+const WALLS = [
+  [40.8134, -73.9631, stone('#dcd7ca')],                        // Grant's Tomb
+  [40.6892, -74.0445, stone('#cfc6b4')],                        // the Statue of Liberty's pedestal
+  [40.8649, -73.9317, stone('#b9a98c', '#a89878')],             // The Cloisters
+  [40.7794, -73.9691, stone('#a8a397')],                        // Belvedere Castle
+  [40.7035, -74.0168, stone('#8a5a44')],                        // Castle Clinton
+  [40.7830, -73.9590, stone('#f1ece0')],                        // the Guggenheim
+  [40.7311, -73.9971, stone('#ece7da')],
+  [40.7073, -74.0102, stone('#e7dcc2')],                  // Federal Hall
+  [40.7069, -74.0112, stone('#e2d6ba')],                  // the Stock Exchange
+  [40.8083, -73.9619, stone('#e7dcc2')],                  // Low Library
+  [40.7794, -73.9632, stone('#e9dfc8')],                  // the Met
+  [40.7532, -73.9822, stone('#efe9da')],                  // the Public Library
+  [40.7813, -73.9740, stone('#c9a98a')],                  // Natural History
+  [40.7128, -74.0060, church('#efe9da', '#d8d0bc', 6)],         // City Hall
+  [40.7585, -73.9760, church('#e9e6dc', '#cfcabd', 14)],        // St Patrick's
+  [40.7081, -74.0121, church('#7a4f3b', '#5f3d2e', 12)],        // Trinity Church
+  [40.8038, -73.9619, church('#b9b3a7', '#9c9a93', 15)],        // St John the Divine
+  [40.8118, -73.9631, church('#ddd0b2', '#c9bb9a', 12)],        // Riverside Church
+  [40.7347, -73.9991, church('#a54a35', '#efe6d0', 7)],         // Jefferson Market
+  [40.7527, -73.9772, church('#ddd0b2', '#c9bb9a', 17)],        // Grand Central
+];
+
+/** Pins those looks on the buildings at those places.  Must run before anything is meshed. */
+export function dressLandmarks(city, project) {
+  let n = 0;
+  for (const [lat, lon, look] of WALLS) {
+    const c = project(lat, lon);
+    let hit = null, bd = 30;
+    city.forNear(c.x, c.z, 30, (p) => { const d = Math.hypot(cl(c.x, p.minx, p.maxx) - c.x, cl(c.z, p.minz, p.maxz) - c.z); if (d < bd || (d === bd && hit && p.y1 > hit.y1)) { bd = d; hit = p; } });
+    if (!hit) continue;
+    // every tier of the same building (they share a seed), not the neighbours
+    city.forNear(c.x, c.z, 130, (p) => { if (p.seed === hit.seed && Math.hypot(p.cx - hit.cx, p.cz - hit.cz) < 130) { p._look = look; n++; } });
+  }
+  return n;
+}
 
 export class Monuments {
   constructor(world, scene) {

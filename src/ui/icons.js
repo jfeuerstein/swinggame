@@ -37,6 +37,14 @@ const G = {
   gadget: '<circle cx="12" cy="12" r="8.5"/><path d="M15.6 8.4l-2.2 5-5 2.2 2.2-5z"/>',
   // unlocks
   level: '<path d="M6 10l6-5.5 6 5.5M6 15l6-5.5 6 5.5M6 20l6-5.5 6 5.5"/>',
+  // things found in the city (tally chips)
+  hood: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.2" class="f"/>',
+  station: '<circle cx="12" cy="12" r="8.5"/><path d="M8 16V8.5l4 4.5 4-4.5V16"/>',
+  bridge: '<path d="M2 17h20M6.5 17V5.5M17.5 17V5.5M6.5 6.5c3 6 8 6 11 0M2 11.5c2 0 3.8-2 4.5-5M22 11.5c-2 0-3.8-2-4.500-5"/>',
+  crossing: '<path d="M2 17h20M6.5 17V5.5M17.5 17V5.5M6.5 6.5c3 6 8 6 11 0M2 11.5c2 0 3.8-2 4.5-5M22 11.5c-2 0-3.8-2-4.500-5"/>',
+  ink: '<path class="f" d="M12 3c3.5 5 6 8 6 11.5a6 6 0 0 1-12 0C6 11 8.500 8 12 3z"/>',
+  heart: '<path d="M12 20S4 14.5 4 9a4.200 4.200 0 0 1 8-1.800A4.200 4.200 0 0 1 20 9c0 5.500-8 11-8 11z"/>',
+  stamp: '<circle cx="12" cy="12" r="8.5"/><path d="M7.5 12.500l3 3 6-6.500" stroke-width="2.4"/>',
   // gestures
   hold: '<circle cx="12" cy="12" r="3.6" class="f"/><circle cx="12" cy="12" r="8"/>',
   drag: '<circle cx="12" cy="12" r="3" class="f"/><path d="M2.5 12h4.5M17 12h4.5M5 9.2L2.3 12 5 14.8M19 9.2l2.7 2.8-2.7 2.8"/>',

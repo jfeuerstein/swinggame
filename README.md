@@ -43,7 +43,7 @@ On the ground a hold never fires a line by itself: tap (or flick up) to jump, th
 
 | Look for | What it is |
 | --- | --- |
-| **Teal diamond marker on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs, signal sweeps, drone clear-outs, pursuits, tower climbs. Each pays a bronze, silver or gold medal against its target times (shown on the marker), and can be replayed for a better one. |
+| **Teal diamond marker on a street corner** | A job. Stand on the marker and hold still to start it (a bar fills): deliveries, ring runs, signal sweeps, drone clear-outs, pursuits, tower climbs, and at the foot of each bridge a Bridge Run past its towers to the far end. Each pays a bronze, silver or gold medal against its target times (shown on the marker), and can be replayed for a better one. |
 | **Gold glint** | A lost parcel. Some are on the pavement, most are on roofs, ledges and water towers. |
 | **Gold triangle marker on a tower top** | A summit. Stand on the roof of one of the 60 tallest buildings to claim it. |
 | **Gold triangle marker on a bridge tower** | A bridge tower. Twelve of them, out over the rivers: stand on the top. Both towers of a bridge (all four on the Queensboro) conquer it for a bonus. Walk up the ramp from the street, run up the tower, or swing in from the cables' height. |
@@ -57,7 +57,9 @@ On the ground a hold never fires a line by itself: tap (or flick up) to jump, th
 
 Markers differ by shape as well as ink (diamond, triangle, ring, square, circle), on the street, the minimap and the map. Every quarter of a collection found pays a milestone bonus.
 
-**Neighbourhoods.** Coming back into a neighbourhood tells you how much of it you have found ("7 of 19 found here"); the map prints the same count under each name, and tapping an empty spot breaks it down by parcels, jobs, stations, summits and postcards. Find all of it and the neighbourhood is stamped COMPLETE, with a bonus.
+**Neighbourhoods.** The plate at the bottom of the screen that names where you are carries a thin bar: how much of this neighbourhood you have found. The map prints the count under each name, and tapping an empty spot breaks it down by parcels, jobs, stations, summits and postcards. Find all of it and the plate is stamped, with a bonus.
+
+**Shown, not told.** The game says very little in words while you roam. Something found is a chip with a glyph and a count (a box and 5/267); a new neighbourhood is its name jumping up off the plate; a new line ink is your line changing colour; someone you helped jumps for joy. The hero turns his head toward whatever nearby is worth a look. What a kind of job asks for is explained the first time you take one, and never again.
 
 The city keeps its own clock: a full day passes in about thirteen minutes of play, and each hour re-inks the skyline.
 
@@ -67,9 +69,10 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap (mous
 
 - **Manhattan from open data.** 45,171 real building footprints extruded to their surveyed roof heights, 12,779 named street segments, 277 parks and the real shoreline, all from NYC Open Data. Street names in the HUD are the real ones under you. The grid is rotated 29° so avenues run straight up a portrait screen.
 - **The bridges.** The Brooklyn, Manhattan, Williamsburg, Queensboro and George Washington bridges, built from their real spans, tower heights and clearances along their real alignments: granite Gothic arches, steel portals, lattice towers, a cantilever truss, main cables with suspenders (and a necklace of lamps after dark), Brooklyn's fan of stays. They are solid: lines attach to towers and decks, the ramps can be walked up from the street, the roadways run out over the river, and every tower top is a place to stand.
-- **Landmarks with their own shapes.** The survey gives every building one flat roof, so eighteen get what they are known for (`src/world/monuments.js`): Woolworth's copper crown, the gold pyramid on New York Life, the MetLife campanile, Trinity's and St Patrick's spires, Citigroup's sliced roof, One Vanderbilt's crown, the Edge sky deck, the arch in Washington Square, the domes of Low Library and Grant's Tomb, the Little Red Lighthouse under the George Washington Bridge, and the Statue of Liberty out in the harbour. They are solid.
+- **Landmarks with their own shapes.** The survey gives every building one flat roof, so eighteen get what they are known for (`src/world/monuments.js`): Woolworth's copper crown, the gold pyramid on New York Life, the MetLife campanile, Trinity's and St Patrick's spires, Citigroup's sliced roof, One Vanderbilt's crown, the Edge sky deck, the arch in Washington Square, the domes of Low Library and Grant's Tomb, the Little Red Lighthouse under the George Washington Bridge, and the Statue of Liberty out in the harbour. They are solid. Twenty landmark buildings also get walls of their own (dressed stone for Grant's Tomb, the Met and the Public Library; tall arched windows for the churches and Grand Central) instead of whatever the general rules would have dealt them.
 - **A city with character.** Every building takes a material from its era, height and neighbourhood: painted cast iron and arched lofts in SoHo, brownstone rows in Harlem and the Village, limestone and buff brick towers in Midtown, white glazed brick and glass from later decades. Prewar blocks get projecting cornices, fire escapes and window units; shopfronts have sign boards and awnings; roofs are tar, silver, gravel or green. Only streets at street level are drawn (no bridges or ramps lying on the ground), with sidewalks, junction-aware markings and crossings.
-- **Street life.** About 165 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone (drawn in full near the camera, as lighter figures beyond it); up to 62 cars that gather on the avenues; Times Square's stacked billboards, neon blade signs over the shops, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
+- **Parked cars.** The kerbs are lined with them (`src/world/parked.js`): simple printed cars, a couple of hundred around you for the cost of a dozen modelled ones, the same cars in the same places every time. The nearest are solid: land on a roof and run along the row.
+- **Street life.** About 165 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone (drawn in full near the camera, as lighter figures beyond it); up to 62 cars that gather on the avenues (and cross the nearest bridge); Times Square's stacked billboards, neon blade signs over the shops, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
 - **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line.
 - **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
 - **Builds.** 30 mods in four families drafted during a run; 16 gear items in 4 slots with 10 upgrade levels each.
@@ -100,6 +103,7 @@ src/world/                  the city
   ground.js                 land, rivers, parks, roads, trees (modelled near the camera, cards beyond), far shores
   streets.js                street graph, names, spatial lookup
   traffic.js                instanced cars on the street graph (re-inked by part: paint, glass, tyres; cabs always gold)
+  parked.js                 parked cars along the kerbs (instanced around the camera, the nearest solid)
   crowd.js                  pedestrians in four builds and many outfits on the pavements (dissolving in and out), hot dog carts
   streetlife.js             Times Square billboards, neon blade signs, steam stacks, pigeons
   inklines.js               the ink linework: roof edges, building corners, shoreline and park edges
@@ -118,7 +122,7 @@ src/game/
   inks.js                   the ten line inks: colour, hint and where each is hidden   ← data table
   chapters.js landmarks.js  districts / postcards          ← data tables
   save.js                   localStorage profile + stat builder
-src/ui/                     hud.js, menus.js, map.js (the city map), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
+src/ui/                     hud.js (chips, the location plate, prompts: see "Shown, not told"), menus.js, map.js (the city map), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
 src/audio/audio.js          SFX, music scenes and the open-city rotation, synthesised wind, city bed and horns
 assets/                     data (city), models, audio, fonts, icons
 tools/                      data + asset pipelines (not needed at runtime); tools/blender = animation authoring
@@ -211,14 +215,14 @@ node tools/test/facing.js               # the hero faces the way he travels (mea
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 16 camera set-ups every run: PNGs, a contact sheet, draw calls and triangles
-node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock, the bridges (solid decks, walkable ramps, lines, all twelve towers, postcard), landmark shapes, line inks, neighbourhood stamps
+node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock, the bridges (solid decks, walkable ramps, lines, all twelve towers, postcard), a bridge run, deck traffic, landmark shapes, line inks, chips and the plate in place of messages, neighbourhood stamps
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, real gestures
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap
 node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, decoded-track eviction, suspended contexts
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
 node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
-node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians on the pavement fading in and out, pigeons, modelled trees, parapets and solid roof furniture, near and far versions of people and cars, suit headgear
+node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians on the pavement fading in and out, pigeons, modelled trees, parapets and solid roof furniture, near and far versions of people and cars, parked cars, landmark walls, printed pickups, the hero's head turn, suit headgear
 ```
 
 `.github/workflows/test.yml` runs world, moves, control, facing, perf, audio, platform, offline, art on every pull request. The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
@@ -242,9 +246,10 @@ Alternatives are listed in [`CREDITS.md`](CREDITS.md).
 - Footprint data has one height per lot, so most towers are straight extrusions; the Empire State, Chrysler and One WTC have hand-authored setbacks and spires, and pre-1961 towers get generic "wedding cake" setbacks.
 - The five big bridges are built; the Harlem River bridges and the tunnels are not. The far ends stop at their anchorages (the other boroughs are scenery), and no traffic or pedestrians use the decks yet. The subway is fast travel between stations, not a ride.
 - Rooftop furniture is solid only on buildings up to 60 m (taller roofs have none), and exists only where its tile is loaded.
-- The landmark shapes sit on the surveyed building, whose walls are still dressed like its neighbours (Grant's Tomb has apartment windows under its dome).
+- Landmark walls come from two looks (dressed stone, arched windows); there are no columns, pediments or sculpture.
+- Parked cars and traffic are separate things: a parked car never pulls out, and moving cars are not solid.
 - Pedestrians are simple low-poly figures that walk the pavements and react when you land near them; they do not cross streets or go indoors, and there are no interiors.
-- The swing animations are hand-keyed poses blended by the engine, not motion capture; there is no wall-run clip yet (the sprint loop is reused).
+- The swing animations are hand-keyed poses blended by the engine, not motion capture; there is no wall-run clip (the sprint loop is reused, with the wall-side arm reaching out to trail a hand), and the standing idle is the stock one.
 - Music is four short loops; the rotation and quiet stretches keep them from wearing thin, but more tracks would help most. Adding one is a file in `assets/audio/music/` and its name in `ROAM` (or a district's track) in `src/audio/audio.js`; it has to be chosen by ear.
 - Tested here in headless desktop Chromium at phone size; it has not been run on a physical iPhone in this session, so on-device tuning (thumb sensitivity, resolution) is the first thing to check.
 

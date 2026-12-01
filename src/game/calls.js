@@ -119,17 +119,54 @@ export class DeliveryCall extends Call {
     this.target = { x: dest.x, y: dest.y + 1.5, z: dest.z };
     this.where = run.game.world.streets.describe(dest.x, dest.z);
     this.hp0 = run.player.hp;
-    run.toast('Package secured', 'Deliver to ' + (this.where || 'the drop point'));
+    run.chip(this.where || 'Package secured', 'delivery');
   }
   update(run, dt) {
     if (this.tick(run, dt)) return;
     const p = run.player;
-    if (this.fragile && p.hp < this.hp0) { this.timer -= 6; run.toast('Package rattled', '-6 s'); }
+    if (this.fragile && p.hp < this.hp0) { this.timer -= 6; run.pop('-6 S', '#e8452c'); }
     this.hp0 = p.hp;
     const d = Math.hypot(p.pos.x - this.dest.x, p.pos.z - this.dest.z), dy = p.pos.y - 0.55 - this.dest.y;
     if (d < 11 && dy > -4 && dy < 40) run.finishCall(true, 900 + Math.round(this.timer * 55), 'Delivered');
   }
   progress() { return this.where ? 'To ' + this.where : 'Deliver the package'; }
+}
+
+// ---------------------------------------------------------------- bridge run
+/** Open-city only: from the foot of a bridge, past both its towers, to the far end of its deck. */
+export class CrossingCall extends Call {
+  constructor() { super(); this.type = 'crossing'; this.title = 'Bridge Run'; this.brief = 'Past every tower to the far end of the bridge.'; }
+  prepare(run, site) {
+    const b = site && run.game.world.bridges.list.find((q) => q.id === site.bridge);
+    if (!b) return false;
+    this.start = { x: site.x, y: site.y, z: site.z }; this.bridge = b;
+    return true;
+  }
+  begin(run) {
+    const b = this.bridge, city = run.game.world.city, dx = b.x1 - b.x0, dz = b.z1 - b.z0, L = Math.hypot(dx, dz);
+    const end = { x: b.x1 - (dx / L) * 12, z: b.z1 - (dz / L) * 12 };
+    // the towers in order, then the far end; each is a gate at deck height
+    this.gates = [...b.towers.map((t) => ({ x: t.x, z: t.z, r: 30 })), { x: end.x, z: end.z, r: 14, last: true }];
+    for (const g of this.gates) g.y = city.heightAt(g.x + (dx / L) * (g.last ? 0 : 14), g.z + (dz / L) * (g.last ? 0 : 14));
+    this.i = 0; this.title = b.name;
+    this.setTimer(run, L / 15 + 26);
+    this._gate(run);
+  }
+  _gate(run) {
+    for (const k of this.beacons || []) run.ents.removeBeacon(k);
+    const g = this.gates[this.i];
+    this.beacons = [run.ents.spawnBeacon(g.x, g.y, g.z, g.last ? 0x7fdca4 : 0xf5b83d, g.last ? 7 : 5, 60, g.last ? 0 : 2)];
+    this.target = { x: g.x, y: g.y + 4, z: g.z };
+  }
+  update(run, dt) {
+    if (this.tick(run, dt)) return;
+    const p = run.player, g = this.gates[this.i];
+    if (Math.hypot(p.pos.x - g.x, p.pos.z - g.z) > g.r || p.pos.y < g.y - 6) return;
+    if (g.last) return void run.finishCall(true, 1100 + Math.round(this.timer * 55), 'Crossed');
+    this.i++; run.ents.fx.burst(p.pos.x, p.pos.y, p.pos.z, 0xf5b83d, 14, 9, 0.5, 0.5, 0); run.game.audio.play('ring', 0.8, 1 + this.i * 0.12);
+    this._gate(run);
+  }
+  progress() { return this.i < this.gates.length - 1 ? 'Towers ' + this.i + '/' + (this.gates.length - 1) : 'To the far end'; }
 }
 
 // ---------------------------------------------------------------- ring rush
@@ -337,7 +374,7 @@ export class ClimbCall extends Call {
     const named = run.game.nearestNamed(t.x, t.z, 60);
     this.name = named ? named.n : null;
     this.h = Math.round(t.y);
-    run.toast((this.name || 'Tower') + ' — ' + this.h + ' m', 'Wall-run straight up the side');
+    run.chip((this.name || 'Tower') + ' · ' + this.h + ' m', 'climb');
   }
   update(run, dt) {
     if (this.tick(run, dt)) return;
@@ -367,7 +404,7 @@ export class BossCall extends Call {
     this.boss = run.ents.spawnBoss(run.chapter.boss, s.x, y, s.z, run.level);
     run.game.hud.showBoss(this.boss);
     run.game.audio.music('boss');
-    this.off = run.ents.on('bossShield', (b, up) => run.toast(up ? 'Shields restored' : 'Core exposed!', up ? 'Take out the shield drones again' : 'Strike it now'));
+    this.off = run.ents.on('bossShield', (b, up) => run.chip(up ? 'Shields up' : 'Core exposed', 'boss'));
     // the boss will not hang around forever: a generous clock, so a stalled fight ends instead of dragging on
     this.setTimer(run, 150 + run.level * 15);
   }
@@ -386,4 +423,4 @@ export class BossCall extends Call {
   progress() { const b = this.boss; return !b ? '' : b.vulnerable > 0 ? `Core exposed ${Math.ceil(b.vulnerable)}s` : `Shield drones ${b.shields.filter((s) => !s.dead).length}`; }
 }
 
-export const CALLS = { delivery: DeliveryCall, rings: RingsCall, signals: SignalsCall, hunt: HuntCall, chase: ChaseCall, climb: ClimbCall, boss: BossCall };
+export const CALLS = { crossing: CrossingCall, delivery: DeliveryCall, rings: RingsCall, signals: SignalsCall, hunt: HuntCall, chase: ChaseCall, climb: ClimbCall, boss: BossCall };

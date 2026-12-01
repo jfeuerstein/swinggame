@@ -2,6 +2,7 @@
 // pickups, fly-through rings, light-pillar beacons and particle bursts.
 // Models: Quaternius Sci-Fi Essentials Kit (CC0).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Emitter, clamp, TAU, damp, angDiff } from '../core/util.js';
@@ -73,9 +74,18 @@ export class Entities extends Emitter {
     this.time = 0; this.fireGate = 0;
     this.level = 1;
     // shared geometry / materials
-    this.coinGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.12, 12).rotateX(Math.PI / 2);
-    this.coinMat = toonMaterial({ color: 0xf5b83d, emissive: 0xf5b83d, emissiveIntensity: 0.35 });
-    this.healthGeo = new THREE.OctahedronGeometry(0.7);
+    // Things to pick up are small printed objects, not primitives: each is a few pieces merged into one mesh, with its
+    // inks in the vertex colours (so one toon material draws them all).
+    const tint = (g, hex) => { const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+    const bx = (w, hh, d, x, y, z, hex) => tint(new THREE.BoxGeometry(w, hh, d).translate(x, y, z), hex);
+    const inked = (parts) => { const g = mergeGeometries(parts.map((q) => (q.index ? q.toNonIndexed() : q))); g.deleteAttribute('uv'); return g; };
+    this.printMat = toonMaterial({ vertexColors: true, emissive: 0xf5b83d, emissiveIntensity: 0.16 });
+    // a tip: a coin with a raised rim and a struck centre
+    const rim = [[0, -0.04], [0.36, -0.04], [0.4, -0.075], [0.56, -0.075], [0.56, 0.075], [0.4, 0.075], [0.36, 0.04], [0, 0.04]].map(([x, y]) => new THREE.Vector2(x, y));
+    this.coinGeo = inked([tint(new THREE.LatheGeometry(rim, 14).rotateX(Math.PI / 2), 0xf5b83d), bx(0.1, 0.34, 0.1, 0, 0, 0, 0xc98a1e)]);
+    this.coinMat = toonMaterial({ vertexColors: true, emissive: 0xf5b83d, emissiveIntensity: 0.35 });
+    // a patch-up: a fat cross
+    this.healthGeo = inked([bx(1.1, 0.4, 0.4, 0, 0, 0, 0xffffff), bx(0.4, 1.1, 0.4, 0, 0, 0, 0xffffff)]);
     this.healthMat = toonMaterial({ color: 0x7fdca4, emissive: 0x7fdca4, emissiveIntensity: 0.4 });
     this.signalGeo = new THREE.IcosahedronGeometry(0.8, 0);
     this.signalMat = new THREE.MeshBasicMaterial({ color: 0x39c9bd, fog: false });
@@ -84,7 +94,16 @@ export class Entities extends Emitter {
     this.ringGeo = new THREE.TorusGeometry(1, 0.055, 8, 40);
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
     this.discGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
-    this.crateGeo = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+    // a parcel: brown paper, string tied both ways, an address label and a stamp; `ring` adds the gold hoop a lost one turns in
+    const parcel = (paper, string, ring) => inked([
+      bx(1.0, 0.62, 0.74, 0, 0, 0, paper),
+      bx(1.03, 0.65, 0.07, 0, 0, 0, string), bx(0.07, 0.65, 0.77, 0.12, 0, 0, string),           // the string, round both ways
+      bx(0.34, 0.02, 0.22, -0.26, 0.32, 0.16, 0xf6ead0), bx(0.22, 0.021, 0.025, -0.26, 0.32, 0.13, 0x161c36), bx(0.16, 0.021, 0.025, -0.29, 0.32, 0.19, 0x161c36),   // the label and its two lines
+      bx(0.13, 0.02, 0.15, 0.36, 0.32, -0.22, 0xe8452c),                                           // the stamp
+      ...(ring ? [tint(new THREE.TorusGeometry(0.95, 0.035, 5, 28).rotateX(Math.PI / 2 - 0.35), 0xf5b83d)] : []),
+    ]);
+    this.crateGeo = parcel(0xd9a25a, 0x7a4a2c, false);
+    this.parcelGeo = parcel(0xe6b450, 0xe8452c, true);
     // world objects: lost parcels and the things people in the street ask you to fetch
     const balloon = new THREE.SphereGeometry(0.75, 10, 8).scale(1, 1.2, 1);
     const hat = new THREE.CylinderGeometry(0.34, 0.4, 0.34, 10).translate(0, 0.17, 0);
@@ -93,12 +112,12 @@ export class Entities extends Emitter {
     const pot = new THREE.LatheGeometry([[0, 0], [0.42, 0], [0.46, 0.08], [0.46, 0.62], [0.5, 0.66], [0.5, 0.74], [0.3, 0.74], [0.3, 0.7], [0, 0.7]].map(([x, y]) => new THREE.Vector2(x, y)), 12);
     this._late = () => { this.pickupKinds = {
       coin: [this.coinGeo, this.coinMat], health: [this.healthGeo, this.healthMat], package: [this.crateGeo, this.crateMat], signal: [this.signalGeo, this.signalMat, 1.3],
-      parcel: [this.crateGeo, toonMaterial({ color: 0xf5b83d, emissive: 0xf5b83d, emissiveIntensity: 0.45 }), 1.25],
+      parcel: [this.parcelGeo, this.printMat, 1.3],
       balloon: [balloon, toonMaterial({ color: 0xe8452c, emissive: 0xe8452c, emissiveIntensity: 0.3 })],
       hat: [hat, toonMaterial({ color: 0x161c36 }), 1.4], cat: [cat, toonMaterial({ color: 0xf08a3c }), 1.2],
       ink: [pot, toonMaterial({ color: 0xf6ead0, emissive: 0xf6ead0, emissiveIntensity: 0.45 }), 1.5],
     }; };
-    this.crateMat = toonMaterial({ color: 0xd9a25a });
+    this.crateMat = toonMaterial({ vertexColors: true });
     this._late();
     this.pickupOutline = outlineMaterial(INK.ink);
     // printed markers: a camera-facing card for poles and toppers, a flat disc for the ground mark
@@ -499,7 +518,7 @@ export class Entities extends Emitter {
         const sp = Math.max(30, p.speed * 1.5) * dt;
         if (d > 0.01) k.pos.addScaledVector(_v.set(dx, dy, dz), Math.min(1, sp / d));
       }
-      if (d < 1.8) { this.removePickup(k); this.emit('pickup', k); this.fx.burst(pp.x, pp.y, pp.z, k.type === 'coin' ? 0xf5b83d : k.type === 'health' ? 0x7fdca4 : 0x39c9bd, 6, 6, 0.4, 0.35, 0); }
+      if (d < 1.8) { this.removePickup(k); this.emit('pickup', k); const big = k.type === 'parcel' || k.type === 'ink'; this.fx.burst(pp.x, pp.y, pp.z, k.type === 'coin' || big ? 0xf5b83d : k.type === 'health' ? 0x7fdca4 : 0x39c9bd, big ? 22 : 6, big ? 9 : 6, 0.4, big ? 0.6 : 0.35, 0); if (big) this.fx.burst(pp.x, pp.y, pp.z, 0xf6ead0, 10, 6, 0.3, 0.5, 0); }
     }
     if (this.pickups.some((k) => k.taken)) this.pickups = this.pickups.filter((k) => !k.taken);
 

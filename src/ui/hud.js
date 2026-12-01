@@ -36,14 +36,15 @@ export class Hud {
         h('div', { class: 'right' },
           h('div', { class: 'row', style: 'gap:7px' }, (this.coinPill = h('div', { class: 'pill' }, icon('coin'), (this.coins = h('span', {}, '0')))), h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause'))),
           // the minimap is drawn north-up a few times a second and turned smoothly every frame; the arrow sits on top
-          h('div', { class: 'minibox', 'data-ui': true, role: 'button', 'aria-label': 'Open the city map', onpointerup: () => game.openMap() },
+          (this.minibox = h('div', { class: 'minibox', 'data-ui': true, role: 'button', 'aria-label': 'Open the city map', onpointerup: () => game.openMap() },
             (this.mini = h('canvas', { id: 'mini', width: 184, height: 184 })),
-            (this.miniArrow = h('i', { class: 'arrow' }))))),
+            (this.miniArrow = h('i', { class: 'arrow' })))))),
       // one column under the top bar: whatever is showing stacks, nothing overlaps
       (this.stack = h('div', { id: 'stack' },
         (this.objective = h('div', { id: 'objective', class: 'hide' }, (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))), (this.objTime = h('div', { class: 'time' })), (this.objP = h('div', { class: 'p' })))),
         (this.bossbar = h('div', { id: 'bossbar', class: 'hide' }, (this.bossName = h('div', { class: 'n' })), (this.bossHp = h('div', { class: 'bar' }, h('i'))))),
         (this.tut = h('div', { id: 'tut', class: 'hide' })),
+        (this.chips = h('div', { id: 'chips' })),
         (this.toastEl = h('div', { id: 'toast' }, (this.toastA = h('div', { class: 'a' })), (this.toastB = h('div', { class: 'b' })))),
         (this.post = h('div', { id: 'post' })))),
       (this.bannerEl = h('div', { id: 'banner' }, (this.banA = h('div', { class: 'a' })), (this.banB = h('div', { class: 'b' })))),
@@ -54,7 +55,7 @@ export class Hud {
       (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
       (this.promptEl = h('div', { id: 'prompt', class: 'hide' }, (this.promptI = h('span', { class: 'pi' })), h('div', { class: 'grow' }, (this.promptA = h('div', { class: 'a' })), (this.promptB = h('div', { class: 'b' })), h('div', { class: 'bar' }, (this.promptK = h('i')))))),
       (this.alt = h('div', { id: 'alt' })),
-      (this.loc = h('div', { id: 'loc' })),
+      (this.loc = h('div', { id: 'loc' }, (this.locA = h('b')), (this.locB = h('span')), (this.locBar = h('i', { class: 'bar', style: 'display:none' }, h('i'))))),
       (this.speed = h('div', { id: 'speed' })),
       (this.dmg = h('div', { id: 'dmg' })),
     );
@@ -81,7 +82,39 @@ export class Hud {
     // remember where it sits, so score pops and the waypoint can keep clear of it
     const b = this.bannerEl.getBoundingClientRect(); this.banTop = b.top; this.banBottom = b.bottom;
   }
+  /** A full message card.  Kept for the few things that have to be said in words (a save that failed, the end of training). */
   toast(a, b = '') { this.toastQ.push([a, b]); if (this.toastQ.length > 3) this.toastQ.shift(); }
+  /**
+   * A chip: one glyph and a few characters, gone in two and a half seconds.  Whatever the game used to announce in a
+   * sentence ("Lost parcel recovered, 5 of 267") it now shows as one of these (a box and 5/267).
+   */
+  chip(text, glyph = 'star', color = '') {
+    const el = h('div', { class: 'chip' }, h('span', { class: 'ci', style: color ? 'color:' + color : null }, icon(glyph)), String(text));
+    this.chips.append(el);
+    setTimeout(() => el.remove(), 2700);
+    while (this.chips.children.length > 3) this.chips.firstChild.remove();
+    this.lastChip = String(text);
+  }
+  tally(glyph, have, total, name = '') { this.chip((name ? name + ' · ' : '') + have + '/' + total, glyph); }
+  /**
+   * The location plate carries the neighbourhood's progress: a bar that fills as things in it are found, and a
+   * different ink once it is complete.  `pr` is { have, total, stamped }, or null where there is nothing to count.
+   */
+  place(pr) {
+    const on = !!(pr && pr.total);
+    this.locBar.style.display = on ? '' : 'none';
+    if (on) this.locBar.firstChild.style.width = Math.round((pr.have / pr.total) * 100) + '%';
+    this.loc.classList.toggle('done', !!(pr && pr.stamped));
+  }
+  /** The plate jumps up large for a moment: 'new' for a neighbourhood just discovered, 'stamp' for one just completed. */
+  plateFlash(kind = 'new') {
+    this.loc.classList.remove('new', 'stamp'); void this.loc.offsetWidth; this.loc.classList.add(kind);
+    clearTimeout(this._plateT); this._plateT = setTimeout(() => this.loc.classList.remove('new', 'stamp'), 2100);
+  }
+  /** The tips counter shakes its head: not enough for that. */
+  shakeCoins() { this.coinT = 2; this.coinPill.classList.remove('shake'); void this.coinPill.offsetWidth; this.coinPill.classList.add('shake'); }
+  /** A ring pulses around the minimap, to say "this can be opened" without saying it. */
+  pingMap() { this.minibox.classList.remove('ping'); void this.minibox.offsetWidth; this.minibox.classList.add('ping'); setTimeout(() => this.minibox.classList.remove('ping'), 4200); }
   pop(text, color) {
     // while a banner is up, pops rise from just under it instead of printing over it
     this.pops.style.top = this.bannerT > 0 && this.banBottom ? Math.max(innerHeight * 0.44, this.banBottom + 14) + 'px' : '';
@@ -104,7 +137,8 @@ export class Hud {
   prompt(pr) {
     if (!pr) { if (!this.cache.promptOff) { this.cache.promptOff = true; this.promptEl.classList.add('hide'); } return; }
     if (this.cache.promptOff !== false) { this.cache.promptOff = false; this.promptEl.classList.remove('hide'); }
-    this.set('prA', this.promptA, pr.title); this.set('prB', this.promptB, pr.sub);
+    this.set('prA', this.promptA, pr.title); this.set('prB', this.promptB, pr.sub || '');
+    if (this.cache.prBon !== !!pr.sub) { this.cache.prBon = !!pr.sub; this.promptB.style.display = pr.sub ? '' : 'none'; }
     if (this.cache.prI !== pr.icon) { this.cache.prI = pr.icon; this.promptI.innerHTML = ''; this.promptI.append(icon(pr.icon)); }
     this.promptK.style.width = Math.round(clamp(pr.k || 0, 0, 1) * 100) + '%';
   }
@@ -249,8 +283,7 @@ export class Hud {
       const where = named ? named.n : park ? park.name : st;
       if (this.cache.loc !== where + g.districtName) {
         this.cache.loc = where + g.districtName;
-        this.loc.innerHTML = '';
-        this.loc.append(h('b', {}, g.districtName || 'MANHATTAN'), where || '');
+        this.locA.textContent = g.districtName || 'MANHATTAN'; this.locB.textContent = where || '';
       }
       this.speed.innerHTML = Math.round(p.speed * 2.237) + '<small>MPH</small><em>' + Math.round(Math.max(0, p.pos.y - 0.55) * 3.281) + ' FT</em>';
       this._minimap(wp);

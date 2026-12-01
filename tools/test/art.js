@@ -84,6 +84,29 @@ const { open } = require('./harness');
     const T = game.traffic; for (let i = 0; i < 300; i++) T.update(1 / 60, p.pos.x, p.pos.z);
     const carsDrawn = T.meshes.reduce((a, q) => a + q.count, 0), inked = T.outlines.reduce((a, q) => a + q.count, 0);
     ok('only cars near the hero carry an ink outline', carsDrawn > 20 && inked < carsDrawn && T.outlines.every((q, i) => q.count <= T.meshes[i].count), { cars: carsDrawn, outlined: inked });
+    // parked cars: a row along the kerb, the nearest solid enough to stand on
+    const P = game.parked, sq = world.project(40.7336, -73.9967), sn = world.streets.nearest(sq.x, sq.z, 200);
+    P.enabled = true; P.at.x = 1e9; P.update({ x: sn.x, z: sn.z }, { x: sn.x, z: sn.z });
+    const car = P.solids[0];
+    ok('cars are parked along the kerbs, and the nearest are solid', P.count > 30 && P.solids.length > 4 && P.outline.geometry.instanceCount < P.count && world.city.heightAt(car.cx, car.cz) === 1.3, { parked: P.count, solid: P.solids.length });
+    ok('nobody parks in the middle of the road or on the pavement', P.solids.every((q) => { const n = world.streets.nearest(q.cx, q.cz, 40); return n && n.d > n.seg.w / 2 - 2.4 && n.d < n.seg.w / 2; }));
+    P.at.x = 1e9; P.update({ x: 1e6, z: 1e6 }, { x: 1e6, z: 1e6 });
+    ok('and they are gone from the collision grid when the hero is not there', P.count === 0 && world.city.heightAt(car.cx, car.cz) === 0);
+    P.at.x = 1e9;
+    // landmark walls and the things you pick up
+    const gq = world.project(40.8134, -73.9631); let tomb = null; world.city.forNear(gq.x, gq.z, 10, (q) => { if (!q.clutter && !q.bridge && (!tomb || q.y1 > tomb.y1)) tomb = q; });
+    ok('Grant\'s Tomb is dressed stone, not an apartment block', tomb && tomb._look && (tomb._look.flags & 2) && tomb._look.base >= 50 && !(tomb._look.flags & 1), { base: tomb && tomb._look && tomb._look.base });
+    const E = game.entities;
+    ok('parcels, coins and patch-ups are printed objects, not primitives', !!E.pickupKinds.parcel[0].attributes.color && E.pickupKinds.parcel[0].attributes.position.count > 200 && !!E.pickupKinds.coin[0].attributes.color);
+    // the hero looks at things: the head turns to a target and comes back, and a held pose never lets the turn pile up
+    const A = game.avatar, hp2 = game.player, pk = world.project(40.7712, -73.9742);
+    hp2.reset(pk.x, 0.56, pk.z, 0); hp2.heading = 0; hp2.mode = 'ground'; hp2.vel.set(0, 0, 0);
+    A.debugClip = { name: 'Idle_Loop', t: 0.3 };
+    const headYaw = (gz) => { A.gaze = gz; for (let k = 0; k < 150; k++) A.update(1 / 60); A.root.updateMatrixWorld(true); const hq = A._bones.Head.getWorldQuaternion(A._bones.Head.quaternion.clone()); return hq; };
+    const q0 = headYaw(null), ql = headYaw({ x: hp2.pos.x - 9, y: 1.6, z: hp2.pos.z - 6 }), qb = headYaw(null);
+    const fwdOf = (qq) => { const dq = qq.clone().multiply(q0.clone().invert()), v = hp2.pos.clone().set(0, 0, -1).applyQuaternion(dq); return Math.round(Math.atan2(-v.x, -v.z) * 57.3); };
+    A.debugClip = null;
+    ok('the hero turns his head to look, and looks back', Math.abs(fwdOf(ql) - 56) <= 3 && Math.abs(fwdOf(qb)) <= 2, { turned: fwdOf(ql), back: fwdOf(qb) });
     // suits
     const av = game.avatar, mods = await import('/src/player/avatar.js'), bad = [];
     for (const [id, s] of Object.entries(mods.SUITS)) {

@@ -18,6 +18,7 @@ function fresh() {
     chapters: {},                 // id -> { stars, best, clears }
     landmarks: {},                // id -> 1
     suits: { courier: 1 }, suit: 'courier',
+    seen: {},                      // kinds of job that have been explained once
     inks: {}, ink: '',             // line inks found in the city, and the one in use ('' is the suit's own)
     stats: { shifts: 0, calls: 0, drones: 0, distance: 0, perfects: 0, bestFlow: 0, topSpeed: 0, playTime: 0 },
     daily: {},                    // yyyy-mm-dd -> best score
@@ -84,7 +85,8 @@ export class Save extends Emitter {
 
   // ---------------------------------------------------------------- economy
   // tips keep their fractions (a 1.3x bonus on a 1-tip coin must count); screens show the whole number
-  addCoins(n) { this.data.coins = Math.max(0, Math.round((this.data.coins + n) * 100) / 100); }
+  /** Tips are whole numbers: a multiplier's fraction is rounded where it is earned, never carried. */
+  addCoins(n) { this.data.coins = Math.max(0, Math.round(this.data.coins + n)); }
 
   /** Adds XP; returns the list of things unlocked by any level-ups. */
   addXp(n) {

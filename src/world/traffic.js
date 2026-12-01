@@ -131,6 +131,33 @@ export class Traffic {
     this.cars.push({ seg, fwd, s: this.rnd() * seg.len, speed: 7 + this.rnd() * 6, type, lane: this.rnd(), x: 0, z: 0, yaw: 0, y: 0, col });
   }
 
+  /**
+   * The bridge nearest the hero carries traffic too: a dozen cars each way along its deck.  They join and leave
+   * far from the hero (a car is a speck there), never at the foot of the ramp in front of them.
+   */
+  _deck(px, pz) {
+    const br = this.world.bridges; if (!br) return;
+    let best = null, bd = 1000;
+    for (const b of br.list) {
+      if (b.len === undefined) { b.len = Math.hypot(b.x1 - b.x0, b.z1 - b.z0); b.ux = (b.x1 - b.x0) / b.len; b.uz = (b.z1 - b.z0) / b.len; }
+      const t = Math.max(0, Math.min(b.len, (px - b.x0) * b.ux + (pz - b.z0) * b.uz)), d = Math.hypot(b.x0 + b.ux * t - px, b.z0 + b.uz * t - pz);
+      if (d < bd) { bd = d; best = b; }
+    }
+    let n = 0;
+    this.cars = this.cars.filter((c) => { if (!c.deck) return true; if (c.deck !== best) return false; n++; return true; });
+    if (!best || n >= 14) return;
+    for (let k = 0; k < 3; k++) {
+      const s = 8 + this.rnd() * (best.len - 16), x = best.x0 + best.ux * s, z = best.z0 + best.uz * s;
+      if (Math.hypot(x - px, z - pz) < 230) continue;
+      let r = this.rnd() * this.wTotal, type = 0;
+      while (type < this.weights.length - 1 && (r -= this.weights[type]) > 0) type++;
+      if (this.cars.filter((c) => c.type === type).length >= PER_TYPE) continue;
+      const set = BODY[TYPES[type][0]] || CAR_INKS;
+      this.cars.push({ deck: best, dirn: this.rnd() < 0.5 ? 1 : -1, s, speed: 10 + this.rnd() * 6, type, lane: this.rnd(), x, z, yaw: 0, y: 0, col: new THREE.Color(set[Math.floor(this.rnd() * set.length)]) });
+      break;
+    }
+  }
+
   _advance(c) {
     // at the end of a segment pick a legal continuation
     const p = c.seg.pts, n = p.length;
@@ -148,7 +175,11 @@ export class Traffic {
       if (dot < -0.3) continue;
       opts.push({ o, fwd, w: dot > 0.8 ? 4 : 1 });
     }
-    if (!opts.length) return false;
+    if (!opts.length) {
+      // nowhere legal to go: on a two-way street the car turns round; on a one-way it is gone
+      if (c.seg.dir === 3) { c.fwd = !c.fwd; c.s = 0; return true; }
+      return false;
+    }
     let tot = 0; for (const k of opts) tot += k.w;
     let r = this.rnd() * tot, i = 0;
     while (i < opts.length - 1 && (r -= opts[i].w) > 0) i++;
@@ -166,10 +197,22 @@ export class Traffic {
       this.t = 0.25;
       this.cars = this.cars.filter((c) => Math.hypot(c.x - px, c.z - pz) < 430 || c.x === 0);
       for (let i = 0; i < 8 && this.cars.length < this.max; i++) this._spawn(px, pz, this.cars.length < this.max * 0.5 ? 40 : 170);
+      this._deck(px, pz);
     }
     const counts = this.meshes.map(() => 0);
     for (let k = this.cars.length - 1; k >= 0; k--) {
       const c = this.cars[k];
+      if (c.deck) {
+        // on a bridge: straight along the deck at whatever height the roadway is, keeping right
+        const b = c.deck;
+        c.s += c.speed * dt * c.dirn;
+        if (c.s < 6 || c.s > b.len - 6) { this.cars.splice(k, 1); continue; }
+        const off = -c.dirn * (2.4 + c.lane * (b.w / 2 - 6.5));
+        c.x = b.x0 + b.ux * c.s - b.uz * off; c.z = b.z0 + b.uz * c.s + b.ux * off;
+        c.y = this.world.city.heightAt(c.x, c.z); c.yaw = Math.atan2(b.ux * c.dirn, b.uz * c.dirn);
+        c.near = Math.hypot(c.x - px, c.z - pz) < 95;
+        continue;
+      }
       c.s += c.speed * dt;
       if (c.s >= c.seg.len && !this._advance(c)) { this.cars.splice(k, 1); continue; }
       // position along the polyline
@@ -199,7 +242,7 @@ export class Traffic {
       const idx = counts[c.type]++;
       if (idx >= PER_TYPE) { counts[c.type]--; continue; }
       if (pass === 0) near[c.type]++;
-      _q.setFromAxisAngle(UP, yaw); _p.set(x, 0.02, z);
+      _q.setFromAxisAngle(UP, yaw); _p.set(x, (c.y || 0) + 0.02, z);
       const mesh = this.meshes[c.type];
       mesh.setMatrixAt(idx, _m.compose(_p, _q, _s));
       // colours only need uploading when a different car takes the slot

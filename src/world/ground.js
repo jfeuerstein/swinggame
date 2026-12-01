@@ -271,6 +271,15 @@ export class Ground {
           if (kind > 2.5 && abs(lx - lanes * .5) < .3) ln = 0.0;
           c = mix(c, uLow, ln * dash * inner * mid * lod * .8);
         }
+        // the asphalt is not one clean sheet: patched trenches a tone darker, and a manhole every so often
+        vec2 pc = vec2(floor((vUv.x + hw) / 2.6), floor(vUv.y / 8.5)), pf = fract(vec2((vUv.x + hw) / 2.6, vUv.y / 8.5));
+        float ph = hash(pc + len);
+        float patch_ = step(.84, ph) * step(.08, pf.x) * step(pf.x, .92) * step(.04, pf.y) * step(pf.y, .3 + .6 * fract(ph * 9.0));
+        c = mix(c, mix(uStreet, uDeep, .4), patch_ * lod * out0 * .8);
+        vec2 mc = vec2((fract(vUv.y / 23.0) - .5) * 23.0, vUv.x - (hash(vec2(floor(vUv.y / 23.0), len)) - .5) * hw);
+        float mh = length(mc), hole = step(.5, hash(vec2(floor(vUv.y / 23.0) + 3.0, len)));
+        c = mix(c, mix(uStreet, uLow, .22), (1.0 - smoothstep(.5, .56, mh)) * hole * lod * out0);
+        c = mix(c, mix(uStreet, uDeep, .5), (1.0 - smoothstep(.04, .07, abs(mh - .36))) * hole * lod * out0);
         // crossings just outside each junction, and a stop line across the lanes that arrive there
         float z0 = step(.6, a0) * step(a0, 3.8) * step(.5, vJ.x), z1 = step(.6, a1) * step(a1, 3.8) * step(.5, vJ.y);
         float zeb = max(z0, z1) * step(.5, fract(vUv.x / 1.2)) * step(ax, hw - .6) * step(kind, 3.5) * step(.5, kind);
