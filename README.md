@@ -126,7 +126,9 @@ src/game/
 src/ui/                     hud.js (chips, the location plate, prompts: see "Shown, not told"), menus.js, map.js (the city map), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
 src/audio/audio.js          SFX, music scenes and the open-city rotation, synthesised wind, city bed and horns
 assets/                     data (city), models, audio, fonts, icons
-tools/                      data + asset pipelines (not needed at runtime); tools/blender = animation authoring
+tools/                      data + asset pipelines (not needed at runtime); tools/blender = animation authoring;
+                            tools/character = fitting a modelled character to the hero's skeleton (see BRIEF.md there)
+assets/models/suits/        suits that are whole character models, and index.json listing which exist
 vendor/three/               three.js r170 (MIT)
 ```
 
@@ -136,6 +138,7 @@ Everything content-like is a data table, so most expansions are one entry:
 
 - **New mod:** append to `MODS` in `src/game/mods.js` (`apply(stats, runMods, stacks)`), add its unlock level to `MOD_UNLOCK_LEVEL`.
 - **New gear / suit:** append to `GEAR` in `gear.js` / `SUITS` in `src/player/avatar.js`.
+- **A suit as a whole character:** generate the model (the brief and prompts are in `tools/character/BRIEF.md`), fit it to the skeleton with `tools/character/fit_character.py`, and list it in `assets/models/suits/index.json`. The game then shows that model, on the same skeleton and clips, in place of the stock figure whenever the suit is worn; suits without one are still painted on the stock figure.
 - **New district:** append to `CHAPTERS` in `chapters.js` (real lat/lon centre, radius, time of day, call pool, boss spec).
 - **New landmark:** append to `LANDMARKS` in `landmarks.js` with a real lat/lon; it is placed on the nearest roof automatically.
 - **New landmark shape:** add a row to `MONUMENTS` in `src/world/monuments.js`: a lat/lon and a few lines of tapers, boxes and extrusions on the roof found there.
@@ -250,7 +253,7 @@ Alternatives are listed in [`CREDITS.md`](CREDITS.md).
 - Landmark walls come from two looks (dressed stone, arched windows); there are no columns, pediments or sculpture.
 - Parked cars and traffic are separate things: a parked car never pulls out, and moving cars are not solid.
 - Pedestrians are simple low-poly figures that walk the pavements and react when you land near them; they do not cross streets or go indoors, and there are no interiors.
-- The hero is the stock figure reshaped in code when it loads (narrower, limbs thinned, normals smoothed, the idle stance brought in), not a new model: a figure drawn for this game would still be better.
+- The hero is still the stock figure reshaped in code when it loads (narrower, limbs thinned, normals smoothed, the idle stance brought in). The replacement is designed and the pipeline for it is built and tested on a stand-in (`tools/character`), but no modelled character has been generated yet, so `assets/models/suits/index.json` is empty.
 - The swing animations are hand-keyed poses blended by the engine, not motion capture; there is no wall-run clip (the sprint loop is reused, with the wall-side arm reaching out to trail a hand), and the standing idle is the stock one.
 - Music is four short loops; the rotation and quiet stretches keep them from wearing thin, but more tracks would help most. Adding one is a file in `assets/audio/music/` and its name in `ROAM` (or a district's track) in `src/audio/audio.js`; it has to be chosen by ear.
 - Tested here in headless desktop Chromium at phone size; it has not been run on a physical iPhone in this session, so on-device tuning (thumb sensitivity, resolution) is the first thing to check.

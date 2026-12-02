@@ -116,6 +116,10 @@ const { open } = require('./harness');
     // the hero: slimmer than the stock figure, and smooth (its normals shared across each seam)
     const body = []; A.model.traverse((q) => { if (q.isSkinnedMesh && !q.userData.outline && /Mannequin/.test(q.name)) body.push(q); });
     ok('the hero has been slimmed and smoothed', body.length >= 2 && A.model.scale.x < A.model.scale.y * 0.9 && body.every((q) => q.geometry.attributes.normal.array instanceof Float32Array), { meshes: body.length, widthToHeight: +(A.model.scale.x / A.model.scale.y).toFixed(2) });
+    // a suit can be a whole character model: none are listed yet, so every suit is the stock figure with its kit, and
+    // asking for one that does not exist changes nothing
+    const bodyShown = () => { let n = 0; A.model.traverse((q) => { if (q.isSkinnedMesh && !q.userData.outline && /Mannequin/.test(q.name) && q.visible) n++; }); return n; };
+    ok('with no suit models listed, the stock figure is worn', Object.keys(A.suitModels).length === 0 && bodyShown() >= 2 && !A.suitShown && Object.keys(A.bones).length === 72, { listed: Object.keys(A.suitModels).length, bones: Object.keys(A.bones).length });
     // suits
     const av = game.avatar, mods = await import('/src/player/avatar.js'), bad = [];
     for (const [id, s] of Object.entries(mods.SUITS)) {

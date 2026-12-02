@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = '40b93dd0';
+const VERSION = '81c0b153';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -75,6 +75,7 @@ const PRECACHE = {
   './assets/models/car-van.glb': '1f5ff4795983',
   './assets/models/drone.glb': '28d1e2e2df20',
   './assets/models/hero.glb': 'ffbaaebfbd28',
+  './assets/models/suits/index.json': '5f36b2ea2906',
   './css/style.css': 'fa543e00cfed',
   './index.html': 'd0d6ea4b2ee1',
   './manifest.webmanifest': '3ec6270f1cfa',
@@ -94,7 +95,7 @@ const PRECACHE = {
   './src/game/run.js': 'ecbeed3221d4',
   './src/game/save.js': '297051b83ef3',
   './src/main.js': '47bf77d407fe',
-  './src/player/avatar.js': 'b0f9feb692d4',
+  './src/player/avatar.js': '024970dbbcf8',
   './src/player/camera.js': '09c9cb20f3a1',
   './src/player/input.js': '7fd758f50e3d',
   './src/player/motionfx.js': '92876c2ff1a5',
@@ -105,7 +106,7 @@ const PRECACHE = {
   './src/ui/map.js': '8141761bc5a9',
   './src/ui/menus.js': '575db4aef7e6',
   './src/ui/notice.js': 'e7969c94d3c4',
-  './src/version.js': 'ebd8b9828a82',
+  './src/version.js': 'e9e58fa79f98',
   './src/world/boats.js': 'b4b4bd6f67df',
   './src/world/bridges.js': '391311cb2d29',
   './src/world/buildinglook.js': '9b281abd3a34',

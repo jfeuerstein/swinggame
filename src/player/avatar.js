@@ -211,6 +211,10 @@ export class Avatar {
       const a = this.actions[n];
       if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
     }
+    // suits that are whole characters of their own (see tools/character): which exist is listed beside them
+    this.baseScale = s; this.suitModels = {}; this.suitCache = {};
+    try { this.suitModels = await (await fetch('assets/models/suits/index.json')).json(); } catch (_) { /* none: every suit is painted on the stock figure */ }
+    this.bones = {}; model.traverse((o) => { if (o.isBone) this.bones[o.name] = o; });
     this.setSuit(this.suit);
     this.play('Idle_Loop', 0);
     this._bindEvents();
@@ -239,6 +243,64 @@ export class Avatar {
     }
     this.suitRope = suit.rope;
     this.ropeColor.set(this.ink || suit.rope); this.ropeCore.copy(this.ropeColor);
+    this._wear(Object.keys(SUITS).find((k) => SUITS[k] === suit));
+  }
+
+  /**
+   * A suit can be a whole character: its own body, clothes and head, modelled elsewhere and fitted to this skeleton
+   * (tools/character/fit_character.py), in assets/models/suits/<file>.  When the suit being worn has one, it is
+   * loaded, bound to the hero's bones and shown in place of the stock figure and its kit; when it has none, the
+   * stock figure wears the suit as paint, as before.  The skeleton and every clip are shared, so nothing else changes.
+   */
+  _wear(id) {
+    const entry = id && this.suitModels ? this.suitModels[id] : null;
+    this._wearing = id;
+    if (!this.model) return;
+    if (!entry) return this._showBody(null);
+    const file = typeof entry === 'string' ? entry : entry.file;
+    (this.suitCache[id] ||= new GLTFLoader().loadAsync('assets/models/suits/' + file).then((gltf) => {
+      const meshes = [];
+      gltf.scene.updateMatrixWorld(true);
+      gltf.scene.traverse((o) => {
+        if (!o.isSkinnedMesh) return;
+        const bones = o.skeleton.bones.map((b) => this.bones[b.name]);
+        if (bones.some((b) => !b)) throw new Error('suit ' + id + ' has bones the hero does not');
+        const src = Array.isArray(o.material) ? o.material[0] : o.material;
+        const mat = toonMaterial({ color: 0xffffff, map: (src && src.map) || null });
+        if (!mat.map && src && src.color) mat.color.copy(src.color);
+        for (const twin of [false, true]) {
+          const m = new THREE.SkinnedMesh(o.geometry, twin ? this.outline : mat);
+          m.bind(new THREE.Skeleton(bones, o.skeleton.boneInverses), o.bindMatrix);
+          m.frustumCulled = false; m.visible = false; m.userData.outline = twin;
+          this.model.add(m); meshes.push(m);
+        }
+      });
+      return meshes;
+    })).then((meshes) => { if (this._wearing === id) this._showBody(meshes, entry); }, (err) => { console.warn(err); if (this._wearing === id) this._showBody(null); });
+  }
+
+  /** Shows one body: a suit's own meshes, or (null) the stock figure with its kit. */
+  _showBody(meshes, entry = null) {
+    for (const list of Object.values(this.suitShown ? { now: this.suitShown } : {})) for (const m of list) m.visible = false;
+    this.suitShown = meshes;
+    if (meshes) for (const m of meshes) m.visible = true;
+    const stock = !meshes, s = this.baseScale;
+    // the stock figure is narrowed to look less like a mannequin; a modelled character keeps its own proportions
+    if (stock) this.model.scale.set(s * SLIM.width, s * SLIM.height, s * SLIM.depth); else this.model.scale.setScalar(s);
+    this.model.traverse((o) => {
+      if (!(o.isMesh || o.isSkinnedMesh) || o.userData.outline || (meshes && meshes.includes(o))) return;
+      const kit = /^(Kit_|Acc_)/.test(o.name) || /^(Kit_|Acc_)/.test(o.parent.name), body = /^Mannequin/.test(o.name) || /^Mannequin/.test(o.parent.name);
+      if (!kit && !body) return;
+      const set = (on) => { o.visible = on; if (o.userData.twin) o.userData.twin.visible = on; };      // a piece and its ink outline go together
+      if (stock) { if (body) set(true); return; }                         // the kit's own visibility is the suit's business (below)
+      if (!(entry && entry.scarf && /Kit_Scarf/.test(o.name + o.parent.name))) set(false);
+    });
+    if (stock && this.suit) {
+      // put the kit back the way this suit wears it
+      const show = (o, on) => { if (!o) return; o.visible = on; o.traverse((c) => { c.visible = on; if (c.userData.twin) c.userData.twin.visible = on; }); };
+      this.model.traverse((o) => { if (/^Kit_(Bag|Strap)$/.test(o.name)) show(o, true); });
+      for (const [k, o] of Object.entries(this.pieces || {})) show(o, k.startsWith('Acc_') ? k === this.suit.hat : k === 'Kit_Goggles' ? !!this.suit.goggles : !!this.suit.scarf);
+    }
   }
 
   /** A found line ink recolours the tether, whatever suit is worn; null goes back to the suit's own. */
