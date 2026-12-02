@@ -82,10 +82,14 @@ export class Crowd {
     this.people = []; this.max = 165; this.t = 0; this.enabled = false; this.camera = null;
     const vert = (outline) => /* glsl */ `attribute vec3 aPart; attribute vec4 aWalk; attribute vec3 aShirt; attribute vec3 aPants; attribute vec3 aSkin; attribute vec3 aHair;      // aWalk: phase, stride, hop, fade
         uniform float uW, uAspect;
-        varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade;
-        uniform float uTime;
+        varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade; varying float vSide;
+        uniform float uTime; uniform vec3 uSunDir;
         void main(){
           vec3 p = position; float part = aPart.x;
+          // Light and shade split the whole figure down one plane (through its axis, square to the sun), measured on the
+          // rest pose: a swinging arm keeps its tone, and a shirt is one colour on the lit side and one on the other.
+          vec2 sunL = (transpose(mat3(instanceMatrix)) * uSunDir).xz;
+          vSide = dot(normalize(sunL + vec2(1e-4)), position.xz);
           // swing the limbs about their pivots; left and right are half a cycle apart
           float sw = sin(uTime * aWalk.y + aWalk.x + (part == 2.0 || part == 3.0 ? 3.14159 : 0.0)) * (part > 0.5 ? .55 : 0.0) * step(.05, aWalk.y);
           float dy = p.y - aPart.y; float c = cos(sw), s = sin(sw);
@@ -112,13 +116,12 @@ export class Crowd {
     const uni = { ...world.env.uniforms, ...outlineUniforms };
     const mat = new THREE.ShaderMaterial({
       uniforms: uni, vertexShader: vert(false),
-      fragmentShader: /* glsl */ `precision highp float; varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade;
+      fragmentShader: /* glsl */ `precision highp float; varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade; varying float vSide;
         ${INK_GLSL}
         void main(){
           if (vFade < .99 && halftone(vFade) < .5) discard;           // arriving or leaving: dissolve through the halftone screen
-          float l = dot(normalize(vN), uSunDir), band = l > .35 ? 2.0 : l > -.1 ? 1.0 : 0.0;
-          vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
-          vec3 c = mix(vCol * (band > 1.5 ? 1.0 : band > .5 ? .8 : .62), inkc, .1 + .34 * uNight);
+          float lit = step(-.015, vSide);
+          vec3 c = mix(vCol * mix(.7, 1.0, lit), lit > .5 ? uLit : uShade, .1 + .34 * uNight);
           if (vTone > 2.5 && vTone < 3.5) c = mix(uWalk, uDeep, .4);
           gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
           #include <colorspace_fragment>

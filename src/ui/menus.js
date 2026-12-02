@@ -213,6 +213,7 @@ export class Menus {
         h('div', { class: 'note', style: 'margin:5px 0 0' }, 'Reduced calms the camera kick, shake, speed lines and screen flashes. Auto follows your device setting.'),
         h('div', { style: 'margin:11px 0 5px' }, 'Steering sensitivity'), seg('sensitivity', [[0.75, 'Low'], [1, 'Normal'], [1.35, 'High']]),
         h('div', { style: 'margin:11px 0 5px' }, 'Playing thumb'), seg('lefty', [[false, 'Right'], [true, 'Left']]),
+        h('div', { style: 'margin:11px 0 5px' }, 'Drag the top half of the screen to look around'), seg('lookDrag', [[true, 'On'], [false, 'Off']]),
         h('div', { class: 'note', style: 'margin:5px 0 0' }, 'Left moves the speed readout to the other corner, out from under your thumb.'),
         h('button', { class: 'btn sm g', style: 'margin-top:12px', onclick: this.click(() => { s.tutorialDone = false; s.tutorialStep = 0; this.save.commit(); g.transition(() => g.startRoam()); }, 'start') }, 'Replay the training')),
       h('div', { class: 'sec' }, 'Your progress'),

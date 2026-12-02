@@ -10,6 +10,8 @@ export class ChaseCamera {
     this.shake = 0; this.kick = 0;
     this.focus = new THREE.Vector3().copy(player.pos);
     this.orbit = null;       // {t, speed, radius, height} for menu / intro shots
+    // looking around: an offset the player turns by hand, on top of the chase camera's own yaw and pitch
+    this.look = { yaw: 0, pitch: 0, hold: 0 }; this.viewYaw = this.yaw;
     this.lookAhead = 0;
     // physical follow: the camera has mass.  It is left behind by acceleration and catches up after.
     this.prevVel = new THREE.Vector3(); this.acc = new THREE.Vector3(); this.bump = 0; this.bumpV = 0;
@@ -20,10 +22,28 @@ export class ChaseCamera {
   snap() {
     const p = this.player;
     this.yaw = p.heading; this.focus.copy(p.pos); this.pitch = -0.12; this.roll = 0;
+    this.look.yaw = this.look.pitch = this.look.hold = 0; this.viewYaw = this.yaw;
     this.prevVel.copy(p.vel); this.acc.set(0, 0, 0); this.bump = 0; this.bumpV = 0;
   }
 
   addShake(a) { this.shake = Math.min(1.2, this.shake + a); }
+
+  /**
+   * The player turns the view by hand: dx, dy in screen px (drag right to look right, up to look up).  The view
+   * stays where it was put while the hero stands still; once he is moving it eases back behind him a moment
+   * after the finger lifts.
+   */
+  pan(dx, dy, touching) {
+    const l = this.look;
+    if (dx || dy) {
+      l.yaw -= dx * 0.0062; l.pitch -= dy * 0.0045;
+      if (l.yaw > Math.PI) l.yaw -= Math.PI * 2; else if (l.yaw < -Math.PI) l.yaw += Math.PI * 2;
+      l.pitch = clamp(l.pitch, -1.15 - this.pitch, 0.95 - this.pitch);
+    }
+    if (touching || dx || dy) l.hold = 1.1;
+  }
+  /** True while the view has been turned noticeably away from straight behind. */
+  get turned() { return Math.abs(this.look.yaw) > 0.12 || Math.abs(this.look.pitch) > 0.12; }
 
   update(dt) {
     const p = this.player, cam = this.camera, v = p.vel;
@@ -59,6 +79,10 @@ export class ChaseCamera {
     }
     // yaw trails the heading; faster when grounded so turning feels direct
     this.yaw = dampAngle(this.yaw, p.heading, p.mode === 'wall' ? 3.5 : 6.5, dt);
+    // a view turned by hand holds while the hero stands, and comes back round behind him once he is under way
+    const lk = this.look;
+    if (lk.hold > 0) lk.hold -= dt;
+    else if (sp > 2.5 || p.mode !== 'ground') { lk.yaw = damp(lk.yaw, 0, 3.2, dt); lk.pitch = damp(lk.pitch, 0, 3.2, dt); if (Math.abs(lk.yaw) < 0.002) lk.yaw = 0; if (Math.abs(lk.pitch) < 0.002) lk.pitch = 0; }
     // pitch looks along the flight path a little
     let tp = -0.10;
     if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.10 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
@@ -78,9 +102,11 @@ export class ChaseCamera {
     const fl = 1 - Math.exp(-14 * dt);
     this.focus.x += (p.pos.x - this.focus.x) * fl; this.focus.z += (p.pos.z - this.focus.z) * fl;
     this.focus.y += (p.pos.y - this.focus.y) * (1 - Math.exp(-11 * dt));
-    const cp = Math.cos(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    const yaw = this.yaw + lk.yaw, pitch = clamp(this.pitch + lk.pitch, -1.25, 0.95);
+    this.viewYaw = yaw;
+    const cp = Math.cos(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw);
     // forward vector of camera
-    const fx = -sy * cp, fy = Math.sin(this.pitch), fz = -cy * cp;
+    const fx = -sy * cp, fy = Math.sin(pitch), fz = -cy * cp;
     // acceleration pushes the hero around in the frame: he sinks as he drops into an arc, rises as the line hauls him up
     if (dt > 0) {
       const k = 1 - Math.exp(-7 * dt), inv = 1 / dt;
@@ -124,7 +150,7 @@ export class ChaseCamera {
       this.shake = damp(this.shake, 0, 7, dt);
     }
     cam.rotation.order = 'YXZ';
-    cam.rotation.set(this.pitch + (portrait ? 0.07 : 0), this.yaw, this.roll);
+    cam.rotation.set(pitch + (portrait ? 0.07 : 0), yaw, this.roll);
     // last guard: if the hero would sit below the lower part of the frame, tilt down just enough to bring them back
     {
       const v = (this._hv ||= new THREE.Vector3()).set(p.pos.x, p.pos.y, p.pos.z);
@@ -132,7 +158,7 @@ export class ChaseCamera {
       const halfV = (cam.fov * Math.PI) / 360, ang = Math.atan2(v.y, -v.z), floor = -halfV * 0.62;
       const need = v.z < 0 && ang < floor ? Math.min(0.9, floor - ang) : 0;
       this.frameAdj = damp(this.frameAdj || 0, need, need > (this.frameAdj || 0) ? 14 : 3, dt);
-      if (this.frameAdj > 0.001) cam.rotation.set(this.pitch + (portrait ? 0.07 : 0) - this.frameAdj, this.yaw, this.roll);
+      if (this.frameAdj > 0.001) cam.rotation.set(pitch + (portrait ? 0.07 : 0) - this.frameAdj, yaw, this.roll);
     }
     if (this.intro) {
       // the first second of play swoops down from high above the hero into the chase position

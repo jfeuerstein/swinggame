@@ -120,13 +120,56 @@ const { open } = require('./harness');
     const slow = []; for (let i = 1; i <= 9; i++) slow.push(['pointermove', 200, 500 - i * 10, 10]);
     const flick = await gesture([['pointerdown', 200, 500, 8], ...slow, ['pointerup', 200, 410, 20]]);
     ok('a slow flick up is a boost, not a hold', flick.got.includes('boost') && !flick.held, flick);
-    const dn = []; for (let i = 1; i <= 6; i++) dn.push(['pointermove', 200, 300 + i * 12, 8]);
-    const keep = await gesture([['pointerdown', 200, 300, 8], ...dn, [null, 0, 0, 420], ['pointerup', 200, 372, 10]]);
+    const dn = []; for (let i = 1; i <= 6; i++) dn.push(['pointermove', 200, 520 + i * 12, 8]);
+    const keep = await gesture([['pointerdown', 200, 520, 8], ...dn, [null, 0, 0, 420], ['pointerup', 200, 592, 10]]);
     ok('flick down then keep holding becomes a hold', keep.got.includes('dive') && keep.held, keep);
     const steer = []; for (let i = 1; i <= 8; i++) steer.push(['pointermove', 200 + i * 14, 500 - i * 4, 8]);
     const drag = await gesture([['pointerdown', 200, 500, 30], ...steer, [null, 0, 0, 100], ['pointerup', 312, 468, 10]]);
     ok('steering sideways never boosts', !drag.got.includes('boost') && !drag.got.includes('dive') && drag.held, drag);
-    inp.enabled = false; game.update = upd; game.render = ren;
+    // 9. the top half of the screen looks around: a drag there turns the camera, never the hero, and a tap there is still a tap
+    const lookSteps = []; for (let i = 1; i <= 8; i++) lookSteps.push(['pointermove', 200 + i * 15, 200 - i * 5, 8]);
+    const yaw0 = game.cam.look.yaw, pitch0 = game.cam.look.pitch;
+    const look = await gesture([['pointerdown', 200, 200, 30], ...lookSteps, [null, 0, 0, 200], ['pointerup', 320, 160, 10]]);
+    const lk = inp.takeLook({}); game.cam.pan(lk.dx, lk.dy, false);
+    ok('dragging the top half turns the view (right and up), and is not a hold, a flick or a tap', !look.held && look.got.length === 0 && lk.dx === 120 && lk.dy === -40 && game.cam.look.yaw < yaw0 - 0.5 && game.cam.look.pitch > pitch0 + 0.1 && game.cam.turned, { got: look.got, held: look.held, dx: lk.dx, dy: lk.dy, yaw: +game.cam.look.yaw.toFixed(2) });
+    const topTap = await gesture([['pointerdown', 200, 150, 70], [null, 0, 0, 60], ['pointerup', 200, 150, 20]]);
+    ok('a tap in the top half is still a tap', topTap.got.join() === 'tap' && !topTap.held, topTap);
+    // two fingers: the thumb holds below while another finger looks above
+    inp.reset(); inp.take(); pe('pointerdown', 200, 600, 7); await sleep(140); pe('pointerdown', 150, 200, 8); pe('pointermove', 210, 200, 8); inp.update();
+    const both = { hold: inp.hold, look: inp.takeLook({}).dx }; pe('pointerup', 210, 200, 8); inp.update(); both.after = inp.hold; pe('pointerup', 200, 600, 7);
+    ok('one thumb can hold a swing while another finger looks around', both.hold && both.look === 60 && both.after, both);
+    inp.lookZone = 0; const off = await gesture([['pointerdown', 200, 200, 120], [null, 0, 0, 60], ['pointerup', 200, 200, 20]]); inp.lookZone = 0.5;
+    ok('with looking switched off the whole screen is the thumb again', off.held, off);
+    // the view comes back round behind the hero once he is moving, and stays put while he stands
+    game.update = upd; game.render = ren;
+    const pl = game.player, cm = game.cam; pl.mode = 'ground'; pl.vel.set(0, 0, 0); pl.speed = 0;
+    cm.look.yaw = 1; cm.look.hold = 0; for (let i = 0; i < 60; i++) cm.update(1 / 60);
+    const stood = cm.look.yaw; pl.speed = 10; for (let i = 0; i < 180; i++) cm.update(1 / 60);
+    ok('a turned view holds while standing and eases back when moving', stood === 1 && Math.abs(cm.look.yaw) < 0.02, { stood, moving: +cm.look.yaw.toFixed(3) });
+    // 10. zips: in mid-air all over town, a tap either finds a real roof it can reach or does nothing; it is never knocked out on the way
+    {
+      const city = world.city, idle2 = { hold: false, steer: 0, lift: 0, events: [] };
+      let seed = 4242, zips = 0, bonks = 0, bad = 0; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const onBonk = () => { bonks++; }; pl.on('bonk', onBonk);
+      for (const [lat, lon] of [[40.7549, -73.9840], [40.7336, -73.9967], [40.7074, -74.0113]]) {
+        const c = world.project(lat, lon); world.render.warm(c.x, c.z, 400);
+        for (let i = 0; i < 40; i++) {
+          const st = world.streets.nearest(c.x + (rnd() - 0.5) * 400, c.z + (rnd() - 0.5) * 400, 120), y = 6 + rnd() * 45, hd = rnd() * 6.283;
+          if (!st || city.solidAt(st.x, y, st.z)) continue;
+          pl.reset(st.x, y, st.z, hd); pl.heading = hd; pl.mode = 'air'; pl.vel.set(-Math.sin(hd) * 14, 0, -Math.cos(hd) * 14); pl.perchHint = null; pl.aim = null;
+          game.step(1 / 60, idle2); game.step(1 / 60, { hold: false, steer: 0, lift: 0, events: ['tap'] });
+          if (pl.mode !== 'zip') continue;
+          zips++;
+          const t = pl.zipTarget.clone(); let under = null;
+          city.forNear(t.x, t.z, 1, (q) => { if (t.x >= q.minx && t.x <= q.maxx && t.z >= q.minz && t.z <= q.maxz && Math.abs(city.topAt(q, t.x, t.z) - (t.y - 0.56)) < 0.3) under = q; });
+          if (!under || under.clutter || under.soft) bad++;
+          for (let f = 0; f < 200 && pl.mode === 'zip'; f++) game.step(1 / 60, idle2);
+          if (pl.mode !== 'ground' || pl.pos.distanceTo(t) > 0.5) bad++;
+        }
+      }
+      ok('a zip always arrives, and only ever on a real roof', zips > 60 && bonks === 0 && bad === 0, { zips, bonks, bad });
+    }
+    inp.enabled = false;
     return out;
   });
   let ok = errors.length === 0;

@@ -110,6 +110,12 @@ const { open } = require('./harness');
     const fwdOf = (qq) => { const dq = qq.clone().multiply(q0.clone().invert()), v = hp2.pos.clone().set(0, 0, -1).applyQuaternion(dq); return Math.round(Math.atan2(-v.x, -v.z) * 57.3); };
     A.debugClip = null;
     ok('the hero turns his head to look, and looks back', Math.abs(fwdOf(ql) - 56) <= 3 && Math.abs(fwdOf(qb)) <= 2, { turned: fwdOf(ql), back: fwdOf(qb) });
+    // people keep their colours: light and shade split the whole figure, not each pixel, so a swinging arm cannot flip a shirt's tone
+    const pm = cr.groups[0].mesh.material;
+    ok('a pedestrian is lit as one figure, not pixel by pixel', /vSide/.test(pm.fragmentShader) && !/dot\(normalize\(vN\), uSunDir\)/.test(pm.fragmentShader));
+    // the hero: slimmer than the stock figure, and smooth (its normals shared across each seam)
+    const body = []; A.model.traverse((q) => { if (q.isSkinnedMesh && !q.userData.outline && /Mannequin/.test(q.name)) body.push(q); });
+    ok('the hero has been slimmed and smoothed', body.length >= 2 && A.model.scale.x < A.model.scale.y * 0.9 && body.every((q) => q.geometry.attributes.normal.array instanceof Float32Array), { meshes: body.length, widthToHeight: +(A.model.scale.x / A.model.scale.y).toFixed(2) });
     // suits
     const av = game.avatar, mods = await import('/src/player/avatar.js'), bad = [];
     for (const [id, s] of Object.entries(mods.SUITS)) {

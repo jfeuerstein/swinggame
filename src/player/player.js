@@ -33,6 +33,7 @@ const MAX_SUBSTEP = 1 / 240;       // physics never integrates a longer step tha
 const ROPE_K = 150, ROPE_C = 17;       // spring and damping per unit mass (1/s^2, 1/s)
 const R = 0.55;
 const _hit = { t: 0, nx: 0, ny: 0, nz: 0, prism: null, x: 0, y: 0, z: 0 };
+const _hit2 = { t: 0, nx: 0, ny: 0, nz: 0, prism: null, x: 0, y: 0, z: 0 };
 const _res = { ground: false, wall: false, roof: false, ceil: false, prism: null, wallPrism: null, nx: 0, nz: 0 };
 const D2R = Math.PI / 180;
 const FAN = [[16, 54], [30, 46], [46, 40], [8, 64], [28, 68], [62, 38], [78, 36], [0, 58], [20, 30], [36, 17], [56, 14], [22, 22]];
@@ -112,7 +113,8 @@ export class Player extends Emitter {
       const tgt = this.getStrikeTarget ? this.getStrikeTarget(this) : null;
       if (tgt && this.strikeCd <= 0) return this._startStrike(tgt);
       if (this.mode === 'ground') return this._jump(1);
-      const perch = this.findPerch();
+      // the marker on screen is a promise: a tap goes where it is (or wherever a fresh look finds)
+      const perch = this.perchHint || this.findPerch(this.aim);
       if (perch) return this._startZip(perch, inp.hold);
       if (this.mode === 'wall') return this._wallJump();
       if (this.mode === 'air' && this.jumpsLeft > 0) { this.jumpsLeft--; this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump; this.emit('jump', 'double'); }
@@ -277,27 +279,45 @@ export class Player extends Emitter {
     this.blockedHinted = false;
   }
 
-  /** A ledge or rooftop to zip to, roughly where the player is looking. */
-  findPerch() {
+  /**
+   * A ledge or rooftop to zip to, roughly where the player is looking (`aim`, a unit direction on the ground plane,
+   * is the camera's when it has been turned by hand; otherwise the hero's heading).
+   *
+   * Only real roofs count: not rooftop furniture, parked cars, or the stand-in shapes inside spires and domes.  And
+   * only ones that can be reached: a perch found by hitting a wall is its roof edge, far above the hit, and the
+   * straight line there would go through the wall just under the edge.  Those are flown in two legs, up to a point
+   * off the lip (`via`) and then over, and both legs are checked to be clear before the perch is offered.
+   */
+  findPerch(aim = null) {
     const p = this.pos, city = this.city, range = this.stats.zipRange;
-    const fx = this.fx, fz = this.fz, rx = -fz, rz = fx;
+    const fx = aim ? aim.x : this.fx, fz = aim ? aim.z : this.fz, rx = -fz, rz = fx;
+    const clear = (ax, ay, az, bx, by, bz, slack) => {
+      const dx = bx - ax, dy = by - ay, dz = bz - az, d = Math.hypot(dx, dy, dz);
+      return d < 0.5 || !city.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - slack, _hit2, true, true);
+    };
     let best = null, bs = 1e9;
     for (const yawOff of [0, -0.22, 0.22]) for (const pitch of [0.2, 0.42, 0.02, -0.25, 0.7, -0.6]) {
       const cp = Math.cos(pitch), c = Math.cos(yawOff), s = Math.sin(yawOff);
       const dx = (fx * c + rx * s) * cp, dz = (fz * c + rz * s) * cp, dy = Math.sin(pitch);
-      if (!city.raycast(p.x, p.y + 0.5, p.z, dx, dy, dz, range, _hit, false) || !_hit.prism) continue;
+      if (!city.raycast(p.x, p.y + 0.5, p.z, dx, dy, dz, range, _hit, false, true) || !_hit.prism) continue;
       const pr = _hit.prism;
-      let x, y, z;
-      if (_hit.ny > 0.5) { x = _hit.x; y = _hit.y + R; z = _hit.z; }
+      if (pr.soft) continue;
+      let x, y, z, via = null;
+      if (_hit.ny > 0.5) { x = _hit.x; z = _hit.z; y = city.topAt(pr, x, z) + R; }
       else {
         if (pr.y1 - _hit.y > 46) continue;
-        x = _hit.x - _hit.nx * 1.1; z = _hit.z - _hit.nz * 1.1; y = pr.y1 + R;
-        if (city.heightAt(x, z) > pr.y1 + 0.5) continue;
+        x = _hit.x - _hit.nx * 1.1; z = _hit.z - _hit.nz * 1.1; y = city.topAt(pr, x, z) + R;
+        if (Math.abs(city.heightAt(x, z) - (y - R)) > 0.5) continue;                   // something else stands there (a higher tier, a tank)
+        via = { x: _hit.x + _hit.nx * 0.9, y: y + 0.5, z: _hit.z + _hit.nz * 0.9 };
+        if (via.y < p.y - 2 && clear(p.x, p.y, p.z, x, y, z, 0.7)) via = null;         // dropping onto it from above needs no detour
       }
       const d = Math.hypot(x - p.x, y - p.y, z - p.z);
       if (d < 7 || d > range * 1.1) continue;
+      if (Math.abs(city.heightAt(x, z) - (y - R)) > 0.5 || city.solidAt(x, y, z)) continue;      // a tank or a higher tier stands on that spot
+      // the way there has to be open
+      if (via ? !(clear(p.x, p.y, p.z, via.x, via.y, via.z, 0.2) && clear(via.x, via.y, via.z, x, y, z, 0.7)) : !clear(p.x, p.y, p.z, x, y, z, 0.7)) continue;
       const score = d * 0.02 + Math.abs(yawOff) * 2 + Math.abs(pitch - 0.2);
-      if (score < bs) { bs = score; best = { x, y, z }; }
+      if (score < bs) { bs = score; best = { x, y, z, via }; }
     }
     return best;
   }
@@ -305,6 +325,7 @@ export class Player extends Emitter {
   _startZip(perch, launch) {
     if (this.mode === 'swing') this._release(false, true);
     this.zipTarget.set(perch.x, perch.y, perch.z);
+    this.zipVia = perch.via ? { x: perch.via.x, y: perch.via.y, z: perch.via.z } : null;
     this.mode = 'zip'; this.modeTime = 0; this.diving = false; this.zipLaunch = launch;
     this.emit('zip');
   }
@@ -683,15 +704,20 @@ export class Player extends Emitter {
   }
 
   _zip(h, hold) {
-    const p = this.pos, t = this.zipTarget, v = this.vel;
-    const dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d = Math.hypot(dx, dy, dz);
-    const sp = ZIP_SPEED;
-    // never fly through a building on the way (the last few metres may clip the parapet it is landing behind)
-    if (d > 3.5 && this.city.raycast(p.x, p.y, p.z, dx / d, dy / d, dz / d, sp * h + R, _hit, true) && d - _hit.t > 3.5) {
-      this.mode = 'air'; this.airTime = 0; v.set(_hit.nx * 4, 3, _hit.nz * 4); this.emit('bonk'); return;
+    const p = this.pos, v = this.vel, sp = ZIP_SPEED;
+    let t = this.zipVia || this.zipTarget;
+    let dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d = Math.hypot(dx, dy, dz);
+    if (this.zipVia && d < sp * h + 0.3) {
+      // over the lip: the rest of this step goes toward the perch itself
+      p.set(t.x, t.y, t.z); this.zipVia = null; t = this.zipTarget;
+      dx = t.x - p.x; dy = t.y - p.y; dz = t.z - p.z; d = Math.hypot(dx, dy, dz);
     }
-    if (d < sp * h + 0.3 || this.modeTime > 2.5) {
-      p.copy(t);
+    // the way was checked when the perch was chosen; this only catches what has changed since (it looks past furniture, as that check did)
+    if (d > 3.5 && this.city.raycast(p.x, p.y, p.z, dx / d, dy / d, dz / d, sp * h + R, _hit, true, true) && d - _hit.t > 3.5 && !(this.zipVia && d - _hit.t < 1.2)) {
+      this.mode = 'air'; this.airTime = 0; this.zipVia = null; v.set(_hit.nx * 4, 3, _hit.nz * 4); this.emit('bonk'); return;
+    }
+    if (!this.zipVia && (d < sp * h + 0.3 || this.modeTime > 2.5)) {
+      p.copy(this.zipTarget);
       if (hold || this.zipLaunch) {
         // point launch: spring off the ledge
         this.mode = 'air'; this.airTime = 0; this.swingLock = 0.35;
@@ -701,8 +727,11 @@ export class Player extends Emitter {
       this.jumpsLeft = this.stats.doubleJump;
       return;
     }
+    if (this.modeTime > 2.5) this.zipVia = null;
     v.set((dx / d) * sp, (dy / d) * sp, (dz / d) * sp);
-    this.heading += angDiff(this.heading, Math.atan2(-dx, -dz)) * Math.min(1, 10 * h);
+    // face where the zip is going overall, not the detour
+    const fxz = Math.hypot(this.zipTarget.x - p.x, this.zipTarget.z - p.z);
+    if (fxz > 1.5) this.heading += angDiff(this.heading, Math.atan2(-(this.zipTarget.x - p.x), -(this.zipTarget.z - p.z))) * Math.min(1, 10 * h);
     p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
   }
 

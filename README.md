@@ -35,9 +35,10 @@ python3 -m http.server 8080        # then open http://localhost:8080
 | **Release on the upswing** | PERFECT release: extra speed and Flow |
 | **Flick up** | Air boost · jump from ground or wall |
 | **Flick down** | Drop straight down onto the gold marker (hold on the way down to catch a line for a speed burst) |
-| **Tap** | Strike the marked drone · otherwise zip to a ledge · on the ground, jump |
+| **Tap** | Strike the marked drone · otherwise zip to the ledge marked with a small diamond · on the ground, jump |
+| **Drag in the top half of the screen** | Look around: the camera turns about the hero. It stays where you put it while he stands, and comes back behind him once he is moving. A second finger can do it while your thumb holds a swing. With the view turned, a tap zips where you are looking. (Can be switched off in More.) |
 
-On the ground a hold never fires a line by itself: tap (or flick up) to jump, then hold. The one exception is a committed sprint off a roof edge, which carries straight into a swing. A short press is a single careful step; pull the thumb down while holding to stay at a walk.
+Holds, steering and flicks belong to the lower half of the screen; a quick tap works anywhere. On the ground a hold never fires a line by itself: tap (or flick up) to jump, then hold. The one exception is a committed sprint off a roof edge, which carries straight into a swing. A short press is a single careful step; pull the thumb down while holding to stay at a walk.
 
 ### Things to do in the city
 
@@ -73,7 +74,7 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap (mous
 - **A city with character.** Every building takes a material from its era, height and neighbourhood: painted cast iron and arched lofts in SoHo, brownstone rows in Harlem and the Village, limestone and buff brick towers in Midtown, white glazed brick and glass from later decades. Prewar blocks get projecting cornices, fire escapes and window units; shopfronts have sign boards and awnings; roofs are tar, silver, gravel or green. Only streets at street level are drawn (no bridges or ramps lying on the ground), with sidewalks, junction-aware markings and crossings.
 - **Parked cars.** The kerbs are lined with them (`src/world/parked.js`): simple printed cars, a couple of hundred around you for the cost of a dozen modelled ones, the same cars in the same places every time. The nearest are solid: land on a roof and run along the row.
 - **Street life.** About 165 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone (drawn in full near the camera, as lighter figures beyond it); up to 62 cars that gather on the avenues (and cross the nearest bridge); Times Square's stacked billboards, neon blade signs over the shops, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
-- **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line.
+- **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. A zip only ever offers a real roof it can reach (it flies up to the lip and over, never through the wall under it), and marks it before you tap. Camera, sound and haptics are all driven by the load on the line.
 - **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
 - **Builds.** 30 mods in four families drafted during a run; 16 gear items in 4 slots with 10 upgrade levels each.
 - **Collection.** 79 real landmarks to find as postcards, in seven sets that grant permanent perks; 7 designed suits, each with its own pattern and modelled headgear.
@@ -216,7 +217,7 @@ node tools/test/control.js              # precise movement: dives land under the
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 16 camera set-ups every run: PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock, the bridges (solid decks, walkable ramps, lines, all twelve towers, postcard), a bridge run, deck traffic, landmark shapes, line inks, chips and the plate in place of messages, neighbourhood stamps
-node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, real gestures
+node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, real gestures, looking around from the top half, zips that always arrive
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap
 node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, decoded-track eviction, suspended contexts
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
@@ -249,6 +250,7 @@ Alternatives are listed in [`CREDITS.md`](CREDITS.md).
 - Landmark walls come from two looks (dressed stone, arched windows); there are no columns, pediments or sculpture.
 - Parked cars and traffic are separate things: a parked car never pulls out, and moving cars are not solid.
 - Pedestrians are simple low-poly figures that walk the pavements and react when you land near them; they do not cross streets or go indoors, and there are no interiors.
+- The hero is the stock figure reshaped in code when it loads (narrower, limbs thinned, normals smoothed, the idle stance brought in), not a new model: a figure drawn for this game would still be better.
 - The swing animations are hand-keyed poses blended by the engine, not motion capture; there is no wall-run clip (the sprint loop is reused, with the wall-side arm reaching out to trail a hand), and the standing idle is the stock one.
 - Music is four short loops; the rotation and quiet stretches keep them from wearing thin, but more tracks would help most. Adding one is a file in `assets/audio/music/` and its name in `ROAM` (or a district's track) in `src/audio/audio.js`; it has to be chosen by ear.
 - Tested here in headless desktop Chromium at phone size; it has not been run on a physical iPhone in this session, so on-device tuning (thumb sensitivity, resolution) is the first thing to check.

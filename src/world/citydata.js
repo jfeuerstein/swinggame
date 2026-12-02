@@ -135,7 +135,7 @@ export class CityData {
    * Ray vs city.  d must be normalised.  Fills `out` {t,nx,ny,nz,prism,x,y,z}
    * and returns true on a hit closer than maxT.  The ground plane y=0 counts.
    */
-  raycast(ox, oy, oz, dx, dy, dz, maxT, out, hitGround = true) {
+  raycast(ox, oy, oz, dx, dy, dz, maxT, out, hitGround = true, skipClutter = false) {
     const stamp = ++this._stamp;
     let best = maxT, bnx = 0, bny = 0, bnz = 0, bp = null, found = false;
     if (hitGround && dy < -1e-6) {
@@ -156,6 +156,7 @@ export class CityData {
         const p = cell[i];
         if (p.stamp === stamp) continue;
         p.stamp = stamp;
+        if (skipClutter && p.clutter) continue;        // rooftop furniture and parked cars are looked past
         // vertical reject
         const yEnd = oy + dy * best;
         if ((oy < p.y0 && yEnd < p.y0) || (oy > p.y1 && yEnd > p.y1)) continue;

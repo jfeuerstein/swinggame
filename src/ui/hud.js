@@ -52,6 +52,7 @@ export class Hud {
       (this.hint = h('div', { id: 'hint' }, 'No anchor in reach')),
       (this.way = h('div', { id: 'way', class: 'hide' }, (this.wayD = h('div', { class: 'd' })), (this.wayM = h('div', { class: 'm' })))),
       (this.ret = h('div', { id: 'ret', class: 'hide' }, h('i'), h('b', {}, 'TAP'))),
+      (this.perchEl = h('div', { id: 'perch', class: 'hide' }, h('i'))),
       (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
       (this.promptEl = h('div', { id: 'prompt', class: 'hide' }, (this.promptI = h('span', { class: 'pi' })), h('div', { class: 'grow' }, (this.promptA = h('div', { class: 'a' })), (this.promptB = h('div', { class: 'b' })), h('div', { class: 'bar' }, (this.promptK = h('i')))))),
       (this.alt = h('div', { id: 'alt' })),
@@ -251,14 +252,21 @@ export class Hud {
       this.ret.style.transform = `translate(${o.x.toFixed(0)}px,${o.y.toFixed(0)}px)`;
     } else this.ret.classList.add('hide');
 
+    // --- where a tap would zip to: a small mark on that ledge (never while there is something to strike)
+    const pc = p.perchHint;
+    if (pc && !(tgt && !tgt.dead) && this.project(pc.x, pc.y - 0.3, pc.z, o) && o.x > 8 && o.x < innerWidth - 8 && o.y > 8 && o.y < innerHeight - 8) {
+      this.perchEl.classList.remove('hide');
+      this.perchEl.style.transform = `translate(${o.x.toFixed(0)}px,${o.y.toFixed(0)}px)`;
+    } else this.perchEl.classList.add('hide');
+
     this.hintT = (this.hintT || 0) - dt;
     if (this.hintT <= 0 && p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed && this.hint.textContent !== 'No anchor in reach') this.hint.textContent = 'No anchor in reach';
     this.hint.classList.toggle('on', this.hintT > 0 || (p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed));
     this.speedfx.style.opacity = clamp((p.speed - 30) / 30, 0, 1).toFixed(2);
 
     // --- minimap turns with the camera every frame (cheap: a compositor transform), the arrow with the hero
-    this.mini.style.transform = 'rotate(' + g.cam.yaw.toFixed(3) + 'rad)';
-    this.miniArrow.style.transform = 'rotate(' + (g.cam.yaw - p.heading).toFixed(3) + 'rad)';
+    this.mini.style.transform = 'rotate(' + g.cam.viewYaw.toFixed(3) + 'rad)';
+    this.miniArrow.style.transform = 'rotate(' + (g.cam.viewYaw - p.heading).toFixed(3) + 'rad)';
 
     // --- thumb stick visual
     const t = g.input.touch;

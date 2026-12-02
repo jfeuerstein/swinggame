@@ -51,6 +51,40 @@ const _hit = {};
 
 const _pq = new THREE.Quaternion(), _pl = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3(), _pd = new THREE.Vector3();
+// How the stock figure is reshaped: narrower, a touch taller, and every limb thinned by `inset` metres.
+const SLIM = { width: 0.87, depth: 0.93, height: 1.035, inset: 0.012 };
+
+/**
+ * Smooths and thins a body mesh in place.  The source figure is faceted (every face its own normal), which the stepped
+ * toon light turns into a patchwork, and it is thick-limbed.  Normals are averaged over every vertex at the same
+ * position (so seams in the paint or the skinning cannot open), and each vertex is then pulled in along that
+ * normal by `inset` (in the mesh's own units: the rest pose in a box about a metre either way, arms out along x).
+ */
+function refine(geo, inset) {
+  const pos = geo.attributes.position, n = pos.count, idx = geo.index;
+  const key = (i) => Math.round(pos.getX(i) * 4096) + ',' + Math.round(pos.getY(i) * 4096) + ',' + Math.round(pos.getZ(i) * 4096);
+  const at = new Map(), slot = new Int32Array(n); let m = 0;
+  for (let i = 0; i < n; i++) { const k = key(i); let j = at.get(k); if (j === undefined) at.set(k, (j = m++)); slot[i] = j; }
+  const acc = new Float64Array(m * 3), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const tris = idx ? idx.count / 3 : n / 3;
+  for (let t = 0; t < tris; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
+    b.sub(a); c.sub(a); b.cross(c);                       // area-weighted face normal
+    for (const i of [i0, i1, i2]) { const j = slot[i] * 3; acc[j] += b.x; acc[j + 1] += b.y; acc[j + 2] += b.z; }
+  }
+  const nor = new Float32Array(n * 3), out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const j = slot[i] * 3, L = Math.hypot(acc[j], acc[j + 1], acc[j + 2]) || 1, nx = acc[j] / L, ny = acc[j + 1] / L, nz = acc[j + 2] / L;
+    nor[i * 3] = nx; nor[i * 3 + 1] = ny; nor[i * 3 + 2] = nz;
+    // hands are left alone (a finger is thinner than the inset: it would turn inside out), easing in along the forearm
+    const x = pos.getX(i), y = pos.getY(i), ax = Math.abs(x), k = y > 0.3 ? inset * (1 - Math.min(1, Math.max(0, (ax - 0.6) / 0.14))) : inset;
+    out[i * 3] = x - nx * k; out[i * 3 + 1] = y - ny * k; out[i * 3 + 2] = pos.getZ(i) - nz * k;
+  }
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+}
+
 export class Avatar {
   constructor(scene, player, world) {
     this.scene = scene; this.player = player; this.world = world;
@@ -108,7 +142,8 @@ export class Avatar {
     const box = new THREE.Box3().setFromObject(model);
     const h = box.max.y - box.min.y || 1.8;
     const s = 1.82 / h;
-    model.scale.setScalar(s);
+    // drawn a little taller and narrower than the stock figure, which is built like a mannequin
+    model.scale.set(s * SLIM.width, s * SLIM.height, s * SLIM.depth);
     model.position.y = -box.min.y * s - this.player.radius;
     model.rotation.y = Math.PI;          // glTF models face +Z; the game's forward is -Z
     this.tilt.add(model);
@@ -134,6 +169,13 @@ export class Avatar {
         if (/^head$/i.test(o.name)) this.head = o;
         if (/^neck/i.test(o.name) && !this.neck) this.neck = o;
       }
+    });
+    // the body is slimmed and smoothed before anything is drawn from it (the outline is a second copy of the same mesh)
+    model.updateMatrixWorld(true);
+    model.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      if (list.includes(this.mats.main) || list.includes(this.mats.accent)) refine(o.geometry, SLIM.inset / (new THREE.Vector3().setFromMatrixScale(o.bindMatrix).x * s));
     });
     // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out
     this.outline = addOutline(model, INK.ink, 1);
@@ -229,7 +271,7 @@ export class Avatar {
       bone.quaternion.premultiply(_pl);
       bone.userData.pose.mine.copy(bone.quaternion); bone.userData.pose.on = true;
     };
-    const touched = [B.neck_01, B.Head, B.upperarm_l, B.lowerarm_l, B.upperarm_r, B.lowerarm_r].filter(Boolean);
+    const touched = [B.neck_01, B.Head, B.upperarm_l, B.lowerarm_l, B.upperarm_r, B.lowerarm_r, B.thigh_l, B.thigh_r].filter(Boolean);
     for (const b of touched) begin(b);
     // the head
     let yaw = 0, pitch = 0;
@@ -252,6 +294,21 @@ export class Avatar {
         if (!bone) continue;
         _qa.setFromAxisAngle(UP, this.lookYaw * share); _qb.setFromAxisAngle(_pb, this.lookPitch * share);
         turn(bone, _qa.multiply(_qb));
+      }
+    }
+    // standing still, the stock idle plants the feet wide and holds the arms out like a wrestler: both are brought in
+    const idle = this.currentName === 'Idle_Loop' && p.mode === 'ground' ? 1 : 0;
+    this.easeIn = (this.easeIn || 0) + (idle - (this.easeIn || 0)) * (1 - Math.exp(-6 * dt));
+    if (this.easeIn > 0.02 && this._fwd) {
+      _pb.set(-this._fwd.z, 0, this._fwd.x);                                           // the hero's right
+      for (const [name, next, amount] of [['upperarm_l', 'lowerarm_l', 0.13], ['upperarm_r', 'lowerarm_r', 0.13], ['thigh_l', 'calf_l', 0.085], ['thigh_r', 'calf_r', 0.085]]) {
+        const bone = B[name], child = B[next]; if (!bone || !child) continue;
+        if (!bone.userData.pose) begin(bone);
+        bone.getWorldPosition(_pa); child.getWorldPosition(_pc); _pc.sub(_pa);
+        // turn about the line of travel, whichever way carries the limb toward the body's centre line
+        const out = _pc.dot(_pb), swing = _pd.crossVectors(this._fwd, _pc).dot(_pb);
+        _qa.setFromAxisAngle(this._fwd, -Math.sign(out * swing || 1) * amount * this.easeIn);
+        turn(bone, _qa);
       }
     }
     // the trailing hand

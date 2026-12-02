@@ -344,3 +344,9 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
 .minibox.ping::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:4px solid var(--gold);animation:ping 1.4s ease-out 3 both;pointer-events:none}
 @keyframes ping{0%{scale:.9;opacity:1}100%{scale:1.45;opacity:0}}
 @media (prefers-reduced-motion:reduce){#loc.new,#loc.stamp,.minibox.ping::after,.pill.shake{animation:none}}
+
+/* the ledge a tap would zip to: a small paper diamond with an ink edge */
+#perch{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
+#perch i{position:absolute;left:-9px;top:-9px;width:18px;height:18px;transform:rotate(45deg);border:3px solid var(--paper);box-shadow:0 0 0 2px var(--ink),inset 0 0 0 2px var(--ink);animation:perch .7s ease-in-out infinite alternate}
+@keyframes perch{to{scale:1.25}}
+@media (prefers-reduced-motion:reduce){#perch i{animation:none}}

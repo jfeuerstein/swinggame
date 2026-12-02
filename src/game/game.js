@@ -199,6 +199,7 @@ export class Game {
     this.speedLines.scale = reduced ? 0.35 : 1;
     document.body.classList.toggle('reduced', reduced);
     document.body.classList.toggle('lefty', !!st.lefty);
+    if (this.input) this.input.lookZone = st.lookDrag === false ? 0 : 0.5;
     if (this.input) this.input.stickRadius = 70 / (st.sensitivity || 1);
     this.fpsCap = st.fpsCap || 0;
   }
@@ -530,6 +531,21 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ frame
+  /**
+   * Where a tap would zip to.  With the view turned by hand the zip follows the camera, so you can look at a ledge and
+   * go there; otherwise it follows the hero's heading.  The answer is kept on the player (the HUD marks it, and the tap
+   * uses it), and refreshed a dozen times a second while it could matter.
+   */
+  _aim(dt) {
+    const p = this.player, c = this.cam;
+    p.aim = c.turned ? ((this._aimV ||= { x: 0, z: 0 }), (this._aimV.x = -Math.sin(c.viewYaw)), (this._aimV.z = -Math.cos(c.viewYaw)), this._aimV) : null;
+    this.perchT = (this.perchT || 0) - dt;
+    if (p.mode === 'ground' || p.mode === 'zip' || p.mode === 'strike') { p.perchHint = null; this.perchT = 0; return; }
+    if (this.perchT > 0) return;
+    this.perchT = 0.085;
+    p.perchHint = p.findPerch(p.aim);
+  }
+
   /** Fixed-input simulation step (also used by headless tests). */
   step(dt, inp) {
     this.strikeTarget = this.entities.targetFor(this.player);
@@ -544,6 +560,8 @@ export class Game {
     const playing = this.state === 'play';
     if (playing) {
       this.input.update();
+      const lk = this.input.takeLook((this._lk ||= {})); this.cam.pan(lk.dx, lk.dy, lk.active);
+      this._aim(dt);
       this.step(dt, { hold: this.input.hold, steer: this.input.steer, lift: this.input.lift, events: this.input.take() });
       if (this.state === 'play' || this.state === 'summary') { this._landmarks(dt); this._tutorial(dt); if (this.run && this.run.roam) { this._roam(dt); this.open.update(dt); } }
     } else if (this.state === 'summary') {

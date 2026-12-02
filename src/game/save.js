@@ -24,7 +24,7 @@ function fresh() {
     daily: {},                    // yyyy-mm-dd -> best score
     // open world: everything found or finished in the city
     world: { v: 2, parcels: {}, summits: {}, stations: {}, hoods: {}, jobs: {}, towers: {}, stamps: {}, deeds: 0, pos: null, clock: 0.12, milestones: {} },
-    settings: { sfx: 0.8, music: 0.6, quality: 'auto', haptics: true, lefty: false, tutorialDone: false, tutorialStep: 0, motion: 'auto', sensitivity: 1, fpsCap: 0 },
+    settings: { sfx: 0.8, music: 0.6, quality: 'auto', haptics: true, lefty: false, lookDrag: true, tutorialDone: false, tutorialStep: 0, motion: 'auto', sensitivity: 1, fpsCap: 0 },
     seenIntro: false,
   };
 }

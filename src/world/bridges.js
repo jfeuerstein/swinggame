@@ -260,7 +260,7 @@ export class Mesher {
     if (area < 0) c.reverse();
     const pts = new Float32Array(n * 2); let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, cx = 0, cz = 0;
     c.forEach((p, i) => { pts[i * 2] = p[0]; pts[i * 2 + 1] = p[2]; minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); minz = Math.min(minz, p[2]); maxz = Math.max(maxz, p[2]); cx += p[0] / n; cz += p[2] / n; });
-    this.solids.push({ pts, n, y0: Math.max(0, y0), y1, style: 4, seed: 0, minx, maxx, minz, maxz, cx, cz, stamp: 0, id: -1, bridge: true });
+    this.solids.push({ pts, n, y0: Math.max(0, y0), y1, style: 4, seed: 0, minx, maxx, minz, maxz, cx, cz, stamp: 0, id: -1, bridge: true, soft: true });      // soft: a rough stand-in (for a pyramid, a dome), not a ledge to zip to
   }
 
   /** A cable or chord along a list of frame points, square in section. */

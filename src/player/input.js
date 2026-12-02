@@ -4,6 +4,8 @@
 //   flick up        -> BOOST (air dash / jump)
 //   flick down      -> DIVE
 //   quick tap       -> ACTION (strike a target, or zip to a ledge)
+// A touch that starts in the top half does not steer the hero: dragging there turns the camera around him (a second
+// finger can do it while the thumb holds a swing).  A quick tap up there is still a tap.
 // Keyboard mirrors it for desktop testing: Space, A/D or arrows, W, S, E.
 export class Input {
   constructor(el) {
@@ -18,6 +20,9 @@ export class Input {
     this.stickRadius = 70;
     this.holdDelay = 0.085;  // seconds before a press counts as GO (lets flicks through)
     this.bottomInset = 0;    // px reserved for the system home indicator (set from the safe area)
+    this.lookZone = 0.5;     // touches that start above this fraction of the screen's height turn the camera (0 switches it off)
+    this.look = null;        // the pointer doing that, if any
+    this.lookDX = 0; this.lookDY = 0;
     this._keys = {};
     this._bind();
   }
@@ -30,6 +35,13 @@ export class Input {
       if (e.target.closest && e.target.closest('[data-ui]')) return;
       // the strip above the home indicator belongs to the system swipe
       if (e.clientY > innerHeight - Math.max(14, this.bottomInset || 0)) return;
+      if (this.lookZone > 0 && e.clientY < innerHeight * this.lookZone) {
+        // the top of the screen: this finger looks around
+        this.look = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: now(e), moved: 0 };
+        try { el.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
+        e.preventDefault();
+        return;
+      }
       // the newest finger takes control (a palm resting on the edge cannot lock out the thumb);
       // switching thumbs mid-hold carries the hold straight over
       const prev = this.touch, t0 = now(e);
@@ -39,6 +51,14 @@ export class Input {
       e.preventDefault();
     };
     const move = (e) => {
+      const lk = this.look;
+      if (lk && e.pointerId === lk.id) {
+        const dx = e.clientX - lk.x, dy = e.clientY - lk.y;
+        lk.x = e.clientX; lk.y = e.clientY; lk.moved += Math.abs(dx) + Math.abs(dy);
+        this.lookDX += dx; this.lookDY += dy;
+        e.preventDefault();
+        return;
+      }
       const t = this.touch;
       if (!t || e.pointerId !== t.id) return;
       const tn = now(e);
@@ -72,6 +92,14 @@ export class Input {
       e.preventDefault();
     };
     const up = (e) => {
+      const lk = this.look;
+      if (lk && e.pointerId === lk.id) {
+        // it never moved: that was a tap, wherever on the screen it landed
+        if (now(e) - lk.t0 < 210 && lk.moved < 16) this.events.push('tap');
+        this.look = null;
+        e.preventDefault();
+        return;
+      }
       const t = this.touch;
       if (!t || e.pointerId !== t.id) return;
       const age = now(e) - t.t0;
@@ -84,7 +112,7 @@ export class Input {
       this.touch = null;
       e.preventDefault();
     };
-    const cancel = (e) => { const t = this.touch; if (t && e.pointerId === t.id) this.touch = null; };   // a system gesture took the touch: never a tap
+    const cancel = (e) => { const t = this.touch; if (t && e.pointerId === t.id) this.touch = null; if (this.look && e.pointerId === this.look.id) this.look = null; };   // a system gesture took the touch: never a tap
     el.addEventListener('pointerdown', down, { passive: false });
     el.addEventListener('pointermove', move, { passive: false });
     el.addEventListener('pointerup', up, { passive: false });
@@ -99,7 +127,7 @@ export class Input {
       if (e.code === 'KeyE' || e.code === 'Enter') this.events.push('tap');
     });
     addEventListener('keyup', (e) => { this._keys[e.code] = false; });
-    addEventListener('blur', () => { this._keys = {}; this.touch = null; });
+    addEventListener('blur', () => { this._keys = {}; this.touch = null; this.look = null; });
   }
 
   /** Call once per frame before the simulation reads the intents. */
@@ -129,5 +157,7 @@ export class Input {
 
   /** The intents queued since the last call (two buffers swap, so no array is allocated per frame). */
   take() { const e = this.events; this.events = this._spare || []; this.events.length = 0; this._spare = e; return e; }
-  reset() { this.events.length = 0; this.touch = null; this.hold = false; this.steer = 0; }
+  reset() { this.events.length = 0; this.touch = null; this.look = null; this.lookDX = this.lookDY = 0; this.hold = false; this.steer = 0; }
+  /** How far the looking finger has moved since the last call, in px (out is reused). */
+  takeLook(out) { out.dx = this.lookDX; out.dy = this.lookDY; out.active = !!this.look; this.lookDX = this.lookDY = 0; return out; }
 }

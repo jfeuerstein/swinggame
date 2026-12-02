@@ -9,7 +9,7 @@ The reference points were the traversal of open-city web-swinging games, and the
 ## Pillars
 
 1. **Honest swinging.** Lines attach to real buildings. No anchor in reach, no swing. That single rule makes the city itself the level design: avenues are highways, low-rise blocks force wall-runs and boosts, parks are a hazard you plan around.
-2. **One thumb.** Hold, drag, flick, tap. No virtual buttons. Everything contextual hangs off those four gestures.
+2. **One thumb.** Hold, drag, flick, tap. No virtual buttons. Everything contextual hangs off those four gestures. (The one addition is optional: a drag that starts in the top half of the screen, where the thumb does not rest, turns the camera. Nothing needs it.)
 3. **Short runs, long builds.** A shift is 4–7 calls and a boss, about 6–12 minutes. Each success offers one of three mods. Mods stack, combine, and unlock into the pool gradually.
 4. **The map is the collection.** Postcards are real landmarks at their real coordinates. Collecting them teaches the actual city and pays out permanent perks.
 
@@ -109,6 +109,7 @@ How that is applied here:
 - The rope shortens automatically so the bottom of the arc clears whatever is below.
 - Releases add a kick; a release while rising at a good angle is a PERFECT with a larger kick. The rope turns gold and a tick sounds while that window is open, so the timing can be learned by eye, ear or thumb.
 - Head-on wall hits become wall-runs; glancing hits slide and keep speed.
+- A zip is a promise. The ledge a tap would take you to is marked before you tap, it is always a real roof (not a water tank, a parked car or the inside of a spire), and the way there has been checked: a roof edge found by looking at its wall is flown in two legs, up to a point off the lip and then over, because the straight line would pass through the wall just under the edge. (Before this one zip in eight was knocked out of the air on the way.) With the camera turned by hand, the zip goes where the camera looks.
 - A dive is a drop, not a glide. Forward and sideways speed bleed off within a few metres, the camera looks down, and a gold marker shows the landing point, so you can put the hero on a specific roof. Holding on the way down still catches a line and turns the fall into swing speed.
 - On the ground a hold only moves you, building from a careful step to a sprint; it never fires a line. Swinging from the ground starts with a jump. Stepping off an edge at a walk, or topping out of a wall-run, needs a fresh press before a line fires; only a committed sprint off a roof carries the hold into a swing. (An earlier build fired a line from the street whenever one was in reach, which made precise positioning impossible.)
 - Speed is soft-capped by drag above ~36 m/s so a canyon 30 m wide stays controllable.
@@ -150,7 +151,7 @@ The whole game is drawn as an Art Deco travel poster for New York. It fits the f
 3. **Distance is layers.** Each building takes a single haze step from the distance of its footprint, so the skyline stacks up like cut paper instead of fading through fog.
 4. **One accent per print.** Lit windows, lamp light and highlights share the accent ink. After dark it carries the image.
 5. **Halftone only where a print would use it:** the edges between sky bands. Flat everywhere else, with a faint paper grain over the whole frame.
-6. **Figures are silhouettes.** Toon-shaded in two inks with a screen-space outline: the hero in ink (paper-coloured at night), anything hostile in vermilion. Gameplay objects use five fixed spot inks that never change with the district (`INK` in `src/core/toon.js`): paper, ink, vermilion, gold and teal.
+6. **Figures are silhouettes.** (Pedestrians are lit as whole figures: one plane through the body splits light from shade, so a shirt is one colour on each side and a swinging arm never flickers between two.) Toon-shaded in two inks with a screen-space outline: the hero in ink (paper-coloured at night), anything hostile in vermilion. Gameplay objects use five fixed spot inks that never change with the district (`INK` in `src/core/toon.js`): paper, ink, vermilion, gold and teal.
 7. **The interface is the same poster.** Paper panels, navy ink, hard offset shadows like a mis-registered layer, a geometric display face (Zerove), a Deco stencil for labels (Operation Napalm), and one family of line glyphs (`src/ui/icons.js`). No emoji, no glow, no soft shadows.
 8. **Everything is outlined.** Roof edges and building corners get a line of constant screen width in the deepest ink (`src/world/inklines.js`), taking their building's haze step and thinning to nothing in the far layers. Figures, cars, carts, rings, pickups and signals get the screen-space inverted-hull outline. The shoreline and park edges are inked too.
 9. **No empty fields.** Anything that can fill the lower half of the screen carries a pattern: roofs have tar seams and gravel, lawns have mown stripes and stipple, water has wave dashes, pavements are scored. Props (water tanks, bulkheads, air-handling units, masts) break up big roofs; street furniture is placed from the real map.
