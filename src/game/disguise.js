@@ -6,6 +6,8 @@
 //   SKYLARK    Chelsea    colour separations: one plate a layer (cyan, magenta, yellow, key, silver, magenta again),
 //                         halftone discs pulled round the body, each off register and drifting; a plate slides off
 //   CANOPY     Uptown     open umbrellas painted in watercolour, two to a layer; a lost one drops, runs and fades
+//   HALCYON PRIME  Harlem  no disguise at all: the one glossy, machine-made thing in a hand-printed world, kept out of
+//                          the print, until at half strength its gloss cracks and the print takes it too
 // Paper (and the umbrellas' cloth) is part of the city's print, so the print pass prints it in the medium with
 // everything else; the bulbs are light and the plates are already ink, so they stay in the comic layer as drawn.
 import * as THREE from 'three';
@@ -24,6 +26,7 @@ export const DISGUISES = {
   neon: { kind: 'bulbs' },
   silkscreen: { kind: 'plates', size: 5.2, per: 3, fall: 1.5 },
   picture: { kind: 'wash', per: 2, fall: 7 },
+  relief: { kind: 'gloss', crack: 0.5 },
 };
 const NOTICES = [['DETOUR', '→'], ['NO', 'STANDING'], ['TOW', 'ZONE'], ['LANE', 'CLOSED'], ['ROAD', 'WORK'], ['NO THRU', 'TRAFFIC'], ['WARDEN', 'ON DUTY']];
 
@@ -195,6 +198,11 @@ export class Disguise {
         }
         this.layers.push({ meshes, on: false, k: 1 });
       }
+    } else if (spec.kind === 'gloss') {
+      // nothing to put on: the layers only count the shields, and the body's own materials are the disguise
+      for (let i = 0; i < L; i++) this.layers.push({ meshes: [], on: false, k: 1 });
+      this.gloss = []; this.cracked = false;
+      boss.inst?.traverse((o) => { if (o.isMesh) this.gloss.push({ o, mat: o.material, outline: !!o.userData.outline }); });
     } else if (spec.kind === 'wash') {
       // a ring of umbrellas round the rig, each tipped outward at its own angle
       this.geo = umbrellaGeometry();
@@ -256,6 +264,7 @@ export class Disguise {
       // slapped (or snapped) on: a quick overshoot and settle
       if (l.on && l.k < 1) { l.k = Math.min(1, l.k + dt * 5); const e = l.k < 0.7 ? l.k / 0.7 * 1.15 : 1.15 - (l.k - 0.7) / 0.3 * 0.15; for (const m of l.meshes) m.scale.setScalar(e); }
     }
+    if (this.spec.kind === 'gloss' && !this.cracked && (b.dead || b.hp <= b.maxHp * this.spec.crack)) this.crack();
     if (this.spec.kind === 'bulbs') {
       // the chase: lit and dark bulbs swap five times a second, so each bulb blinks two and a half times a second
       if (!this.still) this.tex.offset.x = (Math.floor(this.t * 5) % 2) * 0.5;
@@ -284,6 +293,18 @@ export class Disguise {
     }
   }
 
+  /** HALCYON PRIME's gloss gives: its body takes plain copies of its materials, which the print pass prints in the
+   *  district's medium like everything else, and the comic's vermilion ring round it goes (the relief print draws no
+   *  outlines). */
+  crack() {
+    this.cracked = true;
+    for (const q of this.gloss) {
+      if (q.outline) { q.o.visible = false; continue; }
+      const m = q.mat.clone(); m.onBeforeCompile = THREE.Material.prototype.onBeforeCompile; m.customProgramCacheKey = THREE.Material.prototype.customProgramCacheKey;
+      q.print = m; q.o.material = m;
+    }
+  }
+
   _drop(mesh) { const i = this.flying.findIndex((f) => f.mesh === mesh); if (i >= 0) this.flying.splice(i, 1); }
 
   _off(l) {
@@ -298,6 +319,8 @@ export class Disguise {
   }
 
   dispose() {
+    for (const q of this.gloss || []) { q.o.material = q.mat; if (q.outline) q.o.visible = true; q.print?.dispose(); }
+    this.gloss = [];
     for (const l of this.layers) for (const m of l.meshes) {
       this.boss.holder.remove(m);
       if (this.spec.kind === 'bulbs') m.geometry.dispose(); else m.material.map.dispose();   // (plates share one map a layer: a second dispose is harmless)

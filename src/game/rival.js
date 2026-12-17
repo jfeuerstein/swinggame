@@ -10,6 +10,8 @@
 //   HEADLINER   Midtown    a marquee-letter changer in Deco gold, on a neon tube, who leaves a light trail
 //   FIELD NOTES Uptown     a teenage birder in watercolour washes and a sepia line, on a wet brush stroke, who
 //                          leaves a green wash bleeding behind
+//   SUGAR       Harlem     a roller-skater from Sugar Hill cut as a white-line relief print, on a brass line, who
+//                          leaves a teal glow behind
 import * as THREE from 'three';
 import { MEDIA } from '../world/media.js';
 import { CALLS, Call, streetPath, samplePath } from './calls.js';
@@ -33,6 +35,8 @@ export const RIVALS = {
     blurb: 'pulls proofs in a Chelsea print studio and numbers every roof they land on' },
   picture: { hood: 'MN0702', tape: '#8DB6D9', trail: '#7FA36B', ring: 0xe98a6d, ringWord: 'coral', taunt: "Shh. You'll scare the warblers.", draw: drawFieldNotes,
     blurb: 'sketches every bird in the park from the roofs round it, and swings to the next sighting before it flies' },
+  relief: { hood: 'MN0903', tape: '#E0B04A', trail: '#4FA3A5', ring: 0xe0b04a, ringWord: 'brass', taunt: "It's all downhill from Edgecombe.", draw: drawSugar,
+    blurb: 'skates Sugar Hill\'s avenues every evening, and swings down off the bluff faster than anyone rolls' },
 };
 
 // -------------------------------------------------------------------------------------------- the figures
@@ -172,6 +176,44 @@ function drawFieldNotes(g, W, H, rnd) {
   g.strokeStyle = PAPER; g.lineWidth = 5; g.strokeText('FIELD NOTES', 0, 0); g.fillStyle = SEPIA; g.fillText('FIELD NOTES', 0, 0); g.restore();
 }
 
+/** SUGAR: a roller-skater cut as a white-line relief print.  The block is inked umber and the figure is drawn by the
+ *  cuts: linen lines along the limbs and gouged hatching on the body; a poster-red jacket and a teal helmet printed
+ *  from their own blocks a little off the line, brass wheels on the skates. */
+function drawSugar(g, W, H, rnd) {
+  const UMBER = '#2A1D17', LINEN = '#EFE4CF', RED = '#D1342F', TEAL = '#4FA3A5', BRASS = '#E0B04A';
+  const helmet = (g2, grow) => { g2.beginPath(); g2.ellipse(130, 58, 33 + grow / 2, 24 + grow / 2, 0, Math.PI, TAU); g2.fill(); };
+  const skates = (col, grow) => {
+    g.fillStyle = col;
+    for (const [x, y, r] of [[84, 366, 0.1], [176, 338, -0.5]]) {
+      g.save(); g.translate(x, y); g.rotate(r); g.fillRect(-16 - grow / 2, -12 - grow / 2, 40 + grow, 20 + grow);
+      if (!grow) { g.fillStyle = BRASS; for (const wx of [-10, 0, 10, 20]) { g.beginPath(); g.arc(wx, 12, 5, 0, TAU); g.fill(); } g.fillStyle = col; }
+      g.restore();
+    }
+  };
+  // the block's edge round the figure, then the figure inked
+  g.save(); g.translate(1.5, 1); silhouette(g, UMBER, 18, helmet); skates(UMBER, 14); g.restore();
+  silhouette(g, UMBER, 0, helmet);
+  // the colour blocks, each pulled a few pixels off the key
+  g.save(); g.translate(4, 3); g.fillStyle = RED; POSE.body(g); g.fill();
+  g.strokeStyle = RED; g.lineCap = 'round'; g.lineWidth = 20; for (const l of POSE.limbs.slice(0, 2)) { g.beginPath(); g.moveTo(...l[0]); g.lineTo(...l[1]); g.stroke(); }
+  g.restore();
+  g.save(); g.translate(-3, 2); g.fillStyle = TEAL; helmet(g, -4); g.restore();
+  // the cuts: lines along both edges of every limb, the body's outline and hatching gouged into its shade
+  g.strokeStyle = LINEN; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 2.6;
+  for (const l of POSE.limbs) for (const side of [-1, 1]) { g.beginPath(); g.moveTo(l[0][0] + side * 9, l[0][1]); g.lineTo(l[1][0] + side * 9, l[1][1]); g.lineTo(l[2][0] + side * 7, l[2][1]); g.stroke(); }
+  g.save(); POSE.body(g); g.clip();
+  for (let y = 116; y < 226; y += 9) { g.lineWidth = 1.4 + rnd() * 1.4; g.beginPath(); g.moveTo(140 + rnd() * 6, y); g.lineTo(158, y - 4); g.stroke(); }
+  g.restore();
+  g.lineWidth = 2.6; POSE.body(g); g.stroke();
+  g.beginPath(); g.arc(130, 72, 24, 0.3, 2.9); g.stroke();                                              // the face, cut in one sweep
+  g.beginPath(); g.moveTo(122, 70); g.lineTo(128, 70); g.moveTo(138, 70); g.lineTo(144, 70); g.stroke();
+  skates(UMBER, 0);
+  g.strokeStyle = LINEN; g.lineWidth = 2; for (const [x, y, r] of [[84, 366, 0.1], [176, 338, -0.5]]) { g.save(); g.translate(x, y); g.rotate(r); g.strokeRect(-12, -8, 32, 12); g.restore(); }
+  // the name, cut in wood type across the jacket
+  g.save(); g.translate(130, 176); g.rotate(-0.08); g.font = "30px Wood, 'Alfa Slab One', serif"; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = UMBER; g.fillText('SUGAR', 3, 3); g.fillStyle = LINEN; g.fillText('SUGAR', 0, 0); g.restore();
+}
+
 /** PASTE: a black silhouette cut from a photocopy, with a white scissor edge, a fluoro tag and tape at the joints. */
 function drawPaste(g, W, H, rnd) {
   const limbs = [
@@ -223,7 +265,7 @@ export class RivalFigure {
     const draw = () => { const g = c.getContext('2d'); g.clearRect(0, 0, 256, 384); spec.draw(g, 256, 384, mulberry32(hashStr(mediumId))); };
     draw();
     this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace;
-    if (document.fonts) Promise.all(['34px Marker', '34px Letter', '22px Banknote', '20px Deco', '26px Brush', 'bold 14px Caption'].map((f) => document.fonts.load(f))).then(() => { draw(); this.tex.needsUpdate = true; }, () => {});
+    if (document.fonts) Promise.all(['34px Marker', '34px Letter', '22px Banknote', '20px Deco', '26px Brush', '30px Wood', 'bold 14px Caption'].map((f) => document.fonts.load(f))).then(() => { draw(); this.tex.needsUpdate = true; }, () => {});
     this.mat = new THREE.MeshBasicMaterial({ map: this.tex, alphaTest: 0.5, side: THREE.DoubleSide, fog: false });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 2.62).translate(0, 1.31, 0), this.mat);
     this.mesh.frustumCulled = false;

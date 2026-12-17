@@ -79,6 +79,9 @@ export const MEDIA = [
     spots: ['#D1342F', '#4FA3A5', '#E0B04A'], extra: '#3E8E5E', debug: '#d1342f',
     rival: 'SUGAR', boss: 'HALCYON PRIME', tool: 'gouge', plate: 'Relief', wipe: 'press roller', line: 'carved gouge', lettering: 'wood type',
     sets: [{ id: 'blocks', name: 'Linocut blocks', n: 20 }, { id: 'labels', name: 'Record labels', n: 12 }, { id: 'birdplates', name: 'Bird plates', n: 15 }],
+    // students, neighbours on the stoops, people on their way somewhere: the district's own inks worn every day
+    // (umber, linen, dusk violet, mustard, teal, brick red, mural green) over denim, charcoal and stone
+    wardrobe: { shirts: ['#2A1D17', '#EFE4CF', '#3B2A5A', '#D9A63E', '#4FA3A5', '#B8322D', '#3E8E5E', '#22304a', '#857a6c'], pants: ['#1d2433', '#2A1D17', '#4a4d55', '#3b3f58', '#7a6a52'] },
   },
 ];
 export const MEDIUM_BY_HOOD = {};

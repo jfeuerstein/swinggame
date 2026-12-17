@@ -297,17 +297,33 @@ Downtown was the first district with everything the plan gives one; the others f
 - **The boss's disguise.** CANOPY goes about under a ring of open umbrellas, two for each shield drone, their eight panels washed in two colours that pool darker at the hem. A lost umbrella drops, its colour runs and it fades into the paper.
 - **Lincoln Center's postcard** says it was built on San Juan Hill, a Black and Puerto Rican neighbourhood whose families were moved out to make way for it. No West Side Story pastiche anywhere; Bemelmans' mural is not copied, and Madeline and Eloise stay out.
 
+#### Harlem & The Heights: the Relief Print
+
+Built conservatively, and **owed a review by people from the district** before anything more is added. The plan asks for Harlem, East Harlem and Heights artists to lead its wall art, posters, murals and locals; none of that is in yet, and nothing here stands in for it.
+
+- **Lettering** (`reliefLetters`) is wood type (Alfa Slab One) inked from a grained block. Ink misses in specks, and a poster-red pull sits under the word. By day the ink is umber on linen; by night it is brass on the dark stock. Titles are carved out of a block: the name is the paper showing through, with gouge marks fanning out from it.
+- **The wipe** (`#wipe[data-m=relief]`) is a press roller. A brayer rolls across the screen and leaves umber ink behind it, with the block's grain showing as fine linen lines. Reduced motion fades it instead.
+- **The locals' wardrobe**: the district's own inks worn every day (umber, linen, dusk violet, mustard, teal, brick red, mural green) over denim, charcoal and stone. No costume or shorthand.
+- **The portfolio**:
+  - *Linocut blocks*: 20 carved blocks on the roofs of Morningside, Manhattanville, Hamilton Heights, Harlem and East Harlem. Each is a real street or landmark (Lenox Avenue at dusk, Strivers' Row, La Marqueta under the Park Avenue tracks, the High Bridge, the Little Red Lighthouse…), carved in one of four simple compositions.
+  - *Record labels*: 12 78s in kraft sleeves on the stoops and fire escapes. Every record, band and label is invented, across jazz, gospel, Latin and swing.
+  - *Bird plates*: 15 plates of a field folio on the roofs of Washington Heights, Hudson Heights and Inwood, birds seen in the Heights' parks with their Latin names. The plan's "climate-threatened" framing is left out until each species is checked against a published list.
+- **The rival.** SUGAR, a roller-skater from Sugar Hill, cut as a white-line relief print: the figure is drawn by the cuts in an umber block, with a red jacket and a teal helmet printed off the line and brass wheels. They wait by a brass marker in Hamilton Heights and leave a teal glow. Beat them for the gouge and the **Relief plate**. Taunt: "It's all downhill from Edgecombe."
+- **The boss.** HALCYON PRIME wears no disguise. It is the one glossy, machine-made thing in a hand-printed world, kept out of the print pass in the comic's look with its vermilion ring. At half strength its gloss cracks: its body takes plain copies of its materials, the print takes it like everything else, and the ring goes (the relief print draws no outlines).
+- **Postcards**: 409 Edgecombe Avenue (Du Bois, Thurgood Marshall, Aaron Douglas), the 145th Street station ("Take the A Train" and Ellington's directions to Sugar Hill), and the Little Red Lighthouse's 1942 book.
+- Care: no minstrel imagery, no "exotic" nightclub tropes, no decay, crime, gang or drug-era imagery. Dominoes and bodegas are not used as shorthand, and nothing from In the Heights or West Side Story appears. No work by Aaron Douglas, Jacob Lawrence, Romare Bearden, Elizabeth Catlett, Taller Boricua's members or the Audubon Mural Project's muralists is copied. The posters and murals of El Barrio and the Heights are not attempted without the artists the plan names.
+
 Every piece above keeps to one rule for placement: a piece is only put where its own medium is the one printed, so nothing sits in a border band drawn in the neighbour's medium. Pieces already found keep their ids (the Downtown layout is unchanged).
 
-The faces: Permanent Marker for the Photocopy (Apache 2.0), Cinzel (a bold instance) for the Engraved Note, Poiret One for Deco and Caveat Brush for the Picture Book (all three under the SIL Open Font License), subset to Latin and shipped in `assets/fonts/` with their licences (see `CREDITS.md`). The Silkscreen letters in the comic's own face.
+The faces: Permanent Marker for the Photocopy (Apache 2.0), Cinzel (a bold instance) for the Engraved Note, Poiret One for Deco and Caveat Brush for the Picture Book (all three under the SIL Open Font License), subset to Latin, and Alfa Slab One for the Relief Print's wood type (SIL OFL with a Reserved Font Name, so it ships unmodified, only repacked as WOFF2), all in `assets/fonts/` with their licences (see `CREDITS.md`). The Silkscreen letters in the comic's own face.
 
 Still to come (the plan in the district mediums pitch):
-- the Relief Print for Harlem & The Heights: its lettering, wipe, wardrobe, sets, rival, plate and boss disguise, after a community review;
-- sub-zones that need their own shading: the gum-print haze over Flatiron in the morning, and the painted diorama horizon at the park's edges;
+- for Harlem & The Heights: the community review, then the commissioned wall art, El Barrio's posters and murals, the Heights' murals, PLUMAGE (the muralist who paints a bird wherever you finish a street request) and the district's locals, led by artists from there;
+- sub-zones that need their own shading: the gum-print haze over Flatiron in the morning, the painted diorama horizon at the park's edges, and the bands of light round Harlem's lamps;
 - three sets that need things the map does not have yet: the High Line's seed packets (there is no High Line geometry), the crew's picture-book pages and Midtown's constellation tiles;
 - more covers;
 - the Broadway Line job through all six.
 
 ## What is deliberately left for later
 
-Harlem & The Heights' sets, rival, plate and lettering (the other five districts have theirs; see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
+Harlem & The Heights' commissioned art (see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).

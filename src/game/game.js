@@ -29,7 +29,7 @@ import { CityMap } from '../ui/map.js';
 import { MEDIA } from '../world/media.js';
 import { applyPlate } from './plates.js';
 
-const WIPES = new Set(['photocopy', 'engraved', 'neon', 'silkscreen', 'picture']);          // media with a wipe of their own in css/style.css (#wipe[data-m=...])
+const WIPES = new Set(['photocopy', 'engraved', 'neon', 'silkscreen', 'picture', 'relief']);          // media with a wipe of their own in css/style.css (#wipe[data-m=...])
 
 // hub postcards: where the hero perches for each district and the landmark they look out at
 const HUB_VIEWS = {

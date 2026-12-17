@@ -8,10 +8,11 @@
 @font-face{font-family:Caption;src:url(../assets/fonts/ComicNeue-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 @font-face{font-family:Marker;src:url(../assets/fonts/PermanentMarker-Regular.woff2) format('woff2');font-display:swap}
 /* district lettering: Cinzel (the Engraved Note's banknote capitals), Poiret One (Neon & Deco's capitals and tubes),
-   Caveat Brush (the Picture Book's brush lettering) */
+   Caveat Brush (the Picture Book's brush lettering), Alfa Slab One (the Relief Print's wood type) */
 @font-face{font-family:Banknote;src:url(../assets/fonts/Cinzel-Bold.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Deco;src:url(../assets/fonts/PoiretOne-Regular.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Brush;src:url(../assets/fonts/CaveatBrush-Regular.woff2) format('woff2');font-display:swap}
+@font-face{font-family:Wood;src:url(../assets/fonts/AlfaSlabOne-Regular.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Jup;src:url(../assets/fonts/Jupiteroid-Regular.woff2) format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:Jup;src:url(../assets/fonts/Jupiteroid-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 :root{--paper:#f6ead0;--paper2:#ecdcb6;--ink:#161c36;--ink2:#3a4470;--red:#e8452c;--redt:#b8321d;--gold:#f5b83d;--teal:#1f9c96;--tealb:#39c9bd;--mint:#7fdca4;
@@ -448,6 +449,18 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
   box-shadow:inset 0 0 0 14px #F7F1E3,inset 0 0 0 16px rgba(91,70,54,.55)}
 #wipe[data-m=picture].in::before{transform:rotateY(0)}
 .reduced #wipe[data-m=picture]::before{transform:none;opacity:0;transition:opacity .2s}.reduced #wipe[data-m=picture].in::before{opacity:1}
+/* Harlem & The Heights: a press roller.  A brayer rolls across the screen and leaves umber ink behind it, the
+   block's carved grain showing through as linen lines */
+#wipe[data-m=relief] i{display:none}
+#wipe[data-m=relief]::before{content:'';position:absolute;inset:0;transform:translateX(-101%);transition:transform .32s cubic-bezier(.5,0,.45,1);
+  background:repeating-linear-gradient(176deg,transparent 0 23px,rgba(239,228,207,.13) 23px 25px,transparent 25px 41px,rgba(239,228,207,.07) 41px 42px),
+  radial-gradient(120% 60% at 30% 50%,rgba(59,42,90,.35),rgba(59,42,90,0) 70%),#2A1D17}
+#wipe[data-m=relief]::after{display:block;content:'';position:absolute;top:-4%;bottom:-4%;left:-48px;width:44px;height:auto;margin:0;border-radius:22px;
+  background:linear-gradient(90deg,#160E1C,#3a2a22 30%,#7a6658 48%,#3a2a22 66%,#160E1C);box-shadow:-7px 0 0 #E0B04A,10px 0 18px rgba(0,0,0,.35);
+  transform:translateX(0);transition:transform .32s cubic-bezier(.5,0,.45,1)}
+#wipe[data-m=relief].in::before{transform:translateX(0)}
+#wipe[data-m=relief].in::after{transform:translateX(calc(100vw + 52px))}
+.reduced #wipe[data-m=relief]::before{transform:none;opacity:0;transition:opacity .2s}.reduced #wipe[data-m=relief].in::before{opacity:1}.reduced #wipe[data-m=relief]::after{display:none}
 /* ---- a shift's opening: three panels stacked down the screen, stamped in one after another */
 #opener{position:absolute;left:0;right:0;top:calc(var(--sat) + 96px);display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none;z-index:6;transition:opacity .3s}
 #opener.out{opacity:0}
@@ -506,3 +519,12 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
 .pc.pf-leaf .n,.pc.pf-bird .n{font-family:Brush,cursive;font-size:17px;background:none;color:#5B4636;border:0;padding:0}
 .pc.pf-leaf .f,.pc.pf-bird .f{font-family:Brush,cursive;font-weight:400;font-size:16px;line-height:1.1;color:#5B4636}
 .pc.pf-bird{background:radial-gradient(70% 45% at 40% 70%,rgba(141,182,217,.5),rgba(141,182,217,0) 70%),#F7F1E3;box-shadow:inset 0 0 0 2px rgba(91,70,54,.5)}
+.pc.pf-block{background:repeating-linear-gradient(178deg,transparent 0 9px,rgba(239,228,207,.12) 9px 10px),#2A1D17;box-shadow:inset 0 0 0 4px #B98A5A}
+.pc.pf-block .n{font-family:Wood,'Alfa Slab One',serif;background:#EFE4CF;color:#2A1D17;border-color:#2A1D17}
+.pc.pf-block .f{font-family:Wood,'Alfa Slab One',serif;font-weight:400;font-size:13px;color:#EFE4CF}
+.pc.pf-label{background:radial-gradient(circle at calc(100% - 44px) 50%,#D1342F 0 14px,#141012 15px 33px,transparent 34px),#C9A873;box-shadow:inset 0 0 0 2px rgba(42,29,23,.4)}
+.pc.pf-label .n{font-family:Wood,'Alfa Slab One',serif;background:#141012;color:#E0B04A;border-color:#141012}
+.pc.pf-label .f{font-family:Caption,sans-serif;font-size:13px;color:#2A1D17;padding-right:84px}
+.pc.pf-folio{background:#EFE4CF;box-shadow:inset 0 0 0 3px #EFE4CF,inset 0 0 0 5px #2A1D17}
+.pc.pf-folio .n{font-family:Wood,'Alfa Slab One',serif;background:none;color:#2A1D17;border:0;padding:0}
+.pc.pf-folio .f{font-family:Caption,sans-serif;font-size:13px;color:#2A1D17}
