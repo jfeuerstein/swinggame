@@ -27,6 +27,14 @@ Skyhook is drawn as an animated comic book: every frame should read as a still f
   - Harlem and the Heights are a linocut.
 
   Districts meet along a torn page edge, and the locals move at their medium's rate. Memorials and burial grounds stay quiet.
+- **Downtown, in full.** The Photocopy is the first district with everything the plan gives one:
+  - sound words in marker on tape;
+  - a copier-scan wipe;
+  - locals dressed from its rail;
+  - a Portfolio of 24 zine pages and 12 gig flyers to find (a full set unlocks a variant hub cover);
+  - PASTE, a rival who races you through rings in the Village (beat them for the Photocopy plate, which prints your hero in the medium if you pick it in the Crew screen);
+  - GRIDLOCK under pasted notices that tear away;
+  - Chinatown's shop signs in Traditional Chinese and English.
 
 More → Graphics → Look switches between *Comic print* (all of the above) and *Clean*, and *Districts* between *A medium each* and *All comic*. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-a-comic-book-you-can-swing-through) so new content stays on-style.
 
@@ -119,7 +127,8 @@ src/world/                  the city
   streetprops.js            lamp posts, signals, hydrants and subway entrances placed from the street map and stations
   boats.js                  the Staten Island ferry, tour boats and tugs on the rivers
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
-  media.js                  a medium per district: the six media, the district map built from the neighbourhood outlines, quiet ground
+  media.js                  a medium per district: the six media, the district map built from the neighbourhood outlines, quiet ground, each medium's wardrobe
+  signs.js                  Chinatown's shop signs: the bilingual signboard atlas and the facade shader's lookup
 src/player/                 player.js (movement model), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
   motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass, colour grade, impact frames and misprint flash
   mediumpass.js             the district media, drawn in the print pass: each pixel put back in the world and reprinted in its district's medium
@@ -128,11 +137,15 @@ src/game/
   run.js                    one shift: call sequencing, Flow, score, rewards; also runs single jobs in the open city
   openworld.js              the open city: what exists, what is nearby, discovery, jobs, requests, clock   ← add activities here
   calls.js                  mission types          ← add new ones here
+  portfolio.js              each medium's collectable sets (Downtown: the LOW TONER zine, gig flyers), placed by neighbourhood
+  rival.js                  each medium's rival and their ring race (Downtown: PASTE)
+  plates.js                 the hero's plate: a won medium worn by choice
+  disguise.js               each medium's boss disguise (Downtown: pasted notices, one per shield)
   entities.js               drones, boss, shots, pickups, rings, beacons, particles
   mods.js gear.js           in-run mods / permanent gear   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
   save.js                   localStorage profile + stat builder
-src/ui/                     hud.js, menus.js, map.js (the city map, as a zine), letters.js (sound words and title cards in the world), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
+src/ui/                     hud.js, menus.js, map.js (the city map, as a zine), letters.js (sound words and title cards in the world, lettered per medium), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
 src/audio/audio.js          SFX, music scenes and the open-city rotation, synthesised wind, city bed and horns
 assets/                     data (city), models, audio, fonts, icons
 tools/                      data + asset pipelines (not needed at runtime); tools/blender = animation authoring
@@ -152,6 +165,7 @@ Everything content-like is a data table, so most expansions are one entry:
 - **New street request:** add a kind to `_requests()` / `_beginRequest()` in `openworld.js`.
 - **New enemy:** add a spawn function and behaviour branch in `entities.js`.
 - **New palette:** add a print to `TIMES` in `src/world/sky.js` (a dozen inks with fixed roles) and name it in a district's `time`.
+- **A district medium's content:** key each piece by the medium's id from `MEDIA` in `src/world/media.js`: its `wardrobe` there, `LETTERING` in `letters.js`, a wipe (`WIPES` in `game.js` plus a `#wipe[data-m=…]` rule in the CSS), sets in `PAGES` (`portfolio.js`), a rival in `RIVALS` (`rival.js`) and a boss disguise in `DISGUISES` (`disguise.js`). The covers and the plate come with the sets and the rival.
 
 ### Rebuilding the city
 
@@ -232,7 +246,7 @@ node tools/test/audio.js                # music scenes, the open-city rotation, 
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
 node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
-node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look
+node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look; Downtown's lettering, wipe, wardrobe, portfolio, cover, rival, plate, disguise and Chinatown signs
 node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 

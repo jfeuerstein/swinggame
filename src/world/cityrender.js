@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { TALL } from './citydata.js';
 import { INK_GLSL } from './sky.js';
+import { SIGNS_GLSL } from './signs.js';
 import { makeLineMaterial, buildLineGeometry } from './inklines.js';
 import { lookFor } from './buildinglook.js';
 import { CASTER_LAYER } from './shadows.js';
@@ -34,6 +35,7 @@ precision highp float;
 varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vHaze;
 varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop;
 ${INK_GLSL}
+${SIGNS_GLSL}
 float bit(float v, float b){ return mod(floor(v / b + .001), 2.0); }
 // a real material, graded into the print: the light band sets the value, the print's inks set the mood
 vec3 grade(vec3 alb, float band){
@@ -110,6 +112,10 @@ vec3 roomAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 paintC, vec3 lam
   return mix(mix(day, dark, uNight), night, lit);
 }
 void main(){
+  // which way the facade's u runs as seen from outside (lettering on a face where it runs right to left is flipped,
+  // so it never reads mirrored); worked out here, outside any branch, where the derivatives are defined
+  vec3 rightW = vec3(vN.z, 0.0, -vN.x);
+  float uMirror = step(dFdx(vUv.x) * dot(dFdx(vW), rightW) + dFdy(vUv.x) * dot(dFdy(vW), rightW), 0.0);
   // per-building constants are rounded so interpolation jitter cannot leak into the hashes
   float style = floor(vInfo.x + .5), kw = floor(vInfo.w + .5), kind = mod(kw, 4.0), mat = floor(kw / 4.0 + .01);
   float seed = (floor(vInfo.y + .5) + floor(vInfo.z + .5) * 256.0) / 65535.0;
@@ -326,7 +332,14 @@ void main(){
         float hasSign = bit(flags, 64.0) > .5 ? 1.0 : step(.45, sh);
         vec3 lettersC = sh < .5 ? uLow : uDeep;
         vec3 signLit = mix(signC, signC * 1.0 + uAccent * .25, uNight);
-        sc = mix(sc, mix(signLit, lettersC, letters), signBand * hasSign);
+        vec3 signFace = mix(signLit, lettersC, letters);
+        // where the signs are lettered in two scripts (Chinatown, src/world/signs.js) every shop has a real board
+        if (signScript(vW.xz) > .5 && slod < .9) {
+          hasSign = 1.0;
+          vec3 board = signBoard(sh, vec2(mix(sf.x, 1.0 - sf.x, uMirror), (sf.y - .78) / .18));
+          signFace = mix(board, board + uAccent * .2, uNight * .6);
+        }
+        sc = mix(sc, signFace, signBand * hasSign);
         // awnings: striped canvas over some of the doors
         if (bit(flags, 32.0) > .5 && sh > .4) {
           float aw = step(.6, sf.y) * step(sf.y, .78);

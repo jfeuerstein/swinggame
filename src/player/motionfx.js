@@ -154,7 +154,7 @@ export class Misprint {
         uHot: { value: new THREE.Color('#ff3d7f') }, uGold: { value: new THREE.Color(INK.gold) },
         // the district media (src/player/mediumpass.js): the camera to put pixels back in the world, the media where the camera is (for the sky)
         ...mediaUniforms(), uProjInv: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
-        uCamA: { value: new THREE.Vector4() }, uCamB: { value: new THREE.Vector4() }, uHero: { value: new THREE.Vector4() }, uBoilM: { value: 0 }, uMediaDebug: { value: 0 }, uNightM: { value: 0 } },
+        uCamA: { value: new THREE.Vector4() }, uCamB: { value: new THREE.Vector4() }, uHero: { value: new THREE.Vector4() }, uBoilM: { value: 0 }, uMediaDebug: { value: 0 }, uNightM: { value: 0 }, uPlate: { value: -1 }, uForceM: { value: -1 } },
       depthTest: false, depthWrite: false,
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx, uImpact, uFlow, uNight; uniform vec3 uPaper, uInk, uShade, uDeep, uHot, uGold;
@@ -215,10 +215,14 @@ export class Misprint {
           c = mix(c, c * 1.06 + .02, smoothstep(.7, .95, L) * uPrint);
           // the district's medium: the city (alpha 1) is reprinted; the hero and the markers (alpha 0) keep the comic print
           float mAmt = uMedia * uPrint * base4.a;
+          // the hero in a plate writes alpha 0.5 (src/core/toon.js keepHero): printed in the plate's medium, near the hero only
+          vec2 hq = (uv * 2.0 - 1.0 - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
+          float plated = uPlate > -.5 && uHero.w > 0.0 && dot(hq, hq) < .09 ? 1.0 - smoothstep(.025, .06, abs(base4.a - .502)) : 0.0;
+          if (plated > .5) mAmt = uPrint;
           if (mAmt > .002) {
             // the medium works from the registered colour (its own marks do the misregistering), with the comic's slip on top
             vec3 gm = grade(base);
-            vec3 m = printMedium(uv, gm, d, z, base4.a);
+            vec3 m = plated > .5 ? printPlate(uv, gm, d, z) : printMedium(uv, gm, d, z, base4.a);
             m += (vec3(r, g, base.b) - base) * .5 * step(.5, reg);
             c = mix(c, m, mAmt);
           }

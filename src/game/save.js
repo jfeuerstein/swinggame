@@ -21,8 +21,11 @@ function fresh() {
     suits: { [CREW_START]: 1 }, suit: CREW_START,         // the crew you can play as (src/player/crew.js)
     stats: { shifts: 0, calls: 0, drones: 0, distance: 0, perfects: 0, bestFlow: 0, topSpeed: 0, playTime: 0 },
     daily: {},                    // yyyy-mm-dd -> best score
+    rivals: {},                   // medium id -> { wins, runs, best }  (src/game/rival.js)
+    plates: {}, plate: '',        // the plates won (medium id -> 1) and the one the hero is printed in ('' is the comic)
+    cover: '',                    // the hub's variant cover: '' for each chapter's own medium, or a medium id
     // open world: everything found or finished in the city
-    world: { v: 2, parcels: {}, summits: {}, stations: {}, hoods: {}, jobs: {}, deeds: 0, pos: null, clock: 0.12, milestones: {} },
+    world: { v: 2, parcels: {}, summits: {}, stations: {}, hoods: {}, jobs: {}, pages: {}, deeds: 0, pos: null, clock: 0.12, milestones: {} },
     settings: { sfx: 0.8, music: 0.6, quality: 'auto', haptics: true, lefty: false, tutorialDone: false, tutorialStep: 0, motion: 'auto', sensitivity: 1, fpsCap: 0, print: true, media: true },
     seenIntro: false,
   };

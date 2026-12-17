@@ -33,6 +33,8 @@ export const MEDIA = [
     spots: ['#FF3EA5', '#F5E10A', '#2B59C3'], extra: '#C8B48A', debug: '#ff3ea5',
     rival: 'PASTE', boss: 'GRIDLOCK', tool: 'long-arm stapler', plate: 'Photocopy', wipe: 'scan bar', line: 'packing tape', lettering: 'marker on tape',
     sets: [{ id: 'zine', name: 'Zine pages', n: 24 }, { id: 'flyers', name: 'Gig flyers', n: 12 }],
+    // what the locals wear (src/world/crowd.js): black and charcoal, white tees, a red plaid, army green, worn denim, the odd fluoro
+    wardrobe: { shirts: ['#151515', '#2b2b2b', '#ECE8DD', '#a8322b', '#4f5a3a', '#5f7fa6', '#6b4a33', '#FF3EA5', '#F5E10A'], pants: ['#121212', '#26303d', '#3d5a80', '#55565a', '#8c7b5e'] },
   },
   {
     id: 'silkscreen', name: 'The Silkscreen', district: 'chelsea', rate: 12,
@@ -76,6 +78,9 @@ MEDIA.forEach((m, i) => { for (const h of m.hoods) MEDIUM_BY_HOOD[h] = i; });
 
 // Quiet ground: memorials and burial grounds.  The medium there is calm (no boil, no spot inks), nothing is placed
 // there to find or race through, and no sound words are lettered over it.  r in metres.
+/** Neighbourhoods whose shop signs carry Traditional Chinese as well as English (Chinatown). */
+export const SIGN_HOODS = ['MN0301'];
+
 export const QUIET = [
   { name: 'National September 11 Memorial', lat: 40.7115, lon: -74.0134, r: 120 },
   { name: 'African Burial Ground National Monument', lat: 40.7147, lon: -74.0042, r: 45 },
@@ -103,10 +108,7 @@ export class MediaMap {
     const W = (this.W = Math.ceil((maxx - minx + 2 * pad) / CELL)), H = (this.H = Math.ceil((maxz - minz + 2 * pad) / CELL));
     // 1. paint every neighbourhood's medium into a label grid (even-odd scanline fill, so islands and holes come out right)
     const label = new Int8Array(W * H).fill(-1);
-    this.unmapped = [];
-    for (const h of hoods) {
-      const m = MEDIUM_BY_HOOD[h.id];
-      if (m === undefined) { this.unmapped.push(h.id); continue; }
+    const fill = (h, out, m) => {
       const xs = [];
       for (let row = 0; row < H; row++) {
         const z = this.z0 + (row + 0.5) * CELL;
@@ -121,10 +123,20 @@ export class MediaMap {
         xs.sort((a, b) => a - b);
         for (let k = 0; k + 1 < xs.length; k += 2) {
           const c0 = Math.max(0, Math.ceil((xs[k] - this.x0) / CELL - 0.5)), c1 = Math.min(W - 1, Math.floor((xs[k + 1] - this.x0) / CELL - 0.5));
-          for (let c = c0; c <= c1; c++) label[row * W + c] = m;
+          for (let c = c0; c <= c1; c++) out[row * W + c] = m;
         }
       }
+    };
+    this.unmapped = [];
+    for (const h of hoods) {
+      const m = MEDIUM_BY_HOOD[h.id];
+      if (m === undefined) { this.unmapped.push(h.id); continue; }
+      fill(h, label, m);
     }
+    // where the shop signs are lettered in another script (src/world/signs.js): their neighbourhoods, unblurred
+    const script = new Uint8Array(W * H);
+    for (const h of hoods) if (SIGN_HOODS.includes(h.id)) fill(h, script, 255);
+    this.script = script;
     // 2. water and everything off the map take the medium of the nearest land (breadth-first from the coast)
     const q = new Int32Array(W * H);
     let head = 0, tail = 0;
@@ -162,7 +174,7 @@ export class MediaMap {
     const A = new Uint8Array(W * H * 4), B = new Uint8Array(W * H * 4);
     for (let i = 0; i < W * H; i++) {
       for (let k = 0; k < 4; k++) A[i * 4 + k] = Math.round(wts[k][i] * 255);
-      B[i * 4] = Math.round(wts[4][i] * 255); B[i * 4 + 1] = Math.round(wts[5][i] * 255); B[i * 4 + 2] = Math.round(quiet[i] * 255); B[i * 4 + 3] = 255;
+      B[i * 4] = Math.round(wts[4][i] * 255); B[i * 4 + 1] = Math.round(wts[5][i] * 255); B[i * 4 + 2] = Math.round(quiet[i] * 255); B[i * 4 + 3] = script[i];
     }
     const tex = (data) => {
       const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
@@ -188,6 +200,11 @@ export class MediaMap {
   mediumAt(x, z) {
     const cx = Math.max(0, Math.min(this.W - 1, Math.floor((x - this.x0) / CELL))), cz = Math.max(0, Math.min(this.H - 1, Math.floor((z - this.z0) / CELL)));
     return this.label[cz * this.W + cx];
+  }
+  /** Are the shop signs here lettered in Chinese as well as English (src/world/signs.js)? */
+  signsAt(x, z) {
+    const cx = Math.floor((x - this.x0) / CELL), cz = Math.floor((z - this.z0) / CELL);
+    return cx >= 0 && cz >= 0 && cx < this.W && cz < this.H && this.script[cz * this.W + cx] > 0;
   }
   /** Inside quiet ground (a memorial or a burial ground)? */
   isQuiet(x, z, pad = 0) { return this.quiet.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + pad); }
@@ -220,10 +237,10 @@ function blur(src, W, H, r) {
 /** Uniforms the world shaders and the print pass share (created empty; MediaMap fills them at load). */
 export function mediaUniforms() {
   const empty = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat); empty.needsUpdate = true;
-  return { uMediaA: { value: empty }, uMediaB: { value: empty }, uMediaBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uMedia: { value: 1 } };
+  return { uMediaA: { value: empty }, uMediaB: { value: empty }, uMediaBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uMedia: { value: 1 }, uSigns: { value: empty } };
 }
 
-/** GLSL: read the district map at a world point.  a = media 0-3, b = media 4-5 and quiet ground. */
+/** GLSL: read the district map at a world point.  a = media 0-3, b = media 4-5, quiet ground and the signs' script. */
 export const MEDIA_GLSL = /* glsl */ `
 uniform sampler2D uMediaA, uMediaB; uniform vec4 uMediaBox; uniform float uMedia;
 void mediaAt(vec2 xz, out vec4 a, out vec4 b){ vec2 uv = (xz - uMediaBox.xy) * uMediaBox.zw; a = texture2D(uMediaA, uv); b = texture2D(uMediaB, uv); }

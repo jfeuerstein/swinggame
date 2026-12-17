@@ -13,7 +13,7 @@ import { MEDIA_GLSL, mediaInksGLSL } from '../world/media.js';
 export const MEDIUM_GLSL = /* glsl */ `
 ${MEDIA_GLSL}
 ${mediaInksGLSL()}
-uniform mat4 uProjInv, uCamMat; uniform vec3 uCamPos; uniform vec4 uCamA, uCamB, uHero; uniform float uBoilM, uMediaDebug, uNightM;
+uniform mat4 uProjInv, uCamMat; uniform vec3 uCamPos; uniform vec4 uCamA, uCamB, uHero; uniform float uBoilM, uMediaDebug, uNightM, uPlate, uForceM;
 
 struct Px { vec3 c; float L; float Ln; float hue; float sat; vec3 wp; vec3 n; float z; vec2 sp; float sky; float edge; float night; float quiet; float boil; vec2 uv; };
 
@@ -235,6 +235,30 @@ vec3 mediumPaper(int i, float night){
  * Needs tMap, tDepth, uRes, uPx, uNear, uFar, grade() and linZ() from the pass.
  */
 export const MEDIUM_MAIN = /* glsl */ `
+// silhouettes and creases: on the near side of a depth step, and where the surface folds
+float edgeAt(vec2 uv, float z){
+  vec2 px = uPx / uRes * 1.2;
+  float zl = linZ(uv - vec2(px.x, 0.0)), zr = linZ(uv + vec2(px.x, 0.0)), zd = linZ(uv - vec2(0.0, px.y)), zu = linZ(uv + vec2(0.0, px.y));
+  float sil = max(max(zl - z, zr - z), max(zu - z, zd - z)) / z;
+  float crease = (abs(zl + zr - 2.0 * z) + abs(zu + zd - 2.0 * z)) / z;
+  return max(smoothstep(.03, .09, sil), smoothstep(.006, .02, crease) * .8) * smoothstep(2600.0, 900.0, z);
+}
+// the hero printed in the player's plate (src/game/plates.js): the plate's one medium, no torn border, no fade
+vec3 printPlate(vec2 uv, vec3 g, float d, float z){
+  Px p;
+  // the figure is lit darker than the page around it: its tones are lifted first, so a copy of it keeps a face
+  // and a hoodie instead of closing up into one black shape
+  p.c = g; p.L = clamp(luma(g) * 1.8 + .04, 0.0, 1.0); vec3 h = hsv(g); p.hue = h.x; p.sat = h.y;
+  p.Ln = clamp((p.L - .03) / .37, 0.0, 1.0);
+  p.sp = gl_FragCoord.xy / uPx; p.uv = uv; p.z = z; p.sky = 0.0;
+  vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); v /= v.w;
+  p.wp = (uCamMat * v).xyz;
+  vec3 n = normalize(cross(dFdx(p.wp), dFdy(p.wp)));
+  p.n = dot(n, uCamPos - p.wp) < 0.0 ? -n : n;
+  p.quiet = 0.0; p.boil = uBoilM; p.night = step(.6, uNightM);
+  p.edge = edgeAt(uv, z);
+  return mediumStyle(int(uPlate + .5), p, p.L, g, 0.0);
+}
 vec3 printMedium(vec2 uv, vec3 g, float d, float z, float alpha){
   Px p;
   p.c = g; p.L = luma(g); vec3 h = hsv(g); p.hue = h.x; p.sat = h.y;
@@ -253,16 +277,13 @@ vec3 printMedium(vec2 uv, vec3 g, float d, float z, float alpha){
   // the paper stock turns over block by block as the lights come on, not as a grey cross-fade
   float nk = smoothstep(.45, .75, uNightM);
   p.night = p.sky > .5 ? smoothstep(.3, .7, nk + (uv.y - .5) * .6) : step(mh(floor(p.wp.xz / 23.0) + 5.0), nk * 1.02 - .01);
-  // silhouettes and creases: on the near side of a depth step, and where the surface folds
-  vec2 px = uPx / uRes * 1.2;
-  float zl = linZ(uv - vec2(px.x, 0.0)), zr = linZ(uv + vec2(px.x, 0.0)), zd = linZ(uv - vec2(0.0, px.y)), zu = linZ(uv + vec2(0.0, px.y));
-  float sil = max(max(zl - z, zr - z), max(zu - z, zd - z)) / z;
-  float crease = (abs(zl + zr - 2.0 * z) + abs(zu + zd - 2.0 * z)) / z;
-  p.edge = p.sky > .5 ? 0.0 : max(smoothstep(.03, .09, sil), smoothstep(.006, .02, crease) * .8) * smoothstep(2600.0, 900.0, z);
+  p.edge = p.sky > .5 ? 0.0 : edgeAt(uv, z);
   // the two strongest media here
   float w[6]; w[0] = a.x; w[1] = a.y; w[2] = a.z; w[3] = a.w; w[4] = b.x; w[5] = b.y;
   int i0 = 0; for (int i = 1; i < 6; i++) if (w[i] > w[i0]) i0 = i;
   int i1 = i0 == 0 ? 1 : 0; for (int i = 0; i < 6; i++) if (i != i0 && w[i] > w[i1]) i1 = i;
+  // a variant cover (the hub) prints the whole page in one chosen medium
+  if (uForceM > -.5) { i0 = int(uForceM + .5); i1 = i0 == 0 ? 1 : 0; w[i0] = 1.0; w[i1] = 0.0; }
   // what some media need from around the pixel: the key plate's offset, the wash's bleed, the tube's halo
   float Lk = p.L; vec3 cw = g; float wide = 0.0;
   bool need2 = w[i1] > .03;
@@ -289,11 +310,12 @@ vec3 printMedium(vec2 uv, vec3 g, float d, float z, float alpha){
   // distance prints thinner: far blocks fade toward the stock (less ink), as a print's background does
   float fz = z * .00036; float hz = (1.0 - exp(-fz * fz)) * (1.0 - p.sky);
   col = mix(col, mix(col, mediumStock(i0, p.night), .8), smoothstep(.15, .9, hz));
-  // a knock-out ring round the hero (and anything else kept in the comic print), so the figure reads on any page
+  // a knock-out ring round the hero (and anything else kept in the comic print, or in the hero's plate), so the
+  // figure reads on any page
   vec2 hd = (uv * 2.0 - 1.0 - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
   if (uHero.w > 0.0 && dot(hd, hd) < .09) {
     vec2 o = 2.6 * uPx / uRes; float ring = 0.0;
-    for (int k = 0; k < 8; k++) { float an = float(k) * .7854; ring = max(ring, 1.0 - texture2D(tMap, uv + vec2(cos(an), sin(an)) * o).a); }
+    for (int k = 0; k < 8; k++) { float an = float(k) * .7854; ring = max(ring, 1.0 - smoothstep(.6, .95, texture2D(tMap, uv + vec2(cos(an), sin(an)) * o).a)); }
     col = mix(col, mediumPaper(i0, p.night), ring * alpha);
   }
   return col;

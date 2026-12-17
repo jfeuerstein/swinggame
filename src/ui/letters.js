@@ -2,9 +2,11 @@
 //   sound effects   a hand-lettered word that stamps in beside the hero on a big moment (a hard catch, a perfect
 //                   release, a strike, a heavy landing) and hangs for a beat
 //   title cards     a neighbourhood's name lettered huge across the skyline when the hero first reaches it
-// The words are drawn once into canvas textures with the game's lettering face and kept.
+// The words are drawn once into canvas textures and kept.  Where the city is printed in a district's medium the
+// lettering is that medium's too (Downtown's is marker on packing tape); everywhere else it is the comic's.
 import * as THREE from 'three';
 import { INK, keepComic } from '../core/toon.js';
+import { mulberry32, hashStr } from '../core/util.js';
 
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3();
 
@@ -27,6 +29,64 @@ function letterTexture(text, { fill, shade, w = 512, h = 192, size = 150, font =
   return { tex: t, aspect: w / h };
 }
 
+// ---------------------------------------------------------------------------------------- medium lettering
+// Each medium letters its words its own way.  A style takes the text and the canvas size and returns a canvas;
+// media without one yet fall back to the comic's block letters.
+
+/** A strip of brown packing tape with torn ends, a sheen and a soft shadow, drawn centred at (cx, cy). */
+function tapeStrip(g, cx, cy, w, h, rot, rnd, speckle = 0) {
+  const hw = w / 2, hh = h / 2, teeth = Math.max(5, Math.round(h / 9));
+  const path = () => {
+    g.beginPath(); g.moveTo(-hw, -hh); g.lineTo(hw, -hh);
+    for (let i = 1; i <= teeth; i++) g.lineTo(hw + (i % 2 ? 1 : -1) * (3 + rnd() * 6), -hh + (h * i) / teeth);
+    g.lineTo(-hw, hh);
+    for (let i = teeth - 1; i >= 0; i--) g.lineTo(-hw + (i % 2 ? 1 : -1) * (3 + rnd() * 6), -hh + (h * i) / teeth);
+    g.closePath();
+  };
+  g.save(); g.translate(cx, cy); g.rotate(rot);
+  g.save(); g.translate(4, 6); path(); g.fillStyle = 'rgba(0,0,0,0.32)'; g.fill(); g.restore();          // lifted off the page a little
+  path(); g.fillStyle = 'rgba(200,180,138,0.96)'; g.fill();
+  g.save(); g.clip();
+  g.fillStyle = 'rgba(255,246,220,0.3)'; g.fillRect(-hw - 12, -hh + h * 0.1, w + 24, h * 0.14);           // the sheen down the tape
+  g.strokeStyle = 'rgba(110,86,48,0.2)'; g.lineWidth = 1;
+  for (let i = 0; i < 12; i++) { const y = -hh + rnd() * h; g.beginPath(); g.moveTo(-hw - 10, y); g.lineTo(hw + 10, y + (rnd() - 0.5) * 3); g.stroke(); }
+  g.fillStyle = 'rgba(17,17,17,0.55)';                                                                    // toner speckle from the copier
+  for (let i = 0; i < speckle; i++) { const r = rnd() < 0.85 ? 0.8 + rnd() * 0.9 : 1.8 + rnd() * 1.6; g.beginPath(); g.arc(-hw + rnd() * w, -hh + rnd() * h, r, 0, 6.283); g.fill(); }
+  g.restore(); g.restore();
+}
+
+/** A staple across the end of a strip of tape. */
+function staple(g, x, y, rot) {
+  g.save(); g.translate(x, y); g.rotate(rot);
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(-13, -1, 28, 5);
+  g.fillStyle = '#c9ccd1'; g.fillRect(-14, -3, 28, 4); g.fillStyle = '#6c7078'; g.fillRect(-14, 0, 28, 1.2);
+  g.restore();
+}
+
+/** Downtown: words written in black marker on packing tape, a fluoro pink copy slipped out of register behind. */
+function photocopyLetters(text, { w, h, size, title = false }) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), rnd = mulberry32(hashStr(text + w));
+  const font = (px) => `${px}px Marker, 'Permanent Marker', 'Comic Sans MS', cursive`;
+  let s = Math.round(size * 0.82); g.font = font(s);
+  while (g.measureText(text).width > w - (title ? 150 : 100) && s > 18) { s -= 3; g.font = font(s); }
+  const tw = g.measureText(text).width, rot = (rnd() - 0.5) * (title ? 0.03 : 0.08);
+  const cx = w / 2, cy = h / 2;
+  tapeStrip(g, cx, cy + 2, tw + (title ? 120 : 70), Math.min(h - 26, s * 1.22), rot, rnd, Math.round(tw / 6));
+  if (title) { staple(g, cx - tw / 2 - 40, cy - s * 0.2, 1.45 + rot); staple(g, cx + tw / 2 + 40, cy + s * 0.15, -1.5 + rot); }
+  g.save(); g.translate(cx, cy); g.rotate(rot);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const y = s * 0.06;
+  g.fillStyle = '#FF3EA5'; g.fillText(text, 5, y + 4);                                                     // the pink pass, off register
+  g.fillStyle = '#111111'; g.fillText(text, 0, y);
+  g.strokeStyle = 'rgba(17,17,17,0.5)'; g.lineWidth = 1.6; g.strokeText(text, 0.6, y + 0.4);                // marker bleeding into the tape
+  g.restore();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return { tex: t, aspect: w / h };
+}
+
+export const LETTERING = { photocopy: photocopyLetters };
+
 // each moment has its own word and colours (all original onomatopoeia)
 export const SFX = {
   catch: { text: 'TWANG!', fill: '#ffe14a', shade: '#e8452c' },
@@ -46,7 +106,7 @@ export class Letters {
     this.cd = 0; this.wordCd = {};
     this.title = null;
     // words drawn before the lettering face has loaded would keep the fallback face: draw them again once it is in
-    document.fonts?.load('64px Letter').then(() => this.cache.clear(), () => {});
+    for (const f of ['64px Letter', '64px Marker']) document.fonts?.load(f).then(() => this.cache.clear(), () => {});
   }
 
   _tex(key, make) { let t = this.cache.get(key); if (!t) { t = make(); this.cache.set(key, t); } return t; }
@@ -64,7 +124,8 @@ export class Letters {
     if (!d || !this.on || this.cd > 0 || (this.wordCd[kind] || 0) > 0) return;
     if (this.quietAt?.(pos.x, pos.z)) return;                    // no sound words lettered over a memorial or a burial ground
     this.cd = 0.3; this.wordCd[kind] = 1.1;
-    const { tex, aspect } = this._tex('sfx:' + kind, () => letterTexture(d.text, d));
+    const style = LETTERING[this.mediumAt?.(pos.x, pos.z)];
+    const { tex, aspect } = this._tex('sfx:' + kind + (style ? ':' + this.mediumAt(pos.x, pos.z) : ''), () => style ? style(d.text, { w: 512, h: 192, size: 150 }) : letterTexture(d.text, d));
     const sp = this._sprite(tex, false);
     // the word is lettered into the frame: it keeps its size on screen and its place beside the hero (pos is
     // usually the hero's live position) while the camera chases, drifting up a little as it hangs
@@ -76,14 +137,15 @@ export class Letters {
   }
 
   /** A neighbourhood's name lettered across the skyline ahead of the camera. */
-  titleCard(name, accent = '#ffe14a', force = false) {
+  titleCard(name, accent = '#ffe14a', force = false, at = null) {
     if (!this.on) return;
     // a printed banner is being read: the card waits (up to a few seconds) rather than lettering over it
-    if (!force && this.busy?.()) { this.held = { name, accent, wait: 4 }; return; }
+    if (!force && this.busy?.()) { this.held = { name, accent, wait: 4, at }; return; }
     this.held = null;
     if (this.title) this._kill(this.title);
-    const key = 'title:' + name + accent;
-    const { tex, aspect } = this._tex(key, () => letterTexture(name.toUpperCase(), { fill: '#f6ead0', shade: accent, w: 1024, h: 200, size: 170, depth: 12 }));
+    const medium = at && this.mediumAt?.(at.x, at.z), style = LETTERING[medium];
+    const key = 'title:' + name + accent + (style ? ':' + medium : '');
+    const { tex, aspect } = this._tex(key, () => style ? style(name.toUpperCase(), { w: 1024, h: 220, size: 170, title: true }) : letterTexture(name.toUpperCase(), { fill: '#f6ead0', shade: accent, w: 1024, h: 200, size: 170, depth: 12 }));
     const sp = this._sprite(tex, false);
     this.title = { sp, t: 0, life: 3.4, aspect, title: true };
     this._place(this.title, 1);
@@ -129,7 +191,7 @@ export class Letters {
 
   update(dt) {
     this.cd -= dt;
-    if (this.held && ((this.held.wait -= dt) <= 0 || !this.busy?.())) { const h = this.held; this.held = null; this.titleCard(h.name, h.accent, true); }
+    if (this.held && ((this.held.wait -= dt) <= 0 || !this.busy?.())) { const h = this.held; this.held = null; this.titleCard(h.name, h.accent, true, h.at); }
     for (const k in this.wordCd) this.wordCd[k] -= dt;
     for (const l of [...this.live]) {
       l.t += dt;

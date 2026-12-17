@@ -88,7 +88,7 @@ export class CityMap {
   _stats() {
     const pr = this.game.open.progress();
     this.stats.innerHTML = '';
-    const sw = { hoods: C.land, stations: C.mint, parcels: C.gold, summits: C.gold, jobs: C.teal, cards: C.red };
+    const sw = { hoods: C.land, stations: C.mint, parcels: C.gold, summits: C.gold, jobs: C.teal, cards: C.red, pages: '#ff3ea5' };
     this.stats.append(h('b', {}, 'New York · ' + Math.round(pr.pct * 100) + '% explored'), ...pr.rows.map((r) => h('span', {}, h('i', { style: 'background:' + sw[r.key] + (r.key === 'jobs' ? ';transform:rotate(45deg) scale(.85)' : r.key === 'summits' ? ';clip-path:polygon(50% 0,100% 100%,0 100%)' : r.key === 'stations' || r.key === 'parcels' ? ';border-radius:50%' : '') }), r.label + ' ' + r.have + '/' + r.total)));
   }
 
