@@ -1,7 +1,7 @@
 // Regression checks for precise movement.  Exits non-zero on failure.
 //   node tools/test/control.js
 // 1. A dive is a drop: from fast forward flight, you land close to the point below where you dived.
-// 2. Holding on the ground only moves you: it never fires a line, and a short press is a small step.
+// 2. Holding on the ground only moves you: it never fires a line; a short press is a short step and a held one is a run within half a second.
 // 3. Stepping off a roof at a walk does not fire a line; lifting and pressing again does.
 // 4. Jumping from the street and then holding does fire a line.
 const { open } = require('./harness');
@@ -29,8 +29,12 @@ const { open } = require('./harness');
     run(4, { hold: true });
     out.push({ check: 'holding on the street only runs', mode: p.mode, lines: attached, speed: +p.speed.toFixed(1), pass: p.mode === 'ground' && attached === 0 && p.speed > 10 });
     p.reset(near.cx, 0.56, near.cz, 0); p.mode = 'ground';
+    // (a fresh press opens into a run within half a second, so a third of a second is a short dash forward, not a sprint away)
     const z0 = p.pos.z; run(0.3, { hold: true }); run(0.6, {});
-    out.push({ check: 'a short press is a small step', metres: +Math.abs(p.pos.z - z0).toFixed(2), pass: Math.abs(p.pos.z - z0) < 1.6 });
+    out.push({ check: 'a short press is a short step', metres: +Math.abs(p.pos.z - z0).toFixed(2), pass: Math.abs(p.pos.z - z0) < 2.8 });
+    p.reset(near.cx, 0.56, near.cz, 0); p.mode = 'ground';
+    const t90 = run(2, { hold: true }, () => Math.hypot(p.vel.x, p.vel.z) > 0.9 * p.stats.runSpeed);
+    out.push({ check: 'a held press is at full run within 0.6 s', secs: +t90.toFixed(2), pass: t90 < 0.6 });
 
     // 3. walk off a roof: no line until the thumb is lifted and pressed again
     const spot = game.spawnPoint(40.7580, -73.9855), city = world.city, roofY = spot.y - 0.56;

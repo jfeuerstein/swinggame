@@ -31,6 +31,7 @@ const levelPay = (level) => 1 + 0.3 * ((level || 1) - 1);
 // the day runs morning -> day -> golden hour -> dusk -> night and round again
 const DAY = [[0, 'morning'], [0.16, 'day'], [0.42, 'day'], [0.52, 'golden'], [0.6, 'golden'], [0.68, 'sunset'], [0.74, 'sunset'], [0.8, 'night'], [0.93, 'night'], [1, 'morning']];
 const DAY_SECONDS = 780;
+const TITLE_INKS = ['#e8452c', '#ff3d7f', '#2f9a96', '#f08a3c', '#2f6be0', '#b56ad8'];       // the coloured block behind a neighbourhood's title card
 const _hit = {};
 
 export class OpenWorld {
@@ -294,7 +295,11 @@ export class OpenWorld {
       if (!d.hoods[hood.id]) {
         d.hoods[hood.id] = 1;
         this._pay(15, 40);
-        g.hud.banner(hood.name.toUpperCase(), 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
+        // the name goes up on the skyline like a film's title card; the count is a narration caption
+        if (g.letters.on) {
+          g.letters.titleCard(hood.name, TITLE_INKS[[...hood.name].reduce((a, c) => a + c.charCodeAt(0), 0) % TITLE_INKS.length]);
+          g.hud.toast('Neighbourhood discovered', Object.keys(d.hoods).length + ' of ' + this.hoods.length);
+        } else g.hud.banner(hood.name.toUpperCase(), 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
         this._milestones();
         g.audio.play('landmark', 0.5, 1.2);
       } else if (!busy) g.hud.toast(hood.name, '');

@@ -110,6 +110,10 @@ How that is applied here:
 - Physics runs in substeps of at most 1/240 s, so a swing travels the same way at 30, 60 or 120 fps (checked by `tools/test/moves.js`). A wall climb that reaches the top always vaults onto the roof.
 - Leaving any surface while holding follows one rule: a committed exit (8 m/s or more across the ground) keeps the line armed; anything slower needs a fresh press, and a long fall re-arms it.
 
+**On the ground.** A hold walks for a beat, then breaks into a jog and builds to a sprint; turning is sharp at a walk and wide at a sprint, so a run carves instead of snapping round. A flick down is a power slide, and a jump out of a slide is a long jump. Kerbs and steps under knee height are stepped up without a jump, and a wall no taller than about 2.7 m is mantled at a run instead of climbed.
+
+**Tricks.** A swipe in the air with no line out starts a trick: a corkscrew in the swipe's direction, a switch flip if it reverses the last one, and repeated corkscrews build into doubles and triples. The third trick in a chain can be the crew member's own signature move. Perfect releases, dashes and drops add links to an open chain. The chain is banked, multiplied by its length, when the hero catches a line, a wall or the ground; coming down onto a surface mid-turn is a bail and the chain is lost. Each trick holds a pose clip (`Trick_*`) and gives a little hang time so it reads, never enough to stay up. Repeats in one chain are worth less, so variety pays.
+
 The figure sells it. The swing clip is scrubbed by where the hero is on the arc rather than played on a clock, so the body always matches the physics: stretched out with legs trailing when the line catches, hips leading through the bottom, legs kicking up on the rise, knees tucked with the free hand already reaching at the release point. The whole figure is rotated to hang along the line, and the line is drawn from whichever hand is gripping.
 
 The camera has mass: it is left behind by acceleration and catches up, so the hero sinks in the frame dropping into an arc and rises as the line hauls him up; landings and catches bump it on a spring. On the thumb, every press, release and flick clicks like a trigger (`src/core/haptics.js`; Android vibrates, recent iOS uses the system switch tick, older devices get nothing).
@@ -124,27 +128,55 @@ Pipeline (`tools/build_city.py`): NYC Open Data → local metric projection → 
 
 Budget measured with `tools/test/visual.js` while swinging over Bryant Park: about 180 draw calls and 450k triangles (the open world's markers, linework, street furniture and trees included). Park and street trees are four-triangle cards, so the parks no longer dominate the count; far linework and far tree and prop batches are skipped each frame.
 
-## Art direction: the screen-printed travel poster
+## Art direction: a comic book you can swing through
 
-The whole game is drawn as an Art Deco travel poster for New York. It fits the fiction (a courier collecting postcards of real landmarks), it fits the city (the skyline people picture is a Deco skyline), and flat ink reads clearly at speed on a small screen while costing almost nothing to render.
+Every frame should read as a still from an animated comic-book film: a printed page that moves. That started as an Art Deco travel poster (flat inks, stepped light, a Deco skyline) and still keeps its bones, but the look is now built from the things that make those films feel drawn: animation that moves on held poses, a colour grade with hued shadows and true blacks, hand lettering in the world, a city covered in paint and paper, and an interface that is the comic itself. All of it is original; the techniques are borrowed, the characters, words and symbols are not.
 
-**Rules**
+**The print**
 
 1. **Each district is one print.** A palette is about a dozen flat inks with fixed roles (`TIMES` in `src/world/sky.js`): three sky bands, a sun or moon disc, three building tones (sunlit, glancing, shadow), a deepest ink, one accent, a haze ink and the ground inks. Nothing in the world uses a colour outside its district's palette.
 2. **Light is stepped, never smooth.** A wall is one of three inks depending on which way it faces. Roofs take the lightest ink so every block has a clean top edge.
 3. **Distance is layers.** Each building takes a single haze step from the distance of its footprint, so the skyline stacks up like cut paper instead of fading through fog.
 4. **One accent per print.** Lit windows, lamp light and highlights share the accent ink. After dark it carries the image.
-5. **Halftone only where a print would use it:** the edges between sky bands, and (in the *Comic print* look) Ben-Day ink dots in the mid-tones away from the hero; highlights stay clean paper. Shade on walls is carried by ruled hatching over a lifted fill, not by a darker flat. Depth is shown as plate misregistration (the colour plates slip apart with distance from the hero), never as blur. Ink lines vary in pen weight and redraw ("boil") at 12 a second. The *Clean* look turns the dots, hatching, misregistration and boil off.
-6. **Figures are silhouettes.** Toon-shaded in two inks with a screen-space outline: the hero in ink (paper-coloured at night), anything hostile in vermilion. Gameplay objects use five fixed spot inks that never change with the district (`INK` in `src/core/toon.js`): paper, ink, vermilion, gold and teal.
-7. **The interface is the same poster.** Paper panels, navy ink, hard offset shadows like a mis-registered layer, a geometric display face (Zerove), a Deco stencil for labels (Operation Napalm), and one family of line glyphs (`src/ui/icons.js`). No emoji, no glow, no soft shadows.
-8. **Everything is outlined.** Roof edges and building corners get a line of constant screen width in the deepest ink (`src/world/inklines.js`), taking their building's haze step and thinning to nothing in the far layers. Figures, cars, carts, rings, pickups and signals get the screen-space inverted-hull outline. The shoreline and park edges are inked too.
-9. **No empty fields.** Anything that can fill the lower half of the screen carries a pattern: roofs have tar seams and gravel, lawns have mown stripes and stipple, water has wave dashes, pavements are scored. Props (water tanks, bulkheads, air-handling units, masts) break up big roofs; street furniture is placed from the real map.
-10. **Motion is drawn, not blurred.** Speed is paper streaks with ink edges that hug the screen edges (gold at Flow x3, red at x5); a line biting is a paper star; a landing is an ink ring, a hard one a starburst crack; a perfect release, a summit or a gold medal is a print misregistration (the ink layers jump apart for a quarter of a second). There is no motion blur and no bloom.
-11. **Markers are printed objects.** Jobs, stations and summits are striped poles with a shaped topper and a ring on the ground, in the spot inks, never translucent light beams. The topper's shape carries the meaning (diamond job, triangle summit, ring station, square postcard, circle person), so no one has to tell the inks apart; the minimap and map use the same shapes.
-12. **Materials are real, the light is the print's.** Each building has a real-world material colour (brick, limestone, cast iron, glass), and the shader grades it into the time of day: the light band sets its value and the print's inks set its mood, with neutral materials taking more of the ink so golden hour stays golden. Variety comes from the material, not from confetti colours.
-13. **The street is drawn the way it is used.** Pavements frame the asphalt, lots and courtyards sit a step darker, markings stop where a crossing street begins, and nothing that is above or below the street (bridges, ramps, decks) is laid flat on it.
-14. **People and props never pop.** Pedestrians arrive out of view or far off and dissolve in through the halftone screen; far props fade with the haze.
-15. **The HUD is quiet while you roam.** Health appears when you are hurt, tips when they change, the score only during jobs and shifts. Toasts sit at the top so the hero's third of the screen stays clear; banners stamp in as printed slips.
+5. **Halftone only where a print would use it:** the edges between sky bands, and (in the *Comic print* look) Ben-Day dots in the mid-tones away from the hero; highlights stay clean paper. Shade on walls is ruled hatching over a lifted fill. Depth is plate misregistration (the colour plates slip apart with distance from the hero), never blur. Ink lines vary in pen weight (heavier in *Comic print*) and redraw ("boil") at 12 a second. The *Clean* look turns the dots, hatching, misregistration, boil, held poses and lettering off.
+6. **Materials are real, the light is the print's.** Each building has a real-world material colour (brick, limestone, cast iron, glass), and the shader grades it into the time of day. Variety comes from the material, not from confetti colours.
+7. **Everything is outlined.** Roof edges and building corners get a line of constant screen width in the deepest ink (`src/world/inklines.js`), thinning to nothing in the far layers. Figures, cars, carts, rings, pickups and signals get the screen-space inverted-hull outline. The shoreline and park edges are inked too.
+8. **No empty fields.** Roofs have tar seams and gravel, lawns have mown stripes and stipple, water has wave dashes, pavements are scored. Props break up big roofs; street furniture is placed from the real map.
+
+**The grade** (`src/player/motionfx.js`, the *Misprint* pass, on in *Comic print*)
+
+9. **Shadows have a colour.** Shade is pushed toward the district's sky and deep inks instead of grey, a little S-curve adds contrast, and the darkest values crush to the print's ink so blacks are flat and solid, never muddy. Night lowers that floor.
+10. **Figures carry a rim.** The crew are lit with a soft sky rim plus a crisp coloured kicker band on the edge away from the sun (`src/player/crewlook.js`), so a hoodie always separates from a wall of the same colour.
+11. **Flow heats the frame.** As Flow climbs, highlights warm to gold and a hot magenta edge closes in at the corners; at x5 the whole frame is running hot.
+
+**Timing**
+
+12. **Animation is on held poses.** In *Comic print* the hero's body updates twelve times a second and holds in between (pedestrians walk on the same beat), while the camera, the line and the world stay smooth. Strikes, zips and dives stay at full rate so they read as fast. A new clip always shows its first pose at once.
+13. **Hits are drawn, not shaken.** A heavy catch, a strike or a boss going down holds the game for a few frames (hit-stop) and flashes an impact frame: for two frames the page is printed in two inks only, the first of them inverted (never more than one every half second, and none under reduced motion). Dashes and tricks leave after-images, four fading copies of the pose in the hoodie's colours.
+14. **Motion is drawn, not blurred.** Speed is paper streaks with ink edges that hug the screen edges (gold at Flow x3, red at x5); a line biting is a paper star; a landing is an ink ring, a hard one a starburst crack; a perfect release or a gold medal is a print misregistration. There is no motion blur and no bloom.
+
+**Lettering** (`src/ui/letters.js`)
+
+15. **Sounds are words.** A hard catch, a perfect release, a dash, a strike, a slam, a long trick chain, a bail and a boss going down each stamp an original sound word (TWANG!, FWOOSH!, VWOOM!, KRAK!, THOOM!, KA-BLAM!, OOF!, SNAP!) beside the hero, in the comic face with an ink block and stroke. Words are rationed (a short cooldown, never more than four at once) so they stay special, and they hold still under reduced motion.
+16. **Places get title cards.** Discovering a neighbourhood letters its name across the skyline ahead, three quarters of the frame wide, in the district's accent. A title card waits for a printed banner to clear rather than lettering over it.
+17. **Narration is a caption box.** Toasts are yellow caption boxes with a lettered heading, the way a comic narrates.
+
+**The city's paper** (`src/world/wallart.js`, placed by `src/world/streetlife.js`)
+
+18. **Walls are covered.** Painted wall ads for invented brands fade and flake on blank brick and stucco near the roof; graffiti pieces sit at the parapets of street-facing walls ("heaven spots"); wheat-pasted bills and tags cover the street level. They come from one canvas atlas painted at load, so they cost one texture and are instanced by the thousand.
+
+**Figures and markers**
+
+19. **Figures are silhouettes.** Toon-shaded in two inks with an outline: anything hostile in vermilion. Gameplay objects use five fixed spot inks that never change with the district (`INK` in `src/core/toon.js`): paper, ink, vermilion, gold and teal.
+20. **Markers are printed objects.** Jobs, stations and summits are striped poles with a shaped topper and a ring on the ground, in the spot inks. The topper's shape carries the meaning (diamond job, triangle summit, ring station, square postcard, circle person); the minimap and map use the same shapes.
+21. **People and props never pop.** Pedestrians arrive out of view or far off and dissolve in through the halftone screen; far props fade with the haze.
+
+**The interface is the comic**
+
+22. **The hub is a cover.** The title is a masthead with an issue box (your level), a cover line and the hero as the cover art. Dispatch shifts are issues: "Issue #3 of 6".
+23. **Screens are pages.** Buttons and headings are lettered in a comic face (Letter, from Bangers) over a caption face for body text (Caption, from Comic Neue); panels have ink gutters and hard offset shadows; the album is a page of panels, the crew are pin-ups with a dotted ground, and the map is a zine: riso-ink districts, water hatched, unexplored neighbourhoods cross-hatched and names hand-lettered.
+24. **Cuts are panel wipes.** Moving between the hub and play slams three skewed slabs across the screen. A shift opens with three panels (the issue, tonight's trouble, who is on the line) and ends on a comic page of the shift's best moments: the game takes snapshots of perfect releases, long chains, line strikes and the boss going down, and lays the best six out as panels with captions.
+25. **The HUD is quiet while you roam.** Health appears when you are hurt, tips when they change, the score only during jobs and shifts. Everything that can appear at once stacks in one column under the top bar, and the trick chain hangs under it (and under any banner) on the left, so nothing prints over anything else.
 
 | District | Print | Mood |
 | --- | --- | --- |
@@ -155,8 +187,10 @@ The whole game is drawn as an Art Deco travel poster for New York. It fits the f
 | Uptown | Slate & Signal | greys with taxi-yellow accents over the park |
 | Harlem & The Heights | Midnight Edition | indigo on indigo, gold windows, paper-cut hero |
 
-Adding a district means adding one palette; adding an object means picking from the spot inks; adding a screen means paper, ink and a glyph.
+Adding a district means adding one palette; adding an object means picking from the spot inks; adding a screen means paper, ink, a lettered heading and a glyph.
+
+**Next: a medium per district.** The plan is for each district to be drawn in a medium that fits its culture (each with its own line, texture, lettering, held-pose rate, crew looks and collectables) while keeping the rules above. That is written up separately as the district mediums pitch.
 
 ## What is deliberately left for later
 
-More call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
+A medium per district, more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).

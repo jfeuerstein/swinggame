@@ -4,7 +4,8 @@
 //   flick up        -> BOOST (air dash / jump)
 //   flick down      -> DIVE
 //   quick tap       -> ACTION (strike a target, or zip to a ledge)
-// Keyboard mirrors it for desktop testing: Space, A/D or arrows, W, S, E.
+//   swipe sideways  -> TRICK (in the air: a corkscrew that way; a quick stroke that lifts while still moving)
+// Keyboard mirrors it for desktop testing: Space, A/D or arrows, W, S, E, and Q / R for tricks.
 export class Input {
   constructor(el) {
     this.el = el;
@@ -33,7 +34,7 @@ export class Input {
       // the newest finger takes control (a palm resting on the edge cannot lock out the thumb);
       // switching thumbs mid-hold carries the hold straight over
       const prev = this.touch, t0 = now(e);
-      this.touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0, moved: 0, swipe: null, held: !!(prev && prev.held && prev.swipe !== 'boost' && prev.swipe !== 'dive'), hist: [[t0, e.clientX, e.clientY]] };
+      this.touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, t0, moved: 0, swipe: null, held: !!(prev && prev.held && prev.swipe !== 'boost' && prev.swipe !== 'dive'), hist: [[t0, e.clientX, e.clientY]] };
       try { el.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
       if (this.onGesture) this.onGesture('down');
       e.preventDefault();
@@ -75,7 +76,13 @@ export class Input {
       const t = this.touch;
       if (!t || e.pointerId !== t.id) return;
       const age = now(e) - t.t0;
-      if ((!t.swipe) && age < 210 && t.moved < 16) {
+      // a quick sideways stroke that lifts while still moving is a trick swipe (a line it fired is taken back)
+      const sdx = t.x - t.sx, sdy = t.y - t.sy, vx = this._recentVx(t, now(e));
+      if (!t.swipe && age < 320 && Math.abs(sdx) > 40 && Math.abs(sdx) > Math.abs(sdy) * 1.4 && Math.abs(vx) > 0.45 && Math.sign(vx) === Math.sign(sdx)) {
+        if (t.held) this.events.push('cancel');
+        this.events.push(sdx > 0 ? 'trickR' : 'trickL');
+        if (this.onGesture) this.onGesture('flick');
+      } else if ((!t.swipe) && age < 210 && t.moved < 16) {
         // a tap: anything the press started in its first moments (a line) is taken back first
         if (t.held) this.events.push('cancel');
         this.events.push('tap');
@@ -97,9 +104,19 @@ export class Input {
       if (e.code === 'KeyW' || e.code === 'ArrowUp') this.events.push('boost');
       if (e.code === 'KeyS' || e.code === 'ArrowDown') this.events.push('dive');
       if (e.code === 'KeyE' || e.code === 'Enter') this.events.push('tap');
+      if (e.code === 'KeyQ') this.events.push('trickL');
+      if (e.code === 'KeyR') this.events.push('trickR');
     });
     addEventListener('keyup', (e) => { this._keys[e.code] = false; });
     addEventListener('blur', () => { this._keys = {}; this.touch = null; });
+  }
+
+  /** Sideways speed of the thumb over the last 60 ms, in px/ms (0 once it has stopped). */
+  _recentVx(t, tn) {
+    const h = t.hist;
+    let i = 0; while (i < h.length && tn - h[i][0] > 60) i++;
+    if (i >= h.length) return 0;
+    return (t.x - h[i][1]) / Math.max(16, tn - h[i][0]);
   }
 
   /** Call once per frame before the simulation reads the intents. */
@@ -112,7 +129,9 @@ export class Input {
       // a press becomes a hold after a moment, or at once if the thumb slides sideways (steering);
       // a young vertical stroke is given time to turn out to be a flick
       const sideways = Math.abs(t.x - t.x0) > 12 && Math.abs(t.x - t.x0) > Math.abs(t.y - t.y0);
-      if (!t.swipe || t.swipe === 'held') { if (age >= this.holdDelay || sideways || t.moved > 40) t.held = true; }
+      // a young stroke still racing sideways may be a trick swipe: wait for it to settle (steering) or lift (swipe)
+      const racing = !t.held && age < 0.2 && sideways && Math.abs(this._recentVx(t, performance.now())) > 0.5;
+      if (!t.swipe || t.swipe === 'held') { if (!racing && (age >= this.holdDelay || sideways || t.moved > 40)) t.held = true; }
       hold = t.held && t.swipe !== 'boost' && t.swipe !== 'dive';
       const dx = (t.x - t.x0) / this.stickRadius, dy = (t.y0 - t.y) / (this.stickRadius * 1.4);
       const dz = 0.12;

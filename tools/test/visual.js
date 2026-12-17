@@ -11,6 +11,8 @@ const OUT = path.resolve(process.argv[2] || path.join(__dirname, 'out', 'visual'
 // steps the simulation deterministically and leaves the camera settling on the result
 const SHOTS = [
   ['hub', `game.toHub(); game.menus.showHub('shift');`, 2200],
+  ['album', `game.toHub(); for (const k of ['owtc', 'oculus', 'woolworth']) game.save.data.landmarks[k] = 1; game.menus.showHub('cards'); document.querySelector('#menus .body, .body').scrollTop = 260;`, 900],
+  ['crew', `game.toHub(); game.menus.showHub('suits');`, 1800],
   ['swing', `play(); place(40.7535, -73.9845, 45, 0, 'air', -22); run(1.4, HOLD);`],
   ['release', `play(); place(40.7535, -73.9845, 45, 0, 'air', -22); run(1.9, HOLD); run(0.35, IDLE);`],
   ['park', `play(); place(40.7635, -73.9740, 90, 0, 'air', -20); run(1.2, HOLD);`],
@@ -24,8 +26,13 @@ const SHOTS = [
   ['speed', `play(); clock(0.45); place(40.7480, -73.9870, 110, 0, 'air', -55); run(0.2, IDLE); game.state = 'play';`, 450],
   ['misprint', `play(); place(40.7535, -73.9845, 45, 0, 'air', -22); run(1.4, HOLD); game.misprint.hit(1, 6);`, 500],
   ['landing', `play(); roof(40.7440, -73.9990, 0.6); run(0.3, IDLE); const f = game.player.pos; game.decals.crack(f.x + 2, f.y - 0.56, f.z - 3, 3); game.decals.ring(f.x + 2, f.y - 0.56, f.z - 3, 3); game.decals.update(0.15);`, 300],
+  ['trick', `play(); clock(0.45); place(40.7535, -73.9845, 60, 0, 'air', -22); run(0.4, IDLE); run(1 / 60, { ...IDLE, events: ['trickR'] }); run(0.1, IDLE); run(1 / 60, { ...IDLE, events: ['trickR'] }); run(0.2, IDLE);`],
+  ['dash', `play(); clock(0.45); place(40.7535, -73.9845, 60, 0, 'air', -22); run(0.4, IDLE); run(1 / 60, { ...IDLE, events: ['dash'] }); run(0.16, IDLE);`],
+  ['letters', `play(); clock(0.45); place(40.7640, -73.9920, 70, 0, 'air', -22); run(0.4, IDLE); game.letters.cd = 0; game.letters.wordCd = {}; game.letters.titleCard("Hell's Kitchen", '#ff3d7f'); run(0.25, IDLE); game.letters.update(0.25); game.letters.sfx('release', game.player.pos); game.letters.update(0.2);`, 120],
   ['map', `play(); clock(0.3); game.state = 'play'; game.openMap();`, 900],
 ];
+// ONLY=trick,dash runs just those set-ups
+const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
@@ -58,7 +65,7 @@ const SHOTS = [
     };
   });
   const stats = {};
-  for (const [name, setup, wait = 700] of SHOTS) {
+  for (const [name, setup, wait = 700] of SHOTS.filter(([n]) => !ONLY || ONLY.includes(n))) {
     try {
       await page.evaluate(setup);
       await page.waitForTimeout(wait);

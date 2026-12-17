@@ -66,7 +66,11 @@ export class Menus {
     const pr = g.open.progress();
     // the postcard view fills the top of the screen; the menu sits at the bottom, above the tabs
     body.style.display = 'flex'; body.style.flexDirection = 'column';
-    body.append(h('div', { class: 'title' }, h('h1', {}, 'Skyhook', h('small', {}, 'New York'))), h('div', { style: 'flex:1 0 18vh' }),
+    // the hub is the cover of this week's comic: the masthead, an issue box (the courier's level) and a blurb
+    body.append(h('div', { class: 'title cover' },
+      h('div', { class: 'issue', 'aria-hidden': 'true' }, 'No.', h('b', {}, String(d.level)), h('small', {}, 'Courier ed.')),
+      h('h1', {}, 'Skyhook', h('small', {}, 'New York')),
+      h('div', { class: 'blurb' }, pr.pct < 0.02 ? 'The whole city is your line!' : Math.round(pr.pct * 100) + '% of the city on the map!')), h('div', { style: 'flex:1 0 14vh' }),
       h('button', { class: 'btn', style: 'margin-bottom:14px', onclick: this.click(() => g.transition(() => g.startRoam()), 'start') }, 'Explore New York', h('small', {}, Math.round(pr.pct * 100) + '% explored · jobs, things to find, people to help')),
       h('div', { class: 'sec', style: 'color:var(--gold);margin-top:4px' }, 'Dispatch shifts'));
     const today = todayStr(), dailyBest = d.daily[today];
@@ -76,7 +80,7 @@ export class Menus {
       h('div', { class: 'row' },
         h('button', { class: 'ibtn', 'aria-label': 'Previous district', onclick: step(-1) }, icon('left')),
         h('div', { class: 'grow', style: 'text-align:center' },
-          h('div', { class: 'rar', style: '--rc:var(--red)' }, 'No. ' + (this.chapter + 1) + ' of ' + CHAPTERS.length + ' · ' + TIMES[ch.time].label),
+          h('div', { class: 'rar', style: '--rc:var(--red)' }, 'Issue #' + (this.chapter + 1) + ' of ' + CHAPTERS.length + ' · ' + TIMES[ch.time].label),
           h('h3', {}, ch.name), h('div', { class: 's' }, ch.sub)),
         h('button', { class: 'ibtn', 'aria-label': 'Next district', onclick: step(1) }, icon('right'))),
       h('div', { class: 'row', style: 'margin-top:8px;justify-content:center' }, stars(rec.stars), h('span', { class: 'note' }, rec.best ? 'Best ' + fmtNum(rec.best) : ch.calls + ' calls + boss ' + ch.boss.name)));
@@ -227,7 +231,7 @@ export class Menus {
       h('div', { class: 'card note', html: `City: NYC Open Data — Building Footprints, Street Centerline (OTI), Borough Boundaries (DCP), Parks Properties (NYC Parks).<br><br>
         Hero &amp; animations: Quaternius, Universal Animation Library 1 &amp; 2 (CC0).<br>Drones &amp; boss: Quaternius, Sci-Fi Essentials Kit (CC0).<br>Traffic: Kenney, Car Kit (CC0).<br>
         Music: Abstraction, Music Loop Bundle (CC0).<br>Sound: Chequered Ink, Kronbits (CC0); <b>Whoosh Sound Effects by Tagirijus (CC BY 4.0)</b>.<br>
-        Fonts: Zerove, Operation Napalm and Jupiteroid by GGBotNet (CC0).<br>Engine: three.js (MIT).<br><br>All assets sourced from itch.io. See CREDITS.md for links.` }),
+        Fonts: Zerove, Operation Napalm and Jupiteroid by GGBotNet (CC0); Bangers and Comic Neue (SIL OFL 1.1); Permanent Marker by Font Diner (Apache 2.0).<br>Engine: three.js (MIT).<br><br>Sources and links for every asset are in CREDITS.md.` }),
       h('button', { class: 'btn sm r', style: 'margin:6px 0 10px', onclick: () => { if (confirm('Erase all progress? This cannot be undone.')) { this.save.reset(); location.reload(); } } }, 'Reset progress'),
       h('div', { class: 'note lab', style: 'margin:0 2px 20px' }, 'Build ' + BUILD),
     );
@@ -271,6 +275,17 @@ export class Menus {
       h('div', { class: 'btnrow' }, run.roam ? h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onMap(); }) }, 'City map') : h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onRestart(); }) }, 'Restart'), h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onQuit(); }, 'back') }, run.roam ? 'To hub' : 'End shift'))));
   }
 
+  /** The shift's best moments, captured as they happened, laid out as a comic page with captions. */
+  _page() {
+    const snaps = this.game.snaps || [];
+    if (!snaps.length) return [];
+    const page = h('div', { class: 'page' + (snaps.length === 1 ? ' one' : '') }, ...snaps.map((sn, i) => {
+      const img = h('img', { alt: sn.caption, src: sn.img.toDataURL('image/jpeg', 0.82) });
+      return h('figure', { class: 'panel', style: '--i:' + i }, img, h('figcaption', {}, sn.caption));
+    }));
+    return [h('div', { class: 'sec' }, 'This shift, in panels'), page];
+  }
+
   summary(r, onDone) {
     const body = h('div', { class: 'body' });
     const unl = (u) => u.type === 'level' ? ['level', 'Courier level ' + u.level] : u.type === 'mod' ? [u.mod.tag, 'New mod in the pool: ', u.mod.name] : u.type === 'gear' ? [u.gear.slot, 'New gear: ', u.gear.name]
@@ -281,6 +296,7 @@ export class Menus {
         h('h2', {}, r.victory ? 'District cleared' : 'Shift over'),
         r.victory ? stars(r.stars) : h('div', { class: 'note', style: 'text-align:center;margin:8px 0' }, r.reason),
         h('div', { class: 'big' }, fmtNum(r.score)), h('div', { class: 'rar', style: 'text-align:center;margin:2px 0 14px;' + (r.newBest ? '--rc:var(--red)' : '') }, r.newBest ? 'New best' : 'Score')),
+      ...this._page(),
       h('div', { class: 'card' }, ...[['Calls completed', r.calls + ' / ' + r.total], ['Tips earned', coins(r.coins)], ['XP earned', '+' + fmtNum(r.xp)], ['Perfect releases', r.stat.perfects], ['Drones downed', r.stat.drones],
         ['Top speed', Math.round(r.stat.topSpeed * 2.237) + ' mph'], ['Peak Flow', 'x' + (1 + Math.min(4, Math.floor(r.stat.maxFlow / 20)))]].map(([k, v]) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, ...[].concat(v))))),
       h('div', { class: 'card' }, h('div', { class: 'xp' }, h('div', { class: 'n' }, 'Courier level ' + r.level + ' · ' + r.xpNow + '/' + r.xpNeed + ' XP'), h('div', { class: 'bar' }, h('i', { style: `width:${(r.xpNow / r.xpNeed) * 100}%` })))),

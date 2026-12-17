@@ -204,8 +204,15 @@ def key(frame):
     PB['pelvis'].keyframe_insert('location', frame=frame)
 
 
+def action_fcurves(act):
+    """Blender 4.4 moved F-curves into layers / strips / channel bags, and 5.0 removed action.fcurves."""
+    if getattr(act, 'layers', None):
+        return [fc for layer in act.layers for strip in layer.strips for bag in strip.channelbags for fc in bag.fcurves]
+    return list(act.fcurves)
+
+
 def finish(act, name, linear=False):
-    for fc in act.fcurves:
+    for fc in action_fcurves(act):
         for kp in fc.keyframe_points:
             kp.interpolation = 'LINEAR' if linear else 'BEZIER'
             kp.handle_left_type = kp.handle_right_type = 'AUTO_CLAMPED'
@@ -384,6 +391,72 @@ def zip_pose(a):
 
 
 clip('Zip_Loop', [(0, zip_pose(0)), (6, zip_pose(1)), (12, zip_pose(0)), (18, zip_pose(-1)), (24, zip_pose(0))])
+
+# ================================================================== TRICKS
+# Held shapes for the air tricks.  The turn itself (corkscrew roll, flip, flat spin) is applied in code
+# around the body's centre; each clip is the shape the body holds while it turns, with a little life in it.
+SH = 1.42          # shoulder height, metres (the rig stands with the pelvis at 0.917)
+
+
+def twist(a):
+    """Corkscrew: a tight pencil, arms wrapped across the chest, legs pressed together, toes pointed."""
+    def f():
+        spine(pitch=-4 + 2 * a); head(pitch=6)
+        arm_ik('r', Vector((0.11, -0.17, SH - 0.06 + 0.01 * a)), elbow=v(D, 0.6, F, 0.4, R)); fist('r', 60)
+        arm_ik('l', Vector((-0.12, -0.14, SH - 0.12 - 0.01 * a)), elbow=v(D, 0.6, F, 0.4, L)); fist('l', 60)
+        for s in ('l', 'r'):
+            legdir(s, v(D, 0.035, SIDE[s] * -1, 0.04 * a, F), v(D, 0.02, B), 60)
+    return f
+
+
+def tuck(a):
+    """Flip tuck: knees to the chest, hands on the shins."""
+    def f():
+        spine(pitch=48 + 3 * a, pelvis=22); head(pitch=26)
+        for s in ('l', 'r'):
+            legdir(s, v(F, 0.8, U, 0.15 + 0.05 * a, SIDE[s], 0.15), v(D, 0.8, B), 15)
+        upd()
+        for s in ('l', 'r'):
+            k = PB['calf_' + s].matrix.to_translation()
+            arm_ik(s, k + Vector((0, -0.05, -0.12)), elbow=v(SIDE[s], 0.7, B)); fist(s, 70)
+    return f
+
+
+def star(a):
+    """Star: everything flung wide, chest open, head back."""
+    def f():
+        spine(pitch=-14 - 3 * a); head(pitch=-12)
+        for s in ('l', 'r'):
+            armdir(s, v(SIDE[s], 0.7 + 0.05 * a, U, 0.12, B), v(SIDE[s], 0.55, U, 0.1, B), shrug=0.5); fist(s, 8)
+            legdir(s, v(D, 0.75 - 0.05 * a, SIDE[s], 0.1, B), v(D, 0.6, SIDE[s], 0.1, B), 45)
+    return f
+
+
+def grab(a):
+    """Grab: one knee drawn up and that hand on the shoe, the other arm thrown up for style."""
+    def f():
+        spine(pitch=24, yaw=-8, pelvis=10); head(pitch=6, yaw=-10)
+        legdir('r', v(F, 0.7, U, 0.25, R), v(D, 0.9, B, 0.15, R), 20)
+        legdir('l', v(D, 0.5 + 0.05 * a, B, 0.08, L), v(D, 0.55, B), 40)
+        upd()
+        foot = PB['foot_r'].matrix.to_translation()
+        arm_ik('r', foot + Vector((0.02, -0.02, 0.06)), elbow=v(R, 0.6, U)); fist('r', 75)
+        armdir('l', v(U, 0.85, L, 0.35, B, 0.1 * a), v(U, 0.7, L, 0.2), shrug=0.8); fist('l', 15)
+    return f
+
+
+def lay(a):
+    """Layout: one long arched line, arms straight overhead."""
+    def f():
+        spine(pitch=-12 - 2 * a); head(pitch=-8)
+        for s in ('l', 'r'):
+            armdir(s, v(U, 0.12, SIDE[s], 0.12, B), v(U, 0.06, SIDE[s], 0.1, B), shrug=0.9); fist(s, 5)
+            legdir(s, v(D, 0.03, SIDE[s], 0.12, B), v(D, 0.18, B), 60)
+    return f
+
+
+for name, fn in (('Trick_Twist', twist), ('Trick_Tuck', tuck), ('Trick_Star', star), ('Trick_Grab', grab), ('Trick_Lay', lay)):
+    clip(name, [(0, fn(0)), (6, fn(1)), (12, fn(0)), (18, fn(-1)), (24, fn(0))])
 
 bpy.ops.object.mode_set(mode='OBJECT')
 print('authored clips:', ', '.join(n for n, _ in CLIPS))
