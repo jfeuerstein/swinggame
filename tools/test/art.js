@@ -1,6 +1,6 @@
 // The art systems: streets only where they are at street level, buildings with varied materials,
-// pedestrians on the pavement who fade in rather than pop, pigeons that scatter, suits that wear
-// their own headgear, and the street-life props placed.
+// pedestrians on the pavement who fade in rather than pop, pigeons that scatter, a crew who each
+// wear their own clothes, and the street-life props placed.
 //   node tools/test/art.js
 const { open } = require('./harness');
 (async () => {
@@ -54,15 +54,18 @@ const { open } = require('./harness');
     L.update(1 / 30, game.camera.position, h2);
     ok('pigeons scatter when the hero comes through', b && b.fly && b.vy > 0);
     ok('the street-life props are placed', L.boardCount > 100 && L.bladeCount > 500 && L.ventCount > 10, { boards: L.boardCount, blades: L.bladeCount, vents: L.ventCount });
-    // suits
-    const av = game.avatar, mods = await import('/src/player/avatar.js'), bad = [];
-    for (const [id, s] of Object.entries(mods.SUITS)) {
+    // the crew: each wears exactly one hood, one head of hair, one pair of trousers and their own accessories
+    const av = game.avatar, mods = await import('/src/player/crew.js'), bad = [];
+    for (const [id, c] of Object.entries(mods.CREW)) {
       av.setSuit(id);
-      const shown = Object.entries(av.pieces).filter(([k, o]) => k.startsWith('Acc_') && o.visible).map(([k]) => k);
-      if (shown.length !== (s.hat ? 1 : 0) || (s.hat && shown[0] !== s.hat) || av.pieces.Kit_Goggles.visible !== !!s.goggles) bad.push(id);
+      const shown = Object.entries(av.pieces).filter(([, o]) => o.visible).map(([k]) => k).sort();
+      const want = [c.hood === 'up' ? 'Hood_Up' : 'Hood_Down', c.hair, 'Pants_' + c.pants, ...c.acc.map((a) => 'Acc_' + a)].sort();
+      if (shown.join() !== want.join() || (c.hood === 'up') !== c.hair.startsWith('Fringe_')) bad.push({ id, shown, want });
     }
     av.setSuit(game.save.data.suit);
-    ok('every suit wears its own headgear and nothing else', bad.length === 0, { bad });
+    ok('every crew member wears their own hood, hair, trousers and kit, and nothing else', bad.length === 0, { bad });
+    const faceMap = av.look.uFaceMap.value;
+    ok('the faces are drawn from the mask atlas, read as data', faceMap && faceMap.colorSpace === '' && faceMap.image && faceMap.image.width === 512, { cs: faceMap && faceMap.colorSpace });
     return out;
   });
   let pass = errors.length === 0;

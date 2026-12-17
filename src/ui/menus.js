@@ -1,4 +1,4 @@
-// Hub screens (shift select, gear, postcards, suits, settings) and the
+// Hub screens (shift select, gear, postcards, crew, settings) and the
 // in-run overlays (mod draft, pause, shift summary).  All of it is paper and
 // ink: see css/style.css for the print language, ui/icons.js for the glyphs.
 import { h } from './hud.js';
@@ -8,18 +8,17 @@ import { CHAPTERS, xpForLevel } from '../game/chapters.js';
 import { GEAR, GEAR_BY_ID, SLOTS, MAX_GEAR_LEVEL, upgradeCost } from '../game/gear.js';
 import { MODS, RARITY, TAGS, MOD_UNLOCK_LEVEL, MOD_BY_ID } from '../game/mods.js';
 import { LANDMARKS, SETS } from '../game/landmarks.js';
-import { SUITS } from '../player/avatar.js';
+import { CREW, CREW_HINT, CREW_PRICE } from '../player/crew.js';
 import { TIMES } from '../world/sky.js';
 import { todayStr } from '../game/run.js';
 import { BUILD } from '../version.js';
 
 const stars = (n) => h('span', { class: 'stars' }, ...[0, 1, 2].map((i) => icon('star', i < n ? '' : 'off')));
 const coins = (n) => [icon('coin'), ' ' + fmtNum(Math.floor(n))];
-// every suit can also be bought outright, so tips keep a use once the gear is maxed
-const SUIT_PRICE = { ember: 1500, taxi: 2500, liberty: 4000, midnight: 3000, subway: 5000, gold: 8000 };
 /** Square stamp carrying the glyph of a mod family or gear slot, inked in the rarity colour. */
 const emblem = (glyph, rarity, locked = false) => h('div', { class: 'emb r-' + rarity }, icon(locked ? 'lock' : glyph));
-const SUIT_HINT = { ember: 'Reach courier level 3', midnight: 'Reach courier level 7', subway: 'Reach courier level 12', taxi: 'Collect 10 postcards', liberty: 'Collect 30 postcards', gold: 'Collect every postcard' };
+// a crew member's badge: a face in their hood (or under their hair) on their hoodie colour
+const crewBadge = (c) => `background:radial-gradient(circle at 50% 46%,${c.skin} 0 25%,transparent 26%),radial-gradient(circle at 50% 36%,${c.hood === 'up' ? c.hoodie : c.hairC} 0 36%,transparent 37%),${c.hoodie};border-color:${c.second}`;
 
 export class Menus {
   constructor(root, game) {
@@ -48,7 +47,7 @@ export class Menus {
         h('div', { class: 'xp' }, h('div', { class: 'n' }, 'Courier level ' + d.level + ' · ' + d.xp + '/' + xpForLevel(d.level) + ' XP'), h('div', { class: 'bar' }, h('i', { style: `width:${(d.xp / xpForLevel(d.level)) * 100}%` }))),
         h('div', { class: 'wallet' }, ...coins(d.coins))),
       body,
-      h('div', { class: 'tabs' }, ...[['shift', 'City'], ['gear', 'Gear'], ['cards', 'Album'], ['suits', 'Suits'], ['more', 'More']].map(([id, name]) =>
+      h('div', { class: 'tabs' }, ...[['shift', 'City'], ['gear', 'Gear'], ['cards', 'Album'], ['suits', 'Crew'], ['more', 'More']].map(([id, name]) =>
         h('button', { class: 'tab' + (tab === id ? ' on' : ''), onclick: this.click(() => this.showHub(id), 'tab') }, icon(id), name))));
     if (this.game.applyUpdate) {
       scr.append(h('button', { class: 'updchip', onclick: this.click(() => { this.game.applyUpdate(); }) }, 'New version ready · tap to restart'));
@@ -132,17 +131,18 @@ export class Menus {
   _suits(body) {
     const d = this.save.data;
     body.append(h('div', { style: 'height:36vh' }));
-    for (const [id, s] of Object.entries(SUITS)) {
-      const own = !!d.suits[id], on = d.suit === id, price = SUIT_PRICE[id] || 0, afford = d.coins >= price;
-      // a locked suit can be earned (the hint) or bought outright with tips
+    for (const [id, c] of Object.entries(CREW)) {
+      const own = !!d.suits[id], on = d.suit === id, price = CREW_PRICE[id] || 0, afford = d.coins >= price;
+      // someone not yet on the crew can be earned (the hint) or hired outright with tips
       body.append(h('button', { class: 'card suit' + (on ? ' sel' : '') + (own ? '' : ' lock'), style: 'width:100%;text-align:left;display:flex', onclick: () => {
         if (!own) {
           if (!price || !afford) { this.game.audio.play('deny', 0.6); return; }
           this.save.addCoins(-price); d.suits[id] = 1;
         }
         d.suit = id; this.save.commit(); this.game.avatar.setSuit(id); this.game.audio.play(own ? 'equip' : 'upgrade'); this.showHub();
-      } }, h('div', { class: 'sw', style: `background:linear-gradient(135deg,${s.base} 0 58%,${s.accent} 58% 72%,${s.base} 72%);border-color:${s.trim}` }),
-        h('div', { class: 'grow' }, h('h3', { style: 'font-size:18px' }, s.name), h('div', { class: 's' }, own ? (on ? 'Wearing now' : 'Tap to wear') : (SUIT_HINT[id] || 'Locked') + (price ? ' · or buy for ' + fmtNum(price) + ' tips' : ''))),
+      } }, h('div', { class: 'sw', style: crewBadge(c) }),
+        h('div', { class: 'grow' }, h('h3', { style: 'font-size:18px' }, c.name, h('span', { class: 's', style: 'font-weight:400' }, ' · ' + c.from)),
+          h('div', { class: 's' }, own ? (on ? 'On the line now' : c.blurb) : (CREW_HINT[id] || 'Locked') + (price ? ' · or hire for ' + fmtNum(price) + ' tips' : ''))),
         own ? (on ? icon('check') : null) : price && afford ? h('span', { class: 'btn sm y', style: 'pointer-events:none' }, ...coins(price)) : icon('lock')));
     }
     this.game.previewSuit();
@@ -156,7 +156,7 @@ export class Menus {
       try { await navigator.clipboard.writeText(code); copy.textContent = 'Copied'; } catch (e) { ta.select(); copy.textContent = 'Select and copy'; }
     } }, 'Copy code');
     this._overlay('solid', h('div', { class: 'body' }, h('div', { class: 'sec', style: 'margin-top:calc(var(--sat) + 18px)' }, 'Backup code'),
-      h('div', { class: 'card' }, h('div', { class: 'note', style: 'margin-bottom:8px' }, 'This code is your whole profile: level, tips, gear, suits and the city you have explored. Paste it into Restore on any device.'), ta,
+      h('div', { class: 'card' }, h('div', { class: 'note', style: 'margin-bottom:8px' }, 'This code is your whole profile: level, tips, gear, crew and the city you have explored. Paste it into Restore on any device.'), ta,
         h('div', { class: 'btnrow', style: 'margin-top:10px' }, copy, h('button', { class: 'btn sm g', onclick: this.click(() => this.closeOverlay(), 'back') }, 'Done')))));
   }
   /** Paste a backup code to replace this profile. */
@@ -273,7 +273,7 @@ export class Menus {
   summary(r, onDone) {
     const body = h('div', { class: 'body' });
     const unl = (u) => u.type === 'level' ? ['level', 'Courier level ' + u.level] : u.type === 'mod' ? [u.mod.tag, 'New mod in the pool: ', u.mod.name] : u.type === 'gear' ? [u.gear.slot, 'New gear: ', u.gear.name]
-      : u.type === 'suit' ? ['suits', 'New suit: ', SUITS[u.suit].name] : u.type === 'tips' ? ['coin', 'Level ' + u.level + ' bonus: ', u.n + ' tips'] : ['cards', 'Set complete: ', u.set.name + ' — ' + u.set.perk];
+      : u.type === 'suit' ? ['suits', 'Joined the crew: ', CREW[u.suit].name] : u.type === 'tips' ? ['coin', 'Level ' + u.level + ' bonus: ', u.n + ' tips'] : ['cards', 'Set complete: ', u.set.name + ' — ' + u.set.perk];
     const parts = [
       h('div', { class: 'res ' + (r.victory ? 'win' : 'lose'), style: 'padding-top:calc(var(--sat) + 22px)' },
         h('div', { class: 'rar', style: 'text-align:center' }, (r.daily ? 'Daily shift · ' : '') + r.chapter.name),

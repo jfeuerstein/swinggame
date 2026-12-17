@@ -6,6 +6,7 @@ import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL } from './mods.js';
 import { LANDMARKS, SETS } from './landmarks.js';
 import { CHAPTERS, xpForLevel } from './chapters.js';
 import { Emitter } from '../core/util.js';
+import { CREW, CREW_START, OLD_SUIT } from '../player/crew.js';
 
 const KEY = 'skyhook.save.v1';
 
@@ -17,7 +18,7 @@ function fresh() {
     gear, equip: { gauntlet: 'g_standard', boots: 'b_runner', core: 'c_mesh', gadget: 'x_magnet' },
     chapters: {},                 // id -> { stars, best, clears }
     landmarks: {},                // id -> 1
-    suits: { courier: 1 }, suit: 'courier',
+    suits: { [CREW_START]: 1 }, suit: CREW_START,         // the crew you can play as (src/player/crew.js)
     stats: { shifts: 0, calls: 0, drones: 0, distance: 0, perfects: 0, bestFlow: 0, topSpeed: 0, playTime: 0 },
     daily: {},                    // yyyy-mm-dd -> best score
     // open world: everything found or finished in the city
@@ -56,6 +57,11 @@ export class Save extends Emitter {
     const out = { ...f, ...d, stats: { ...f.stats, ...d.stats }, settings: { ...f.settings, ...d.settings }, equip: { ...f.equip, ...d.equip }, gear: { ...f.gear, ...d.gear }, suits: { ...f.suits, ...d.suits }, world: { ...f.world, ...(d.world || {}), v: (d.world && d.world.v) || 1 } };
     for (const slot of Object.keys(out.equip)) if (!GEAR_BY_ID[out.equip[slot]] || !out.gear[out.equip[slot]]) out.equip[slot] = f.equip[slot];
     for (const id of Object.keys(out.gear)) if (!GEAR_BY_ID[id]) delete out.gear[id];
+    // the crew replaced the old suits: whoever a suit became joins in its place
+    out.suits = Object.fromEntries(Object.keys(out.suits).map((id) => [OLD_SUIT[id] || id, 1]).filter(([id]) => CREW[id]));
+    out.suits[CREW_START] = 1;
+    out.suit = OLD_SUIT[out.suit] || out.suit;
+    if (!out.suits[out.suit]) out.suit = CREW_START;
     out.v = 2;
     return out;
   }
@@ -96,9 +102,10 @@ export class Save extends Emitter {
       for (const [id, lv] of Object.entries(MOD_UNLOCK_LEVEL)) if (lv === d.level) unlocked.push({ type: 'mod', mod: MOD_BY_ID[id] });
       const g = LEVEL_GEAR[d.level];
       if (g && !d.gear[g]) { d.gear[g] = 1; unlocked.push({ type: 'gear', gear: GEAR_BY_ID[g] }); }
-      if (d.level === 3) this._suit('ember', unlocked);
-      if (d.level === 7) this._suit('midnight', unlocked);
-      if (d.level === 12) this._suit('subway', unlocked);
+      if (d.level === 3) this._suit('rosa', unlocked);
+      if (d.level === 7) this._suit('kenji', unlocked);
+      if (d.level === 12) this._suit('june', unlocked);
+      if (d.level === 18) this._suit('nico', unlocked);
       // a level that unlocks nothing new still pays
       if (unlocked.length - mark === 1) { const n = 150 + d.level * 40; this.addCoins(n); unlocked.push({ type: 'tips', n, level: d.level }); }
     }
@@ -146,9 +153,9 @@ export class Save extends Emitter {
     if (g) this.grantGear(g, unlocked);
     const lm = LANDMARKS.find((l) => l.id === id);
     if (this.setComplete(lm.set)) unlocked.push({ type: 'set', set: SETS[lm.set] });
-    if (count === 10) this._suit('taxi', unlocked);
-    if (count === 30) this._suit('liberty', unlocked);
-    if (count === LANDMARKS.length) this._suit('gold', unlocked);
+    if (count === 10) this._suit('imani', unlocked);
+    if (count === 30) this._suit('sol', unlocked);
+    if (count === LANDMARKS.length) this._suit('ari', unlocked);
     return unlocked;
   }
   setComplete(set) { return LANDMARKS.filter((l) => l.set === set).every((l) => this.data.landmarks[l.id]); }
