@@ -6,6 +6,7 @@
 // through the print's halftone screen.
 import * as THREE from 'three';
 import { INK_GLSL } from './sky.js';
+import { MEDIA_GLSL } from './media.js';
 import { mulberry32 } from '../core/util.js';
 import { outlineMaterial, outlineUniforms, INK } from '../core/toon.js';
 
@@ -78,10 +79,13 @@ export class Crowd {
         uniform float uW, uAspect;
         varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade;
         uniform float uTime, uPrint;
+        ${MEDIA_GLSL}
         void main(){
           vec3 p = position; float part = aPart.x;
-          // comic timing: with the print look on, the walk is drawn on twos (twelve poses a second)
-          float T = uPrint > .5 ? floor(uTime * 12.0) / 12.0 : uTime;
+          // comic timing: with the print look on, the walk is held twelve poses a second; the locals take their
+          // district's rate (the Engraved Note and the Photocopy are drawn on threes, eight a second)
+          float rate = uMedia > .5 ? mediaRate((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz) : 12.0;
+          float T = uPrint > .5 ? floor(uTime * rate) / rate : uTime;
           // swing the limbs about their pivots; left and right are half a cycle apart
           float sw = sin(T * aWalk.y + aWalk.x + (part == 2.0 || part == 3.0 ? 3.14159 : 0.0)) * (part > 0.5 ? .55 : 0.0) * step(.05, aWalk.y);
           float dy = p.y - aPart.y; float c = cos(sw), s = sin(sw);

@@ -199,6 +199,8 @@ export class Menus {
       h('div', { class: 'card' }, slider('Sound effects', 'sfx'), slider('Music', 'music'),
         h('div', { style: 'margin:6px 0 5px' }, 'Graphics'), seg('quality', [['auto', 'Auto'], ['low', 'Battery'], ['high', 'Sharp']]),
         h('div', { style: 'margin:11px 0 5px' }, 'Look'), seg('print', [[true, 'Comic print'], [false, 'Clean']]),
+        h('div', { style: 'margin:11px 0 5px' }, 'Districts'), seg('media', [[true, 'A medium each'], [false, 'All comic']]),
+        h('div', { class: 'note', style: 'margin:5px 0 0' }, 'With the comic print on, each part of the city is printed in its own medium: engraving, photocopy, silkscreen, neon, watercolour, linocut. You always stay in the comic.'),
         h('div', { style: 'margin:11px 0 5px' }, 'Frame rate'), seg('fpsCap', [[0, 'Smooth'], [30, '30 · saves battery']]),
         h('div', { style: 'margin:11px 0 5px' }, 'Haptics (where supported)'), seg('haptics', [[true, 'On'], [false, 'Off']])),
       h('div', { class: 'sec' }, 'Comfort'),

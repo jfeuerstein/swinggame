@@ -41,6 +41,12 @@ const { open } = require('./harness');
     ok('nothing is drawn behind a paper screen, the city tab draws again', f1 === f0 && f2 > f1, { behindPaper: f1 - f0, cityTab: f2 - f1 });
     game.startRoam(); game.state = 'play'; game.render(1 / 60); game.openMap(); const f3 = r.info.render.frame; game.render(1 / 60); const f4 = r.info.render.frame; game.closeMap(); game.render(1 / 60);
     ok('nothing is drawn behind the map', f4 === f3 && r.info.render.frame > f4);
+    // the district media live in the print pass: they add no draw calls and no geometry to the scene
+    game.state = 'draft'; game.startRoam(); game.state = 'draft';
+    const callsWith = (on) => { game.save.data.settings.media = on; game.applySettings(); game.render(1 / 60); game.render(1 / 60); return game.misprint.sceneInfo.calls; };
+    const cOn = callsWith(true), cOff = callsWith(false); callsWith(true);
+    const pAfter = r.info.programs.length; game.render(1 / 60);
+    ok('the district media add no draw calls (they are one more stage of the print pass)', cOn === cOff && r.info.programs.length === pAfter, { calls: cOn, off: cOff });
     // auto-quality: a 30 Hz cap keeps full resolution, a slow GPU sheds resolution
     const q = game.save.data.settings; q.quality = 'auto'; game.noAutoQuality = false; game.applySettings(); game.state = 'play';
     for (let i = 0; i < 60 * 30; i++) game._autoQuality(1 / 30 + (i % 2 ? 0.0004 : -0.0004));

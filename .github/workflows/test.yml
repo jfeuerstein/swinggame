@@ -41,3 +41,5 @@ jobs:
         run: node tools/test/offline.js
       - name: Art systems
         run: node tools/test/art.js
+      - name: District media
+        run: node tools/test/media.js

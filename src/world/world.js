@@ -5,6 +5,7 @@ import { makeZones } from './buildinglook.js';
 import { Environment } from './sky.js';
 import { Ground } from './ground.js';
 import { Streets } from './streets.js';
+import { MediaMap } from './media.js';
 
 async function fetchProgress(url, onProgress) {
   const res = await fetch(url);
@@ -31,11 +32,13 @@ export class World {
   static async load(scene, onProgress = () => {}) {
     const w = new World();
     onProgress(0.02, 'Surveying Manhattan');
-    const [buf, worldJson, streetsJson] = await Promise.all([
+    const [buf, worldJson, streetsJson, places] = await Promise.all([
       fetchProgress('assets/data/city.bin', (p) => onProgress(0.02 + p * 0.4, 'Surveying Manhattan')),
       fetch('assets/data/world.json').then((r) => r.json()),
       fetch('assets/data/streets.json').then((r) => r.json()),
+      fetch('assets/data/places.json').then((r) => r.json()),
     ]);
+    w.places = places;
     await tick();
     onProgress(0.45, 'Raising 45,000 buildings');
     await tick();
@@ -59,6 +62,9 @@ export class World {
       const e = (lon - o.lon) * o.mLon, n = (lat - o.lat) * o.mLat;
       return { x: e * cr - n * sr, z: -(e * sr + n * cr) };
     };
+    // which medium each district is printed in, from the real neighbourhood outlines
+    w.media = new MediaMap(places.hoods, w.project);
+    w.env.useMedia(w.media);
     // neighbourhood character for the buildings: cast iron, brownstone rows, limestone cores
     w.zone = makeZones(w.project);
     w.render = new CityRenderer(w.city, scene, w.env, w.zone);

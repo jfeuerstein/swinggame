@@ -50,9 +50,12 @@ const TUTORIAL = [
 export class Game {
   constructor(renderer, scene, camera, world, save) {
     this.renderer = renderer; this.scene = scene; this.camera = camera; this.world = world; this.save = save;
-    this.speedLines = new SpeedLines(scene); this.decals = new Decals(scene, world.env); this.misprint = new Misprint(renderer); this.misprint.attachEnv(world.env.uniforms);
+    this.speedLines = new SpeedLines(scene); this.decals = new Decals(scene, world.env); this.misprint = new Misprint(renderer); this.misprint.attachEnv(world.env.uniforms); this.misprint.attachMedia(world.media);
     this.letters = new Letters(scene, camera);
     this.letters.busy = () => this.hud?.bannerT > 0;
+    this.letters.quietAt = (x, z) => world.media.isQuiet(x, z, 20);
+    // ?media=debug paints each district's medium as one flat colour (to check the district map)
+    if (/[?&]media=debug\b/.test(location.search)) this.misprint.mat.uniforms.uMediaDebug.value = 1;
     this.sunShadow = new SunShadow(world.env);
     this.state = 'boot'; this.run = null; this.timeScale = 1; this.stop = 0;
     this.districtName = ''; this.strikeTarget = null;
@@ -84,8 +87,7 @@ export class Game {
     placeLandmarks(world);
     this.landmarkTotal = LANDMARKS.length;
     // the open city: everything there is to find and do while roaming
-    const places = await fetch('assets/data/places.json').then((r) => r.json());
-    this.open = new OpenWorld(this, places);
+    this.open = new OpenWorld(this, world.places);
     this.props = new StreetProps(this.scene, this.world, this.open.stations);
     this.life = new StreetLife(this.scene, this.world);
     this.boats = new Boats(this.scene, this.world);
@@ -190,6 +192,11 @@ export class Game {
     const c = this.covered;
     if (c.hub || c.over || c.map) return;          // the last frame stays on the canvas under the paper; save the battery
     this.misprint.heroZ = this.world.env.uniforms.uHero.value.z;     // the hero's depth is the page's register
+    // the clean look has no print pass: the district's medium arrives as its inks, mixed by where the hero is
+    const env = this.world.env, st = this.save.data.settings;
+    if (!this.misprint.print && st.media !== false && this.player) env.tintMedia(this.world.media.weights(this.player.pos.x, this.player.pos.z, this._mw ||= []));
+    else if (this._tinted !== false) env.tintMedia(null);
+    this._tinted = !this.misprint.print && st.media !== false;
     outlineUniforms.uBoilO.value = this.world.env.uniforms.uBoil.value;
     this.sunShadow.render(this.renderer, this.scene, this.camera);
     this.misprint.render(this.scene, this.camera, dt);
@@ -228,6 +235,10 @@ export class Game {
     // the comic print: misregistered plates by depth, Ben-Day dots, hatching, drawn lines
     const print = st.print !== false;
     this.misprint.print = print;
+    // a medium per district (src/world/media.js): the city is reprinted in the medium of the place; grain stays still with reduced motion
+    const media = st.media !== false;
+    this.world.env.uniforms.uMedia.value = media ? 1 : 0;
+    this.misprint.still = reduced;
     if (this.avatar) { this.avatar.onTwos = print; this.avatar.ghostsOn = !reduced; }
     if (this.letters) { this.letters.on = print; this.letters.still = reduced; }
     this.world.env.uniforms.uPrint.value = print ? 1 : 0;

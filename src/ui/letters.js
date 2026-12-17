@@ -4,7 +4,7 @@
 //   title cards     a neighbourhood's name lettered huge across the skyline when the hero first reaches it
 // The words are drawn once into canvas textures with the game's lettering face and kept.
 import * as THREE from 'three';
-import { INK } from '../core/toon.js';
+import { INK, keepComic } from '../core/toon.js';
 
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3();
 
@@ -52,7 +52,7 @@ export class Letters {
   _tex(key, make) { let t = this.cache.get(key); if (!t) { t = make(); this.cache.set(key, t); } return t; }
 
   _sprite(tex, depthTest) {
-    const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest, depthWrite: false, fog: false });
+    const m = keepComic(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest, depthWrite: false, fog: false }));       // lettering is the comic's, not the district's
     const s = new THREE.Sprite(m); s.renderOrder = 9; s.frustumCulled = false;
     this.scene.add(s);
     return s;
@@ -62,6 +62,7 @@ export class Letters {
   sfx(kind, pos, scale = 1) {
     const d = SFX[kind];
     if (!d || !this.on || this.cd > 0 || (this.wordCd[kind] || 0) > 0) return;
+    if (this.quietAt?.(pos.x, pos.z)) return;                    // no sound words lettered over a memorial or a burial ground
     this.cd = 0.3; this.wordCd[kind] = 1.1;
     const { tex, aspect } = this._tex('sfx:' + kind, () => letterTexture(d.text, d));
     const sp = this._sprite(tex, false);

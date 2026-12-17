@@ -30,6 +30,14 @@ const SHOTS = [
   ['dash', `play(); clock(0.45); place(40.7535, -73.9845, 60, 0, 'air', -22); run(0.4, IDLE); run(1 / 60, { ...IDLE, events: ['dash'] }); run(0.16, IDLE);`],
   ['letters', `play(); clock(0.45); place(40.7640, -73.9920, 70, 0, 'air', -22); run(0.4, IDLE); game.letters.cd = 0; game.letters.wordCd = {}; game.letters.titleCard("Hell's Kitchen", '#ff3d7f'); run(0.25, IDLE); game.letters.update(0.25); game.letters.sfx('release', game.player.pos); game.letters.update(0.2);`, 120],
   ['map', `play(); clock(0.3); game.state = 'play'; game.openMap();`, 900],
+  // the district media (src/world/media.js): one set-up per district, by day and by night, and the debug map
+  ...[['fidi', 40.7075, -74.0085, 0.9], ['downtown', 40.7236, -73.9985, 0.3], ['chelsea', 40.7450, -74.0010, 0.5], ['midtown', 40.7570, -73.9860, 0.2],
+    ['uptown', 40.7800, -73.9790, 0.3], ['harlem', 40.8110, -73.9450, 0.4]].flatMap(([n, lat, lon, h]) => [
+    ['m_' + n, `play(); clock(0.3); place(${lat}, ${lon}, 62, ${h}, 'air', -22); run(1.3, HOLD);`],
+    ['n_' + n, `play(); clock(0.86); place(${lat}, ${lon}, 62, ${h}, 'air', -22); run(1.3, HOLD);`],
+  ]),
+  ['m_debug', `play(); clock(0.3); game.misprint.mat.uniforms.uMediaDebug.value = 1; place(40.7300, -73.9950, 420, 0.2, 'air', 0); run(0.2, IDLE); game.cam.snap();`, 900],
+  ['m_border', `play(); game.misprint.mat.uniforms.uMediaDebug.value = 0; clock(0.3); place(40.7385, -73.9955, 70, 0.1, 'air', -18); run(1.2, HOLD);`],
 ];
 // ONLY=trick,dash runs just those set-ups
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
@@ -70,7 +78,7 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
       await page.evaluate(setup);
       await page.waitForTimeout(wait);
       await page.screenshot({ path: path.join(OUT, name + '.png') });
-      stats[name] = await page.evaluate(() => ({ calls: game.renderer.info.render.calls, tris: game.renderer.info.render.triangles }));
+      stats[name] = await page.evaluate(() => { const i = (game.misprint.print && game.misprint.sceneInfo) || game.renderer.info.render; return { calls: i.calls, tris: i.triangles }; });
     } catch (e) { console.log('FAIL', name, e.message.slice(0, 120)); }
   }
   // contact sheet

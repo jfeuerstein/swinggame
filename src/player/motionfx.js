@@ -3,8 +3,10 @@
 // bites, and a print-misregistration flash (the ink layers jump apart) on big moments.
 import * as THREE from 'three';
 import { INK_GLSL } from '../world/sky.js';
-import { INK } from '../core/toon.js';
+import { INK, keepComic } from '../core/toon.js';
 import { lineUniforms } from '../world/inklines.js';
+import { MEDIUM_GLSL, MEDIUM_MAIN } from './mediumpass.js';
+import { mediaUniforms } from '../world/media.js';
 
 const N_LINES = 56;
 
@@ -25,7 +27,7 @@ export class SpeedLines {
     g.setAttribute('aQ', new THREE.BufferAttribute(q, 2));
     g.setIndex(idx);
     this.uniforms = { uVP: { value: new THREE.Vector2() }, uAmt: { value: 0 }, uT: { value: 0 }, uCol: { value: new THREE.Color(INK.paper) }, uInk: { value: new THREE.Color(INK.ink) }, uRes: lineUniforms.uRes, uPr: { value: 1 } };
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    this.mesh = new THREE.Mesh(g, keepComic(new THREE.ShaderMaterial({
       uniforms: this.uniforms, depthTest: false, depthWrite: false,
       vertexShader: /* glsl */ `attribute vec3 aSeed; attribute vec2 aQ; uniform vec2 uVP, uRes; uniform float uAmt, uT, uPr; varying vec2 vQ;
         void main(){
@@ -48,7 +50,7 @@ export class SpeedLines {
         void main(){ gl_FragColor = vec4(abs(vQ.y) > .45 ? uInk : uCol, 1.0);
           #include <colorspace_fragment>
         }`,
-    }));
+    })));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 1000;
     scene.add(this.mesh);
     this.amt = 0; this.burst = 0;
@@ -83,7 +85,7 @@ export class Decals {
     const flat = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2);
     const card = new THREE.PlaneGeometry(2, 2);
     const mk = (geo, frag, billboard) => {
-      const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      const m = new THREE.Mesh(geo, keepComic(new THREE.ShaderMaterial({
         uniforms: { ...env.uniforms, uK: { value: 0 }, uSeed: { value: 0 }, uInk: { value: new THREE.Color(INK.ink) }, uPaper: { value: new THREE.Color(INK.paper) } },
         polygonOffset: !billboard, polygonOffsetFactor: -7, polygonOffsetUnits: -7, depthWrite: false,
         vertexShader: billboard
@@ -94,7 +96,7 @@ export class Decals {
           void main(){ ${frag}
             #include <colorspace_fragment>
           }`,
-      }));
+      })));
       m.visible = false; m.frustumCulled = false; m.renderOrder = 8;
       scene.add(m);
       return { m, t: 0, dur: 1 };
@@ -149,14 +151,37 @@ export class Misprint {
         uPaper: { value: new THREE.Color(INK.paper) }, uInk: { value: new THREE.Color(INK.ink) }, uImpact: { value: 0 },
         // the grade: the time of day's shade and deep inks (shared with the world, see attachEnv) and the Flow heat
         uShade: { value: new THREE.Color('#3f7198') }, uDeep: { value: new THREE.Color('#173a5c') }, uFlow: { value: 0 }, uNight: { value: 0 },
-        uHot: { value: new THREE.Color('#ff3d7f') }, uGold: { value: new THREE.Color(INK.gold) } },
+        uHot: { value: new THREE.Color('#ff3d7f') }, uGold: { value: new THREE.Color(INK.gold) },
+        // the district media (src/player/mediumpass.js): the camera to put pixels back in the world, the media where the camera is (for the sky)
+        ...mediaUniforms(), uProjInv: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
+        uCamA: { value: new THREE.Vector4() }, uCamB: { value: new THREE.Vector4() }, uHero: { value: new THREE.Vector4() }, uBoilM: { value: 0 }, uMediaDebug: { value: 0 }, uNightM: { value: 0 } },
       depthTest: false, depthWrite: false,
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx, uImpact, uFlow, uNight; uniform vec3 uPaper, uInk, uShade, uDeep, uHot, uGold;
         varying vec2 vUv;
+        float linZ(vec2 q){ float d = texture2D(tDepth, q).x; return (uNear * uFar) / (uFar - d * (uFar - uNear)); }
+        // the grade (comic print only): a film's colour script rather than a photograph's
+        vec3 grade(vec3 c){
+          float L0 = dot(c, vec3(.2126, .7152, .0722));
+          vec3 g0 = c;
+          // contrast: a gentle S around the middle, and a little more saturation
+          g0 = mix(g0, g0 * g0 * (3.0 - 2.0 * g0), .32);
+          g0 = mix(vec3(dot(g0, vec3(.2126, .7152, .0722))), g0, 1.16);
+          // shadows take the hour's hue (never grey): the shade ink, kept at the shadow's own brightness
+          float sh = 1.0 - smoothstep(.06, .42, L0);
+          vec3 tint = uShade / max(dot(uShade, vec3(.2126, .7152, .0722)), .04);
+          g0 = mix(g0, g0 * min(tint, vec3(1.8)), sh * .3);
+          // the deepest shade is printed in solid ink, as a comic's blacks are (lighter at night, so the night keeps its detail)
+          float inkK = 1.0 - smoothstep(.028, .075 - .03 * uNight, L0);
+          g0 = mix(g0, mix(uInk, uDeep, .25), inkK * .85);
+          return clamp(g0, 0.0, 1.0);
+        }
+        ${MEDIUM_GLSL}
+        ${MEDIUM_MAIN}
         void main(){
           vec2 uv = (vUv - .5) * (1.0 - uZoom) + .5;
-          vec3 base = texture2D(tMap, uv).rgb;
+          vec4 base4 = texture2D(tMap, uv);
+          vec3 base = base4.rgb;
           // how far out of focus, in stops of distance from the hero (the hero's own depth stays in register)
           float d = texture2D(tDepth, uv).x;
           float z = (uNear * uFar) / (uFar - d * (uFar - uNear));
@@ -168,23 +193,12 @@ export class Misprint {
           vec2 oc = vec2(-1.0, .6) * px * 1.1 * reg + uOff * .9, om = vec2(1.0, -.45) * px * 1.1 * reg - uOff;
           float r = texture2D(tMap, uv + oc).r, g = texture2D(tMap, uv + om).g;
           vec3 c = vec3(r, g, base.b);
-          // --- the grade (comic print only): a film's colour script rather than a photograph's
+          c = mix(c, grade(c), uPrint);
+          // Flow heat: as the hero gets into it the light runs hot and the page edges warm up
           {
             float L0 = dot(c, vec3(.2126, .7152, .0722));
-            vec3 g0 = c;
-            // contrast: a gentle S around the middle, and a little more saturation
-            g0 = mix(g0, g0 * g0 * (3.0 - 2.0 * g0), .32);
-            g0 = mix(vec3(dot(g0, vec3(.2126, .7152, .0722))), g0, 1.16);
-            // shadows take the hour's hue (never grey): the shade ink, kept at the shadow's own brightness
-            float sh = 1.0 - smoothstep(.06, .42, L0);
-            vec3 tint = uShade / max(dot(uShade, vec3(.2126, .7152, .0722)), .04);
-            g0 = mix(g0, g0 * min(tint, vec3(1.8)), sh * .3);
-            // the deepest shade is printed in solid ink, as a comic's blacks are (lighter at night, so the night keeps its detail)
-            float inkK = 1.0 - smoothstep(.028, .075 - .03 * uNight, L0);
-            g0 = mix(g0, mix(uInk, uDeep, .25), inkK * .85);
-            // Flow heat: as the hero gets into it the light runs hot and the page edges warm up
             float edge = smoothstep(.36, .74, length((vUv - .5) * vec2(1.0, 1.25)));
-            g0 = mix(g0, g0 * mix(vec3(1.0), uGold * 1.25, .5), smoothstep(.45, .9, L0) * uFlow * .4);
+            vec3 g0 = mix(c, c * mix(vec3(1.0), uGold * 1.25, .5), smoothstep(.45, .9, L0) * uFlow * .4);
             g0 = mix(g0, mix(g0, uHot * (.35 + L0), .55), edge * uFlow * .55);
             c = mix(c, clamp(g0, 0.0, 1.0), uPrint);
           }
@@ -199,6 +213,15 @@ export class Misprint {
           float dotm = 1.0 - smoothstep(-.05, .05, rr - .36 * sqrt(mid * away));
           c *= 1.0 - dotm * mid * .15 * away * uPrint;
           c = mix(c, c * 1.06 + .02, smoothstep(.7, .95, L) * uPrint);
+          // the district's medium: the city (alpha 1) is reprinted; the hero and the markers (alpha 0) keep the comic print
+          float mAmt = uMedia * uPrint * base4.a;
+          if (mAmt > .002) {
+            // the medium works from the registered colour (its own marks do the misregistering), with the comic's slip on top
+            vec3 gm = grade(base);
+            vec3 m = printMedium(uv, gm, d, z, base4.a);
+            m += (vec3(r, g, base.b) - base) * .5 * step(.5, reg);
+            c = mix(c, m, mAmt);
+          }
           // impact frame: for a frame or two the page is printed in two inks only (the first frame inverted),
           // the way a comic film hammers a hit
           if (uImpact != 0.0) {
@@ -213,7 +236,12 @@ export class Misprint {
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat));
   }
   /** Share the world's time-of-day inks and Flow with the grade. */
-  attachEnv(env) { const u = this.mat.uniforms; u.uShade = env.uShade; u.uDeep = env.uDeep; u.uFlow = env.uFlow; u.uNight = env.uNight; }
+  attachEnv(env) {
+    const u = this.mat.uniforms; u.uShade = env.uShade; u.uDeep = env.uDeep; u.uFlow = env.uFlow; u.uNight = env.uNight;
+    u.uNightM = env.uNight; u.uHero = env.uHero; u.uMediaA = env.uMediaA; u.uMediaB = env.uMediaB; u.uMediaBox = env.uMediaBox; u.uMedia = env.uMedia;
+  }
+  /** The district map, for the media where the camera is (the sky is printed in the medium you are standing in). */
+  attachMedia(map) { this.media = map; }
   hit(amp = 1, dur = 0.32) {
     amp *= this.scale;            // reduced motion turns the print slip down (or off)
     if (amp > 0.01 && amp >= this.amp * (1 - this.t / this.dur)) { this.amp = amp; this.t = 0; this.dur = dur; }
@@ -256,7 +284,17 @@ export class Misprint {
     u.uHeroZ.value = this.heroZ; u.uNear.value = camera.near; u.uFar.value = camera.far;
     u.uRes.value.set(size.x, size.y); u.uPx.value = r.getPixelRatio();
     u.tMap.value = this.rt.texture; u.tDepth.value = this.rt.depthTexture;
+    if (this.print && this.media) {
+      camera.updateMatrixWorld();
+      u.uProjInv.value.copy(camera.projectionMatrixInverse); u.uCamMat.value.copy(camera.matrixWorld); u.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
+      const w = this.media.weights(u.uCamPos.value.x, u.uCamPos.value.z, this._w ||= []);
+      u.uCamA.value.set(w[0], w[1], w[2], w[3]); u.uCamB.value.set(w[4], w[5], 0, 0);
+      // media drawn on threes redraw their grain eight times a second (never with reduced motion)
+      this.boilT = (this.boilT || 0) + dt;
+      u.uBoilM.value = this.still ? 0 : Math.floor(this.boilT * 8) % 64;
+    }
     r.setRenderTarget(this.rt); r.render(scene, camera);
+    this.sceneInfo = { calls: r.info.render.calls, triangles: r.info.render.triangles };      // the scene's own cost (the composite resets the counters)
     r.setRenderTarget(null); r.render(this.scene, this.cam);
   }
 }
