@@ -122,7 +122,7 @@ src/world/                  the city
   traffic.js                instanced cars on the street graph (re-inked by part: paint, glass, tyres; cabs always gold)
   crowd.js                  pedestrians in four builds on the pavements (dissolving in and out), hot dog carts
   streetlife.js             Times Square billboards, neon blade signs, wall art, steam stacks, pigeons
-  ticker.js                 ticker tape drifting down the Financial District's canyons
+  ticker.js                 things drifting down: ticker tape in the Financial District's canyons, leaves uptown
   wallart.js                the wall-art atlas painted at load: ads for invented brands, graffiti pieces, wheat-pasted bills
   inklines.js               the ink linework: roof edges, building corners, shoreline and park edges
   streetprops.js            lamp posts, signals, hydrants and subway entrances placed from the street map and stations
@@ -138,10 +138,10 @@ src/game/
   run.js                    one shift: call sequencing, Flow, score, rewards; also runs single jobs in the open city
   openworld.js              the open city: what exists, what is nearby, discovery, jobs, requests, clock   ← add activities here
   calls.js                  mission types          ← add new ones here
-  portfolio.js              each medium's collectable sets (Downtown: zine, flyers; FiDi: bonds, parade plaques; Midtown: a sign's letters, show cards), placed by neighbourhood
-  rival.js                  each medium's rival and their ring race (PASTE, BURIN, HEADLINER)
+  portfolio.js              each medium's collectable sets (Downtown: zine, flyers; FiDi: bonds, parade plaques; Chelsea: artist's proofs, opening invitations; Midtown: a sign's letters, show cards; Uptown: pressed leaves, bird sketches), placed by neighbourhood
+  rival.js                  each medium's rival and their ring race (PASTE, BURIN, PROOF, HEADLINER, FIELD NOTES)
   plates.js                 the hero's plate: a won medium worn by choice
-  disguise.js               each medium's boss disguise, one layer per shield (notices, certificates, bulbs)
+  disguise.js               each medium's boss disguise, one layer per shield (notices, certificates, colour separations, bulbs, umbrellas)
   entities.js               drones, boss, shots, pickups, rings, beacons, particles
   mods.js gear.js           in-run mods / permanent gear   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
@@ -247,7 +247,7 @@ node tools/test/audio.js                # music scenes, the open-city rotation, 
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
 node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
-node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look; Downtown's lettering, wipe, wardrobe, portfolio, cover, rival, plate, disguise and Chinatown signs
+node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look; the five finished districts' lettering, wipes, wardrobes, drifts, portfolios, cover, rivals, plate and disguises, and Chinatown's signs
 node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 

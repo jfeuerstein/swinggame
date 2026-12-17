@@ -5,7 +5,11 @@
 //   PASTE       Downtown   a paper cut-out who swings on a line of packing tape
 //   BURIN       FiDi       a messenger engraved like a banknote portrait, on a line of ticker tape, who leaves a
 //                          guilloche trail hanging behind
+//   PROOF       Chelsea    a print-studio apprentice pulled in four plates, none quite in register, on a magenta
+//                          line, who floods the air behind with a yellow pull
 //   HEADLINER   Midtown    a marquee-letter changer in Deco gold, on a neon tube, who leaves a light trail
+//   FIELD NOTES Uptown     a teenage birder in watercolour washes and a sepia line, on a wet brush stroke, who
+//                          leaves a green wash bleeding behind
 import * as THREE from 'three';
 import { MEDIA } from '../world/media.js';
 import { CALLS, Call, streetPath, samplePath } from './calls.js';
@@ -25,6 +29,10 @@ export const RIVALS = {
   neon: { hood: 'MN0502', tape: '#3CF2FF', trail: '#FF2E4C', ring: 0x3cf2ff, ringWord: 'cyan', taunt: 'Your name in lights? Not tonight.', draw: drawHeadliner,
     blurb: 'changes the marquee letters along the theatre blocks, faster than anyone has ever read them',
     won: (name) => 'The marquees spell ' + name.toUpperCase() + '. The Neon plate is in the Crew screen' },
+  silkscreen: { hood: 'MN0401', tape: '#E6007E', trail: '#FFE600', ring: 0xe6007e, ringWord: 'magenta', taunt: "You're out of register.", draw: drawProof,
+    blurb: 'pulls proofs in a Chelsea print studio and numbers every roof they land on' },
+  picture: { hood: 'MN0702', tape: '#8DB6D9', trail: '#7FA36B', ring: 0xe98a6d, ringWord: 'coral', taunt: "Shh. You'll scare the warblers.", draw: drawFieldNotes,
+    blurb: 'sketches every bird in the park from the roofs round it, and swings to the next sighting before it flies' },
 };
 
 // -------------------------------------------------------------------------------------------- the figures
@@ -105,6 +113,65 @@ function drawHeadliner(g, W, H, rnd) {
   g.restore();
 }
 
+/** PROOF: a print-studio apprentice pulled as a screen print: a yellow, a magenta and a cyan plate each slipped off
+ *  register, a black key in register, an apron, a squeegee in the raised hand and the edition pencilled on the hip. */
+function drawProof(g, W, H, rnd) {
+  const K = '#1A1A1A', WHITE = '#FAFAF7';
+  const cap = (g2, grow) => { g2.beginPath(); g2.ellipse(130, 52, 31 + grow / 2, 16 + grow / 2, 0, Math.PI, TAU); g2.fill(); };
+  g.save(); g.translate(1.5, 1); silhouette(g, WHITE, 16, cap); g.restore();         // the paper margin round the print
+  // the plates, in opaque screen inks, each pulled a little off register so the ones under show at the edges
+  g.save(); g.translate(-7, 5); silhouette(g, '#00A7E1', 0, cap); g.restore();
+  g.save(); g.translate(6, -4); silhouette(g, '#FFE600', 0, cap); g.restore();
+  g.save(); g.translate(-1, -1); silhouette(g, '#E6007E', 0, cap); g.restore();
+  // the key, in register: outlines and the apron
+  g.strokeStyle = K; g.lineWidth = 3.5; g.lineJoin = 'round'; g.lineCap = 'round';
+  POSE.head(g); g.stroke(); POSE.body(g); g.stroke();
+  g.fillStyle = K; g.beginPath(); g.moveTo(108, 132); g.lineTo(152, 132); g.lineTo(156, 224); g.lineTo(104, 226); g.closePath(); g.globalAlpha = 0.85; g.fill(); g.globalAlpha = 1;
+  g.beginPath(); g.moveTo(112, 132); g.lineTo(124, 104); g.moveTo(148, 132); g.lineTo(136, 104); g.stroke();       // the apron's straps
+  // a Ben-Day patch on the apron, in white
+  g.fillStyle = WHITE; for (let y = 146; y < 214; y += 9) for (let x = 114 + ((y / 9) % 2 ? 4 : 0); x < 148; x += 9) { g.beginPath(); g.arc(x, y, 2, 0, TAU); g.fill(); }
+  // the squeegee in the raised hand: a black rubber blade on a wooden handle
+  g.save(); g.translate(214, 18); g.rotate(-0.5);
+  g.fillStyle = '#c9a06a'; g.fillRect(-30, -10, 60, 12); g.fillStyle = K; g.fillRect(-32, 2, 64, 8); g.restore();
+  // the name on the apron in the comic's letters, and the edition in pencil
+  g.save(); g.translate(130, 182); g.rotate(-0.1);
+  g.font = '30px Letter, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#FFE600'; g.fillText('PROOF', 2, 2); g.lineWidth = 2.5; g.strokeStyle = K; g.strokeText('PROOF', 0, 0);
+  g.restore();
+  g.fillStyle = 'rgba(70,70,70,0.9)'; g.font = 'italic 14px Caption, sans-serif'; g.textAlign = 'center'; g.fillText('A/P 1/1', 130, 244);
+  // registration marks, top corners
+  for (const [x, y] of [[26, 26], [W - 26, 26]]) { g.strokeStyle = K; g.lineWidth = 1.4; g.beginPath(); g.arc(x, y, 6, 0, TAU); g.moveTo(x - 11, y); g.lineTo(x + 11, y); g.moveTo(x, y - 11); g.lineTo(x, y + 11); g.stroke(); }
+}
+
+/** FIELD NOTES: a teenage birder in loose watercolour washes with a broken sepia line, binoculars round the neck, a
+ *  sketchbook in the back hand and a small bird riding on the cap. */
+function drawFieldNotes(g, W, H, rnd) {
+  const SEPIA = '#5B4636', PAPER = '#F7F1E3';
+  const cap = (g2, grow) => { g2.beginPath(); g2.ellipse(130, 50, 31 + grow / 2, 17 + grow / 2, 0, Math.PI, TAU); g2.fill(); g2.fillRect(96 - grow / 2, 44 - grow / 2, 30 + grow, 8 + grow); };
+  g.save(); g.translate(1.5, 1); silhouette(g, PAPER, 16, cap); g.restore();         // the bare paper round the figure
+  // washes, laid loosely so they slop over the line: a cerulean jacket, park-green trousers, a coral cap
+  const wash = (col, draw) => { for (let i = 0; i < 4; i++) { g.save(); g.globalAlpha = 0.32; g.translate((rnd() - 0.5) * 5, (rnd() - 0.5) * 5); g.fillStyle = col; g.strokeStyle = col; draw(); g.restore(); } };
+  wash('#8DB6D9', () => { POSE.body(g); g.fill(); g.lineCap = 'round'; g.lineWidth = 26; for (const l of POSE.limbs.slice(0, 2)) { g.beginPath(); g.moveTo(...l[0]); g.lineTo(...l[1]); g.lineTo(...l[2]); g.stroke(); } });
+  wash('#7FA36B', () => { g.lineCap = 'round'; g.lineWidth = 26; for (const l of POSE.limbs.slice(2)) { g.beginPath(); g.moveTo(...l[0]); g.lineTo(...l[1]); g.lineTo(...l[2]); g.stroke(); } });
+  wash('#f0d2b8', () => { POSE.head(g); g.fill(); });
+  wash('#E98A6D', () => cap(g, 0));
+  // the sepia line, broken where the light falls on it
+  g.strokeStyle = SEPIA; g.lineWidth = 2.6; g.lineCap = 'round'; g.setLineDash([22, 6, 9, 5]);
+  POSE.head(g); g.stroke(); POSE.body(g); g.stroke();
+  for (const l of POSE.limbs) for (const side of [-1, 1]) { g.beginPath(); g.moveTo(l[0][0] + side * 11, l[0][1]); g.lineTo(l[1][0] + side * 11, l[1][1]); g.lineTo(l[2][0] + side * 9, l[2][1]); g.stroke(); }
+  g.setLineDash([]);
+  // binoculars on their strap, the sketchbook in the back hand, a pencil behind the ear
+  g.beginPath(); g.moveTo(106, 108); g.quadraticCurveTo(130, 150, 154, 108); g.stroke();
+  g.fillStyle = SEPIA; g.fillRect(116, 140, 12, 18); g.fillRect(132, 140, 12, 18);
+  g.save(); g.translate(62, 206); g.rotate(0.4); g.fillStyle = PAPER; g.fillRect(-20, -14, 40, 30); g.strokeRect(-20, -14, 40, 30);
+  g.lineWidth = 1; g.beginPath(); g.moveTo(-14, -2); g.quadraticCurveTo(-4, -10, 8, -2); g.stroke(); g.restore();
+  // the bird on the cap, two brush marks
+  g.fillStyle = '#c8322b'; g.beginPath(); g.ellipse(146, 28, 11, 7, -0.3, 0, TAU); g.fill(); g.beginPath(); g.arc(155, 22, 5, 0, TAU); g.fill();
+  // the name, brushed across the jacket
+  g.save(); g.translate(130, 186); g.rotate(-0.12); g.font = '26px Brush, cursive'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.strokeStyle = PAPER; g.lineWidth = 5; g.strokeText('FIELD NOTES', 0, 0); g.fillStyle = SEPIA; g.fillText('FIELD NOTES', 0, 0); g.restore();
+}
+
 /** PASTE: a black silhouette cut from a photocopy, with a white scissor edge, a fluoro tag and tape at the joints. */
 function drawPaste(g, W, H, rnd) {
   const limbs = [
@@ -156,7 +223,7 @@ export class RivalFigure {
     const draw = () => { const g = c.getContext('2d'); g.clearRect(0, 0, 256, 384); spec.draw(g, 256, 384, mulberry32(hashStr(mediumId))); };
     draw();
     this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace;
-    if (document.fonts) Promise.all(['34px Marker', '34px Letter', '22px Banknote', '20px Deco'].map((f) => document.fonts.load(f))).then(() => { draw(); this.tex.needsUpdate = true; }, () => {});
+    if (document.fonts) Promise.all(['34px Marker', '34px Letter', '22px Banknote', '20px Deco', '26px Brush', 'bold 14px Caption'].map((f) => document.fonts.load(f))).then(() => { draw(); this.tex.needsUpdate = true; }, () => {});
     this.mat = new THREE.MeshBasicMaterial({ map: this.tex, alphaTest: 0.5, side: THREE.DoubleSide, fog: false });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 2.62).translate(0, 1.31, 0), this.mat);
     this.mesh.frustumCulled = false;

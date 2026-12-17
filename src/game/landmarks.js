@@ -71,7 +71,7 @@ export const LANDMARKS = [
   L('hearst', 'Hearst Tower', 40.7667, -73.9837, 'midtown', 'A diamond-latticed tower growing out of a hollowed 1928 Art Deco base.'),
   L('plaza', 'The Plaza Hotel', 40.7645, -73.9745, 'midtown', 'The château-style hotel has watched over the corner of Central Park since 1907.'),
 
-  L('lincoln', 'Lincoln Center', 40.7725, -73.9835, 'uptown', 'Home of the Metropolitan Opera, the New York Philharmonic and the New York City Ballet.'),
+  L('lincoln', 'Lincoln Center', 40.7725, -73.9835, 'uptown', 'Built on San Juan Hill, a Black and Puerto Rican neighbourhood whose families were moved out to make way for it.'),
   L('dakota', 'The Dakota', 40.7765, -73.9762, 'uptown', 'When it opened in 1884 it stood so far uptown it might as well have been in Dakota Territory.'),
   L('amnh', 'American Museum of Natural History', 40.7813, -73.9740, 'uptown', 'Its collections hold more than 30 million specimens and artefacts.'),
   L('bethesda', 'Bethesda Terrace', 40.7740, -73.9708, 'uptown', 'Angel of the Waters, atop the fountain, was the first major public artwork by a woman in New York.'),

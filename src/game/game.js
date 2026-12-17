@@ -29,7 +29,7 @@ import { CityMap } from '../ui/map.js';
 import { MEDIA } from '../world/media.js';
 import { applyPlate } from './plates.js';
 
-const WIPES = new Set(['photocopy', 'engraved', 'neon']);          // media with a wipe of their own in css/style.css (#wipe[data-m=...])
+const WIPES = new Set(['photocopy', 'engraved', 'neon', 'silkscreen', 'picture']);          // media with a wipe of their own in css/style.css (#wipe[data-m=...])
 
 // hub postcards: where the hero perches for each district and the landmark they look out at
 const HUB_VIEWS = {
@@ -234,7 +234,7 @@ export class Game {
     const st = this.save.data.settings;
     const reduced = st.motion === 'reduced' || (st.motion === 'auto' && matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.reducedMotion = reduced;
-    if (this.life) this.life.ticker.still = reduced;
+    if (this.life) this.life.ticker.still = this.life.leaves.still = reduced;
     if (this.cam) this.cam.motionScale = reduced ? 0.25 : 1;        // camera kick, FOV punch and shake
     this.misprint.scale = reduced ? 0 : 1;                           // no print slip at all
     this.speedLines.scale = reduced ? 0.35 : 1;

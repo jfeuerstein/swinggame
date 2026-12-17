@@ -46,6 +46,8 @@ export const MEDIA = [
     spots: ['#E6007E', '#00A7E1', '#FFE600'], extra: '#BFC3C7', debug: '#00a7e1',
     rival: 'PROOF', boss: 'SKYLARK', tool: 'squeegee', plate: 'Silkscreen', wipe: 'squeegee pull', line: 'squeegee pull', lettering: 'CMY plate split',
     sets: [{ id: 'proofs', name: "Artist's proofs", n: 20 }, { id: 'invites', name: 'Opening invitations', n: 10 }, { id: 'seeds', name: 'High Line seed packets', n: 8 }],
+    // gallery sitters and art handlers: black, white, concrete grey, denim, a handler's orange, the odd process colour
+    wardrobe: { shirts: ['#1A1A1A', '#FAFAF7', '#8f949a', '#E6007E', '#00A7E1', '#FFE600', '#3d5a80', '#BFC3C7', '#e8742c'], pants: ['#1A1A1A', '#2b3150', '#8f949a', '#3d5a80', '#d9d4c7'] },
   },
   {
     id: 'neon', name: 'Neon & Deco', district: 'midtown', rate: 12,
@@ -66,6 +68,8 @@ export const MEDIA = [
     spots: ['#7FA36B', '#8DB6D9', '#E98A6D'], extra: '#B9B2D6', debug: '#7fa36b',
     rival: 'FIELD NOTES', boss: 'CANOPY', tool: 'sable brush', plate: 'Watercolour', wipe: 'page turn', line: 'wet brush', lettering: 'brush',
     sets: [{ id: 'leaves', name: 'Pressed leaves', n: 20 }, { id: 'birds', name: 'Bird sketch cards', n: 15 }, { id: 'pages', name: 'Picture-book pages', n: 8 }],
+    // dog walkers, birders and museumgoers: camel, cream, navy, field green, coral, lavender, oatmeal, a cerulean mac
+    wardrobe: { shirts: ['#c19a6b', '#F7F1E3', '#2c3a5a', '#4f6b45', '#E98A6D', '#B9B2D6', '#d8cdb6', '#8DB6D9', '#7a5c45'], pants: ['#2c3a5a', '#5B4636', '#7a6a52', '#d8cdb6', '#3a4a3a'] },
   },
   {
     id: 'relief', name: 'The Relief Print', district: 'harlem', rate: 12,

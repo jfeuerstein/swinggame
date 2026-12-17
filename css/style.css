@@ -7,9 +7,11 @@
 @font-face{font-family:Letter;src:url(../assets/fonts/Bangers-Regular.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Caption;src:url(../assets/fonts/ComicNeue-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 @font-face{font-family:Marker;src:url(../assets/fonts/PermanentMarker-Regular.woff2) format('woff2');font-display:swap}
-/* district lettering: Cinzel (the Engraved Note's banknote capitals), Poiret One (Neon & Deco's capitals and tubes) */
+/* district lettering: Cinzel (the Engraved Note's banknote capitals), Poiret One (Neon & Deco's capitals and tubes),
+   Caveat Brush (the Picture Book's brush lettering) */
 @font-face{font-family:Banknote;src:url(../assets/fonts/Cinzel-Bold.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Deco;src:url(../assets/fonts/PoiretOne-Regular.woff2) format('woff2');font-display:swap}
+@font-face{font-family:Brush;src:url(../assets/fonts/CaveatBrush-Regular.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Jup;src:url(../assets/fonts/Jupiteroid-Regular.woff2) format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:Jup;src:url(../assets/fonts/Jupiteroid-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 :root{--paper:#f6ead0;--paper2:#ecdcb6;--ink:#161c36;--ink2:#3a4470;--red:#e8452c;--redt:#b8321d;--gold:#f5b83d;--teal:#1f9c96;--tealb:#39c9bd;--mint:#7fdca4;
@@ -427,6 +429,25 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
 #wipe[data-m=neon].in::before{animation:tubeOn .3s .06s steps(1,end) forwards}
 @keyframes tubeOn{0%{opacity:0}35%{opacity:1}55%{opacity:.35}70%{opacity:1}100%{opacity:1}}
 .reduced #wipe[data-m=neon].in::after,.reduced #wipe[data-m=neon].in::before{animation:none;opacity:1}
+/* Chelsea: a squeegee pull.  The black blade drags a bead of yellow down the screen and floods it with magenta, a cyan
+   Ben-Day dot laid over the flood */
+#wipe[data-m=silkscreen] i{display:none}
+#wipe[data-m=silkscreen]::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,rgba(0,167,225,.5) 2.3px,transparent 2.8px) 0 0/12px 12px,radial-gradient(circle,rgba(0,167,225,.5) 2.3px,transparent 2.8px) 6px 6px/12px 12px,#E6007E;
+  transform:translateY(-101%);transition:transform .3s cubic-bezier(.55,0,.45,1)}
+#wipe[data-m=silkscreen]::after{display:block;content:'';position:absolute;left:-4%;right:-4%;top:-22px;width:auto;height:22px;margin:0;border-radius:3px;background:#1A1A1A;
+  box-shadow:0 -9px 0 #FFE600,0 5px 0 rgba(26,26,26,.25);transform:translateY(0);transition:transform .3s cubic-bezier(.55,0,.45,1)}
+#wipe[data-m=silkscreen].in::before{transform:translateY(0)}
+#wipe[data-m=silkscreen].in::after{transform:translateY(calc(100vh + 22px))}
+.reduced #wipe[data-m=silkscreen]::before{transform:none;opacity:0;transition:opacity .2s}.reduced #wipe[data-m=silkscreen].in::before{opacity:1}.reduced #wipe[data-m=silkscreen]::after{display:none}
+/* Uptown: a picture book's page swings shut over the screen on its spine, washes of sky and park on cold-press */
+#wipe[data-m=picture] i{display:none}
+#wipe[data-m=picture]{perspective:1400px}
+#wipe[data-m=picture]::before{content:'';position:absolute;inset:0;transform-origin:0 50%;transform:rotateY(-94deg);transition:transform .3s cubic-bezier(.5,0,.4,1);
+  background:linear-gradient(90deg,rgba(91,70,54,.35),rgba(91,70,54,0) 7%),radial-gradient(70% 34% at 46% 22%,rgba(141,182,217,.75),rgba(141,182,217,.35) 60%,rgba(141,182,217,0) 72%),
+  radial-gradient(80% 30% at 58% 80%,rgba(127,163,107,.75),rgba(127,163,107,.3) 62%,rgba(127,163,107,0) 74%),radial-gradient(18% 10% at 72% 52%,rgba(233,138,109,.6),rgba(233,138,109,0)),#F7F1E3;
+  box-shadow:inset 0 0 0 14px #F7F1E3,inset 0 0 0 16px rgba(91,70,54,.55)}
+#wipe[data-m=picture].in::before{transform:rotateY(0)}
+.reduced #wipe[data-m=picture]::before{transform:none;opacity:0;transition:opacity .2s}.reduced #wipe[data-m=picture].in::before{opacity:1}
 /* ---- a shift's opening: three panels stacked down the screen, stamped in one after another */
 #opener{position:absolute;left:0;right:0;top:calc(var(--sat) + 96px);display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none;z-index:6;transition:opacity .3s}
 #opener.out{opacity:0}
@@ -473,3 +494,15 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
 .pf-sign b{font:400 26px/1 Deco,'Poiret One',sans-serif;color:#2c3566;min-width:.6em;text-align:center}
 .pf-sign b.on{color:#fff;text-shadow:0 0 3px #FF2E4C,0 0 10px #FF2E4C}
 .pf-sign.lit b.on{text-shadow:0 0 3px #3CF2FF,0 0 12px #3CF2FF,0 0 24px #3CF2FF}
+/* Chelsea: a proof on white with a magenta plate slipped off register; an opening card over cyan dots */
+.pc.pf-proof{background:linear-gradient(#E6007E,#E6007E) 10px 8px/calc(100% - 22px) calc(100% - 22px) no-repeat,#FAFAF7;box-shadow:inset 0 0 0 3px #1A1A1A}
+.pc.pf-proof .n{font-family:Caption,sans-serif;font-style:italic;background:#FAFAF7;color:#1A1A1A;border-color:#1A1A1A}
+.pc.pf-proof .f{font-family:Letter,Impact,sans-serif;font-weight:400;font-size:14px;letter-spacing:.02em;color:#FAFAF7;text-shadow:2px 1px 0 #00A7E1,-1px 0 0 #1A1A1A}
+.pc.pf-invite{background:radial-gradient(circle,rgba(0,167,225,.5) 2px,transparent 2.6px) 0 0/10px 10px,#FAFAF7;box-shadow:inset 0 0 0 3px #1A1A1A}
+.pc.pf-invite .n{font-family:Letter,Impact,sans-serif;background:#FFE600;color:#1A1A1A;border-color:#1A1A1A}
+.pc.pf-invite .f{font-family:Letter,Impact,sans-serif;font-weight:400;font-size:14px;letter-spacing:.02em;color:#1A1A1A;background:#FAFAF7;padding:1px 3px}
+/* Uptown: a herbarium sheet with a wash of green; a field-sketch card with a wash of sky */
+.pc.pf-leaf{background:radial-gradient(60% 50% at 70% 40%,rgba(127,163,107,.45),rgba(127,163,107,0) 70%),#F7F1E3;box-shadow:inset 0 0 0 2px rgba(91,70,54,.5)}
+.pc.pf-leaf .n,.pc.pf-bird .n{font-family:Brush,cursive;font-size:17px;background:none;color:#5B4636;border:0;padding:0}
+.pc.pf-leaf .f,.pc.pf-bird .f{font-family:Brush,cursive;font-weight:400;font-size:16px;line-height:1.1;color:#5B4636}
+.pc.pf-bird{background:radial-gradient(70% 45% at 40% 70%,rgba(141,182,217,.5),rgba(141,182,217,0) 70%),#F7F1E3;box-shadow:inset 0 0 0 2px rgba(91,70,54,.5)}

@@ -3,7 +3,7 @@
 // four hours of the day, nothing flashes more than three times a second, quiet ground stays quiet, and what
 // belongs to the comic (the hero, markers, lettering) is left in the comic print.  Then each finished district end
 // to end: Downtown's Photocopy, the Financial District's Engraved Note and Midtown's Neon & Deco, with their
-// lettering, wipes, wardrobes, portfolio sets, rivals and boss disguises.
+// lettering, wipes, wardrobes, drifts, portfolio sets, rivals and boss disguises.
 //   node tools/test/media.js
 const { open } = require('./harness');
 (async () => {
@@ -156,8 +156,9 @@ const { open } = require('./harness');
     ok('no sound words are lettered over quiet ground', L.live.length === before);
 
     // ---------------------------------------------------------------- the finished districts, end to end
-    // Downtown (the Photocopy), the Financial District (the Engraved Note), Midtown (Neon & Deco); Chelsea stands in
-    // for a district whose medium has no lettering, wipe or wardrobe of its own yet
+    // Downtown (the Photocopy), the Financial District (the Engraved Note), Midtown (Neon & Deco), Chelsea (the
+    // Silkscreen), Uptown (the Picture Book); Harlem stands in for a district whose medium has no lettering, wipe or
+    // wardrobe of its own yet
     const { PAGES, placePages } = await import('./src/game/portfolio.js');
     const { RIVALS } = await import('./src/game/rival.js');
     const { DISGUISES, Disguise } = await import('./src/game/disguise.js');
@@ -166,29 +167,37 @@ const { open } = require('./harness');
     const { SHOP_SIGNS, SIGN_COLS, SIGN_ROWS } = await import('./src/world/signs.js');
     const { WARDROBE } = await import('./src/world/crowd.js');
     const DT = world.project(40.7308, -73.9973), MT = world.project(40.7580, -73.9855), FD = world.project(40.7069, -74.0110), CH = world.project(...SPOTS.chelsea.slice(0, 2));
+    const UP = world.project(...SPOTS.uptown.slice(0, 2)), HL = world.project(...SPOTS.harlem.slice(0, 2));
     const V = (q) => new THREE.Vector3(q.x, 20, q.z);
     // lettering: each finished district letters its sound words in its own hand, and Midtown's neon has a day face and
     // a night face; a district without its own lettering yet keeps the comic's
     const sfxKey = (q) => { L.cache.clear(); L.cd = 0; L.wordCd = {}; L.sfx('strike', V(q)); return [...L.cache.keys()].find((k) => k.startsWith('sfx:')) || ''; };
     clock(0.3); env.set('day'); game.render(1 / 60);
-    const keys = { downtown: sfxKey(DT), fidi: sfxKey(FD), midtown: sfxKey(MT), chelsea: sfxKey(CH) };
+    const keys = { downtown: sfxKey(DT), fidi: sfxKey(FD), midtown: sfxKey(MT), chelsea: sfxKey(CH), uptown: sfxKey(UP), harlem: sfxKey(HL) };
     clock(0.86); env.set('night'); game.render(1 / 60); keys.midnight = sfxKey(MT); clock(0.3); env.set('day'); game.render(1 / 60);
-    ok("sound words are lettered in each finished district's own hand (marker on tape, banknote, Deco by day and tubes by night); elsewhere the comic's",
-      keys.downtown === 'sfx:strike:photocopy' && keys.fidi === 'sfx:strike:engraved' && keys.midtown === 'sfx:strike:neon' && keys.midnight === 'sfx:strike:neon:n' && keys.chelsea === 'sfx:strike', keys);
-    // the wipe: the photocopier's scan bar, ticker tape, a marquee lighting up; the comic's page turn elsewhere
+    ok("sound words are lettered in each finished district's own hand (marker on tape, banknote, Deco by day and tubes by night, plates off register, brush and wash); elsewhere the comic's",
+      keys.downtown === 'sfx:strike:photocopy' && keys.fidi === 'sfx:strike:engraved' && keys.midtown === 'sfx:strike:neon' && keys.midnight === 'sfx:strike:neon:n'
+      && keys.chelsea === 'sfx:strike:silkscreen' && keys.uptown === 'sfx:strike:picture' && keys.harlem === 'sfx:strike', keys);
+    // the wipe: the photocopier's scan bar, ticker tape, a marquee lighting up, a squeegee pull, a picture book's page;
+    // the comic's page turn elsewhere
     const wipeDone = async () => { for (let i = 0; i < 60 && game._wiping; i++) await new Promise((r) => setTimeout(r, 50)); game._wiping = false; };
     const wipeTo = async (q) => { await wipeDone(); game.transition(() => {}, game.mediumIdAt(q.x, q.z)); return game._wipe.dataset.m; };
-    const wipes = { downtown: await wipeTo(DT), fidi: await wipeTo(FD), midtown: await wipeTo(MT), chelsea: await wipeTo(CH) };
+    const wipes = { downtown: await wipeTo(DT), fidi: await wipeTo(FD), midtown: await wipeTo(MT), chelsea: await wipeTo(CH), uptown: await wipeTo(UP), harlem: await wipeTo(HL) };
     await wipeDone();
-    ok("each finished district has its own wipe (a photocopier's scan, ticker tape, a marquee lighting up); elsewhere the page turn",
-      wipes.downtown === 'photocopy' && wipes.fidi === 'engraved' && wipes.midtown === 'neon' && wipes.chelsea === '', wipes);
+    ok("each finished district has its own wipe (a photocopier's scan, ticker tape, a marquee lighting up, a squeegee pull, a page turning); elsewhere the comic's",
+      wipes.downtown === 'photocopy' && wipes.fidi === 'engraved' && wipes.midtown === 'neon' && wipes.chelsea === 'silkscreen' && wipes.uptown === 'picture' && wipes.harlem === '', wipes);
+    // the new wipes slide or fade, and with reduced motion only fade
+    const rules = [...document.styleSheets].flatMap((sh) => { try { return [...sh.cssRules]; } catch (e) { return []; } });
+    const still = ['silkscreen', 'picture'].map((m) => rules.some((r) => r.selectorText && r.selectorText.includes(`.reduced #wipe[data-m="${m}"]`) && r.style.transform === 'none'));
+    ok('the squeegee and page-turn wipes hold still with reduced motion (a fade, not a sweep)', still.every(Boolean), { still });
     // the marquee's flick-on: one flicker as the tubes catch, well inside three flashes a second, and none at all with reduced motion
     const kf = [...document.styleSheets].flatMap((sh) => { try { return [...sh.cssRules]; } catch (e) { return []; } }).find((r) => r.type === CSSRule.KEYFRAMES_RULE && r.name === 'tubeOn');
     const ops = kf ? [...kf.cssRules].map((k) => [parseFloat(k.keyText), +k.style.opacity]).sort((a, b) => a[0] - b[0]).map((k) => k[1]) : [];
     const swings = ops.slice(1).filter((v, i) => Math.abs(v - ops[i]) > 0.1).length;
     const calm = [...document.styleSheets].flatMap((sh) => { try { return [...sh.cssRules]; } catch (e) { return []; } }).some((r) => r.selectorText && r.selectorText.includes('.reduced #wipe[data-m="neon"]') && r.style.animationName === 'none');
     ok('the marquee wipe flickers once as it lights, inside the three-flashes-a-second limit, and holds steady with reduced motion', kf && Math.ceil(swings / 2) <= 3 && calm, { opacity: ops, flashes: Math.ceil(swings / 2), calm });
-    // the locals dress the part: three in four wear the district's wardrobe at home; nobody does in a district without one
+    // the locals dress the part: three in four wear the district's wardrobe at home; next to nobody in Harlem, whose
+    // medium has no wardrobe yet
     const cr = o.crowd, share = (q, mi) => {
       const before = cr.people.length, mine = new Set(WARDROBE[mi].s);
       for (let i = 0; i < 160; i++) cr._spawn(q.x, q.z, 10, 60);
@@ -196,24 +205,30 @@ const { open } = require('./harness');
       return +(got.filter((c) => mine.has(c.pal[0])).length / Math.max(1, got.length)).toFixed(2);
     };
     const mIx = (id) => MEDIA.findIndex((m) => m.id === id), dress = {};
-    for (const [id, q] of [['photocopy', DT], ['engraved', FD], ['neon', MT]]) dress[id] = { home: share(q, mIx(id)), chelsea: share(CH, mIx(id)) };
-    ok("each finished district's locals mostly wear its wardrobe (Downtown black and plaid, FiDi suits, Midtown navy, red and gold)",
-      Object.values(dress).every((d) => d.home > 0.6 && d.chelsea < 0.15), dress);
+    for (const [id, q] of [['photocopy', DT], ['engraved', FD], ['neon', MT], ['silkscreen', CH], ['picture', UP]]) dress[id] = { home: share(q, mIx(id)), harlem: share(HL, mIx(id)) };
+    ok("each finished district's locals mostly wear its wardrobe (Downtown black and plaid, FiDi suits, Midtown navy, red and gold, Chelsea black and a loud colour, Uptown camel and tweed)",
+      Object.values(dress).every((d) => d.home > 0.6 && d.harlem < 0.15), dress);
     // ticker tape: only over the Financial District's streets, and never with reduced motion
     const tk = game.life.ticker, tape = (q, n) => { for (let i = 0; i < n; i++) tk.update(1 / 30, new THREE.Vector3(q.x, 20, q.z), true, { x: q.x, z: q.z + 8 }); return tk.mesh.count; };
     const tapeFD = tape(FD, 120), tapeMT = tape(MT, 240); tk.still = true; const tapeStill = tape(FD, 240); tk.still = false; tape(MT, 240);
     ok("ticker tape drifts down the Financial District's canyons, and only there; reduced motion keeps the air clear", tapeFD > 100 && tapeMT === 0 && tapeStill === 0, { fidi: tapeFD, midtown: tapeMT, reduced: tapeStill });
+    // and leaves come down uptown, from the park's trees and the side streets' planes
+    const lv = game.life.leaves, fall = (q, n) => { for (let i = 0; i < n; i++) lv.update(1 / 30, new THREE.Vector3(q.x, 20, q.z), true, { x: q.x, z: q.z + 8 }); return lv.mesh.count; };
+    const leafUP = fall(UP, 120), leafMT = fall(MT, 240); lv.still = true; const leafStill = fall(UP, 240); lv.still = false; fall(MT, 240);
+    ok('leaves drift down uptown, and only there; reduced motion keeps the air clear', leafUP > 60 && leafMT === 0 && leafStill === 0, { uptown: leafUP, midtown: leafMT, reduced: leafStill });
     // the portfolio: each district's two sets, in its own neighbourhoods, the same for everyone
-    const SETS = { zine: [24, 'photocopy', 'roof'], flyers: [12, 'photocopy', 'wall'], bonds: [20, 'engraved', 'roof'], rubbings: [12, 'engraved', 'wall'], letters: [20, 'neon', 'roof'], cards: [12, 'neon', 'wall'] };
+    const SETS = { zine: [24, 'photocopy', 'roof'], flyers: [12, 'photocopy', 'wall'], bonds: [20, 'engraved', 'roof'], rubbings: [12, 'engraved', 'wall'], letters: [20, 'neon', 'roof'], cards: [12, 'neon', 'wall'],
+      proofs: [20, 'silkscreen', 'roof'], invites: [10, 'silkscreen', 'wall'], leaves: [20, 'picture', 'park'], birds: [15, 'picture', 'roof'] };
+    const sitsRight = (q, where) => where === 'roof' ? q.y > 7 : where === 'park' ? q.y > 4 && q.y < 7.5 && world.ground.parkAt(q.x, q.z) : q.y < 3;
     const bySet = Object.fromEntries(Object.keys(SETS).map((k) => [k, o.pages.filter((q) => q.set === k)]));
     const again = placePages(o, (x, z) => world.isMainland(x, z) && !map.isQuiet(x, z, 15)).map((q) => q.id).join();
     const setBad = Object.entries(SETS).filter(([k, [n, mid, where]]) => bySet[k].length !== n || PAGES[k].titles.length !== n || PAGES[k].medium !== mid
-      || !bySet[k].every((q) => MEDIA[map.mediumAt(q.x, q.z)].id === mid && (where === 'roof' ? q.y > 7 : q.y < 3))).map(([k]) => k);
+      || !bySet[k].every((q) => MEDIA[map.mediumAt(q.x, q.z)].id === mid && sitsRight(q, where))).map(([k]) => k);
     const spelled = bySet.letters.map((q) => q.ch).sort().join('') === [...PAGES.letters.phrase.replace(/ /g, '')].sort().join('');
-    const onWall = bySet.rubbings.every((q) => q.hood.id === 'MN0101');
-    ok("each district's portfolio is in its own neighbourhoods, the same for everyone: zines and flyers Downtown, bonds and Broadway's parade plaques in FiDi, a sign's letters and show cards in Midtown",
-      setBad.length === 0 && spelled && onWall && again === o.pages.map((q) => q.id).join() && o.pages.length === 100,
-      { counts: Object.fromEntries(Object.entries(bySet).map(([k, v]) => [k, v.length])), bad: setBad, spelled, hoods: [...new Set(o.pages.map((q) => q.hood.name))].length });
+    const onWall = bySet.rubbings.every((q) => q.hood.id === 'MN0101'), inPark = bySet.leaves.every((q) => q.hood.id === 'MN6491');
+    ok("each district's portfolio is in its own neighbourhoods, the same for everyone: zines and flyers Downtown, bonds and Broadway's parade plaques in FiDi, a sign's letters and show cards in Midtown, prints and openings in Chelsea, pressed leaves in the park and birds on Uptown's roofs",
+      setBad.length === 0 && spelled && onWall && inPark && again === o.pages.map((q) => q.id).join() && o.pages.length === 165,
+      { counts: Object.fromEntries(Object.entries(bySet).map(([k, v]) => [k, v.length])), bad: setBad, spelled, onWall, inPark, same: again === o.pages.map((q) => q.id).join(), hoods: [...new Set(o.pages.map((q) => q.hood.name))].length });
     const zines = bySet.zine;
     const wd0 = game.save.data.world;
     wd0.pages = {}; const row = () => o.progress().rows.find((r) => r.key === 'pages');
@@ -226,10 +241,10 @@ const { open } = require('./harness');
     game.save.data.cover = 'photocopy'; const st0 = game.state; game.state = 'hub'; game.render(1 / 60); const forced = mp.mat.uniforms.uForceM.value; game.state = st0; game.render(1 / 60);
     ok('finding a piece counts it; a whole set unlocks the variant cover, which prints the hub in that medium', one === 1 && !coverBefore && covers.has('photocopy') && forced === 1 && mp.mat.uniforms.uForceM.value === -1, { one, forced });
     wd0.pages = {}; game.save.data.cover = '';
-    // the rivals: PASTE in Greenwich Village, BURIN on Wall Street, HEADLINER off Times Square; lose, and nothing is
-    // won; win, and the plate is yours (but not put on)
+    // the rivals: PASTE in Greenwich Village, BURIN on Wall Street, HEADLINER off Times Square, PROOF in west Chelsea,
+    // FIELD NOTES on the Upper West Side; lose, and nothing is won; win, and the plate is yours (but not put on)
     const sd = game.save.data, races = {};
-    for (const mid of ['photocopy', 'engraved', 'neon']) {
+    for (const mid of ['photocopy', 'engraved', 'neon', 'silkscreen', 'picture']) {
       const site = o.jobs.find((j) => j.id === 'r' + mid);
       if (!site) { races[mid] = { missing: true }; continue; }
       const start = () => { o.jobLock = null; o._startJob(site); return game.run.call; };
@@ -241,8 +256,8 @@ const { open } = require('./harness');
       races[mid] = { where: site.where, home: site.hood.id === RIVALS[mid].hood && MEDIA[site.medium].id === mid, ...shape, lost, won };
     }
     const rings = new Set(Object.values(RIVALS).map((r) => r.ring));
-    ok("three rivals race you through rings in their own districts (PASTE, BURIN, HEADLINER), each marked in their own colour; beat them for their plates",
-      Object.values(races).every((r) => r.home && r.type === 'rival' && r.rings >= 10 && r.len > 500 && r.fig && r.trail && r.lost && r.won) && rings.size === 3, races);
+    ok("five rivals race you through rings in their own districts (PASTE, BURIN, HEADLINER, PROOF, FIELD NOTES), each marked in their own colour; beat them for their plates",
+      Object.keys(races).length === 5 && Object.values(races).every((r) => r.home && r.type === 'rival' && r.rings >= 10 && r.len > 500 && r.fig && r.trail && r.lost && r.won) && rings.size === 5, races);
     // the plate: the hero's pixels carry the plate's alpha (and are printed in the medium), only when picked.
     // (Without one a few antialiased edge pixels, half hero and half city, land near the same alpha; the pass ignores them with no plate picked.)
     sd.plate = 'photocopy'; applyPlate(game);
@@ -255,9 +270,9 @@ const { open } = require('./harness');
     for (let y = Math.max(0, qy0 | 0); y < Math.min(fc.H, qy1); y++) for (let x = Math.max(0, qx0 | 0); x < Math.min(fc.W, qx1); x++) if (Math.abs(fc.mask[(y * fc.W + x) * 4 + 3] - 128) < 4) back++;
     ok('with a plate picked the hero is printed in it; with none, back in the comic', plateA > 200 && plateA > back * 4 && heroUniforms.uHeroA.value === 0 && mp.mat.uniforms.uPlate.value === -1, { platePx: plateA, comicPx: comicA, after: back });
     // the district bosses' disguises: a layer for each shield drone up (pasted notices, stock certificates, rings of
-    // chasing bulbs), put on as the shields come up and lost as the drones fall
+    // chasing bulbs, colour separations, painted umbrellas), put on as the shields come up and lost as the drones fall
     const disg = {};
-    for (const [ci, mid, lat, lon] of [[1, 'photocopy', 40.7250, -73.9960], [0, 'engraved', 40.7074, -74.0113], [3, 'neon', 40.7580, -73.9855]]) {
+    for (const [ci, mid, lat, lon] of [[1, 'photocopy', 40.7250, -73.9960], [0, 'engraved', 40.7074, -74.0113], [3, 'neon', 40.7580, -73.9855], [2, 'silkscreen', 40.7465, -74.0014], [4, 'picture', 40.7812, -73.9665]]) {
       const bq = world.project(lat, lon), boss = game.entities.spawnBoss(CHAPTERS[ci].boss, bq.x, 70, bq.z, 2), dis = new Disguise(boss, mid);
       const at0 = dis.up; dis.update(0.5); const up0 = dis.up, shields = boss.shields.length;
       boss.shields.slice(0, 2).forEach((s) => { s.dead = true; }); dis.update(0.05);
@@ -269,9 +284,13 @@ const { open } = require('./harness');
     const mq = world.project(40.7580, -73.9855), mb = game.entities.spawnBoss(CHAPTERS[3].boss, mq.x, 70, mq.z, 2);
     const chase = (still) => { const d = new Disguise(mb, 'neon', still), seen = new Set(); for (let i = 0; i < 60; i++) { d.update(1 / 60); seen.add(d.tex.offset.x); } d.dispose(); return seen.size; };
     const moving = chase(false), held = chase(true);
+    // SKYLARK's plates wander off register, and hold their places with reduced motion
+    const cq = world.project(40.7465, -74.0014), cb = game.entities.spawnBoss(CHAPTERS[2].boss, cq.x, 70, cq.z, 2);
+    const wander = (still) => { const d = new Disguise(cb, 'silkscreen', still); d.update(0.5); const m = d.layers[0].meshes[0], a = m.position.clone(); for (let i = 0; i < 60; i++) d.update(1 / 60); const moved = +a.distanceTo(m.position).toFixed(3); d.dispose(); return moved; };
+    const drift = wander(false), drifted = wander(true);
     for (const e of [...game.entities.enemies]) game.entities.removeEnemy(e);
-    ok("each district boss goes about in a disguise in its medium, one layer for each shield drone up, put on in front of you and lost as drones fall; the bulbs hold still with reduced motion",
-      Object.values(disg).every((d) => d.ok) && moving === 2 && held === 1, { ...disg, chase: moving, reduced: held });
+    ok("each district boss goes about in a disguise in its medium, one layer for each shield drone up, put on in front of you and lost as drones fall; the bulbs and plates hold still with reduced motion",
+      Object.keys(disg).length === 5 && Object.values(disg).every((d) => d.ok) && moving === 2 && held === 1 && drift > 0.02 && drifted === 0, { ...disg, chase: moving, reduced: held, drift, driftReduced: drifted });
     // Chinatown's shop signs: Traditional Chinese with English, only on its own ground
     const ct = world.project(40.7155, -73.9985);
     ok("Chinatown's shop signs are lettered in Traditional Chinese and English, and only there", map.signsAt(ct.x, ct.z) && !map.signsAt(MT.x, MT.z) && !map.signsAt(DT.x, DT.z) && SHOP_SIGNS.length <= SIGN_COLS * SIGN_ROWS && SHOP_SIGNS.every(([zh, en]) => /^[\u4e00-\u9fff]+$/.test(zh) && en.length > 1),
