@@ -26,6 +26,10 @@ import { SunShadow } from '../world/shadows.js';
 import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
 import { CityMap } from '../ui/map.js';
+import { MEDIA } from '../world/media.js';
+import { applyPlate } from './plates.js';
+
+const WIPES = new Set(['photocopy']);          // media with a wipe of their own in css/style.css (#wipe[data-m=...])
 
 // hub postcards: where the hero perches for each district and the landmark they look out at
 const HUB_VIEWS = {
@@ -54,6 +58,7 @@ export class Game {
     this.letters = new Letters(scene, camera);
     this.letters.busy = () => this.hud?.bannerT > 0;
     this.letters.quietAt = (x, z) => world.media.isQuiet(x, z, 20);
+    this.letters.mediumAt = (x, z) => this.mediumIdAt(x, z);
     // ?media=debug paints each district's medium as one flat colour (to check the district map)
     if (/[?&]media=debug\b/.test(location.search)) this.misprint.mat.uniforms.uMediaDebug.value = 1;
     this.sunShadow = new SunShadow(world.env);
@@ -192,8 +197,11 @@ export class Game {
     const c = this.covered;
     if (c.hub || c.over || c.map) return;          // the last frame stays on the canvas under the paper; save the battery
     this.misprint.heroZ = this.world.env.uniforms.uHero.value.z;     // the hero's depth is the page's register
-    // the clean look has no print pass: the district's medium arrives as its inks, mixed by where the hero is
     const env = this.world.env, st = this.save.data.settings;
+    // a variant cover prints the hub's page in one medium (src/ui/menus.js _coverPick)
+    const cov = this.state === 'hub' && st.media !== false && this.save.data.cover ? MEDIA.findIndex((m) => m.id === this.save.data.cover) : -1;
+    this.misprint.mat.uniforms.uForceM.value = cov >= 0 && this.open.portfolio().covers.has(this.save.data.cover) ? cov : -1;
+    // the clean look has no print pass: the district's medium arrives as its inks, mixed by where the hero is
     if (!this.misprint.print && st.media !== false && this.player) env.tintMedia(this.world.media.weights(this.player.pos.x, this.player.pos.z, this._mw ||= []));
     else if (this._tinted !== false) env.tintMedia(null);
     this._tinted = !this.misprint.print && st.media !== false;
@@ -241,6 +249,7 @@ export class Game {
     this.misprint.still = reduced;
     if (this.avatar) { this.avatar.onTwos = print; this.avatar.ghostsOn = !reduced; }
     if (this.letters) { this.letters.on = print; this.letters.still = reduced; }
+    applyPlate(this);
     this.world.env.uniforms.uPrint.value = print ? 1 : 0;
     outlineUniforms.uPrintO.value = print ? 1 : 0;
     lineUniforms.uLineW.value = print ? 1.7 : 1.35;                    // the comic is drawn with a heavier pen
@@ -315,13 +324,26 @@ export class Game {
     this._previewed = -1;
     this.menus.showHub();
   }
-  /** Covers the screen with an ink iris while `fn` swaps the scene underneath, then opens it again. */
-  transition(fn) {
+  /** The id of the medium a point is printed in, or null with the district media switched off. */
+  mediumIdAt(x, z) { return this.save.data.settings.media !== false ? MEDIA[this.world.media.mediumAt(x, z)]?.id || null : null; }
+  /** The medium of the place the open city resumes at. */
+  roamMedium() { const q = this.save.data.world.pos, s = q ? null : this.world.project(40.7074, -74.0113); return q ? this.mediumIdAt(q[0], q[2]) : this.mediumIdAt(s.x, s.z); }
+  /** The medium a chapter's district is printed in (for its wipe and its cover). */
+  chapterMedium(ch) { return this.save.data.settings.media !== false && ch ? MEDIA.find((m) => m.district === ch.id)?.id || null : null; }
+
+  /**
+   * Covers the screen while `fn` swaps the scene underneath, then opens it again.  The wipe is the medium's
+   * where it has one (Downtown's is a photocopier's scan bar), else the comic's page turn.  `medium` names the
+   * place being gone to; left out, it is wherever the hero stands.
+   */
+  transition(fn, medium) {
     if (this._wiping) return;              // a second tap during the wipe must not start a second run
     this._wiping = true;
     // a page turn: three ink panels slam across the screen, then pull away to the next scene
     let w = this._wipe;
     if (!w) { w = this._wipe = Object.assign(document.body.appendChild(document.createElement('div')), { id: 'wipe' }); for (let i = 0; i < 3; i++) w.appendChild(document.createElement('i')); }
+    const p = this.player?.pos, m = medium !== undefined ? medium : p ? this.mediumIdAt(p.x, p.z) : null;
+    w.dataset.m = WIPES.has(m) ? m : '';
     w.classList.add('in');
     setTimeout(() => {
       try { fn(); } catch (e) { console.error(e); this.toHub(); }     // never leave the iris closed

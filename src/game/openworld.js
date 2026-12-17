@@ -10,18 +10,24 @@
 //   jobs            repeatable street jobs with bronze / silver / gold medals
 //   carts           hot-dog carts: a bite restores integrity
 //   requests        people in the street who need a hand (short, unlisted errands)
+//   portfolio       each district's own sets of things to find, drawn in its medium (src/game/portfolio.js)
 //
 // To add a kind of thing: generate it in _generate(), show it in _nearby(),
 // resolve it in update(), count it in progress().
+import * as THREE from 'three';
 import { mulberry32, hashStr, pointInPoly, clamp, TAU } from '../core/util.js';
 import { climbTargetNear } from './calls.js';
 import { Crowd, buildCarts } from '../world/crowd.js';
 import { streetPath } from './calls.js';
 import { INK } from '../core/toon.js';
+import { placePages, registerPieces, liveSets } from './portfolio.js';
+import { RIVALS, RivalFigure } from './rival.js';
+import { MEDIA } from '../world/media.js';
 
 export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' }, rings: { name: 'Ring Rush', verb: 'Race' }, signals: { name: 'Signal Sweep', verb: 'Collect' },
   hunt: { name: 'Drone Sweep', verb: 'Fight' }, chase: { name: 'Hot Pursuit', verb: 'Chase' }, climb: { name: 'High Ground', verb: 'Climb' },
+  rival: { name: 'Rival race', verb: 'Race' },
 };
 export const MEDALS = ['', 'Bronze', 'Silver', 'Gold'];
 const MEDAL_PAY = [0, 60, 100, 150];
@@ -55,9 +61,10 @@ export class OpenWorld {
     this.crowd = new Crowd(game.scene, game.world);
     this.crowd.camera = game.camera;          // new people arrive out of view
     this.active = false;
-    this.shown = { parcels: new Map(), summits: new Map(), jobs: new Map(), stations: new Map() };
+    this.shown = { parcels: new Map(), summits: new Map(), jobs: new Map(), stations: new Map(), pages: new Map() };
     this.t = 0; this.saveT = 0; this.standT = 0; this.standJob = null; this.cartCd = 0; this.clockT = 0;
     this.hood = null; this.request = null; this.requestT = 12; this.waypoint = null; this.near = [];
+    registerPieces(game.entities);
     this._generate();
     this.carts = buildCarts(game.scene, game.world, this.cartSpots);
     this.carts.visible = false;
@@ -155,6 +162,19 @@ export class OpenWorld {
       s.hood = this.hoodAt(s.x, s.z);
     }
     this.stations = this.stations.filter((s) => onLand(s.x, s.z));
+    // --- the portfolio: each district's sets, placed in its own neighbourhoods
+    this.pages = placePages(this, (x, z) => onLand(x, z) && !quiet(x, z));
+    // --- rivals: one for each district that has one, waiting on a street in their home neighbourhood
+    for (const [mid, spec] of Object.entries(RIVALS)) {
+      const mi = MEDIA.findIndex((m) => m.id === mid), h = this.hoods.find((q) => q.id === spec.hood), rnd = mulberry32(hashStr('rival' + mid));
+      for (let i = 0; h && i < 300; i++) {
+        const s = streets.nearest(h.cx + (rnd() - 0.5) * 360, h.cz + (rnd() - 0.5) * 360, 80);
+        if (!s || s.seg.type !== 1 || city.heightAt(s.x, s.z) > 0 || !onLand(s.x, s.z) || quiet(s.x, s.z) || this.hoodAt(s.x, s.z) !== h) continue;
+        if (this.jobs.some((j) => Math.hypot(j.x - s.x, j.z - s.z) < 120)) continue;
+        this.jobs.push({ id: 'r' + mid, seed: 'rival' + mid, type: 'rival', medium: mi, x: s.x, y: 0, z: s.z, hood: h, level: 2, where: streets.describe(s.x, s.z) });
+        break;
+      }
+    }
     this.hood = null;
     this._migrate();
   }
@@ -181,7 +201,7 @@ export class OpenWorld {
       d.v = 2;
     }
     const keep = (saved, list) => { const ids = new Set(list.map((q) => q.id)); for (const id of Object.keys(saved)) if (!ids.has(id)) delete saved[id]; };
-    keep(d.parcels, this.parcels); keep(d.jobs, this.jobs); keep(d.summits, this.summits); keep(d.stations, this.stations);
+    keep(d.parcels, this.parcels); keep(d.jobs, this.jobs); keep(d.summits, this.summits); keep(d.stations, this.stations); keep(d.pages ||= {}, this.pages);
     const hoodIds = new Set(this.hoods.map((h) => h.id)); for (const id of Object.keys(d.hoods)) if (!hoodIds.has(id)) delete d.hoods[id];
     this.save.commit();
   }
@@ -191,7 +211,7 @@ export class OpenWorld {
     const d = this.save.data.world, g = this.game, ms = (d.milestones ||= {});
     const STEPS = [0.25, 0.5, 0.75, 1], NAMES = ['A quarter', 'Half', 'Three quarters', 'Every one'];
     for (const r of this.progress().rows) {
-      if (r.key === 'cards') continue;                 // postcards have their own set perks
+      if (r.key === 'cards' || r.key === 'pages') continue;                 // postcards and the portfolio pay by the set
       const done = ms[r.key] || 0, frac = r.have / r.total;
       let i = done;
       while (i < STEPS.length && frac >= STEPS[i] - 1e-9) i++;
@@ -216,6 +236,7 @@ export class OpenWorld {
       { key: 'jobs', label: 'Job medals', have: medals, total: this.jobs.length * 3 },
       { key: 'cards', label: 'Postcards', have: this.save.landmarkCount(), total: this.game.landmarkTotal },
     ];
+    if (this.pages.length) rows.push({ key: 'pages', label: 'Portfolio', have: n(d.pages), total: this.pages.length });
     const pct = rows.reduce((a, r) => a + r.have / r.total, 0) / rows.length;
     return { rows, pct, deeds: d.deeds };
   }
@@ -277,7 +298,7 @@ export class OpenWorld {
       this._clock(0, true); this._savePos(); this.save.commit();
       g.hud.toast(station.name, 'Lines ' + station.routes);
     };
-    if (g.transition && !g._wiping && g.state !== 'draft') g.transition(ride); else ride();
+    if (g.transition && !g._wiping && g.state !== 'draft') g.transition(ride, g.mediumIdAt(station.x, station.z)); else ride();
   }
 
   // ------------------------------------------------------------------ per frame
@@ -299,7 +320,7 @@ export class OpenWorld {
         this._pay(15, 40);
         // the name goes up on the skyline like a film's title card; the count is a narration caption
         if (g.letters.on) {
-          g.letters.titleCard(hood.name, TITLE_INKS[[...hood.name].reduce((a, c) => a + c.charCodeAt(0), 0) % TITLE_INKS.length]);
+          g.letters.titleCard(hood.name, TITLE_INKS[[...hood.name].reduce((a, c) => a + c.charCodeAt(0), 0) % TITLE_INKS.length], false, { x, z });
           g.hud.toast('Neighbourhood discovered', Object.keys(d.hoods).length + ' of ' + this.hoods.length);
         } else g.hud.banner(hood.name.toUpperCase(), 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
         this._milestones();
@@ -338,13 +359,15 @@ export class OpenWorld {
       // a job that has just ended does not start again until you step off its marker
       if (this.jobLock && (this.jobLock !== best || bd > 9)) this.jobLock = null;
       if (best) {
-        const info = JOB_INFO[best.type], rec = d.jobs[best.id];
+        const info = JOB_INFO[best.type], rec = d.jobs[best.id], rival = best.type === 'rival' ? MEDIA[best.medium] : null;
         const on = bd < 4.6 && p.mode === 'ground' && p.speed < 5 && !this.jobLock;
         if (on) { this.standT = this.standJob === best ? this.standT + dt : 0; this.standJob = best; } else { this.standT = 0; this.standJob = null; }
         // the marker says what it is, how hard, and what to beat
         const lvl = 'Level ' + best.level, targets = rec && rec.par ? 'Gold ' + fmtSecs(rec.par.gold) + (rec.best ? ' · best ' + fmtSecs(rec.best) : '') : 'Bronze, silver and gold by time';
         const medalTxt = rec && rec.medal ? ' · ' + MEDALS[rec.medal] : '';
-        prompt = { title: info.name + ' · ' + lvl + medalTxt, sub: on ? 'Hold still to start' : this.jobLock ? 'Step off the marker to go again' : targets, k: on ? this.standT / 0.8 : 0, icon: best.type };
+        prompt = { title: rival ? rival.rival + ' · ' + info.name + (rec && rec.medal ? ' · beaten' : '') : info.name + ' · ' + lvl + medalTxt,
+          sub: on ? 'Hold still to start' : this.jobLock ? 'Step off the marker to go again' : rival ? (rec && rec.medal ? 'Rematch: best ' + fmtSecs(rec.best || 0) : 'Win the ' + rival.tool + ' and the ' + rival.plate + ' plate') : targets,
+          k: on ? this.standT / 0.8 : 0, icon: rival ? 'rings' : best.type };
         if (on && this.standT >= 0.8) { this.standT = 0; this.standJob = null; this._startJob(best); prompt = null; }
       } else { this.standT = 0; this.standJob = null; }
     }
@@ -365,7 +388,46 @@ export class OpenWorld {
       if (dd < 14 && feet < 10) prompt = { title: r.title, sub: dd < 4.5 && p.mode === 'ground' ? 'Hold still to help' : 'Someone needs a hand', k: r.standT / 0.6, icon: 'hold' };
     }
     g.hud.prompt(prompt);
+    this._rivalsWaiting(busy);
     this._surf(dt);
+  }
+
+  /** A rival stands beside their marker while it is shown (and not while you are racing them or anyone else). */
+  _rivalsWaiting(busy) {
+    const w = (this.waiting ||= new Map()), cam = this.game.camera;
+    for (const s of this.shown.jobs.values()) {
+      if (s.ref.type !== 'rival' || busy || w.has(s.ref.id)) continue;
+      w.set(s.ref.id, { ref: s.ref, fig: new RivalFigure(this.game.scene, MEDIA[s.ref.medium].id), pos: new THREE.Vector3(s.ref.x + 3, 0, s.ref.z + 2) });
+    }
+    for (const [id, f] of w) {
+      if (busy || !this.active || !this.shown.jobs.has(id)) { f.fig.dispose(); w.delete(id); continue; }
+      f.fig.update(cam, f.pos, null, this.game.player.pos.x - f.pos.x, this.game.player.pos.z - f.pos.z);
+    }
+  }
+
+  /** The race against a district's rival is over. */
+  _rivalDone(site, won, time) {
+    const g = this.game, m = MEDIA[site.medium], sd = this.save.data, rec = (sd.rivals[m.id] ||= { wins: 0, runs: 0 });
+    rec.runs++;
+    if (!won) {
+      g.hud.banner(m.rival + ' WINS', 'Rematch any time: their marker is still there', 'bad'); g.audio.play('fail');
+      this.save.commit(); return;
+    }
+    const first = !rec.wins, faster = !rec.best || time < rec.best;
+    rec.wins++; if (faster) rec.best = Math.round(time * 10) / 10;
+    sd.world.jobs[site.id] = { medal: 3, runs: rec.runs, best: rec.best };       // a beaten rival counts as a gold job
+    if (first) {
+      sd.plates[m.id] = 1;
+      this._pay(500, 400);
+      g.hud.banner('YOU BEAT ' + m.rival, 'Won: the ' + m.tool + '. The ' + m.plate + ' plate is in the Crew screen', 'good');
+      g.audio.play('levelup', 0.8); g.misprint.hit(0.8);
+    } else {
+      this._pay(80, 60);
+      g.hud.banner('BEAT ' + m.rival + ' AGAIN', fmtSecs(time) + (faster ? ' · best time' : ''), 'good'); g.audio.play('success');
+    }
+    g.haptic(30);
+    this._milestones();
+    this.save.commit();
   }
 
   _pay(coins, xp) {
@@ -390,14 +452,17 @@ export class OpenWorld {
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 3.2, 46, 2) }), (s) => e.removeBeacon(s.beacon));
     sync(this.stations, sh.stations, (it) => d.stations[it.id], 250, 320,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, 0x7fdca4, 2.6, 22, 4) }), (s) => e.removeBeacon(s.beacon));
+    sync(this.pages, sh.pages, (it) => d.pages[it.id], 200, 260,
+      (it) => { const k = e.spawnPickup(it.set === 'zine' ? 'zine' : 'flyer', it.x, it.y, it.z); k.page = it; return { ref: it, pickup: k }; }, (s) => { if (!s.pickup.taken) e.removePickup(s.pickup); });
     sync(this.jobs, sh.jobs, () => busy, 430, 520,
-      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd, 4.6, 80) }), (s) => e.removeBeacon(s.beacon));
+      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, it.type === 'rival' ? 0xff3ea5 : (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd, 4.6, 80) }), (s) => e.removeBeacon(s.beacon));
     // things worth a blip on the minimap
     this.near.length = 0;
     for (const s of sh.jobs.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'job' });
     for (const s of sh.summits.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'summit' });
     for (const s of sh.stations.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'station' });
     for (const s of sh.parcels.values()) if (Math.hypot(s.ref.x - x, s.ref.z - z) < 130) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'parcel' });
+    for (const s of sh.pages.values()) if (Math.hypot(s.ref.x - x, s.ref.z - z) < 110) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'page' });
     for (const c of this.cartSpots) if (Math.abs(c.x - x) < 220 && Math.abs(c.z - z) < 220) this.near.push({ x: c.x, z: c.z, kind: 'cart' });
     if (this.request && !this.request.active) this.near.push({ x: this.request.x, z: this.request.z, kind: 'request' });
   }
@@ -414,7 +479,35 @@ export class OpenWorld {
       if (n % 20 === 0) this.save.addCoins(200);
       g.audio.play('signal', 0.8, 1.2); g.haptic(16);
       this._milestones();
-    } else if (this.request && this.request.active && k === this.request.item) this.request.got = true;
+    } else if (k.page) this._found(k.page);
+    else if (this.request && this.request.active && k === this.request.item) this.request.got = true;
+  }
+
+  /** A piece of a district's set has been found. */
+  _found(it) {
+    const d = this.save.data.world, g = this.game, set = liveSets().find((s) => s.id === it.set);
+    d.pages[it.id] = 1; this.shown.pages.delete(it.id);
+    const all = this.pages.filter((q) => q.set === it.set), have = all.filter((q) => d.pages[q.id]).length;
+    this._pay(set.pay[0], set.pay[1]);
+    g.hud.toast(set.name + ' · ' + have + ' of ' + all.length, it.title);
+    g.audio.play('signal', 0.8, it.set === 'zine' ? 1.35 : 1.1); g.haptic(16);
+    if (have === all.length) {
+      const tips = 400, xp = 300;
+      this._pay(tips, xp);
+      g.hud.banner(set.name.toUpperCase() + ' COMPLETE', 'The ' + set.mediumName + ' cover is yours: pick it in the hub · +' + tips + ' tips', 'good');
+      g.audio.play('levelup', 0.6); g.misprint.hit(0.5);
+    }
+    this.save.commit();
+  }
+
+  /** How much of each live set has been found, and which media have a whole set done (their covers are unlocked). */
+  portfolio() {
+    const d = this.save.data.world, sets = liveSets().map((s) => {
+      const all = this.pages.filter((q) => q.set === s.id).sort((a, b) => a.n - b.n);
+      return { ...s, all, have: all.filter((q) => d.pages[q.id]).length };
+    });
+    const covers = new Set(sets.filter((s) => s.all.length && s.have === s.all.length).map((s) => MEDIA[s.mi].id));
+    return { sets, covers };
   }
 
   // ------------------------------------------------------------------ jobs
@@ -430,6 +523,7 @@ export class OpenWorld {
   jobDone(site, medal, label, time = 0) {
     const g = this.game, d = this.save.data.world, info = JOB_INFO[site.type], call = g.run.lastJob;
     this.t = 0; this.jobLock = site;
+    if (site.type === 'rival') return this._rivalDone(site, medal > 0, time);
     const rec = d.jobs[site.id] || { medal: 0, runs: 0 };
     if (call && call.par) rec.par = { gold: Math.round(call.par.gold), silver: Math.round(call.par.silver) };      // remembered so the marker can show the targets next time
     if (!medal) { d.jobs[site.id] = rec.runs || rec.par ? rec : d.jobs[site.id]; g.hud.banner((label || 'JOB FAILED').toUpperCase(), info.name + ' · the marker is still there', 'bad'); g.audio.play('fail'); this.save.commit(); return; }

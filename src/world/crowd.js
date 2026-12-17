@@ -6,7 +6,7 @@
 // through the print's halftone screen.
 import * as THREE from 'three';
 import { INK_GLSL } from './sky.js';
-import { MEDIA_GLSL } from './media.js';
+import { MEDIA, MEDIA_GLSL } from './media.js';
 import { mulberry32 } from '../core/util.js';
 import { outlineMaterial, outlineUniforms, INK } from '../core/toon.js';
 
@@ -15,6 +15,10 @@ const SHIRTS = ['#e8452c', '#f5b83d', '#39c9bd', '#f6ead0', '#7fdca4', '#3a4470'
 const PANTS = ['#2b3150', '#1f2a3c', '#5a4636', '#3d5a80', '#7b6a58', '#2a2a2e', '#8a8f99', '#b55a3c'];
 const SKINS = ['#f2d3b5', '#e0b08a', '#c68b5e', '#a36a43', '#7a4a2c', '#5a3520'];
 const HAIR = ['#1b1612', '#3b2618', '#6b4226', '#b07a3c', '#d9c08a', '#9a9a9a'];
+// each district's locals dress the part where its medium has a wardrobe (src/world/media.js): its colours join the
+// palettes, and three in four people there pick from them
+const addTo = (list, hex) => { const i = list.indexOf(hex); return i >= 0 ? i : list.push(hex) - 1; };
+const WARDROBE = MEDIA.map((m) => m.wardrobe ? { s: m.wardrobe.shirts.map((h) => addTo(SHIRTS, h)), p: m.wardrobe.pants.map((h) => addTo(PANTS, h)) } : null);
 
 // box() is still used by the hot-dog cart below
 function box(w, h, d, x, y, z, part, pivotY, tone) {
@@ -163,10 +167,11 @@ export class Crowd {
     return null;
   }
 
-  _look(c) {
-    const r = this.rnd;
+  _look(c, x, z) {
+    const r = this.rnd, media = this.world.media, wd = media && this.world.env.uniforms.uMedia.value > 0.5 ? WARDROBE[media.mediumAt(x, z)] : null;
     c.build = c.build !== undefined ? c.build : Math.floor(r() * 4);
     c.pal = [Math.floor(r() * SHIRTS.length), Math.floor(r() * PANTS.length), Math.floor(r() * SKINS.length), Math.floor(r() * HAIR.length)];
+    if (wd && r() < 0.75) { c.pal[0] = wd.s[Math.floor(r() * wd.s.length)]; c.pal[1] = wd.p[Math.floor(r() * wd.p.length)]; }
   }
 
   /** A pavement spot out of the camera's view, or far enough that a dissolving figure reads as distance. */
@@ -189,14 +194,14 @@ export class Crowd {
     const c = { seg, fwd: this.rnd() < 0.5, s: this.rnd() * seg.len, side, speed: standing ? 0 : 1.15 + this.rnd() * 0.7, off,
       phase: this.rnd() * 6.28, x: 0, z: 0, yaw: 0, hop: 0, look: 0, scale: 0.9 + this.rnd() * 0.18, fade: 0, leaving: false, standing };
     if (this.rnd() < 0.08) c.scale *= 0.68;           // a few children
-    this._look(c);
+    this._look(c, x, z);
     this.people.push(c);
   }
 
   /** Someone to stand still and wait for the hero (street requests).  Returns a handle with x/z. */
   place(x, z, yaw = 0) {
     const p = { fixed: true, x, z, yaw, speed: 0, phase: 0, hop: 0, look: 0, scale: 1.05, wave: true, fade: 0, build: 0 };
-    this._look(p);
+    this._look(p, x, z);
     this.people.push(p);
     return p;
   }

@@ -12,7 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from '../../vendor/meshopt/meshopt_decoder.module.js';
 import { damp, clamp } from '../core/util.js';
-import { toonMaterial, addOutline, keepComic, INK } from '../core/toon.js';
+import { toonMaterial, addOutline, keepComic, keepHero, INK } from '../core/toon.js';
 import { CREW, CREW_START } from './crew.js';
 import { applyCrewLook, restScale } from './crewlook.js';
 
@@ -125,6 +125,7 @@ export class Avatar {
           const src = o.material;
           o.material = toonMaterial({ map: src.map || null, color: 0xffffff });
           applyCrewLook(o.material, this.world.env.uniforms, restScale(o.geometry));
+          keepHero(o.material);                      // printed in the player's plate, if one is picked
           src.dispose();
         }
         if (o.isBone) {

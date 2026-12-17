@@ -37,6 +37,23 @@ export function keepComic(mat) {
   mat.needsUpdate = true;
   return mat;
 }
+// The hero's own body is comic too, unless the player has picked a plate (src/game/plates.js): then it writes the
+// plate's alpha (heroUniforms.uHeroA, 0.5) and the print pass prints the hero in that medium (src/player/mediumpass.js).
+export const heroUniforms = { uHeroA: { value: 0 } };
+const heroMats = new WeakSet();
+const HEROA = (src) => 'uniform float uHeroA;\n' + src.replace('gl_FragColor.a = 0.0;', 'gl_FragColor.a = uHeroA;');
+export function keepHero(mat) {
+  if (!mat || heroMats.has(mat) || mat.transparent) return keepComic(mat);
+  keepComic(mat); heroMats.add(mat);
+  if (mat.isShaderMaterial) { mat.uniforms.uHeroA = heroUniforms.uHeroA; mat.fragmentShader = HEROA(mat.fragmentShader); }
+  else {
+    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+    mat.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); sh.uniforms.uHeroA = heroUniforms.uHeroA; sh.fragmentShader = HEROA(sh.fragmentShader); };
+    mat.customProgramCacheKey = function () { return key.call(this) + '|hero'; };
+  }
+  mat.needsUpdate = true;
+  return mat;
+}
 /** keepComic for every material under an object (clones lose the patch, so call this after cloning). */
 export function keepComicTree(root) { root.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) keepComic(m); }); return root; }
 

@@ -222,15 +222,36 @@ How it works:
   - The clean look has no print pass, so there a district arrives as inks alone: the hour's inks are re-mixed from the medium's paper, ink and key by where the hero is.
   - `?media=debug` paints each medium one flat colour, to check the map.
 
-Still to come, district by district (the plan in the district mediums pitch):
-- in-world lettering per medium (title cards, sound words, signs, wall art);
-- wipes;
-- each district's rival (a ghost race) and its boss's disguise;
-- collectable sets with a Portfolio tab in the Album;
-- the hero's plate (a medium worn by choice, never automatically);
-- variant hub covers;
+#### Downtown, the first full district: the Photocopy
+
+Downtown has everything the plan gives a district; the other five follow it. Each piece is keyed by the medium's id, so the next district adds rows to the same tables.
+
+- **Lettering** (`LETTERING` in `src/ui/letters.js`). Sound words and neighbourhood title cards are written in marker on a strip of packing tape, with a staple. Elsewhere they stay the comic's.
+- **The wipe** (`#wipe[data-m=photocopy]` in `css/style.css`). Going anywhere in Downtown (Explore, a chapter, the subway), the screen is covered by a copier's lid: a sheet of speckled bond scans down under a cyan lamp bar. Elsewhere it is the comic's page turn. Reduced motion fades instead.
+- **The locals' wardrobe** (`wardrobe` in `src/world/media.js`). Three in four Downtown pedestrians dress from its own rail: black, charcoal, denim, oxblood plaid, kraft brown, the odd fluoro.
+- **The portfolio** (`src/game/portfolio.js`). Two sets are spread round-robin over the medium's neighbourhoods:
+  - *LOW TONER*, an invented zine: 24 pages on the low flat roofs;
+  - 12 gig flyers for invented bands, pasted at street level.
+
+  The same layout for everyone. Each piece has a title and is listed under Portfolio in the Album. A full set pays out and unlocks the **variant cover**: the hub's page printed in the Photocopy (picked from the chapter card).
+- **The rival** (`src/game/rival.js`). PASTE, a paper cut-out of a paste-up artist, waits by a pink marker at Mercer St & Waverly Pl. Their race is about 700 m through 15 pink rings along the streets. They run on a rubber band (a little faster when you lead, slower when you trail), so it stays a race either way.
+  - Beat them once for the **Photocopy plate**.
+  - Rematches pay a little.
+  - Rivals only race. They never fight, and nothing happens to them.
+- **The plate** (`src/game/plates.js`, the Crew screen). A won plate prints the hero in that medium instead of the comic. It is only ever put on by choice; the hero never changes medium by walking into a district. In the print target a plated hero leaves alpha ½ instead of 0, and the pass prints those pixels in the plate's medium, lifted so the figure keeps its detail.
+- **The boss's disguise** (`src/game/disguise.js`). GRIDLOCK goes about under pasted street notices (DETOUR, TOW ZONE, NO STANDING…), one sheet for each shield drone up. A sheet tears off and tumbles as its drone falls and slaps back on when the shields return.
+- **Chinatown's shop signs** (`src/world/signs.js`).
+  - The shopfront signboards in Chinatown are lettered with 20 everyday shop names, each in Traditional Chinese with its English below (餐廳 RESTAURANT, 茶行 TEA, 藥材行 HERBS, 銀行 BANK…).
+  - They use a plain system face, never a "wonton" display face, and carry no lanterns or dragons.
+  - The atlas is painted at load and checks that a CJK face exists; without one the boards are English only.
+  - The facade shader reads a script mask from the district map, and un-mirrors the text on faces whose UVs run backwards.
+  - **Owed: a native reader's review** of the 20 names and their pairing before anything more is added there.
+
+Still to come for the other five districts (the plan in the district mediums pitch):
+- their lettering, wipe, wardrobe, collectable sets, rival, plate and boss disguise;
+- more covers;
 - the Broadway Line job through all six.
 
 ## What is deliberately left for later
 
-The rest of the district mediums (rivals, collectables, plates and lettering per medium; see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
+The other five districts' sets, rivals, plates and lettering (Downtown has them; see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).

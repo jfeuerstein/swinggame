@@ -12,6 +12,8 @@ import { CREW, CREW_HINT, CREW_PRICE } from '../player/crew.js';
 import { TIMES } from '../world/sky.js';
 import { todayStr } from '../game/run.js';
 import { BUILD } from '../version.js';
+import { MEDIA } from '../world/media.js';
+import { wonPlates, applyPlate } from '../game/plates.js';
 
 const stars = (n) => h('span', { class: 'stars' }, ...[0, 1, 2].map((i) => icon('star', i < n ? '' : 'off')));
 const coins = (n) => [icon('coin'), ' ' + fmtNum(Math.floor(n))];
@@ -71,7 +73,7 @@ export class Menus {
       h('div', { class: 'issue', 'aria-hidden': 'true' }, 'No.', h('b', {}, String(d.level)), h('small', {}, 'Courier ed.')),
       h('h1', {}, 'Skyhook', h('small', {}, 'New York')),
       h('div', { class: 'blurb' }, pr.pct < 0.02 ? 'The whole city is your line!' : Math.round(pr.pct * 100) + '% of the city on the map!')), h('div', { style: 'flex:1 0 14vh' }),
-      h('button', { class: 'btn', style: 'margin-bottom:14px', onclick: this.click(() => g.transition(() => g.startRoam()), 'start') }, 'Explore New York', h('small', {}, Math.round(pr.pct * 100) + '% explored · jobs, things to find, people to help')),
+      h('button', { class: 'btn', style: 'margin-bottom:14px', onclick: this.click(() => g.transition(() => g.startRoam(), g.roamMedium()), 'start') }, 'Explore New York', h('small', {}, Math.round(pr.pct * 100) + '% explored · jobs, things to find, people to help')),
       h('div', { class: 'sec', style: 'color:var(--gold);margin-top:4px' }, 'Dispatch shifts'));
     const today = todayStr(), dailyBest = d.daily[today];
     const ch = CHAPTERS[this.chapter], rec = d.chapters[ch.id] || { stars: 0, best: 0, clears: 0 };
@@ -83,11 +85,12 @@ export class Menus {
           h('div', { class: 'rar', style: '--rc:var(--red)' }, 'Issue #' + (this.chapter + 1) + ' of ' + CHAPTERS.length + ' · ' + TIMES[ch.time].label),
           h('h3', {}, ch.name), h('div', { class: 's' }, ch.sub)),
         h('button', { class: 'ibtn', 'aria-label': 'Next district', onclick: step(1) }, icon('right'))),
-      h('div', { class: 'row', style: 'margin-top:8px;justify-content:center' }, stars(rec.stars), h('span', { class: 'note' }, rec.best ? 'Best ' + fmtNum(rec.best) : ch.calls + ' calls + boss ' + ch.boss.name)));
+      h('div', { class: 'row', style: 'margin-top:8px;justify-content:center' }, stars(rec.stars), h('span', { class: 'note' }, rec.best ? 'Best ' + fmtNum(rec.best) : ch.calls + ' calls + boss ' + ch.boss.name)),
+      ...this._coverPick());
     const unlocked = this.save.chapterUnlocked(this.chapter);
     body.append(picker,
       h('div', { class: 'btnrow', style: 'margin-top:0' },
-        unlocked ? h('button', { class: 'btn y', onclick: this.click(() => g.transition(() => g.startShift(this.chapter)), 'start') }, 'Start shift', h('small', {}, 'A run of calls and a boss'))
+        unlocked ? h('button', { class: 'btn y', onclick: this.click(() => g.transition(() => g.startShift(this.chapter), g.chapterMedium(CHAPTERS[this.chapter])), 'start') }, 'Start shift', h('small', {}, 'A run of calls and a boss'))
           : h('button', { class: 'btn', disabled: true }, icon('lock'), ' Locked', h('small', {}, 'Clear ' + CHAPTERS[this.chapter - 1].name)),
         h('button', { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') }, 'Daily', h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone'))));
     g.previewChapter(this.chapter);
@@ -120,6 +123,7 @@ export class Menus {
     const pr = this.game.open.progress();
     body.append(h('div', { class: 'sec', style: 'margin-top:2px' }, 'The city · ' + Math.round(pr.pct * 100) + '% explored'),
       h('div', { class: 'card' }, ...pr.rows.map((r) => h('div', { class: 'kv' }, h('span', {}, r.label), h('b', {}, r.have + ' / ' + r.total))), h('div', { class: 'kv' }, h('span', {}, 'Good deeds'), h('b', {}, pr.deeds))),
+      ...this._portfolio(),
       h('div', { class: 'sec' }, 'Postcards'));
     body.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'emb', style: '--rc:var(--red)' }, icon('cards')), h('div', { class: 'grow' }, h('h3', {}, n + ' / ' + LANDMARKS.length + ' postcards'),
       h('div', { class: 's' }, 'Swing right up to a real landmark in any mode to collect its postcard. Complete a set for a permanent perk.')))));
@@ -133,9 +137,40 @@ export class Menus {
     }
   }
 
+  /** Variant covers: once a district's set is complete, the hub's cover can be printed in that district's medium. */
+  _coverPick() {
+    const covers = this.game.open.portfolio().covers, d = this.save.data;
+    if (!covers.size || d.settings.media === false) return [];
+    const opts = [['', 'Own medium'], ...MEDIA.filter((m) => covers.has(m.id)).map((m) => [m.id, m.plate])];
+    return [h('div', { class: 'seg', style: 'margin-top:9px' }, ...opts.map(([v, label]) => h('button', { class: (d.cover || '') === v ? 'on' : '', onclick: this.click(() => { d.cover = v; this.save.commit(); this.showHub(); }, 'tab') }, label)))];
+  }
+
+  /** Each district's own sets of things to find (src/game/portfolio.js), drawn in its medium. */
+  _portfolio() {
+    const pf = this.game.open.portfolio(), got = this.save.data.world.pages || {}, out = [];
+    if (!pf.sets.length) return out;
+    out.push(h('div', { class: 'sec' }, 'Portfolio'),
+      h('div', { class: 'note', style: 'margin:-3px 2px 9px' }, "Each district hides its own things, drawn in its own medium. Find a whole set for that district's variant cover."));
+    for (const s of pf.sets) {
+      const tag = (q) => (s.kind === 'zine' ? 'p. ' : 'no. ') + q.n;
+      out.push(h('div', { class: 'sec' }, s.name + ' · ' + s.mediumName + ' · ' + s.have + '/' + s.all.length),
+        h('div', { class: 'grid pf' }, ...s.all.map((q) => got[q.id]
+          ? h('div', { class: 'pc pf-' + s.kind }, h('div', { class: 'n' }, tag(q)), h('div', { class: 'f' }, q.title))
+          : h('div', { class: 'pc no' }, h('div', { class: 'n' }, tag(q)), h('div', { class: 'f' }, 'Somewhere in ' + q.hood.name)))));
+    }
+    return out;
+  }
+
   _suits(body) {
     const d = this.save.data;
     body.append(h('div', { style: 'height:36vh' }));
+    // plates: won from the district rivals, the courier printed in that district's medium wherever they swing
+    const won = wonPlates(this.save);
+    if (won.length) {
+      body.append(h('div', { class: 'card' }, h('h3', { style: 'margin-bottom:7px' }, 'Plate'),
+        h('div', { class: 'seg' }, ...[{ id: '', plate: 'Comic' }, ...won].map((m) => h('button', { class: (d.plate || '') === m.id ? 'on' : '', onclick: this.click(() => { d.plate = m.id; this.save.commit(); applyPlate(this.game); this.showHub(); }, 'tab') }, m.plate))),
+        h('div', { class: 'note', style: 'margin:6px 0 0' }, 'Your courier is printed in the plate you pick, in every district. Beat a district\'s rival to win its plate.')));
+    }
     for (const [id, c] of Object.entries(CREW)) {
       const own = !!d.suits[id], on = d.suit === id, price = CREW_PRICE[id] || 0, afford = d.coins >= price;
       // someone not yet on the crew can be earned (the hint) or hired outright with tips
@@ -200,7 +235,7 @@ export class Menus {
         h('div', { style: 'margin:6px 0 5px' }, 'Graphics'), seg('quality', [['auto', 'Auto'], ['low', 'Battery'], ['high', 'Sharp']]),
         h('div', { style: 'margin:11px 0 5px' }, 'Look'), seg('print', [[true, 'Comic print'], [false, 'Clean']]),
         h('div', { style: 'margin:11px 0 5px' }, 'Districts'), seg('media', [[true, 'A medium each'], [false, 'All comic']]),
-        h('div', { class: 'note', style: 'margin:5px 0 0' }, 'With the comic print on, each part of the city is printed in its own medium: engraving, photocopy, silkscreen, neon, watercolour, linocut. You always stay in the comic.'),
+        h('div', { class: 'note', style: 'margin:5px 0 0' }, 'With the comic print on, each part of the city is printed in its own medium: engraving, photocopy, silkscreen, neon, watercolour, linocut. You stay in the comic unless you pick a plate in the Crew screen.'),
         h('div', { style: 'margin:11px 0 5px' }, 'Frame rate'), seg('fpsCap', [[0, 'Smooth'], [30, '30 · saves battery']]),
         h('div', { style: 'margin:11px 0 5px' }, 'Haptics (where supported)'), seg('haptics', [[true, 'On'], [false, 'Off']])),
       h('div', { class: 'sec' }, 'Comfort'),
@@ -210,7 +245,7 @@ export class Menus {
         h('div', { style: 'margin:11px 0 5px' }, 'Steering sensitivity'), seg('sensitivity', [[0.75, 'Low'], [1, 'Normal'], [1.35, 'High']]),
         h('div', { style: 'margin:11px 0 5px' }, 'Playing thumb'), seg('lefty', [[false, 'Right'], [true, 'Left']]),
         h('div', { class: 'note', style: 'margin:5px 0 0' }, 'Left moves the speed readout to the other corner, out from under your thumb.'),
-        h('button', { class: 'btn sm g', style: 'margin-top:12px', onclick: this.click(() => { s.tutorialDone = false; s.tutorialStep = 0; this.save.commit(); g.transition(() => g.startRoam()); }, 'start') }, 'Replay the training')),
+        h('button', { class: 'btn sm g', style: 'margin-top:12px', onclick: this.click(() => { s.tutorialDone = false; s.tutorialStep = 0; this.save.commit(); g.transition(() => g.startRoam(), g.roamMedium()); }, 'start') }, 'Replay the training')),
       h('div', { class: 'sec' }, 'Your progress'),
       h('div', { class: 'card' },
         h('div', { class: 'note', style: 'margin:0 0 10px' }, 'Progress lives in this browser. Keep a backup code somewhere safe to move to another device, or to recover after clearing site data.'),

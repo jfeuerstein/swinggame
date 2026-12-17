@@ -6,6 +6,7 @@ import { Environment } from './sky.js';
 import { Ground } from './ground.js';
 import { Streets } from './streets.js';
 import { MediaMap } from './media.js';
+import { signAtlas } from './signs.js';
 
 async function fetchProgress(url, onProgress) {
   const res = await fetch(url);
@@ -64,7 +65,7 @@ export class World {
     };
     // which medium each district is printed in, from the real neighbourhood outlines
     w.media = new MediaMap(places.hoods, w.project);
-    w.env.useMedia(w.media);
+    w.env.useMedia(w.media); w.env.uniforms.uSigns.value = signAtlas();
     // neighbourhood character for the buildings: cast iron, brownstone rows, limestone cores
     w.zone = makeZones(w.project);
     w.render = new CityRenderer(w.city, scene, w.env, w.zone);

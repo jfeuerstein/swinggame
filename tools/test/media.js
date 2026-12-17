@@ -146,12 +146,89 @@ const { open } = require('./harness');
     game.save.data.settings.print = true; game.applySettings(); game.render(1 / 60);
     // quiet ground
     const o = game.open, nearQuiet = (list) => list.filter((q) => QUIET.some((z) => { const c = world.project(z.lat, z.lon); return Math.hypot(q.x - c.x, q.z - c.z) < z.r + 10; }));
-    const placed = [...nearQuiet(o.parcels), ...nearQuiet(o.jobs), ...nearQuiet(o.summits), ...nearQuiet(o.cartSpots)];
+    const placed = [...nearQuiet(o.parcels), ...nearQuiet(o.jobs), ...nearQuiet(o.summits), ...nearQuiet(o.cartSpots), ...nearQuiet(o.pages)];
     const mem = world.project(40.7115, -74.0134), qw = map.quietW[Math.floor((mem.z - map.z0) / 30) * map.W + Math.floor((mem.x - map.x0) / 30)];
     ok('quiet ground (memorials, burial grounds): nothing to find, take or race is placed there', placed.length === 0 && qw > 0.9, { placed: placed.length, memorialQuiet: +qw.toFixed(2) });
     const L = game.letters; L.on = true; L.cd = 0; L.wordCd = {};
     const before = L.live.length; L.sfx('release', { x: mem.x, y: 20, z: mem.z, clone() { return this; } });
     ok('no sound words are lettered over quiet ground', L.live.length === before);
+
+    // ---------------------------------------------------------------- Downtown, the Photocopy, end to end
+    const { PAGES, placePages } = await import('./src/game/portfolio.js');
+    const { RIVALS } = await import('./src/game/rival.js');
+    const { DISGUISES, Disguise } = await import('./src/game/disguise.js');
+    const { heroUniforms } = await import('./src/core/toon.js');
+    const { applyPlate } = await import('./src/game/plates.js');
+    const { SHOP_SIGNS, SIGN_COLS, SIGN_ROWS } = await import('./src/world/signs.js');
+    const DT = world.project(40.7308, -73.9973), MT = world.project(40.7580, -73.9855), V = (q) => new THREE.Vector3(q.x, 20, q.z);
+    // lettering: Downtown's words are marker on packing tape; a district without its own lettering yet keeps the comic's
+    L.cache.clear(); L.cd = 0; L.wordCd = {}; L.sfx('strike', V(DT)); L.cd = 0; L.wordCd = {}; L.sfx('slam', V(MT));
+    ok("Downtown's sound words are lettered in marker on tape; elsewhere the comic's", L.cache.has('sfx:strike:photocopy') && L.cache.has('sfx:slam'), { keys: [...L.cache.keys()] });
+    // the wipe: the photocopier's scan bar going to Downtown, the comic's page turn elsewhere
+    const wipeDone = async () => { for (let i = 0; i < 60 && game._wiping; i++) await new Promise((r) => setTimeout(r, 50)); game._wiping = false; };
+    await wipeDone(); game.transition(() => {}, game.mediumIdAt(DT.x, DT.z)); const wipeDT = game._wipe.dataset.m;
+    await wipeDone(); game.transition(() => {}, game.mediumIdAt(MT.x, MT.z)); const wipeMT = game._wipe.dataset.m;
+    await wipeDone();
+    ok("going to Downtown the wipe is a photocopier's scan; elsewhere the page turn", wipeDT === 'photocopy' && wipeMT === '', { downtown: wipeDT, midtown: wipeMT });
+    // the locals dress the part
+    const cr = o.crowd, share = (q) => {
+      const before = cr.people.length;
+      for (let i = 0; i < 80; i++) cr._spawn(q.x, q.z, 10, 60);
+      const got = cr.people.splice(before);
+      return got.filter((c) => c.pal[0] >= 12).length / Math.max(1, got.length);
+    };
+    const wd = share(DT), wm = share(MT);
+    ok("Downtown's locals mostly wear its wardrobe (black, plaid, denim, the odd fluoro)", wd > 0.7 && wd > wm + 0.2, { downtown: +wd.toFixed(2), midtown: +wm.toFixed(2) });
+    // the portfolio: 24 zine pages on the low roofs and 12 flyers on the pavements, all in the Photocopy's neighbourhoods
+    const zines = o.pages.filter((q) => q.set === 'zine'), flyers = o.pages.filter((q) => q.set === 'flyers');
+    const again = placePages(o, (x, z) => world.isMainland(x, z) && !map.isQuiet(x, z, 15)).map((q) => q.id).join();
+    ok("Downtown's portfolio: 24 zine pages and 12 gig flyers, in its own neighbourhoods, the same for everyone",
+      zines.length === 24 && flyers.length === 12 && o.pages.every((q) => MEDIA[map.mediumAt(q.x, q.z)].id === 'photocopy') && again === o.pages.map((q) => q.id).join()
+      && zines.every((q) => q.y > 7) && flyers.every((q) => q.y < 3) && PAGES.zine.titles.length === 24 && PAGES.flyers.titles.length === 12,
+      { zines: zines.length, flyers: flyers.length, hoods: [...new Set(o.pages.map((q) => q.hood.name))].length });
+    const wd0 = game.save.data.world;
+    wd0.pages = {}; const row = () => o.progress().rows.find((r) => r.key === 'pages');
+    o.onPickup({ type: 'zine', page: zines[0] });
+    const one = row().have;
+    for (const q of zines.slice(1)) if (q !== zines[5]) wd0.pages[q.id] = 1;
+    const coverBefore = o.portfolio().covers.has('photocopy');
+    o.onPickup({ type: 'zine', page: zines[5] });
+    const covers = o.portfolio().covers;
+    game.save.data.cover = 'photocopy'; const st0 = game.state; game.state = 'hub'; game.render(1 / 60); const forced = mp.mat.uniforms.uForceM.value; game.state = st0; game.render(1 / 60);
+    ok('finding a piece counts it; a whole set unlocks the variant cover, which prints the hub in that medium', one === 1 && !coverBefore && covers.has('photocopy') && forced === 1 && mp.mat.uniforms.uForceM.value === -1, { one, forced });
+    wd0.pages = {}; game.save.data.cover = '';
+    // the rival: PASTE waits in Greenwich Village; lose, and nothing is won; win, and the plate is yours (but not put on)
+    const site = o.jobs.find((j) => j.type === 'rival'), sd = game.save.data;
+    const start = () => { o.jobLock = null; o._startJob(site); return game.run.call; };
+    const c1 = start(), shape = { type: c1 && c1.type, rings: c1 && c1.total, len: c1 && Math.round(c1.len), fig: !!(c1 && c1.fig && c1.fig.group.parent) };
+    c1.wait = 0; c1.rs = c1.len - 0.05; c1.update(game.run, 0.1);
+    const lost = !game.run.call && !sd.plates.photocopy && sd.rivals.photocopy.runs === 1 && !c1.fig;
+    const c2 = start(); c2.i = c2.total; c2.update(game.run, 1 / 60);
+    const won = !game.run.call && sd.plates.photocopy === 1 && sd.rivals.photocopy.wins === 1 && sd.world.jobs[site.id].medal === 3 && sd.plate === '';
+    ok("PASTE races you through rings in Greenwich Village; beat them for the stapler and the Photocopy plate", site && site.hood.id === RIVALS.photocopy.hood && shape.type === 'rival' && shape.rings >= 10 && shape.len > 500 && shape.fig && lost && won,
+      { where: site && site.where, ...shape, lost, won });
+    // the plate: the hero's pixels carry the plate's alpha (and are printed in the medium), only when picked.
+    // (Without one a few antialiased edge pixels, half hero and half city, land near the same alpha; the pass ignores them with no plate picked.)
+    sd.plate = 'photocopy'; applyPlate(game);
+    clock(0.3); env.set('day'); place(...SPOTS.downtown.slice(0, 2), 70, 0.3); run(0.6, HOLD);
+    const fp = frame(), [qx0, qy0, qx1, qy1] = heroRect(fp.W, fp.H);
+    let plateA = 0, comicA = 0;
+    for (let y = Math.max(0, qy0 | 0); y < Math.min(fp.H, qy1); y++) for (let x = Math.max(0, qx0 | 0); x < Math.min(fp.W, qx1); x++) { const a = fp.mask[(y * fp.W + x) * 4 + 3]; if (Math.abs(a - 128) < 4) plateA++; if (a < 10) comicA++; }
+    sd.plate = ''; applyPlate(game);
+    const fc = frame(); let back = 0;
+    for (let y = Math.max(0, qy0 | 0); y < Math.min(fc.H, qy1); y++) for (let x = Math.max(0, qx0 | 0); x < Math.min(fc.W, qx1); x++) if (Math.abs(fc.mask[(y * fc.W + x) * 4 + 3] - 128) < 4) back++;
+    ok('with a plate picked the hero is printed in it; with none, back in the comic', plateA > 200 && plateA > back * 4 && heroUniforms.uHeroA.value === 0 && mp.mat.uniforms.uPlate.value === -1, { platePx: plateA, comicPx: comicA, after: back });
+    // GRIDLOCK's disguise: a pasted sheet for each shield drone up, torn away as they fall
+    const bq = world.project(40.7250, -73.9960), boss = game.entities.spawnBoss(CHAPTERS[1].boss, bq.x, 70, bq.z, 2), dis = new Disguise(boss, 'photocopy');
+    dis.update(0.5); const up0 = dis.sheets.filter((s) => s.on).length;
+    boss.shields.slice(0, 2).forEach((s) => { s.dead = true; }); dis.update(0.05);
+    const up1 = dis.sheets.filter((s) => s.on).length, live = boss.shields.filter((s) => !s.dead).length;
+    dis.dispose(); for (const e of [...game.entities.enemies]) game.entities.removeEnemy(e);
+    ok("GRIDLOCK goes about under pasted notices, one torn away for each shield drone that falls", !!DISGUISES.photocopy && up0 === boss.shields.length && up1 === live, { sheets: up0, afterTwo: up1 });
+    // Chinatown's shop signs: Traditional Chinese with English, only on its own ground
+    const ct = world.project(40.7155, -73.9985);
+    ok("Chinatown's shop signs are lettered in Traditional Chinese and English, and only there", map.signsAt(ct.x, ct.z) && !map.signsAt(MT.x, MT.z) && !map.signsAt(DT.x, DT.z) && SHOP_SIGNS.length <= SIGN_COLS * SIGN_ROWS && SHOP_SIGNS.every(([zh, en]) => /^[\u4e00-\u9fff]+$/.test(zh) && en.length > 1),
+      { signs: SHOP_SIGNS.length, cjkFace: env.uniforms.uSigns.value.userData.cjk });
     for (let i = 0; i < 40; i++) { game.step(1 / 60, HOLD); game.render(1 / 60); }
     return out;
   });

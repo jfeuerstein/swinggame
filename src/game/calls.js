@@ -8,6 +8,8 @@
 //   progress()               short status string
 // To add a call type, write a class with this shape and register it in CALLS.
 import { TAU, clamp } from '../core/util.js';
+import { MEDIA } from '../world/media.js';
+import { DISGUISES, Disguise } from './disguise.js';
 
 /** Walk the real street graph and return a polyline of roughly `length` metres. */
 export function streetPath(streets, x, z, length, rnd, dirX = 0, dirZ = 0) {
@@ -80,7 +82,7 @@ export function samplePath(path, step, maxCount = 999) {
   return out;
 }
 
-class Call {
+export class Call {
   constructor() { this.start = null; this.target = null; this.timer = 0; this.timed = false; this.objects = []; }
   prepare(run, site) { this.start = site ? { x: site.x, y: site.y, z: site.z } : run.pickSpot(170, 380); return !!this.start; }
   begin() {}
@@ -365,6 +367,9 @@ export class BossCall extends Call {
     const city = run.game.world.city, s = this.start;
     const y = clamp(city.maxHeightNear(s.x, s.z, 45) + 22, 55, 190);
     this.boss = run.ents.spawnBoss(run.chapter.boss, s.x, y, s.z, run.level);
+    // a boss in a district with a medium of its own goes about in that medium's disguise (src/game/disguise.js)
+    const medium = MEDIA.find((m) => m.district === run.chapter.id);
+    if (medium && DISGUISES[medium.id]) this.disguise = new Disguise(this.boss, medium.id);
     run.game.hud.showBoss(this.boss);
     run.game.audio.music('boss');
     this.off = run.ents.on('bossShield', (b, up) => run.toast(up ? 'Shields restored' : 'Core exposed!', up ? 'Take out the shield drones again' : 'Strike it now'));
@@ -372,6 +377,7 @@ export class BossCall extends Call {
     this.setTimer(run, 150 + run.level * 15);
   }
   update(run, dt) {
+    this.disguise?.update(dt);
     if (this.boss.dead) return run.finishCall(true, 2500 + run.level * 400 + Math.round(this.timer * 20), 'District liberated');
     if (this.tick(run, dt)) return;
     const b = this.boss;
@@ -382,7 +388,7 @@ export class BossCall extends Call {
       this.target = best ? best.pos : b.pos;
     }
   }
-  cleanup(run) { this.off && this.off(); run.game.hud.showBoss(null); }
+  cleanup(run) { this.off && this.off(); this.disguise?.dispose(); this.disguise = null; run.game.hud.showBoss(null); }
   progress() { const b = this.boss; return !b ? '' : b.vulnerable > 0 ? `Core exposed ${Math.ceil(b.vulnerable)}s` : `Shield drones ${b.shields.filter((s) => !s.dead).length}`; }
 }
 
