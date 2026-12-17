@@ -1,18 +1,110 @@
 // District rivals: a racer drawn in the district's own medium who swings the same course you do, and a race against
 // them as an open-world job (type 'rival').  Beat a rival and you win the district's tool, which unlocks its plate
-// (src/game/plates.js: the hero printed in that medium).  Downtown's is PASTE, a paper cut-out who swings on a line of
-// packing tape.  The rival is part of the city, not the comic layer, so the print pass prints them in the medium too.
+// (src/game/plates.js: the hero printed in that medium).  The rival is part of the city, not the comic layer, so the
+// print pass prints them in the medium too.
+//   PASTE       Downtown   a paper cut-out who swings on a line of packing tape
+//   BURIN       FiDi       a messenger engraved like a banknote portrait, on a line of ticker tape, who leaves a
+//                          guilloche trail hanging behind
+//   HEADLINER   Midtown    a marquee-letter changer in Deco gold, on a neon tube, who leaves a light trail
 import * as THREE from 'three';
 import { MEDIA } from '../world/media.js';
 import { CALLS, Call, streetPath, samplePath } from './calls.js';
 import { mulberry32, hashStr, clamp, TAU } from '../core/util.js';
 
-/** Who each medium's rival is and how they look.  A medium without an entry has no race yet. */
+/**
+ * Who each medium's rival is and how they look, by medium id.  A medium without an entry has no race yet.
+ *   hood    the neighbourhood they wait in     tape   their swing line's colour     trail  a trail they leave, or none
+ *   ring    their course's ring colour (and the word for it in the brief)        taunt  what they say at the start
+ *   won     the second line of the banner when you first beat them (gets the crew member's name)
+ */
 export const RIVALS = {
-  photocopy: { hood: 'MN0202', tape: '#C8B48A', blurb: 'pastes up the Village overnight, and does not like company on the roofs', draw: drawPaste },
+  photocopy: { hood: 'MN0202', tape: '#C8B48A', ring: 0xff3ea5, ringWord: 'pink', taunt: 'Keep up.', draw: drawPaste,
+    blurb: 'pastes up the Village overnight, and does not like company on the roofs' },
+  engraved: { hood: 'MN0101', tape: '#E9DFC4', trail: '#C9A44C', ring: 0xd8402e, ringWord: 'vermilion', taunt: 'Time is money. Yours is up.', draw: drawBurin,
+    blurb: 'tags the bank roofs with an engraver\'s burin and leaves the lines hanging in the air' },
+  neon: { hood: 'MN0502', tape: '#3CF2FF', trail: '#FF2E4C', ring: 0x3cf2ff, ringWord: 'cyan', taunt: 'Your name in lights? Not tonight.', draw: drawHeadliner,
+    blurb: 'changes the marquee letters along the theatre blocks, faster than anyone has ever read them',
+    won: (name) => 'The marquees spell ' + name.toUpperCase() + '. The Neon plate is in the Crew screen' },
 };
 
-// -------------------------------------------------------------------------------------------- the figure
+// -------------------------------------------------------------------------------------------- the figures
+// One pose for all of them (an arm up on the line, a leg tucked), cut from different stock.
+const POSE = {
+  limbs: [
+    [[150, 112], [196, 60], [214, 18]],          // the arm up, holding the line
+    [[104, 116], [78, 170], [62, 206]],          // the arm back
+    [[112, 222], [100, 290], [84, 366]],         // the leg down
+    [[146, 222], [190, 270], [176, 338]],        // the leg tucked
+  ],
+  body: (g) => { g.beginPath(); g.moveTo(98, 106); g.lineTo(160, 104); g.lineTo(158, 226); g.lineTo(102, 228); g.closePath(); },
+  head: (g) => { g.beginPath(); g.arc(130, 72, 30, 0, TAU); },
+};
+/** Fills the pose in `col`, grown by `grow` px (a margin); `hat(g, grow)` adds headwear. */
+function silhouette(g, col, grow, hat) {
+  g.fillStyle = col; g.strokeStyle = col; g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const l of POSE.limbs) { g.lineWidth = 26 + grow; g.beginPath(); g.moveTo(...l[0]); g.lineTo(...l[1]); g.lineTo(...l[2]); g.stroke(); }
+  POSE.body(g); g.lineWidth = grow || 1; g.fill(); if (grow) g.stroke();
+  POSE.head(g); g.fill(); if (grow) g.stroke();
+  if (hat) hat(g, grow);
+}
+
+/** BURIN: a bike messenger engraved like a portrait on a note: cream, ruled in intaglio green, a vermilion name. */
+function drawBurin(g, W, H, rnd) {
+  const GREEN = '#1F4D3A', CREAM = '#F2EAD3';
+  const cap = (g2, grow) => { g2.beginPath(); g2.ellipse(130, 50, 31 + grow / 2, 18 + grow / 2, 0, Math.PI, TAU); g2.fill(); g2.fillRect(130, 44 - grow / 2, 46 + grow / 2, 9 + grow); };
+  g.save(); g.translate(1.5, 1); silhouette(g, GREEN, 16, cap); g.restore();        // the cut edge, in green
+  silhouette(g, CREAM, 0, cap);
+  // engraved shading: ruled lines that swell toward the shaded side, crossed on the far limbs
+  g.save(); g.globalCompositeOperation = 'source-atop';
+  for (let y = 0; y < H; y += 4) { g.fillStyle = GREEN; const t = y / H; g.fillRect(0, y, W, 0.8 + 1.6 * t); }
+  g.strokeStyle = GREEN; g.lineWidth = 1.2;
+  for (let x = -H; x < W; x += 5) { g.beginPath(); g.moveTo(x, H); g.lineTo(x + H * 0.6, H * 0.4); g.stroke(); }
+  g.restore();
+  // the messenger's bag strap and bag, and the burin in the raised hand
+  g.strokeStyle = GREEN; g.lineWidth = 7; g.beginPath(); g.moveTo(104, 108); g.lineTo(156, 210); g.stroke();
+  g.fillStyle = GREEN; g.fillRect(144, 196, 40, 30); g.fillStyle = CREAM; g.fillRect(148, 200, 32, 4);
+  g.fillStyle = '#C9A44C'; g.save(); g.translate(214, 18); g.rotate(-0.6); g.fillRect(-4, -26, 8, 30); g.beginPath(); g.moveTo(-4, -26); g.lineTo(4, -26); g.lineTo(0, -40); g.fill(); g.restore();
+  // the face: a single engraved eye line and the cap's peak, as a portrait would carry them
+  g.strokeStyle = CREAM; g.lineWidth = 5; g.beginPath(); g.moveTo(112, 76); g.lineTo(150, 76); g.stroke();
+  // the name, in banknote capitals on a vermilion ribbon
+  g.save(); g.translate(130, 168); g.rotate(-0.12);
+  g.fillStyle = '#B5372C'; g.fillRect(-58, -16, 116, 32); g.fillStyle = CREAM; g.fillRect(-58, -16, 116, 3); g.fillRect(-58, 13, 116, 3);
+  g.font = 'bold 22px Banknote, Cinzel, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = CREAM; g.fillText('BURIN', 0, 1);
+  g.restore();
+  // a rosette stamped on the shoulder
+  g.strokeStyle = '#C9A44C'; g.lineWidth = 1;
+  for (let k = 0; k < 2; k++) { g.beginPath(); for (let i = 0; i <= 200; i++) { const t = (i / 200) * TAU * 5, r = 13 - k * 3; g.lineTo(108 + r * Math.cos(t) + 6 * Math.cos(2.4 * t), 124 + r * Math.sin(t) - 6 * Math.sin(2.4 * t)); } g.stroke(); }
+}
+
+/** HEADLINER: a marquee-letter changer in a Deco uniform: night navy, a gold keyline, bulbs down the seams. */
+function drawHeadliner(g, W, H, rnd) {
+  const NAVY = '#0B1033', GOLD = '#D4AF37', AMBER = '#FFB547';
+  const pillbox = (g2, grow) => { g2.fillRect(104 - grow / 2, 30 - grow / 2, 52 + grow, 20 + grow); };
+  g.save(); g.translate(1.5, 1); silhouette(g, GOLD, 14, pillbox); g.restore();       // the gold keyline
+  silhouette(g, NAVY, 0, pillbox);
+  // Deco chevrons down the jacket, and a red band on the cap
+  g.strokeStyle = GOLD; g.lineWidth = 3;
+  for (let i = 0; i < 4; i++) { const y = 128 + i * 22; g.beginPath(); g.moveTo(106, y); g.lineTo(130, y + 12); g.lineTo(154, y); g.stroke(); }
+  g.fillStyle = '#FF2E4C'; g.fillRect(104, 42, 52, 7);
+  // marquee bulbs down the outer seams of the arm and leg
+  for (const l of [POSE.limbs[0], POSE.limbs[3]]) for (let s = 0; s < 2; s++) for (let k = 0.15; k < 1; k += 0.28) {
+    const a = l[s], b = l[s + 1], x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k;
+    g.fillStyle = AMBER; g.beginPath(); g.arc(x, y, 4, 0, TAU); g.fill(); g.fillStyle = '#fff6d8'; g.beginPath(); g.arc(x - 1, y - 1, 1.6, 0, TAU); g.fill();
+  }
+  // the letter they are carrying up to a marquee, hooked on the raised hand
+  g.save(); g.translate(206, 40); g.rotate(0.12);
+  g.fillStyle = '#F7F1E3'; g.fillRect(-20, -6, 40, 50); g.strokeStyle = NAVY; g.lineWidth = 3; g.strokeRect(-20, -6, 40, 50);
+  g.fillStyle = '#FF2E4C'; g.font = 'bold 40px Letter, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('A', 0, 21);
+  g.restore();
+  // the name across the chest, Deco capitals on a red marquee strip with bulbs at the ends
+  g.save(); g.translate(130, 176); g.rotate(-0.1);
+  g.fillStyle = '#FF2E4C'; g.fillRect(-66, -14, 132, 28); g.strokeStyle = GOLD; g.lineWidth = 2; g.strokeRect(-66, -14, 132, 28);
+  g.font = '20px Deco, "Poiret One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff6d8';
+  g.strokeStyle = '#fff6d8'; g.lineWidth = 1.2; g.strokeText('HEADLINER', 0, 1); g.fillText('HEADLINER', 0, 1);
+  for (const x of [-60, 60]) { g.fillStyle = AMBER; g.beginPath(); g.arc(x, 0, 4, 0, TAU); g.fill(); }
+  g.restore();
+}
+
 /** PASTE: a black silhouette cut from a photocopy, with a white scissor edge, a fluoro tag and tape at the joints. */
 function drawPaste(g, W, H, rnd) {
   const limbs = [
@@ -54,7 +146,7 @@ function drawPaste(g, W, H, rnd) {
   for (let i = 0; i < 160; i++) { g.beginPath(); g.arc(rnd() * W, rnd() * H, 0.6 + rnd() * 1.3, 0, TAU); g.fill(); }
 }
 
-const _d = new THREE.Vector3(), _r = new THREE.Vector3(), _x = new THREE.Vector3(), _z = new THREE.Vector3(), _s = new THREE.Vector3();
+const _d = new THREE.Vector3(), _r = new THREE.Vector3(), _x = new THREE.Vector3(), _z = new THREE.Vector3(), _s = new THREE.Vector3(), _t = new THREE.Vector3();
 
 /** The rival's figure and their swing line.  update() places them; `anchor` (or null) is where the line is caught. */
 export class RivalFigure {
@@ -64,7 +156,7 @@ export class RivalFigure {
     const draw = () => { const g = c.getContext('2d'); g.clearRect(0, 0, 256, 384); spec.draw(g, 256, 384, mulberry32(hashStr(mediumId))); };
     draw();
     this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace;
-    document.fonts?.load('34px Marker').then(() => { draw(); this.tex.needsUpdate = true; }, () => {});
+    if (document.fonts) Promise.all(['34px Marker', '34px Letter', '22px Banknote', '20px Deco'].map((f) => document.fonts.load(f))).then(() => { draw(); this.tex.needsUpdate = true; }, () => {});
     this.mat = new THREE.MeshBasicMaterial({ map: this.tex, alphaTest: 0.5, side: THREE.DoubleSide, fog: false });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 2.62).translate(0, 1.31, 0), this.mat);
     this.mesh.frustumCulled = false;
@@ -72,12 +164,46 @@ export class RivalFigure {
     this.line = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 1).translate(0, 0.5, 0), this.lineMat);
     this.line.frustumCulled = false; this.line.visible = false;
     this.group = new THREE.Group(); this.group.add(this.mesh, this.line);
+    if (spec.trail) this._trail(spec.trail);
     scene.add(this.group);
     this.scene = scene; this.flip = 1;
   }
 
+  /** A ribbon left hanging behind the hand for a couple of seconds, narrowing as it goes (BURIN's guilloche,
+   *  HEADLINER's light trail).  One mesh, rebuilt each frame from the last few dozen points. */
+  _trail(colour) {
+    const N = 40, geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const idx = []; for (let i = 0; i < N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    geo.setIndex(idx);
+    this.trail = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide, fog: false }));
+    this.trail.frustumCulled = false; this.trail.visible = false;
+    this.trailPts = []; this.trailT = 0;
+    this.group.add(this.trail);
+  }
+  _trailUpdate(cam, hand, on, dt) {
+    const P = this.trailPts;
+    this.trailT += dt;
+    if (on && this.trailT > 0.06) { this.trailT = 0; P.unshift({ p: hand.clone(), age: 0 }); if (P.length > 40) P.pop(); }
+    for (const q of P) q.age += dt;
+    while (P.length && P[P.length - 1].age > 2.4) P.pop();
+    const pos = this.trail.geometry.attributes.position, a = pos.array;
+    this.trail.visible = P.length > 2;
+    if (!this.trail.visible) return;
+    for (let i = 0; i < 40; i++) {
+      const e = P.length - 1, q = P[Math.min(i, e)], nx = P[Math.min(i + 1, e)], pv = P[Math.min(Math.max(i - 1, 0), e)];
+      _d.copy(pv.p).sub(nx.p); if (_d.lengthSq() < 1e-6) _d.set(0, 1, 0);
+      _x.copy(cam.position).sub(q.p).cross(_d).normalize();
+      // a guilloche ribbon: its width breathes along its length, and it thins away with age
+      const w = 0.32 * (1 - q.age / 2.4) * (0.75 + 0.25 * Math.sin(i * 1.3)) * (i < P.length ? 1 : 0);
+      a[i * 6] = q.p.x + _x.x * w; a[i * 6 + 1] = q.p.y + _x.y * w; a[i * 6 + 2] = q.p.z + _x.z * w;
+      a[i * 6 + 3] = q.p.x - _x.x * w; a[i * 6 + 4] = q.p.y - _x.y * w; a[i * 6 + 5] = q.p.z - _x.z * w;
+    }
+    pos.needsUpdate = true;
+  }
+
   /** Stand or swing at `pos` (the feet), facing the camera; `dirX/dirZ` is the way they are going (for the flip). */
-  update(cam, pos, anchor, dirX = 0, dirZ = 0) {
+  update(cam, pos, anchor, dirX = 0, dirZ = 0, dt = 1 / 60) {
     this.mesh.position.copy(pos);
     // a cut-out turns to the camera about its upright, and is turned over to face the way it is going
     this.mesh.rotation.set(0, Math.atan2(cam.position.x - pos.x, cam.position.z - pos.z), 0);
@@ -95,11 +221,13 @@ export class RivalFigure {
       this.line.matrix.makeBasis(ax, ay, az).scale(_s.set(1, L, 1)).setPosition(hand);
       this.line.visible = true;
     } else this.line.visible = false;
+    if (this.trail) this._trailUpdate(cam, _t.set(pos.x, pos.y + 2.2, pos.z), !!anchor, dt);
   }
 
   dispose() {
     this.scene.remove(this.group);
     this.mesh.geometry.dispose(); this.line.geometry.dispose(); this.mat.dispose(); this.lineMat.dispose(); this.tex.dispose();
+    if (this.trail) { this.trail.geometry.dispose(); this.trail.material.dispose(); }
   }
 }
 
@@ -113,7 +241,7 @@ export class RivalCall extends Call {
   constructor() { super(); this.type = 'rival'; this.title = 'Rival race'; this.brief = ''; }
   prepare(run, site) {
     const m = MEDIA[site.medium];
-    this.m = m; this.title = m.rival + ' wants a race'; this.brief = 'Thread every ring before ' + m.rival + ' does.';
+    this.m = m; this.spec = RIVALS[m.id]; this.title = m.rival + ' wants a race'; this.brief = 'Thread every ring before ' + m.rival + ' does.';
     for (let i = 0; i < 14; i++) {
       const a = run.rnd() * TAU;
       const path = streetPath(run.game.world.streets, site.x, site.z, 760, run.rnd, Math.cos(a), Math.sin(a));
@@ -127,7 +255,7 @@ export class RivalCall extends Call {
     this.rings = pts.slice(1).map((q, i) => {
       const local = city.maxHeightNear(q.x, q.z, 60);
       const y = clamp(Math.min(local * 0.7, 44) + Math.sin(i * 0.9 + phase) * amp, 12, Math.max(14, local - 4));
-      return run.ents.spawnRing(q.x, y, q.z, q.yaw, 7.5, 0xff3ea5);
+      return run.ents.spawnRing(q.x, y, q.z, q.yaw, 7.5, this.spec.ring);
     });
     this.i = 0; this.total = this.rings.length;
     if (this.rings[0]) this.rings[0].active = true;
@@ -150,7 +278,7 @@ export class RivalCall extends Call {
       run.game.audio.play('ring', 1, 1 + this.i * 0.04);
       if (this.rings[this.i]) this.rings[this.i].active = true;
     });
-    run.toast(this.m.rival + ': "Keep up."', 'Thread the pink rings. First through the last one wins');
+    run.toast(this.m.rival + ': "' + this.spec.taunt + '"', 'Thread the ' + this.spec.ringWord + ' rings. First through the last one wins');
   }
 
   /** Where the rival is at distance `s` along the route, with their swing's dip and the point the line is caught. */
@@ -162,7 +290,7 @@ export class RivalCall extends Call {
     this.pos.set(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u - dip - 1.3, a.z + (b.z - a.z) * u);
     if (this.rs <= 0) this.pos.y = run.game.world.city.heightAt(this.pos.x, this.pos.z);
     this.anchor.set((a.x + b.x) / 2 + (b.x - a.x) * 0.2, Math.max(a.y, b.y) + 18, (a.z + b.z) / 2 + (b.z - a.z) * 0.2);
-    this.fig.update(run.game.camera, this.pos, this.rs > 0 ? this.anchor : null, b.x - a.x, b.z - a.z);
+    this.fig.update(run.game.camera, this.pos, this.rs > 0 ? this.anchor : null, b.x - a.x, b.z - a.z, dt);
   }
 
   update(run, dt) {

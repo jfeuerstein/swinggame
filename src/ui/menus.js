@@ -152,8 +152,14 @@ export class Menus {
     out.push(h('div', { class: 'sec' }, 'Portfolio'),
       h('div', { class: 'note', style: 'margin:-3px 2px 9px' }, "Each district hides its own things, drawn in its own medium. Find a whole set for that district's variant cover."));
     for (const s of pf.sets) {
-      const tag = (q) => (s.kind === 'zine' ? 'p. ' : 'no. ') + q.n;
-      out.push(h('div', { class: 'sec' }, s.name + ' · ' + s.mediumName + ' · ' + s.have + '/' + s.all.length),
+      const tag = (q) => s.tag ? s.tag(q) : (s.kind === 'zine' ? 'p. ' : 'no. ') + q.n;
+      out.push(h('div', { class: 'sec' }, s.name + ' · ' + s.mediumName + ' · ' + s.have + '/' + s.all.length));
+      // the neon letters are one sign: each letter found is lit
+      if (s.phrase) {
+        let i = 0;
+        out.push(h('div', { class: 'pf-sign' + (s.have === s.all.length ? ' lit' : '') }, ...s.phrase.split(' ').map((w) => h('span', { class: 'w' }, ...[...w].map(() => { const q = s.all[i++]; return h('b', { class: q && got[q.id] ? 'on' : '' }, q ? q.ch : '·'); })))));
+      }
+      out.push(
         h('div', { class: 'grid pf' }, ...s.all.map((q) => got[q.id]
           ? h('div', { class: 'pc pf-' + s.kind }, h('div', { class: 'n' }, tag(q)), h('div', { class: 'f' }, q.title))
           : h('div', { class: 'pc no' }, h('div', { class: 'n' }, tag(q)), h('div', { class: 'f' }, 'Somewhere in ' + q.hood.name)))));

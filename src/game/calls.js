@@ -369,7 +369,7 @@ export class BossCall extends Call {
     this.boss = run.ents.spawnBoss(run.chapter.boss, s.x, y, s.z, run.level);
     // a boss in a district with a medium of its own goes about in that medium's disguise (src/game/disguise.js)
     const medium = MEDIA.find((m) => m.district === run.chapter.id);
-    if (medium && DISGUISES[medium.id]) this.disguise = new Disguise(this.boss, medium.id);
+    if (medium && DISGUISES[medium.id]) this.disguise = new Disguise(this.boss, medium.id, !!run.game.reducedMotion);
     run.game.hud.showBoss(this.boss);
     run.game.audio.music('boss');
     this.off = run.ents.on('bossShield', (b, up) => run.toast(up ? 'Shields restored' : 'Core exposed!', up ? 'Take out the shield drones again' : 'Strike it now'));

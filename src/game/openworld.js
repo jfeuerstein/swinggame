@@ -22,6 +22,7 @@ import { streetPath } from './calls.js';
 import { INK } from '../core/toon.js';
 import { placePages, registerPieces, liveSets } from './portfolio.js';
 import { RIVALS, RivalFigure } from './rival.js';
+import { CREW } from '../player/crew.js';
 import { MEDIA } from '../world/media.js';
 
 export const JOB_INFO = {
@@ -419,7 +420,9 @@ export class OpenWorld {
     if (first) {
       sd.plates[m.id] = 1;
       this._pay(500, 400);
-      g.hud.banner('YOU BEAT ' + m.rival, 'Won: the ' + m.tool + '. The ' + m.plate + ' plate is in the Crew screen', 'good');
+      const spec = RIVALS[m.id], name = (CREW[sd.suit] || {}).name || 'Courier';
+      g.hud.banner('YOU BEAT ' + m.rival, spec.won ? spec.won(name) : 'Won: the ' + m.tool + '. The ' + m.plate + ' plate is in the Crew screen', 'good');
+      if (spec.won) g.letters.titleCard(name, '#FFB547', false, { x: site.x, z: site.z });      // your name in the district's lettering, once the banner is read
       g.audio.play('levelup', 0.8); g.misprint.hit(0.8);
     } else {
       this._pay(80, 60);
@@ -453,9 +456,9 @@ export class OpenWorld {
     sync(this.stations, sh.stations, (it) => d.stations[it.id], 250, 320,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, 0x7fdca4, 2.6, 22, 4) }), (s) => e.removeBeacon(s.beacon));
     sync(this.pages, sh.pages, (it) => d.pages[it.id], 200, 260,
-      (it) => { const k = e.spawnPickup(it.set === 'zine' ? 'zine' : 'flyer', it.x, it.y, it.z); k.page = it; return { ref: it, pickup: k }; }, (s) => { if (!s.pickup.taken) e.removePickup(s.pickup); });
+      (it) => { const k = e.spawnPickup(it.kind, it.x, it.y, it.z); k.page = it; return { ref: it, pickup: k }; }, (s) => { if (!s.pickup.taken) e.removePickup(s.pickup); });
     sync(this.jobs, sh.jobs, () => busy, 430, 520,
-      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, it.type === 'rival' ? 0xff3ea5 : (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd, 4.6, 80) }), (s) => e.removeBeacon(s.beacon));
+      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, it.type === 'rival' ? RIVALS[MEDIA[it.medium].id].ring : (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd, 4.6, 80) }), (s) => e.removeBeacon(s.beacon));
     // things worth a blip on the minimap
     this.near.length = 0;
     for (const s of sh.jobs.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'job' });
@@ -490,11 +493,11 @@ export class OpenWorld {
     const all = this.pages.filter((q) => q.set === it.set), have = all.filter((q) => d.pages[q.id]).length;
     this._pay(set.pay[0], set.pay[1]);
     g.hud.toast(set.name + ' · ' + have + ' of ' + all.length, it.title);
-    g.audio.play('signal', 0.8, it.set === 'zine' ? 1.35 : 1.1); g.haptic(16);
+    g.audio.play('signal', 0.8, 1.1 + (hashStr(it.set) % 5) * 0.06); g.haptic(16);
     if (have === all.length) {
       const tips = 400, xp = 300;
       this._pay(tips, xp);
-      g.hud.banner(set.name.toUpperCase() + ' COMPLETE', 'The ' + set.mediumName + ' cover is yours: pick it in the hub · +' + tips + ' tips', 'good');
+      g.hud.banner(set.phrase || set.name.toUpperCase() + ' COMPLETE', (set.phrase ? 'Your sign is lit in the Portfolio. ' : '') + 'The ' + set.mediumName + ' cover is yours: pick it in the hub · +' + tips + ' tips', 'good');
       g.audio.play('levelup', 0.6); g.misprint.hit(0.5);
     }
     this.save.commit();

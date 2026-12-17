@@ -7,6 +7,9 @@
 @font-face{font-family:Letter;src:url(../assets/fonts/Bangers-Regular.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Caption;src:url(../assets/fonts/ComicNeue-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 @font-face{font-family:Marker;src:url(../assets/fonts/PermanentMarker-Regular.woff2) format('woff2');font-display:swap}
+/* district lettering: Cinzel (the Engraved Note's banknote capitals), Poiret One (Neon & Deco's capitals and tubes) */
+@font-face{font-family:Banknote;src:url(../assets/fonts/Cinzel-Bold.woff2) format('woff2');font-display:swap}
+@font-face{font-family:Deco;src:url(../assets/fonts/PoiretOne-Regular.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Jup;src:url(../assets/fonts/Jupiteroid-Regular.woff2) format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:Jup;src:url(../assets/fonts/Jupiteroid-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 :root{--paper:#f6ead0;--paper2:#ecdcb6;--ink:#161c36;--ink2:#3a4470;--red:#e8452c;--redt:#b8321d;--gold:#f5b83d;--teal:#1f9c96;--tealb:#39c9bd;--mint:#7fdca4;
@@ -406,6 +409,24 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
   background:linear-gradient(rgba(255,255,255,0),#e8fdff 55%,#7fefff 80%,#fff);transform:translateY(0);transition:transform .3s cubic-bezier(.55,0,.45,1)}
 #wipe[data-m=photocopy].in::after{transform:translateY(100vh)}
 .reduced #wipe[data-m=photocopy]{clip-path:none;opacity:0;transition:opacity .2s}.reduced #wipe[data-m=photocopy].in{opacity:1}.reduced #wipe[data-m=photocopy]::after{display:none}
+/* ---- district wipes, continued.  FiDi: three ribbons of ticker tape run across the page, smoothly (the ticker is
+   the one thing in the district that never holds a pose) */
+#wipe[data-m=engraved] i{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2358' height='112'%3E%3Cg font-family='Courier New,DejaVu Sans Mono,monospace' font-weight='700' font-size='30' fill='%231F4D3A'%3E%3Ctext x='0' y='38' textLength='2358' lengthAdjust='spacing'%3ESWING %E2%96%B2 12%E2%85%9C %C2%B7 BAGELS %E2%96%BC 1%C2%BC %C2%B7 PIGEONS %E2%96%B2 3%C2%BD %C2%B7 FERRY %E2%96%B2 7 %C2%B7 STOOPS %E2%96%B2 %E2%85%9E %C2%B7 HOT DOGS %E2%96%BC %C2%BD %C2%B7 WATER TOWERS %E2%96%B2 4%C2%BC %C2%B7 PRETZELS %E2%96%B2 2 %C2%B7 TAXIS %E2%96%BC 6%E2%85%9D %C2%B7 %3C/text%3E%3Ctext x='-1179' y='94' textLength='2358' lengthAdjust='spacing'%3ESWING %E2%96%B2 12%E2%85%9C %C2%B7 BAGELS %E2%96%BC 1%C2%BC %C2%B7 PIGEONS %E2%96%B2 3%C2%BD %C2%B7 FERRY %E2%96%B2 7 %C2%B7 STOOPS %E2%96%B2 %E2%85%9E %C2%B7 HOT DOGS %E2%96%BC %C2%BD %C2%B7 WATER TOWERS %E2%96%B2 4%C2%BC %C2%B7 PRETZELS %E2%96%B2 2 %C2%B7 TAXIS %E2%96%BC 6%E2%85%9D %C2%B7 %3C/text%3E%3Ctext x='1179' y='94' textLength='2358' lengthAdjust='spacing'%3ESWING %E2%96%B2 12%E2%85%9C %C2%B7 BAGELS %E2%96%BC 1%C2%BC %C2%B7 PIGEONS %E2%96%B2 3%C2%BD %C2%B7 FERRY %E2%96%B2 7 %C2%B7 STOOPS %E2%96%B2 %E2%85%9E %C2%B7 HOT DOGS %E2%96%BC %C2%BD %C2%B7 WATER TOWERS %E2%96%B2 4%C2%BC %C2%B7 PRETZELS %E2%96%B2 2 %C2%B7 TAXIS %E2%96%BC 6%E2%85%9D %C2%B7 %3C/text%3E%3C/g%3E%3Crect y='54' width='2358' height='2' fill='%23C9A44C'/%3E%3Crect y='110' width='2358' height='2' fill='%23C9A44C'/%3E%3C/svg%3E") 0 0/1179px 56px repeat,repeating-linear-gradient(90deg,rgba(31,77,58,.16) 0 2px,transparent 2px 22px),#F2EAD3;
+  border:0;border-top:4px solid #C9A44C;border-bottom:4px solid #C9A44C;box-shadow:0 0 0 2px #1F4D3A,0 10px 24px rgba(0,0,0,.35);transition:transform .27s cubic-bezier(.5,0,.3,1)}
+#wipe[data-m=engraved] i:nth-child(2){background-position:-160px 12px,0 0;transition-delay:.03s}
+#wipe[data-m=engraved] i:nth-child(3){background-position:-320px 30px,0 0;transition-delay:.06s}
+/* Midtown: the page goes to night navy and a sign's tubes buzz on: one dip, well inside the flashing limit */
+#wipe[data-m=neon] i{display:none}
+#wipe[data-m=neon]{background:#0B1033;opacity:0;transition:opacity .12s linear}
+#wipe[data-m=neon].in{opacity:1}
+#wipe[data-m=neon]::after{display:block;content:'';position:absolute;inset:9vh 9vw;width:auto;height:auto;margin:0;border-radius:26px;background:none;
+  border:5px solid #FFD8E0;box-shadow:0 0 6px 2px #FF2E4C,0 0 26px 6px #FF2E4C,inset 0 0 6px 2px #FF2E4C,inset 0 0 26px 6px rgba(255,46,76,.6);opacity:0}
+#wipe[data-m=neon]::before{content:'';position:absolute;inset:calc(9vh + 22px) calc(9vw + 22px);border-radius:16px;border:3px solid #D8FCFF;
+  box-shadow:0 0 5px 2px #3CF2FF,0 0 20px 5px #3CF2FF,inset 0 0 5px 2px #3CF2FF;opacity:0}
+#wipe[data-m=neon].in::after{animation:tubeOn .3s steps(1,end) forwards}
+#wipe[data-m=neon].in::before{animation:tubeOn .3s .06s steps(1,end) forwards}
+@keyframes tubeOn{0%{opacity:0}35%{opacity:1}55%{opacity:.35}70%{opacity:1}100%{opacity:1}}
+.reduced #wipe[data-m=neon].in::after,.reduced #wipe[data-m=neon].in::before{animation:none;opacity:1}
 /* ---- a shift's opening: three panels stacked down the screen, stamped in one after another */
 #opener{position:absolute;left:0;right:0;top:calc(var(--sat) + 96px);display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none;z-index:6;transition:opacity .3s}
 #opener.out{opacity:0}
@@ -434,3 +455,21 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
 .pc.pf-flyer{background:repeating-linear-gradient(90deg,transparent 0 41px,rgba(17,17,17,.1) 41px 42px),#F5E10A}
 .pc.pf-flyer .n{font-family:Letter,Impact,sans-serif;background:#111;color:#F5E10A;border-color:#111}
 .pc.pf-flyer .f{font-family:Letter,Impact,sans-serif;font-weight:400;font-size:14px;letter-spacing:.02em;color:#111}
+.pc.pf-bond{background:repeating-linear-gradient(0deg,rgba(31,77,58,.12) 0 1px,transparent 1px 3px),#F2EAD3;box-shadow:inset 0 0 0 3px #F2EAD3,inset 0 0 0 5px #1F4D3A,inset 0 0 0 8px #F2EAD3,inset 0 0 0 9px #C9A44C}
+.pc.pf-bond .n{font-family:Banknote,Cinzel,serif;font-weight:700;background:#B5372C;color:#F2EAD3;border-color:#1F4D3A}
+.pc.pf-bond .f{font-family:Banknote,Cinzel,serif;font-weight:700;font-size:12px;color:#1F4D3A}
+.pc.pf-rubbing{background:radial-gradient(rgba(243,241,236,.25) .8px,transparent 1.3px) 0 0/5px 7px,#3a3c42;box-shadow:inset 0 0 0 6px #F3F1EC}
+.pc.pf-rubbing .n{font-family:Banknote,Cinzel,serif;background:#F3F1EC;color:#3a3c42;border-color:#3a3c42}
+.pc.pf-rubbing .f{font-family:Banknote,Cinzel,serif;font-weight:700;font-size:12px;color:#F3F1EC}
+.pc.pf-tube{background:#0B1033;box-shadow:inset 0 0 0 3px #2a3262}
+.pc.pf-tube .n{font-family:Deco,'Poiret One',sans-serif;font-size:22px;background:none;border:0;color:#fff;text-shadow:0 0 4px #FF2E4C,0 0 12px #FF2E4C}
+.pc.pf-tube .f{font-family:Deco,'Poiret One',sans-serif;font-weight:400;color:#E7DCC6}
+.pc.pf-card{background:linear-gradient(#0B1033 0 46%,#FF2E4C 46% 64%,#E7DCC6 64%);box-shadow:inset 0 0 0 3px #D4AF37}
+.pc.pf-card .n{font-family:Letter,Impact,sans-serif;background:#E7DCC6;color:#0B1033;border-color:#0B1033}
+.pc.pf-card .f{font-family:Deco,'Poiret One',sans-serif;font-weight:400;font-size:13px;color:#E7DCC6;text-shadow:0 1px 0 #0B1033}
+/* the sign the neon letters spell: dark tubes until found; the whole sign lights once it is complete */
+.pf-sign{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;margin:0 2px 10px;padding:12px 10px;background:#0B1033;border:3px solid #2a3262;box-shadow:4px 4px 0 var(--ink)}
+.pf-sign .w{display:flex;gap:3px}
+.pf-sign b{font:400 26px/1 Deco,'Poiret One',sans-serif;color:#2c3566;min-width:.6em;text-align:center}
+.pf-sign b.on{color:#fff;text-shadow:0 0 3px #FF2E4C,0 0 10px #FF2E4C}
+.pf-sign.lit b.on{text-shadow:0 0 3px #3CF2FF,0 0 12px #3CF2FF,0 0 24px #3CF2FF}
