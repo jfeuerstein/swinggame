@@ -37,6 +37,8 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 | Comic lettering font ("Letter") | Bangers | Vernon Adams / The Bangers Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-Bangers.txt`) | <https://github.com/googlefonts/bangers> |
 | Caption font ("Caption") | Comic Neue Bold | Craig Rozynski / The Comic Neue Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-ComicNeue.txt`) | <https://github.com/crozynski/comicneue> |
 | Graffiti font ("Marker") | Permanent Marker | Font Diner | Apache 2.0 (`assets/fonts/Apache-PermanentMarker.txt`) | <https://fonts.google.com/specimen/Permanent+Marker> |
+| Banknote capitals ("Banknote", the Engraved Note) | Cinzel, Bold instance, subset to Latin | Natanael Gama / The Cinzel Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-Cinzel.txt`) | <https://github.com/NDISCOVER/Cinzel> |
+| Deco capitals and neon tubes ("Deco", Neon & Deco) | Poiret One, subset to Latin | Denis Masharov / The Poiret One Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-PoiretOne.txt`) | <https://github.com/alexeiva/poiretone> |
 
 **Required attribution:** "Whoosh Sound Effects" by Tagirijus, CC BY 4.0 (also shown in-game under More → Credits).
 

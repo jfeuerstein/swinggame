@@ -207,7 +207,7 @@ How it works:
 - **The district map** is built at load from the 38 real neighbourhood outlines in `assets/data/places.json` (`src/world/media.js`). It holds one weight per medium, blurred so that districts meet in a band about 150 m wide, in two small textures (1.4 MB) that shaders read by world position. Water takes the medium of the nearest shore.
 - **The print pass draws it** (`src/player/mediumpass.js`, one more stage of the existing composite, so it adds no draw calls).
   - Every pixel of the city is put back into the world from the depth buffer and looks up its medium. It is then redrawn from its colour, its brightness and its surface.
-  - Marks that belong to a surface (engraved lines, gouge cuts) are laid out in metres on that surface and double their spacing as distance doubles. They keep their size without sliding.
+  - Marks that belong to a surface (engraved lines, gouge cuts) are laid out in metres on that surface. Their spacing doubles, one octave at a time and cross-faded, whenever they would crowd closer than a few pixels on screen (read from the screen-space derivative, so a wall seen edge-on thins out as early as a far one). They keep their size without sliding, and never beat into moiré.
   - Marks that belong to the paper (toner grain, tooth, weave) are locked to the page.
 - **Where two media meet, the page tears** along the blend band, with a white fibre edge, like a collage.
 - **Distance prints thinner**: far blocks fade toward the stock.
@@ -224,7 +224,7 @@ How it works:
 
 #### Downtown, the first full district: the Photocopy
 
-Downtown has everything the plan gives a district; the other five follow it. Each piece is keyed by the medium's id, so the next district adds rows to the same tables.
+Downtown was the first district with everything the plan gives one; the others follow it. Each piece is keyed by the medium's id, so the next district adds rows to the same tables.
 
 - **Lettering** (`LETTERING` in `src/ui/letters.js`). Sound words and neighbourhood title cards are written in marker on a strip of packing tape, with a staple. Elsewhere they stay the comic's.
 - **The wipe** (`#wipe[data-m=photocopy]` in `css/style.css`). Going anywhere in Downtown (Explore, a chapter, the subway), the screen is covered by a copier's lid: a sheet of speckled bond scans down under a cyan lamp bar. Elsewhere it is the comic's page turn. Reduced motion fades instead.
@@ -239,7 +239,7 @@ Downtown has everything the plan gives a district; the other five follow it. Eac
   - Rematches pay a little.
   - Rivals only race. They never fight, and nothing happens to them.
 - **The plate** (`src/game/plates.js`, the Crew screen). A won plate prints the hero in that medium instead of the comic. It is only ever put on by choice; the hero never changes medium by walking into a district. In the print target a plated hero leaves alpha ½ instead of 0, and the pass prints those pixels in the plate's medium, lifted so the figure keeps its detail.
-- **The boss's disguise** (`src/game/disguise.js`). GRIDLOCK goes about under pasted street notices (DETOUR, TOW ZONE, NO STANDING…), one sheet for each shield drone up. A sheet tears off and tumbles as its drone falls and slaps back on when the shields return.
+- **The boss's disguise** (`src/game/disguise.js`). GRIDLOCK goes about under pasted street notices (DETOUR, TOW ZONE, NO STANDING…), one layer for each shield drone up. The layers slap on with a pop as the shields come up at the start of the fight, so it is put on in front of you; a layer tears off and tumbles as its drone falls and goes back on when the shields return.
 - **Chinatown's shop signs** (`src/world/signs.js`).
   - The shopfront signboards in Chinatown are lettered with 20 everyday shop names, each in Traditional Chinese with its English below (餐廳 RESTAURANT, 茶行 TEA, 藥材行 HERBS, 銀行 BANK…).
   - They use a plain system face, never a "wonton" display face, and carry no lanterns or dragons.
@@ -247,11 +247,40 @@ Downtown has everything the plan gives a district; the other five follow it. Eac
   - The facade shader reads a script mask from the district map, and un-mirrors the text on faces whose UVs run backwards.
   - **Owed: a native reader's review** of the 20 names and their pairing before anything more is added there.
 
-Still to come for the other five districts (the plan in the district mediums pitch):
+#### The Financial District: the Engraved Note
+
+- **Lettering.** Sound words are set in green banknote capitals (Cinzel) with a cream outline and a ruled, hatched shadow. Neighbourhood titles sit in a cartouche between two guilloche rosettes over a double rule. The rosettes are spirographs drawn at load (`rosette` in `src/ui/letters.js`); no real note or certificate is copied.
+- **The wipe** (`#wipe[data-m=engraved]`). Three ribbons of ticker tape run across the screen, printed with an invented quote line (SWING ▲ 12⅜ · BAGELS ▼ 1¼ …) with gold edges. Reduced motion fades instead.
+- **Ticker tape** (`src/world/ticker.js`). Curled cream and gold strips drift down the district's canyons: one instanced mesh of 140 strips, recycled into the camera's view cone and into open air (never inside a tower), on the comic layer so the hatching never swallows them. They thin out across the border, are gone elsewhere, and stay away with reduced motion or with the media off.
+- **The locals' wardrobe**: navy and charcoal suits, white and blue shirts, camel, the odd green or oxblood.
+- **The portfolio**:
+  - *Bonds*: 20 invented company certificates on the flat roofs between 12 and 140 m, each with its own serial (the last is the Skyhook Couriers' founder's share).
+  - *Parade plaques*: 12 rubbings of invented ticker-tape parades, set in the pavement along Broadway's Canyon of Heroes, read north to south. (The real plaques are not reproduced; these are made up.)
+- **The rival.** BURIN, an engraver with a burin, waits by a vermilion marker at Wall St & New St. Their swing leaves a gold guilloche trail that narrows over two seconds. Beat them for the **Engraved plate**. Taunt: "Time is money. Yours is up."
+- **The boss's disguise.** LEDGER goes about under invented stock certificates (CERTIFICATE · HALCYON AUDIT CARRIER, a vermilion seal, a serial), one layer for each shield drone.
+- No Charging Bull, no Fearless Girl, no real currency, and the 9/11 Memorial is quiet ground (above).
+
+#### Midtown: Neon & Deco
+
+- **Lettering** has a day face and a night face (`neonLetters.byNight`). By day sound words are Deco gold capitals (Poiret One, thickened) with a stepped navy shadow, and titles sit on a stepped limestone plaque under a sunburst. By night they are tubes, a coloured glow round a white core, and titles hang in a red tube frame on a navy raceway.
+- **The wipe** (`#wipe[data-m=neon]`). A navy fade with a red and a cyan tube frame that catch with one flicker (0 → 1 → 0.35 → 1 in 0.3 s, tested inside the three-flashes-a-second limit). Reduced motion skips the flicker.
+- **The locals' wardrobe**: night navy, black, limestone cream, theatre red, Deco gold, the odd sky blue.
+- **The portfolio**:
+  - *ALL THE LIGHTS ARE ON NOW*: 20 tube letters on the roofs between 20 and 160 m, which spell the phrase. The Portfolio shows the sign with each found letter lit, and the whole sign lights when it is complete.
+  - *Show cards*: 12 window cards for invented shows, at street level in Midtown and Hell's Kitchen. No real show titles or logos.
+- **The rival.** HEADLINER, a marquee showman outlined in gold bulbs, waits by a cyan marker on Ave of the Americas & W 46th St. Their swing leaves a red light trail. Beat them for the **Neon plate**; the first win letters your crew name as a title card ("The marquees spell …"). Taunt: "Your name in lights? Not tonight."
+- **The boss's disguise.** MARQUEE wears rings of chasing bulbs, one ring for each shield drone. The chase swaps lit and dark bulbs five times a second (each bulb blinks two and a half times a second, and the ring's overall brightness does not change); with reduced motion the bulbs hold still. A ring bursts outward and goes dark as its drone falls.
+- No Hirschfeld line, no Rockettes, and neon flicker stays under three flashes a second.
+
+Every piece above keeps to one rule for placement: a piece is only put where its own medium is the one printed, so nothing sits in a border band drawn in the neighbour's medium. Pieces already found keep their ids (the Downtown layout is unchanged).
+
+The faces: Permanent Marker for the Photocopy (Apache 2.0), Cinzel (a bold instance) for the Engraved Note and Poiret One for Deco (both under the SIL Open Font License), subset to Latin and shipped in `assets/fonts/` with their licences (see `CREDITS.md`).
+
+Still to come for the other three districts (Chelsea, the Picture Book, the Relief Print; the plan in the district mediums pitch):
 - their lettering, wipe, wardrobe, collectable sets, rival, plate and boss disguise;
 - more covers;
 - the Broadway Line job through all six.
 
 ## What is deliberately left for later
 
-The other five districts' sets, rivals, plates and lettering (Downtown has them; see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
+The other three districts' sets, rivals, plates and lettering (Downtown, the Financial District and Midtown have them; see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).

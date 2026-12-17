@@ -4,6 +4,8 @@
 //   steam stacks the orange-and-white striped Con Ed chimneys on the avenues, puffing steam
 //   pigeons      flocks on the pavement that scatter into the air when the hero lands among them
 //   wall art     painted ads for made-up brands, graffiti and pasted bills (see wallart.js)
+import { TickerTape } from './ticker.js';
+import { MEDIA } from './media.js';
 import * as THREE from 'three';
 import { INK_GLSL } from './sky.js';
 import { mulberry32 } from '../core/util.js';
@@ -301,11 +303,14 @@ export class StreetLife {
     this.birdMesh.count = 0; this.birdMesh.frustumCulled = false;
     this.group.add(this.birdMesh);
     this.rnd = mulberry32(4321); this.flockT = 0; this.enabled = false;
+    // ticker tape in the Financial District's canyons (src/world/ticker.js)
+    this.ticker = new TickerTape(this.group, world, MEDIA.findIndex((m) => m.id === 'engraved'));
   }
 
   /** Per frame: hide far buckets; run the pigeons around the hero (open city only). */
   update(dt, cam, hero) {
     for (const m of this.buckets) { const u = m.userData; m.visible = Math.hypot(u.cx - cam.x, u.cz - cam.z) - u.r < u.far; }
+    this.ticker.update(dt, cam, this.enabled, hero);
     const B = this.birds;
     if (!this.enabled) { this.birdMesh.count = 0; B.length = 0; this.flocks.length = 0; return; }
     // keep three or four flocks on the pavements near the hero

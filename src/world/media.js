@@ -24,6 +24,8 @@ export const MEDIA = [
     spots: ['#B5372C', '#C9A44C', '#5C7F95'], extra: '#1F4D3A', debug: '#2f7a55',
     rival: 'BURIN', boss: 'LEDGER', tool: 'burin', plate: 'Engraved', wipe: 'ticker ribbon', line: 'ticker tape', lettering: 'banknote capitals',
     sets: [{ id: 'bonds', name: 'Bond certificates', n: 20 }, { id: 'rubbings', name: 'Parade-marker rubbings', n: 12 }],
+    // office navy and charcoal, white and pale-blue shirts, a camel coat, a messenger's green
+    wardrobe: { shirts: ['#1d2433', '#2e3138', '#E9E6DC', '#a9c1d9', '#b08d5b', '#141414', '#6b7078', '#3e5a4a', '#8c2f2a'], pants: ['#1b1f2a', '#2e3138', '#4a4d55', '#7a6a52', '#141414'] },
   },
   {
     id: 'photocopy', name: 'The Photocopy', district: 'downtown', rate: 8,
@@ -53,6 +55,8 @@ export const MEDIA = [
     spots: ['#FF2E4C', '#3CF2FF', '#FFB547'], extra: '#D4AF37', debug: '#ffb547',
     rival: 'HEADLINER', boss: 'MARQUEE', tool: "tube-bender's torch", plate: 'Neon', wipe: 'neon flick-on', line: 'neon tube', lettering: 'tubes and Deco capitals',
     sets: [{ id: 'letters', name: 'Neon letters', n: 20 }, { id: 'cards', name: 'Window cards', n: 12 }, { id: 'tiles', name: 'Constellation tiles', n: 12 }],
+    // theatregoers and commuters: night navy, black, limestone, an usher's burgundy, Deco gold, a red coat, sky blue
+    wardrobe: { shirts: ['#0B1033', '#1c1c22', '#E7DCC6', '#7a1f2e', '#c9a43c', '#d94c3d', '#2a5c8a', '#5a5f6a', '#ece6d6'], pants: ['#141414', '#1b2036', '#3a3f4a', '#6b5a44', '#0B1033'] },
   },
   {
     id: 'picture', name: 'The Picture Book', district: 'uptown', rate: 12,

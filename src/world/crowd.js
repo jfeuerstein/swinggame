@@ -18,7 +18,8 @@ const HAIR = ['#1b1612', '#3b2618', '#6b4226', '#b07a3c', '#d9c08a', '#9a9a9a'];
 // each district's locals dress the part where its medium has a wardrobe (src/world/media.js): its colours join the
 // palettes, and three in four people there pick from them
 const addTo = (list, hex) => { const i = list.indexOf(hex); return i >= 0 ? i : list.push(hex) - 1; };
-const WARDROBE = MEDIA.map((m) => m.wardrobe ? { s: m.wardrobe.shirts.map((h) => addTo(SHIRTS, h)), p: m.wardrobe.pants.map((h) => addTo(PANTS, h)) } : null);
+const BASE_S = SHIRTS.length, BASE_P = PANTS.length;          // everyone else dresses from the city's own palette
+export const WARDROBE = MEDIA.map((m) => m.wardrobe ? { s: m.wardrobe.shirts.map((h) => addTo(SHIRTS, h)), p: m.wardrobe.pants.map((h) => addTo(PANTS, h)) } : null);
 
 // box() is still used by the hot-dog cart below
 function box(w, h, d, x, y, z, part, pivotY, tone) {
@@ -170,7 +171,7 @@ export class Crowd {
   _look(c, x, z) {
     const r = this.rnd, media = this.world.media, wd = media && this.world.env.uniforms.uMedia.value > 0.5 ? WARDROBE[media.mediumAt(x, z)] : null;
     c.build = c.build !== undefined ? c.build : Math.floor(r() * 4);
-    c.pal = [Math.floor(r() * SHIRTS.length), Math.floor(r() * PANTS.length), Math.floor(r() * SKINS.length), Math.floor(r() * HAIR.length)];
+    c.pal = [Math.floor(r() * BASE_S), Math.floor(r() * BASE_P), Math.floor(r() * SKINS.length), Math.floor(r() * HAIR.length)];
     if (wd && r() < 0.75) { c.pal[0] = wd.s[Math.floor(r() * wd.s.length)]; c.pal[1] = wd.p[Math.floor(r() * wd.p.length)]; }
   }
 

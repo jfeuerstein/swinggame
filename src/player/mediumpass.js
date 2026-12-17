@@ -46,8 +46,12 @@ float lineAt(float t, float cover){
 }
 // the spacing doubles each time the distance doubles (k blends one octave into the next)
 float octave(float z, float base, out float k){ float o = log2(max(z * .0088 / base, 1.0)); float lo = floor(o); k = o - lo; return base * exp2(lo); }
+// The spacing is picked from how many metres one pixel spans across the lines, so the lines stay at least
+// six pixels apart at any distance, any angle and any resolution: a wall seen edge-on, or a low-resolution
+// screen, would otherwise squeeze them below the pixel grid and they would alias into stripes.
 float lines(vec2 uv, vec2 dir, float z, float base, float cover){
-  float k, s = octave(z, base, k), t = dot(uv, dir);
+  float t = dot(uv, dir), mpp = min(fwidth(t), 4.0);              // capped: across a silhouette the step is the depth jump
+  float o = log2(max(mpp * 6.0 / base, 1.0)), lo = floor(o), k = o - lo, s = base * exp2(lo);
   return mix(lineAt(t / s, cover), lineAt(t / (s * 2.0), cover), k);
 }
 float paperTooth(vec2 sp){ return mn(sp * .5) * .55 + mn(sp * 1.4 + 9.0) * .45; }
@@ -65,7 +69,8 @@ vec3 sEngraved(Px p){
     m = lineAt(p.sp.y / 4.0, cover);                               // the sky: a ruled tint, as behind a vignette
   } else {
     vec2 uv = surfUV(p.wp, p.n);
-    float wave = .22 * sin(uv.x * .55 + uv.y * .08);               // a die-cutter's gentle wave
+    // a die-cutter's gentle wave on the ground; walls are ruled straight, as a note's architecture is
+    float wave = abs(p.n.y) > .65 ? .22 * sin(uv.x * .55 + uv.y * .08) : 0.0;
     float l1 = lines(uv + vec2(0.0, wave), vec2(0.0, 1.0), p.z, .1, cover);
     float l2 = lines(uv, vec2(.8, .6), p.z, .1, clamp(cover * 1.8 - .95, 0.0, 1.0));   // crossed in the deepest shade
     m = max(l1, l2);

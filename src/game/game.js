@@ -29,7 +29,7 @@ import { CityMap } from '../ui/map.js';
 import { MEDIA } from '../world/media.js';
 import { applyPlate } from './plates.js';
 
-const WIPES = new Set(['photocopy']);          // media with a wipe of their own in css/style.css (#wipe[data-m=...])
+const WIPES = new Set(['photocopy', 'engraved', 'neon']);          // media with a wipe of their own in css/style.css (#wipe[data-m=...])
 
 // hub postcards: where the hero perches for each district and the landmark they look out at
 const HUB_VIEWS = {
@@ -59,6 +59,7 @@ export class Game {
     this.letters.busy = () => this.hud?.bannerT > 0;
     this.letters.quietAt = (x, z) => world.media.isQuiet(x, z, 20);
     this.letters.mediumAt = (x, z) => this.mediumIdAt(x, z);
+    this.letters.nightAt = () => world.env.uniforms.uNight.value > 0.5;
     // ?media=debug paints each district's medium as one flat colour (to check the district map)
     if (/[?&]media=debug\b/.test(location.search)) this.misprint.mat.uniforms.uMediaDebug.value = 1;
     this.sunShadow = new SunShadow(world.env);
@@ -233,6 +234,7 @@ export class Game {
     const st = this.save.data.settings;
     const reduced = st.motion === 'reduced' || (st.motion === 'auto' && matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.reducedMotion = reduced;
+    if (this.life) this.life.ticker.still = reduced;
     if (this.cam) this.cam.motionScale = reduced ? 0.25 : 1;        // camera kick, FOV punch and shake
     this.misprint.scale = reduced ? 0 : 1;                           // no print slip at all
     this.speedLines.scale = reduced ? 0.35 : 1;

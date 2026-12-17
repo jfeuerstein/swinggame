@@ -3,7 +3,8 @@
 //                   release, a strike, a heavy landing) and hangs for a beat
 //   title cards     a neighbourhood's name lettered huge across the skyline when the hero first reaches it
 // The words are drawn once into canvas textures and kept.  Where the city is printed in a district's medium the
-// lettering is that medium's too (Downtown's is marker on packing tape); everywhere else it is the comic's.
+// lettering is that medium's too: banknote capitals in a cartouche in FiDi, marker on packing tape Downtown, Deco
+// capitals in Midtown that turn to neon tubes after dark; everywhere else it is the comic's.
 import * as THREE from 'three';
 import { INK, keepComic } from '../core/toon.js';
 import { mulberry32, hashStr } from '../core/util.js';
@@ -85,7 +86,124 @@ function photocopyLetters(text, { w, h, size, title = false }) {
   return { tex: t, aspect: w / h };
 }
 
-export const LETTERING = { photocopy: photocopyLetters };
+/** A guilloche rosette: a few spirograph loops laid over each other, as on a note's corners. */
+export function rosette(g, cx, cy, R, colour, loops = 3, lw = 1.2) {
+  g.save(); g.strokeStyle = colour; g.lineWidth = lw; g.lineJoin = 'round';
+  for (let k = 0; k < loops; k++) {
+    const r = R * (0.23 + k * 0.035), d = R * (0.62 - k * 0.06), q = R - r;
+    g.beginPath();
+    for (let i = 0; i <= 720; i++) {
+      const t = (i / 720) * 6.283 * 7 + k * 0.21;
+      g.lineTo(cx + q * Math.cos(t) + d * Math.cos((q / r) * t), cy + q * Math.sin(t) - d * Math.sin((q / r) * t));
+    }
+    g.stroke();
+  }
+  g.restore();
+}
+
+/** Fills `text` at (x, y) with fine ruled lines in `colour` instead of solid ink (an engraved shadow). */
+function ruledText(g, text, x, y, colour, pitch = 3.2, weight = 1.3) {
+  const c = document.createElement('canvas'); c.width = g.canvas.width; c.height = g.canvas.height;
+  const o = c.getContext('2d');
+  o.font = g.font; o.textAlign = g.textAlign; o.textBaseline = g.textBaseline; o.setTransform(g.getTransform());
+  o.fillStyle = '#000'; o.fillText(text, x, y);
+  o.setTransform(1, 0, 0, 1, 0, 0); o.globalCompositeOperation = 'source-in'; o.fillStyle = colour;
+  for (let yy = 0; yy < c.height; yy += pitch) o.fillRect(0, yy, c.width, weight);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c, 0, 0); g.restore();
+}
+
+/** FiDi: banknote capitals in intaglio green with a ruled shadow; title cards sit in a cartouche between rosettes. */
+function engravedLetters(text, { w, h, size, title = false }) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), GREEN = '#1F4D3A', CREAM = '#F2EAD3', GOLD = '#C9A44C', VERM = '#B5372C';
+  const font = (px) => `${px}px Banknote, Cinzel, 'Times New Roman', serif`;
+  let s = Math.round(size * (title ? 0.62 : 0.66)); g.font = font(s);
+  const room = title ? w - 330 : w - 60;
+  while (g.measureText(text).width > room && s > 18) { s -= 3; g.font = font(s); }
+  const tw = g.measureText(text).width, cx = w / 2, cy = h / 2;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (title) {
+    // the cartouche: cream bond, a double rule, a gold hairline, rosettes at the ends and a serial
+    const bw = tw + 250, bh = Math.min(h - 16, s * 1.75), x0 = cx - bw / 2, y0 = cy - bh / 2;
+    const shape = (inset) => { const r = bh / 2 - inset; g.beginPath(); g.moveTo(x0 + r + inset, y0 + inset); g.lineTo(x0 + bw - r - inset, y0 + inset); g.arc(x0 + bw - r - inset, cy, r, -1.5708, 1.5708); g.lineTo(x0 + r + inset, y0 + bh - inset); g.arc(x0 + r + inset, cy, r, 1.5708, 4.7124); g.closePath(); };
+    g.save(); g.translate(5, 7); shape(0); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fill(); g.restore();
+    shape(0); g.fillStyle = CREAM; g.fill();
+    g.save(); shape(0); g.clip(); g.strokeStyle = 'rgba(31,77,58,0.13)'; g.lineWidth = 1;          // a ruled tint behind
+    for (let yy = y0; yy < y0 + bh; yy += 3) { g.beginPath(); g.moveTo(x0, yy); g.lineTo(x0 + bw, yy); g.stroke(); }
+    g.restore();
+    shape(5); g.strokeStyle = GREEN; g.lineWidth = 4; g.stroke();
+    shape(12); g.strokeStyle = GOLD; g.lineWidth = 1.5; g.stroke();
+    for (const sx of [-1, 1]) { const rx = cx + sx * (bw / 2 - bh / 2); rosette(g, rx, cy, bh * 0.36, GREEN, 3, 1.3); rosette(g, rx, cy, bh * 0.2, VERM, 2, 1); }
+  }
+  const y = cy + s * 0.04;
+  ruledText(g, text, cx + s * 0.06, y + s * 0.07, GREEN);                                              // the engraved shadow
+  if (!title) { g.lineJoin = 'round'; g.lineWidth = Math.max(6, s * 0.12); g.strokeStyle = CREAM; g.strokeText(text, cx, y); }
+  g.fillStyle = GREEN; g.fillText(text, cx, y);
+  // fine cream hairlines cut across the capitals, as a die cuts them
+  g.save(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(242,234,211,0.28)';
+  for (let yy = cy - s; yy < cy + s; yy += 4.5) g.fillRect(0, yy, w, 1);
+  g.restore();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return { tex: t, aspect: w / h };
+}
+
+/** Midtown: Deco capitals in gold by day; by night the same capitals bent as glowing tubes. */
+const TUBES = ['#FF2E4C', '#3CF2FF', '#FFB547'];
+function neonLetters(text, { w, h, size, title = false, night = false }) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), NAVY = '#0B1033', GOLD = '#D4AF37', LIME = '#E7DCC6';
+  const font = (px) => `${px}px Deco, 'Poiret One', 'Century Gothic', sans-serif`;
+  let s = Math.round(size * (title ? 0.7 : 0.78)); g.font = font(s);
+  while (g.measureText(text).width > w - (title ? 170 : 70) && s > 18) { s -= 3; g.font = font(s); }
+  const tw = g.measureText(text).width, cx = w / 2, cy = h / 2, y = cy + s * 0.03;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineCap = 'round';
+  if (night) {
+    const col = title ? TUBES[1] : TUBES[hashStr(text) % 3], frame = title ? TUBES[0] : null;
+    const tube = (draw, colour, width) => {
+      g.save(); g.shadowColor = colour; g.shadowBlur = width * 3.2; g.strokeStyle = colour; g.fillStyle = colour; g.lineWidth = width;
+      draw(); draw(); g.restore();                                                                       // the glow, twice over
+      g.save(); g.strokeStyle = colour; g.fillStyle = colour; g.lineWidth = width; draw(); g.restore();   // the glass
+      g.save(); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.fillStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = width * 0.28; draw(); g.restore();  // the hot core
+    };
+    if (frame) {
+      const bw = tw + 110, bh = Math.min(h - 30, s * 1.45), r = 22;
+      const box = () => { g.beginPath(); g.roundRect(cx - bw / 2, cy - bh / 2, bw, bh, r); g.stroke(); };
+      g.save(); g.fillStyle = 'rgba(11,16,51,0.72)'; g.beginPath(); g.roundRect(cx - bw / 2, cy - bh / 2, bw, bh, r); g.fill(); g.restore();   // the raceway behind
+      tube(box, frame, 5);
+    }
+    tube(() => { g.strokeText(text, cx, y); g.fillText(text, cx, y); }, col, Math.max(3, s * 0.045));
+  } else {
+    if (title) {
+      // a stepped Deco plaque in limestone, sunburst rays behind the name
+      const bw = tw + 120, bh = Math.min(h - 24, s * 1.45), x0 = cx - bw / 2, y0 = cy - bh / 2, st = 14;
+      const plaque = (o) => { g.beginPath(); g.moveTo(x0 + st * 2 + o, y0 + o); g.lineTo(x0 + bw - st * 2 - o, y0 + o); g.lineTo(x0 + bw - st * 2 - o, y0 + st + o); g.lineTo(x0 + bw - st - o, y0 + st + o); g.lineTo(x0 + bw - st - o, y0 + st * 2 + o); g.lineTo(x0 + bw - o, y0 + st * 2 + o);
+        g.lineTo(x0 + bw - o, y0 + bh - st * 2 - o); g.lineTo(x0 + bw - st - o, y0 + bh - st * 2 - o); g.lineTo(x0 + bw - st - o, y0 + bh - st - o); g.lineTo(x0 + bw - st * 2 - o, y0 + bh - st - o); g.lineTo(x0 + bw - st * 2 - o, y0 + bh - o);
+        g.lineTo(x0 + st * 2 + o, y0 + bh - o); g.lineTo(x0 + st * 2 + o, y0 + bh - st - o); g.lineTo(x0 + st + o, y0 + bh - st - o); g.lineTo(x0 + st + o, y0 + bh - st * 2 - o); g.lineTo(x0 + o, y0 + bh - st * 2 - o);
+        g.lineTo(x0 + o, y0 + st * 2 + o); g.lineTo(x0 + st + o, y0 + st * 2 + o); g.lineTo(x0 + st + o, y0 + st + o); g.lineTo(x0 + st * 2 + o, y0 + st + o); g.closePath(); };
+      g.save(); g.translate(6, 7); plaque(0); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fill(); g.restore();
+      plaque(0); g.fillStyle = LIME; g.fill();
+      g.save(); plaque(0); g.clip(); g.strokeStyle = 'rgba(212,175,55,0.45)'; g.lineWidth = 3;
+      for (let i = 0; i < 26; i++) { const a = Math.PI + (i / 25) * Math.PI; g.beginPath(); g.moveTo(cx, y0 + bh + 30); g.lineTo(cx + Math.cos(a) * bw, y0 + bh + 30 + Math.sin(a) * bw); g.stroke(); }
+      g.restore();
+      plaque(6); g.strokeStyle = NAVY; g.lineWidth = 4; g.stroke();
+      plaque(13); g.strokeStyle = GOLD; g.lineWidth = 2; g.stroke();
+    }
+    // Deco capitals: gold, built up from the face's hairline, with a stepped navy shadow and a navy keyline
+    const k = s * 0.055;
+    g.fillStyle = NAVY; g.strokeStyle = NAVY; g.lineWidth = k * 2.4;
+    for (let i = 7; i >= 1; i--) { g.strokeText(text, cx + i * 1.6, y + i * 1.6); g.fillText(text, cx + i * 1.6, y + i * 1.6); }
+    if (!title) { g.strokeStyle = LIME; g.lineWidth = k * 4.6; g.strokeText(text, cx, y); }
+    g.strokeStyle = NAVY; g.lineWidth = k * 2.8; g.strokeText(text, cx, y);
+    g.strokeStyle = GOLD; g.lineWidth = k; g.strokeText(text, cx, y);
+    g.fillStyle = GOLD; g.fillText(text, cx, y);
+    g.strokeStyle = 'rgba(255,244,200,0.7)'; g.lineWidth = Math.max(1, k * 0.25); g.strokeText(text, cx - k * 0.2, y - k * 0.2);   // a gilt highlight
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return { tex: t, aspect: w / h };
+}
+neonLetters.byNight = true;
+
+export const LETTERING = { photocopy: photocopyLetters, engraved: engravedLetters, neon: neonLetters };
 
 // each moment has its own word and colours (all original onomatopoeia)
 export const SFX = {
@@ -106,7 +224,7 @@ export class Letters {
     this.cd = 0; this.wordCd = {};
     this.title = null;
     // words drawn before the lettering face has loaded would keep the fallback face: draw them again once it is in
-    for (const f of ['64px Letter', '64px Marker']) document.fonts?.load(f).then(() => this.cache.clear(), () => {});
+    for (const f of ['64px Letter', '64px Marker', '64px Banknote', '64px Deco']) document.fonts?.load(f).then(() => this.cache.clear(), () => {});
   }
 
   _tex(key, make) { let t = this.cache.get(key); if (!t) { t = make(); this.cache.set(key, t); } return t; }
@@ -124,8 +242,8 @@ export class Letters {
     if (!d || !this.on || this.cd > 0 || (this.wordCd[kind] || 0) > 0) return;
     if (this.quietAt?.(pos.x, pos.z)) return;                    // no sound words lettered over a memorial or a burial ground
     this.cd = 0.3; this.wordCd[kind] = 1.1;
-    const style = LETTERING[this.mediumAt?.(pos.x, pos.z)];
-    const { tex, aspect } = this._tex('sfx:' + kind + (style ? ':' + this.mediumAt(pos.x, pos.z) : ''), () => style ? style(d.text, { w: 512, h: 192, size: 150 }) : letterTexture(d.text, d));
+    const medium = this.mediumAt?.(pos.x, pos.z), style = LETTERING[medium], night = !!(style?.byNight && this.nightAt?.());
+    const { tex, aspect } = this._tex('sfx:' + kind + (style ? ':' + medium : '') + (night ? ':n' : ''), () => style ? style(d.text, { w: 512, h: 192, size: 150, night }) : letterTexture(d.text, d));
     const sp = this._sprite(tex, false);
     // the word is lettered into the frame: it keeps its size on screen and its place beside the hero (pos is
     // usually the hero's live position) while the camera chases, drifting up a little as it hangs
@@ -143,9 +261,9 @@ export class Letters {
     if (!force && this.busy?.()) { this.held = { name, accent, wait: 4, at }; return; }
     this.held = null;
     if (this.title) this._kill(this.title);
-    const medium = at && this.mediumAt?.(at.x, at.z), style = LETTERING[medium];
-    const key = 'title:' + name + accent + (style ? ':' + medium : '');
-    const { tex, aspect } = this._tex(key, () => style ? style(name.toUpperCase(), { w: 1024, h: 220, size: 170, title: true }) : letterTexture(name.toUpperCase(), { fill: '#f6ead0', shade: accent, w: 1024, h: 200, size: 170, depth: 12 }));
+    const medium = at && this.mediumAt?.(at.x, at.z), style = LETTERING[medium], night = !!(style?.byNight && this.nightAt?.());
+    const key = 'title:' + name + accent + (style ? ':' + medium : '') + (night ? ':n' : '');
+    const { tex, aspect } = this._tex(key, () => style ? style(name.toUpperCase(), { w: 1024, h: 220, size: 170, title: true, night }) : letterTexture(name.toUpperCase(), { fill: '#f6ead0', shade: accent, w: 1024, h: 200, size: 170, depth: 12 }));
     const sp = this._sprite(tex, false);
     this.title = { sp, t: 0, life: 3.4, aspect, title: true };
     this._place(this.title, 1);
