@@ -36,7 +36,7 @@ export const TIMES = {
 /** Shared GLSL: ink uniforms, print grain, halftone screen, layered haze. */
 export const INK_GLSL = /* glsl */ `
 uniform vec3 uSunDir, uZen, uMid, uLow, uDisc, uLit, uHalf, uShade, uDeep, uAccent, uHaze, uStreet, uWalk, uPark, uParkLit, uWater, uWaterLine;
-uniform float uFogDensity, uNight, uTime, uPx, uFlow;
+uniform float uFogDensity, uNight, uTime, uPx, uFlow, uBoil, uPrint;
 uniform vec4 uHero;      // the hero on screen: ndc x, ndc y, view depth, clearing radius (ndc)
 float hash(vec2 p){ p = fract(mod(p, 289.0) * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }     // mod first: grid ids far from the origin would otherwise run out of float precision and stripe
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
@@ -49,6 +49,35 @@ float halftone(float v){ vec2 p = gl_FragCoord.xy / (uPx * 4.5); p = vec2(p.x + 
 // distance haze, used un-banded for the ground and banded per building for the skyline layers
 float hazeAmount(float depth){ float fd = depth * uFogDensity; return clamp(1.0 - exp(-fd * fd), 0.0, 1.0); }
 float layered(float f){ float x = f * 6.0; return (floor(x) + smoothstep(.3, .7, fract(x))) / 6.0; }
+// Comic shading drawn onto surfaces (p in metres on the surface, so it never slides across the screen).
+// Like a printer's screen, the spacing doubles each time the distance doubles, so the marks keep their size in
+// the picture; between octaves every second mark fades out.  Hatching redraws ("boils") twelve times a second.
+float hatchAt(vec2 p, vec2 d, float s, float width){
+  float t = dot(p, d) / s, a = dot(p, vec2(-d.y, d.x)) / s;
+  t += .035 * sin(a * .7 + uBoil * 2.3) + fract(sin(uBoil * 12.9898 + d.y * 4.1) * 43758.5453) * .3;
+  float id = floor(t + .5);
+  // a drawn stroke: it swells and thins along its length, and the pen lifts now and then
+  float w = width * (.55 + .8 * (.5 + .5 * sin(a * .22 + id * 2.7)));
+  float lift = step(.09, fract(a * .022 + id * .37));
+  float fw = fwidth(t), dl = abs(fract(t + .5) - .5);
+  return (1.0 - smoothstep(w * .5 - fw, w * .5 + fw, dl)) * lift;
+}
+// dir > 0: the main 45 degree hatch; dir < 0: the cross hatch, at a shallower angle so the two never make a mesh
+float hatchLines(vec2 p, float dir, float dist, float width){
+  vec2 d = dir > 0.0 ? vec2(.7071, .7071) : vec2(.92, -.39);
+  float oct = log2(max(dist * .009, .4) / .4), lo = floor(oct), k = oct - lo, s = .4 * exp2(lo);
+  return mix(hatchAt(p, d, s, width), hatchAt(p, d, s * 2.0, width), k);
+}
+// printed dots on a surface at coverage v, on the same doubling screen
+float dotsAt(vec2 p, float s, float v){
+  vec2 g = p / s; g = vec2(g.x + g.y, g.x - g.y) * .7071;
+  float fw = fwidth(g.x), r = length(fract(g) - .5);
+  return 1.0 - smoothstep(-fw, fw, r - .45 * sqrt(v));
+}
+float surfDots(vec2 p, float dist, float v){
+  float oct = log2(max(dist * .0062, .26) / .26), lo = floor(oct), k = oct - lo, s = .26 * exp2(lo);
+  return mix(dotsAt(p, s, v), dotsAt(p, s * 2.0, v), k);
+}
 `;
 
 const INKS = ['zen', 'mid', 'low', 'disc', 'lit', 'half', 'shade', 'deep', 'accent', 'haze', 'street', 'walk', 'park', 'parkLit', 'water', 'waterLine'];
@@ -57,7 +86,7 @@ const WHITE = new THREE.Color('#ffffff');
 export class Environment {
   constructor(scene) {
     this.scene = scene;
-    const u = (this.uniforms = { uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uFogDensity: { value: 0.00036 }, uNight: { value: 0 }, uTime: { value: 0 }, uPx: { value: 1 }, uFlow: { value: 0 }, uHero: { value: new THREE.Vector4(0, 0, -1, 0) } });
+    const u = (this.uniforms = { uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uFogDensity: { value: 0.00036 }, uNight: { value: 0 }, uTime: { value: 0 }, uPx: { value: 1 }, uFlow: { value: 0 }, uBoil: { value: 0 }, uPrint: { value: 0 }, uHero: { value: new THREE.Vector4(0, 0, -1, 0) } });
     for (const k of ['Zen', 'Mid', 'Low', 'Disc', 'Lit', 'Half', 'Shade', 'Deep', 'Accent', 'Haze', 'Street', 'Walk', 'Park', 'ParkLit', 'Water', 'WaterLine']) u['u' + k] = { value: new THREE.Color() };
     // real lights only drive the toon-shaded characters, drones and cars
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
@@ -150,6 +179,7 @@ export class Environment {
 
   update(dt, camera) {
     this.uniforms.uTime.value += dt;
+    this.uniforms.uBoil.value = Math.floor(this.uniforms.uTime.value * 12);      // drawn things redraw on twos
     this.sun.position.copy(camera.position).addScaledVector(this.uniforms.uSunDir.value, 100);
     this.sun.target.position.copy(camera.position);
   }

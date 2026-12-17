@@ -1,7 +1,7 @@
 // Visual check: the same camera set-ups every time, written out as PNGs plus a contact sheet,
 // with draw calls and triangles for the heavy views.  Compare two runs side by side
 // to see what a change did to the look.
-//   node tools/test/visual.js [outDir]        (default tools/test/out/visual)
+//   node tools/test/visual.js [outDir]        (default tools/test/out/visual; PRINT=off for the clean look)
 const { open } = require('./harness');
 const fs = require('fs');
 const path = require('path');
@@ -30,6 +30,8 @@ const SHOTS = [
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const { browser, page, errors } = await open();
+  // PRINT=off renders the clean look (the comic print is on by default), for before/after comparisons
+  if (process.env.PRINT === 'off') await page.evaluate(() => { game.save.data.settings.print = false; game.applySettings(); });
   await page.evaluate(() => {
     game.save.data.settings.tutorialDone = true;
     const p = game.player, av = game.avatar;

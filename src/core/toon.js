@@ -16,18 +16,18 @@ function gradient() {
 export function toonMaterial(opts = {}) { return new THREE.MeshToonMaterial({ gradientMap: gradient(), ...opts }); }
 
 // outline width is set in screen space so figures stay readable at any distance
-export const outlineUniforms = { uW: { value: 0.006 }, uAspect: { value: 0.5 } };
+export const outlineUniforms = { uW: { value: 0.006 }, uAspect: { value: 0.5 }, uPrintO: { value: 0 }, uBoilO: { value: 0 } };
 export function setOutlineViewport(w, h, px = 2.4) { outlineUniforms.uW.value = (2 * px) / h; outlineUniforms.uAspect.value = w / h; }
 
 /** near > 0: fragments closer to the camera than this are not drawn (for props the camera can fly through). */
 export function outlineMaterial(color, near = 0) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, fog: false,
-    uniforms: { uW: outlineUniforms.uW, uAspect: outlineUniforms.uAspect, uColor: { value: new THREE.Color(color) }, uScale: { value: 1 }, uNear: { value: near } },
+    uniforms: { uW: outlineUniforms.uW, uAspect: outlineUniforms.uAspect, uPrintO: outlineUniforms.uPrintO, uBoilO: outlineUniforms.uBoilO, uColor: { value: new THREE.Color(color) }, uScale: { value: 1 }, uNear: { value: near } },
     vertexShader: `
       #include <common>
       #include <skinning_pars_vertex>
-      uniform float uW, uAspect, uScale;
+      uniform float uW, uAspect, uScale, uPrintO, uBoilO;
       varying float vDepth;
       void main(){
         #include <beginnormal_vertex>
@@ -39,6 +39,9 @@ export function outlineMaterial(color, near = 0) {
         #include <project_vertex>
         vec2 n = normalize(transformedNormal.xy + vec2(1e-5));
         float w = uW * uScale * clamp(14.0 / max(gl_Position.w, 0.1), 0.45, 1.6);
+        // a brush, not a plotter: the line swells and thins around the figure, and redraws on twos
+        float pen = .5 + .5 * sin(dot(position, vec3(13.1, 7.7, 11.3)) + uBoilO * 1.7);
+        w *= mix(1.0, .55 + .95 * pen, uPrintO);
         gl_Position.xy += n * vec2(w / uAspect, w) * gl_Position.w;
         vDepth = gl_Position.w;
       }`,

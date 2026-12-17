@@ -1,5 +1,5 @@
 // Performance guards: shaders compiled at load, no render behind opaque screens, traffic uploads only
-// what it uses, the misprint target exists before the first hit, and auto-quality tells a 30 Hz
+// what it uses, the print/misprint target exists before the first frame, and auto-quality tells a 30 Hz
 // display cap apart from a struggling GPU.
 //   node tools/test/perf.js
 const { open } = require('./harness');
@@ -10,7 +10,9 @@ const { open } = require('./harness');
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const r = game.renderer;
     await game.entities.bossReady; await sleep(300);
-    ok('the misprint target is allocated before the first hit, without MSAA', game.misprint.rt && game.misprint.rt.samples === 0, { samples: game.misprint.rt && game.misprint.rt.samples });
+    // the comic print pass draws through this target every frame: it carries its own MSAA and a depth texture for the plate split
+    const mrt = game.misprint.rt;
+    ok('the print target is allocated before the first frame, with MSAA and depth', mrt && mrt.samples === 4 && !!mrt.depthTexture, { samples: mrt && mrt.samples, depth: !!(mrt && mrt.depthTexture) });
     // shader programs: spawning one of everything mid-play compiles nothing new
     game.save.data.settings.tutorialDone = true; game.startRoam(); game.state = 'draft';
     game.update(1 / 60); game.render(1 / 60);

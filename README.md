@@ -10,7 +10,7 @@ For a tighter session there are also **dispatch shifts**: roguelite runs through
 
 ## The look
 
-Skyhook is drawn as a screen-printed Art Deco travel poster: every district is one print in a dozen flat inks, light falls in three steps, the skyline stacks up in paper layers, and the interface is paper and ink to match. Every roof edge and building corner carries an ink line; trees are scalloped paper discs; streets are dressed with lamp posts, signals, hydrants and subway globes from the real map; speed is drawn as streaks, big moments as a print misregistration. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-the-screen-printed-travel-poster) so new content stays on-style.
+Skyhook is drawn as a screen-printed Art Deco travel poster: every district is one print in a dozen flat inks, light falls in three steps, the skyline stacks up in paper layers, and the interface is paper and ink to match. Every roof edge and building corner carries an ink line; trees are scalloped paper discs; streets are dressed with lamp posts, signals, hydrants and subway globes from the real map; speed is drawn as streaks, big moments as a print misregistration. On top sits a comic-print pass: the colour plates slip out of register with distance from the hero (the focus stays sharp, the far city doubles like an offset print), mid-tones carry Ben-Day ink dots, walls in shade are drawn with hand-ruled hatching, and ink lines and outlines vary in pen weight and "boil" at 12 drawings a second. More → Graphics → Look switches between *Comic print* and *Clean*. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-the-screen-printed-travel-poster) so new content stays on-style.
 
 ![The hub postcard, a swing over Bryant Park, a Village street and Midtown at night](docs/img/look.jpg)
 
@@ -99,7 +99,7 @@ src/world/                  the city
   boats.js                  the Staten Island ferry, tour boats and tugs on the rivers
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
 src/player/                 player.js (movement model), avatar.js (hero, suits, inked line, scarf, kit, hats), outfit.js (suit painting), camera.js, input.js
-  motionfx.js               speed lines, landing rings and cracks, the line-bite star, the misprint flash
+  motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass and misprint flash
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
   run.js                    one shift: call sequencing, Flow, score, rewards; also runs single jobs in the open city
