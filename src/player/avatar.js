@@ -1,37 +1,24 @@
-// Visual side of the hero: the rigged model (Quaternius Universal Animation
-// Library, CC0), animation blending driven by the movement mode, the tether
-// line, a blob shadow and the suit palette.
+// Visual side of the hero: the crew member being played, animation blending driven by the movement mode, the
+// tether line, a blob shadow and the crew member's rope colour.
 //
-// The swinging clips (Swing_R/L, Air_Fall_Loop, Dive_Loop, Swing_Release_Flip,
-// Zip_Loop, Point_Launch, Perch_Idle_Loop) are authored for this game in Blender:
-// see tools/blender/make_swing_anims.py.
+// assets/models/hero.glb holds the clips alone, on the Quaternius Universal Animation Library rig (CC0).  The
+// swinging clips (Swing_R/L, Air_Fall_Loop, Dive_Loop, Swing_Release_Flip, Zip_Loop, Point_Launch,
+// Perch_Idle_Loop) are authored for this game in Blender: see tools/blender/make_swing_anims.py.
+// Each crew member is a model of their own in assets/models/crew/<id>.glb, generated with Tripo and fitted to the
+// same rig by tools/blender/fit_tripo_crew.py: the same bones, turned the same way, with the joints moved to where
+// that body's joints are.  A clip turns bones (and moves only the root and the pelvis), so it plays on anyone.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from '../../vendor/meshopt/meshopt_decoder.module.js';
 import { damp, clamp } from '../core/util.js';
 import { toonMaterial, addOutline, INK } from '../core/toon.js';
-import { outfitUniforms, applyOutfit } from './outfit.js';
+import { CREW, CREW_START } from './crew.js';
+import { applyCrewLook, restScale } from './crewlook.js';
 
-// Suits are designed outfits (src/player/outfit.js paints them onto the body) with their own headgear,
-// modelled in Blender (tools/blender/make_suit_hats.py).  `pattern` picks the outfit design; `hat` names the
-// headgear mesh (null keeps the courier's goggles); `scarf` null leaves the scarf off.
-export const SUITS = {
-  courier: { name: 'Night Courier', pattern: 0, visor: '#f1e6cf',  base: '#1f2a52', second: '#121a38', accent: '#e8452c', trim: '#f1e6cf', glove: '#f1e6cf', boot: '#161c36',
-    hat: null, goggles: true, scarf: '#e8452c', bag: '#e3d3ae', rope: '#f6ead0', glow: 0 },
-  ember: { name: 'Ember', pattern: 1, visor: '#f5b83d',  base: '#6e2419', second: '#f5b83d', accent: '#f08a3c', trim: '#f5b83d', glove: '#f5b83d', boot: '#2a1715',
-    hat: 'Acc_Beanie', hatMain: '#3a1712', hatDark: '#f5b83d', goggles: false, scarf: '#f5b83d', bag: '#c9a56a', rope: '#ffd38a', glow: 0.5 },
-  taxi: { name: 'Checker Cab', pattern: 2, visor: '#161c36',  base: '#f2b632', second: '#161c36', accent: '#f6ead0', trim: '#161c36', glove: '#161c36', boot: '#161c36',
-    hat: 'Acc_TaxiCap', hatMain: '#f2b632', hatDark: '#161c36', goggles: false, scarf: null, bag: '#161c36', rope: '#f6ead0', glow: 0 },
-  liberty: { name: 'Liberty Patina', pattern: 3, base: '#3f9a8a', second: '#a6dccb', accent: '#2a6b60', trim: '#f5b83d', glove: '#2a6b60', boot: '#22524a',
-    hat: 'Acc_Crown', hatMain: '#56b29f', hatDark: '#2a6b60', goggles: false, scarf: null, bag: '#e3d3ae', rope: '#c9f0e2', glow: 0 },
-  midnight: { name: 'Midnight Violet', pattern: 4, visor: '#39c9bd', visorGlow: 1,  base: '#2a1d5c', second: '#3b2a78', accent: '#39c9bd', trim: '#39c9bd', glove: '#161033', boot: '#161033',
-    hat: 'Acc_Hood', hatMain: '#3b2a78', hatDark: '#161033', goggles: false, scarf: null, bag: '#161033', rope: '#7ff0e4', glow: 1.4 },
-  subway: { name: 'Express Line', pattern: 5, visor: '#161c36',  base: '#f3eee2', second: '#cfc8b6', accent: '#e8452c', trim: '#161c36', glove: '#161c36', boot: '#161c36',
-    hat: 'Acc_Conductor', hatMain: '#1f2a52', hatDark: '#161c36', goggles: false, scarf: null, bag: '#e8452c', rope: '#f6ead0', glow: 0 },
-  gold: { name: 'Gilded Age', pattern: 6, visor: '#f5b83d',  base: '#151a30', second: '#0b0e1d', accent: '#f5b83d', trim: '#f5b83d', glove: '#f5b83d', boot: '#0b0e1d',
-    hat: 'Acc_TopHat', hatMain: '#151a30', hatDark: '#0b0e1d', goggles: false, scarf: '#f5b83d', bag: '#3a2f1c', rope: '#ffe6a3', glow: 0 },
-};
-// the two inks a suit shows in the menus
-export const suitInks = (s) => [s.base, s.accent];
+const crewUrl = (id) => `assets/models/crew/${id}.glb`;
+const HERO_SCALE = 0.985;          // the crew are fitted with the pelvis 0.917 m up; this makes the hero ~1.7 m in the game
+// clips that play once and hold their last frame
+const ONCE = ['Jump_Start', 'Jump_Land', 'Roll', 'Punch_Cross', 'Melee_Hook', 'Hit_Chest', 'Hit_Knockback', 'ClimbUp_1m', 'Death01', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch'];
 
 /** Camera-facing ribbon material: vS runs across the ribbon (-1..1), vT along it (0..1). */
 function ribbonMaterial(body) {
@@ -60,7 +47,7 @@ export class Avatar {
     this.hand = null; this.handL = null;
     this.oneShot = 0;
     this.handPos = new THREE.Vector3();
-    this.suit = SUITS.courier;
+    this.suit = CREW[CREW_START]; this.suitId = CREW_START;
 
     // tether line: a camera-facing ribbon, so it can hang slack, snap taut and ring like a plucked string
     this.ropeN = 16;
@@ -82,8 +69,7 @@ export class Avatar {
     this.rope.visible = false; this.rope.frustumCulled = false;
     scene.add(this.rope);
     this.ropeColor = new THREE.Color(0xf6ead0); this.ropeGold = new THREE.Color(INK.gold); this.pulse = -1;
-    // courier scarf: the tail modelled in Blender hangs on a bone chain (scarf_01..06) that a verlet sim drives
-    this.flowTier = 1; this.chain = null; this.scarfInit = false;
+    this.flowTier = 1;
     this.ring = 0; this.ringT = 0; this.squash = 0; this.stretchY = 1; this.camera = null;
     this.ropeTo = new THREE.Vector3(); this.ropeShow = 0; this.ropeFade = 0;
     // blob shadow
@@ -101,99 +87,95 @@ export class Avatar {
   }
 
   async load(url = 'assets/models/hero.glb') {
-    const gltf = await new GLTFLoader().loadAsync(url);
-    const model = gltf.scene;
-    const box = new THREE.Box3().setFromObject(model);
-    const h = box.max.y - box.min.y || 1.8;
-    const s = 1.82 / h;
-    model.scale.setScalar(s);
-    model.position.y = -box.min.y * s - this.player.radius;
-    model.rotation.y = Math.PI;          // glTF models face +Z; the game's forward is -Z
-    this.tilt.add(model);
-    this.model = model;
-    this.mats = {};
-    model.traverse((o) => {
-      if (o.isMesh || o.isSkinnedMesh) {
-        o.frustumCulled = false;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        const out = mats.map((mm) => {
-          // the courier kit (tools/blender/make_courier_kit.py) and the suit hats (make_suit_hats.py) are keyed by material name
-          const n = mm.name || '';
-          const key = /joint/i.test(n) ? 'accent' : /kit_bag/i.test(n) ? 'bag' : /kit_strap/i.test(n) ? 'strap' : /kit_metal/i.test(n) ? 'metal'
-            : /kit_lens/i.test(n) ? 'lens' : /kit_scarf/i.test(n) ? 'scarf' : /acc_main/i.test(n) ? 'accMain' : /acc_dark/i.test(n) ? 'accDark'
-            : /acc_gold/i.test(n) ? 'accGold' : /acc_light/i.test(n) ? 'accLight' : 'main';
-          return (this.mats[key] ||= toonMaterial({ color: 0xffffff }));
-        });
-        o.material = Array.isArray(o.material) ? out : out[0];
-      }
-      if (o.isBone) {
-        if (/hand_r$|hand\.r$|handr$|righthand$/i.test(o.name)) this.hand = o;
-        if (/hand_l$|hand\.l$|handl$|lefthand$/i.test(o.name)) this.handL = o;
-        if (/^head$/i.test(o.name)) this.head = o;
-        if (/^neck/i.test(o.name) && !this.neck) this.neck = o;
-      }
-    });
+    this.loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const moves = await this.loader.loadAsync(url);
+    // a clip may only turn bones, and move the root and the pelvis: every other bone keeps the joint of the body it is on
+    this.clips = moves.animations.map((c) => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter((t) => {
+      const i = t.name.lastIndexOf('.'), node = t.name.slice(0, i), prop = t.name.slice(i + 1);
+      return prop === 'quaternion' || (prop === 'position' && (node === 'root' || node === 'pelvis'));
+    })));
+    this.rigs = {};                // id -> promise of a loaded body
+    this.live = new Map();         // the loaded bodies, least recently worn first
     // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out
-    this.outline = addOutline(model, INK.ink, 1);
-    // the outfit is painted on the body and its joints from the suit's uniforms
-    this.outfit = outfitUniforms();
-    if (this.mats.main) applyOutfit(this.mats.main, this.outfit, false);
-    if (this.mats.accent) applyOutfit(this.mats.accent, this.outfit, true);
-    if (this.mats.accGold) { this.mats.accGold.color.set(INK.gold); this.mats.accGold.emissive.set(INK.gold); this.mats.accGold.emissiveIntensity = 0.2; }
-    if (this.mats.accLight) { this.mats.accLight.color.set('#fff3d2'); this.mats.accLight.emissive.set('#ffd866'); this.mats.accLight.emissiveIntensity = 0.7; }
-    // pieces a suit can show or hide: every hat, the goggles and the scarf (with their outline twins)
-    this.pieces = {};
-    model.traverse((o) => { const m = /^(Acc_[A-Za-z]+|Kit_Goggles|Kit_Scarf)$/.exec(o.name); if (m && !this.pieces[m[1]]) this.pieces[m[1]] = o; });
-    if (this.mats.strap) this.mats.strap.color.set(INK.ink);
-    if (this.mats.metal) { this.mats.metal.color.set(INK.gold); this.mats.metal.emissive.set(INK.gold); this.mats.metal.emissiveIntensity = 0.2; }
-    if (this.mats.lens) this.mats.lens.color.set(INK.teal);
-    const chain = [1, 2, 3, 4, 5, 6].map((i) => model.getObjectByName('scarf_0' + i)), tip = model.getObjectByName('scarf_end');
-    if (chain.every(Boolean) && tip) {
-      this.chain = [...chain, tip];
-      this.chainRest = this.chain.map((b) => b.quaternion.clone());
-      this.chainAxis = this.chain.slice(0, -1).map((b, i) => this.chain[i + 1].position.clone().normalize());   // bone direction in its own frame
-      this.scarfP = this.chain.map(() => new THREE.Vector3()); this.scarfQ = this.chain.map(() => new THREE.Vector3()); this.scarfL = [];
-      // the tail drapes over the torso and the bag: spheres on the spine and pelvis it cannot pass through
-      this.scarfBody = [['spine_03', 0.15, 0], ['spine_02', 0.15, 0], ['spine_01', 0.155, 0], ['pelvis', 0.2, 0.04]]
-        .map(([n, r, back]) => ({ bone: model.getObjectByName(n), r, back, c: new THREE.Vector3() })).filter((c) => c.bone);
-    }
-    this.world.env.onChange((t) => this.outline.uniforms.uColor.value.set(t.night > 0.6 ? INK.paper : INK.ink));
-    this.mixer = new THREE.AnimationMixer(model);
-    for (const clip of gltf.animations) {
-      const a = this.mixer.clipAction(clip);
-      this.actions[clip.name] = a;
-    }
-    for (const n of ['Jump_Start', 'Jump_Land', 'Roll', 'Punch_Cross', 'Melee_Hook', 'Hit_Chest', 'Hit_Knockback', 'ClimbUp_1m', 'Death01', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch']) {
-      const a = this.actions[n];
-      if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
-    }
-    this.setSuit(this.suit);
+    this.outlineInk = INK.ink;
+    this.world.env.onChange((t) => {
+      this.outlineInk = t.night > 0.6 ? INK.paper : INK.ink;
+      for (const r of Object.values(this.rigs)) r.then?.((rig) => rig.outline.uniforms.uColor.value.set(this.outlineInk));
+    });
+    await this._wear(this.suitId || CREW_START);
     this.play('Idle_Loop', 0);
     this._bindEvents();
   }
 
+  /** A crew member's model, ready to play: loaded once, then kept. */
+  _rig(id) {
+    return (this.rigs[id] ||= this.loader.loadAsync(crewUrl(id)).then((gltf) => {
+      const model = gltf.scene;
+      model.scale.setScalar(HERO_SCALE);
+      model.position.y = -this.player.radius;        // the soles are at 0
+      model.rotation.y = Math.PI;                    // glTF models face +Z; the game's forward is -Z
+      const rig = { model, hand: null, handL: null, head: null, neck: null, actions: {} };
+      model.traverse((o) => {
+        if (o.isMesh) {
+          o.frustumCulled = false;
+          const src = o.material;
+          o.material = toonMaterial({ map: src.map || null, color: 0xffffff });
+          applyCrewLook(o.material, this.world.env.uniforms, restScale(o.geometry));
+          src.dispose();
+        }
+        if (o.isBone) {
+          if (o.name === 'hand_r') rig.hand = o;
+          if (o.name === 'hand_l') rig.handL = o;
+          if (o.name === 'Head') rig.head = o;
+          if (o.name === 'neck_01') rig.neck = o;
+        }
+      });
+      rig.outline = addOutline(model, this.outlineInk, 0.6);
+      rig.outline.uniforms.uPush.value = 0.06;       // the hood, pockets and cuffs are deep enough to show the hull through
+      rig.mixer = new THREE.AnimationMixer(model);
+      for (const clip of this.clips) rig.actions[clip.name] = rig.mixer.clipAction(clip);
+      for (const n of ONCE) { const a = rig.actions[n]; if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } }
+      return rig;
+    }, (e) => { delete this.rigs[id]; throw e; }));          // a failed download can be tried again
+  }
+
+  /** Free a body that is not on screen (its geometry, texture, materials and clip bindings). */
+  _drop(id, rig) {
+    rig.mixer.stopAllAction(); rig.mixer.uncacheRoot(rig.model);
+    rig.model.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (!o.userData.outline) { o.material.map?.dispose(); o.material.dispose(); } } });
+    rig.outline.dispose();
+    delete this.rigs[id]; this.live.delete(id);
+  }
+
+  /** Swap the body for another crew member's, carrying on with whatever clip was playing. */
+  async _wear(id) {
+    this.wanted = id;
+    let rig;
+    try { rig = await this._rig(id); } catch (e) {
+      if (this.rig) { console.warn('crew model failed to load:', id, e); return; }     // keep the body on screen
+      if (id !== CREW_START) return this._wear(CREW_START);
+      throw e;
+    }
+    if (this.wanted !== id || this.rig === rig) return;
+    // keep the last few bodies ready for the crew menu; free the rest
+    this.live.delete(id); this.live.set(id, rig);
+    for (const [k, r] of this.live) if (this.live.size > 3 && k !== id) this._drop(k, r);
+    const name = this.currentName, t = this.current ? this.current.time : 0, ts = this.current ? this.current.timeScale : 1;
+    if (this.rig) { this.rig.mixer.stopAllAction(); this.tilt.remove(this.rig.model); }
+    this.rig = rig; this.model = rig.model; this.mixer = rig.mixer; this.actions = rig.actions; this.outline = rig.outline;
+    this.hand = rig.hand; this.handL = rig.handL; this.head = rig.head; this.neck = rig.neck;
+    this.tilt.add(rig.model);
+    this.current = null;
+    if (name && this.actions[name]) { this.play(name, 0, ts); this.current.time = t; }
+  }
+
+  /** Play as a crew member (an id from src/player/crew.js, or the entry itself).  Resolves once they are on screen. */
   setSuit(suit) {
-    if (typeof suit === 'string') suit = SUITS[suit] || SUITS.courier;
-    this.suit = suit;
-    if (this.outfit) {
-      const u = this.outfit;
-      for (const k of ['base', 'second', 'accent', 'trim', 'glove', 'boot']) u['u' + k[0].toUpperCase() + k.slice(1)].value.set(suit[k]);
-      u.uPattern.value = suit.pattern; u.uGlow.value = suit.glow || 0;
-      u.uVisorOn.value = suit.visor ? 1 : 0; if (suit.visor) u.uVisor.value.set(suit.visor); u.uVisorGlow.value = suit.visorGlow || 0;
-    }
-    if (this.pieces) {
-      const show = (o, on) => { if (!o) return; o.visible = on; o.traverse((c) => { if (c.userData.twin) c.userData.twin.visible = on; }); if (o.userData.twin) o.userData.twin.visible = on; };
-      for (const [k, o] of Object.entries(this.pieces)) if (k.startsWith('Acc_')) show(o, k === suit.hat);
-      show(this.pieces.Kit_Goggles, !!suit.goggles);
-      show(this.pieces.Kit_Scarf, !!suit.scarf);
-    }
-    if (this.mats) {
-      if (this.mats.accMain && suit.hatMain) this.mats.accMain.color.set(suit.hatMain);
-      if (this.mats.accDark && suit.hatDark) this.mats.accDark.color.set(suit.hatDark);
-      if (this.mats.scarf && suit.scarf) this.mats.scarf.color.set(suit.scarf);
-      if (this.mats.bag) this.mats.bag.color.set(suit.bag || '#e3d3ae');
-    }
-    this.ropeColor.set(suit.rope); this.ropeCore.copy(this.ropeColor);
+    let id = typeof suit === 'string' ? suit : Object.keys(CREW).find((k) => CREW[k] === suit);
+    if (!CREW[id]) id = CREW_START;
+    this.suit = CREW[id]; this.suitId = id;
+    this.ropeColor.set(this.suit.rope); this.ropeCore.copy(this.ropeColor);
+    return this.clips ? this._wear(id) : Promise.resolve();
   }
 
   has(name) { return !!this.actions[name]; }
@@ -274,60 +256,6 @@ export class Avatar {
     this.ropeMat.uniforms.uPulse.value = this.pulse < 0 ? -1 : 1 - this.pulse;
   }
 
-  /** Verlet scarf: the joints of the modelled tail, pinned at the knot and left behind by the air; the bones are then aimed along it. */
-  _scarf(dt) {
-    const C = this.chain;
-    if (!C || dt <= 0) return;
-    const p = this.player, P = this.scarfP, Q = this.scarfQ, N = C.length, R = this.chainRest;
-    // start from the rest pose so the knot follows the animated neck
-    for (let i = 0; i < N - 1; i++) C[i].quaternion.copy(R[i]);
-    C[0].updateMatrixWorld(true);
-    const a = C[0].getWorldPosition(_v);
-    if (!this.scarfInit || P[0].distanceToSquared(a) > 36) {
-      for (let i = 0; i < N; i++) { C[i].getWorldPosition(P[i]); Q[i].copy(P[i]); }
-      for (let i = 0; i < N - 1; i++) this.scarfL[i] = P[i].distanceTo(P[i + 1]);
-      this.scarfInit = true;
-    }
-    const h = Math.min(dt, 1 / 30), sp = p.vel.length(), t = performance.now() / 1000;
-    const yaw = Math.atan2(-this._fwd.x, -this._fwd.z), bx = Math.sin(yaw), bz = Math.cos(yaw);
-    const flutter = Math.min(1, sp / 25) * (0.028 + 0.008 * (this.flowTier - 1));
-    P[0].copy(a); Q[0].copy(a);
-    for (let i = 1; i < N; i++) {
-      const v = _v2.copy(P[i]).sub(Q[i]).multiplyScalar(Math.pow(0.9, h * 60));
-      Q[i].copy(P[i]);
-      // gravity, plus a gentle pull back toward the spine so at rest the tail hangs straight down the back
-      P[i].add(v); P[i].y -= 18 * h * h;
-      const side = (P[i].x - a.x) * Math.cos(yaw) - (P[i].z - a.z) * Math.sin(yaw);
-      const pull = 1 - Math.pow(0.92, h * 60);
-      P[i].x -= Math.cos(yaw) * side * pull; P[i].z += Math.sin(yaw) * side * pull;
-      const f = Math.sin(t * (9 + sp * 0.25) - i * 0.9) * flutter * i / N;       // a travelling wave, stronger with speed and Flow
-      P[i].x += Math.cos(yaw) * f; P[i].z -= Math.sin(yaw) * f; P[i].y += f * 0.4;
-    }
-    for (const c of this.scarfBody) { c.bone.getWorldPosition(c.c); c.c.x += bx * c.back; c.c.z += bz * c.back; }
-    for (let it = 0; it < 4; it++) for (let i = 1; i < N; i++) {
-      const d = _v2.copy(P[i]).sub(P[i - 1]), l = d.length() || 1e-4;
-      P[i].copy(P[i - 1]).addScaledVector(d, this.scarfL[i - 1] / l);
-      // the body: push the joint out of the torso spheres (toward the back if it is right at a centre)
-      for (const c of this.scarfBody) {
-        const ox = P[i].x - c.c.x, oy = P[i].y - c.c.y, oz = P[i].z - c.c.z, ol = Math.hypot(ox, oy, oz);
-        if (ol >= c.r) continue;
-        if (ol < 1e-4) { P[i].x = c.c.x + bx * c.r; P[i].z = c.c.z + bz * c.r; continue; }
-        const k = c.r / ol; P[i].set(c.c.x + ox * k, c.c.y + oy * k, c.c.z + oz * k);
-      }
-    }
-    // aim each bone at the next joint, keeping the twist it was modelled with
-    const qp = (this._qp ||= new THREE.Quaternion()), qs = (this._qs ||= new THREE.Quaternion()), rd = (this._rd ||= new THREE.Vector3()), dir = (this._dir ||= new THREE.Vector3());
-    for (let i = 0; i < N - 1; i++) {
-      const b = C[i];
-      b.parent.getWorldQuaternion(qp).invert();
-      dir.copy(P[i + 1]).sub(b.getWorldPosition(_v)).normalize().applyQuaternion(qp);
-      rd.copy(this.chainAxis[i]).applyQuaternion(R[i]);
-      qs.setFromUnitVectors(rd, dir);
-      b.quaternion.copy(qs).multiply(R[i]);
-      b.updateMatrixWorld(true);
-    }
-  }
-
   /** Signed angle of the hero around the swing pivot: negative behind it, 0 at the bottom, positive on the upswing. */
   _arcAngle() {
     const p = this.player, dx = p.pos.x - p.pivot.x, dy = p.pos.y - p.pivot.y, dz = p.pos.z - p.pivot.z;
@@ -335,7 +263,6 @@ export class Avatar {
   }
 
   update(dt) {
-    if (this.outfit) this.outfit.uTimeO.value += dt;            // Ember's flames flicker
     const p = this.player, v = p.vel;
     if (!this.model) return;
     const hs = Math.hypot(v.x, v.z);
@@ -441,7 +368,6 @@ export class Avatar {
       this.rope.visible = true;
       this._drawRope(dt, show);
     } else { this.rope.visible = false; this.ropeShow = 0; }
-    this._scarf(dt);
 
     // --- blob shadow on whatever is below
     const city = this.world.city;

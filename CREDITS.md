@@ -24,7 +24,7 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 
 | Used for | Pack | Author | Licence | Link |
 | --- | --- | --- | --- | --- |
-| Hero model + animations | Universal Animation Library (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/universal-animation-library> |
+| Hero rig + animations | Universal Animation Library (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/universal-animation-library> |
 | Extra hero animations | Universal Animation Library 2 (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/universal-animation-library-2> |
 | Drones and boss | Sci-Fi Essentials Kit (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/sci-fi-essentials-kit> |
 | Traffic | Car Kit | Kenney | CC0 | <https://kenney-assets.itch.io/car-kit> |
@@ -39,11 +39,13 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 
 Music tracks used: "Patreon Challenge 02" (menu), "Patreon Challenge 03" and "Sketchbook 2024-10-23" (shifts), "Sketchbook 2025-12-14" (boss).
 
-Models were trimmed and re-packed with `tools/pack_models.mjs`; audio was transcoded to MP3. The hero's swinging animations (`Swing_R/L`, `Swing_Release_Flip`, `Air_Fall_Loop`, `Dive_Loop`, `Zip_Loop`, `Point_Launch`, `Perch_Idle_Loop`) are original to this project, keyed on the Quaternius rig in Blender 4.2 LTS with `tools/blender/make_swing_anims.py`. The app icon, the UI line icons and all shaders are original to this project.
+Models were trimmed and re-packed with `tools/pack_models.mjs`; audio was transcoded to MP3. The hero's swinging animations (`Swing_R/L`, `Swing_Release_Flip`, `Air_Fall_Loop`, `Dive_Loop`, `Zip_Loop`, `Point_Launch`, `Perch_Idle_Loop`) are original to this project, keyed on the Quaternius rig in Blender 4.2 LTS with `tools/blender/make_swing_anims.py`. The eight playable crew members (`assets/models/crew`) were generated for this project with Tripo (<https://www.tripo3d.ai/>) from original text prompts, using the project owner's own account, then fitted to the Quaternius rig with `tools/blender/fit_tripo_crew.py`; their menu badges are rendered from those models. The characters, names and designs are original and do not depict any existing character. The app icon, the UI line icons and all shaders are original to this project.
 
 ## Code
 
 three.js r170, MIT licence (`vendor/three/LICENSE`).
+
+meshoptimizer 0.22 decoder (`vendor/meshopt/meshopt_decoder.module.js`), MIT licence (`vendor/meshopt/LICENSE.md`), © Arseny Kapoulkine.
 
 ## Paid options considered (not purchased, not included)
 

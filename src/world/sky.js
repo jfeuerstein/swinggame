@@ -38,6 +38,20 @@ export const INK_GLSL = /* glsl */ `
 uniform vec3 uSunDir, uZen, uMid, uLow, uDisc, uLit, uHalf, uShade, uDeep, uAccent, uHaze, uStreet, uWalk, uPark, uParkLit, uWater, uWaterLine;
 uniform float uFogDensity, uNight, uTime, uPx, uFlow, uBoil, uPrint;
 uniform vec4 uHero;      // the hero on screen: ndc x, ndc y, view depth, clearing radius (ndc)
+uniform sampler2D uShadowMap; uniform mat4 uShadowMat; uniform float uShadowOn, uShadowTexel;
+// how much of the sun a point sees (src/world/shadows.js draws the map): 0 in a building's shadow, 1 in the open.
+// n pushes the lookup off the surface, so a wall never shadows itself
+float sunLight(vec3 wp, vec3 n){
+  if (uShadowOn < .5) return 1.0;
+  vec3 c = (uShadowMat * vec4(wp + n * .45, 1.0)).xyz;
+  vec2 e2 = abs(c.xy * 2.0 - 1.0);
+  float edge = smoothstep(.82, .98, max(e2.x, e2.y));
+  if (edge >= 1.0 || c.z >= 1.0) return 1.0;
+  float z = c.z - .00012, t = uShadowTexel;
+  float s = step(z, texture2D(uShadowMap, c.xy + vec2(-.6, -.6) * t).x) + step(z, texture2D(uShadowMap, c.xy + vec2(.6, -.6) * t).x)
+          + step(z, texture2D(uShadowMap, c.xy + vec2(-.6, .6) * t).x) + step(z, texture2D(uShadowMap, c.xy + vec2(.6, .6) * t).x);
+  return mix(s * .25, 1.0, edge);
+}
 float hash(vec2 p){ p = fract(mod(p, 289.0) * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }     // mod first: grid ids far from the origin would otherwise run out of float precision and stripe
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
@@ -68,6 +82,22 @@ float hatchLines(vec2 p, float dir, float dist, float width){
   float oct = log2(max(dist * .009, .4) / .4), lo = floor(oct), k = oct - lo, s = .4 * exp2(lo);
   return mix(hatchAt(p, d, s, width), hatchAt(p, d, s * 2.0, width), k);
 }
+// Painted surfaces: overlapping brush strokes laid along the surface (p in metres), each a slightly different
+// value, with ragged edges.  Like the hatch, the strokes double in size each time the distance doubles, so they
+// keep their size in the picture.  Returns 0..1.
+float paintAt(vec2 p){
+  vec2 w = vec2(noise(p * .9 + 3.1), noise(p * .9 + 8.3)) - .5;
+  vec2 q = p + w * 1.2;
+  float a = noise(vec2(q.x * .45, q.y * 2.1));
+  float b = noise(vec2(q.x * 1.5 + q.y * 1.1, q.y * .5 - q.x * .35) + 17.0);
+  return smoothstep(.2, .8, a * .62 + b * .38);
+}
+float paint(vec2 p, float dist){
+  float oct = log2(max(dist * .025, 1.0)), lo = floor(oct), k = oct - lo, s = exp2(lo);
+  return mix(paintAt(p / s), paintAt(p / (s * 2.0) + 31.0), k);
+}
+// lay paint over a colour: darker strokes run cool, lighter ones warm, the way a painter mixes on the canvas
+vec3 painted(vec3 c, float v, float amt){ return c * mix(vec3(1.0), mix(vec3(.9, .93, 1.0), vec3(1.07, 1.03, .95), v), amt); }
 // printed dots on a surface at coverage v, on the same doubling screen
 float dotsAt(vec2 p, float s, float v){
   vec2 g = p / s; g = vec2(g.x + g.y, g.x - g.y) * .7071;

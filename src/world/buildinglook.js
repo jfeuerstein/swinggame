@@ -29,6 +29,8 @@ const TRIM = { concrete: '#b9b3a7', stone: '#efe6d0', cream: '#f4ead2', dark: '#
 export const WIN = { PUNCHED: 0, PAIRED: 1, LOFT: 2, RIBBON: 3, CURTAIN: 4, SQUARE: 5, ROWHOUSE: 6, FINS: 7 };
 // feature flags
 export const F = { SHOP: 1, BASE: 2, ESCAPE: 4, AC: 8, ARCH: 16, AWNING: 32, SIGNS: 64, CORN: 128 };
+// what the wall is made of, which decides the texture the facade shader draws on it
+export const MAT = { BRICK: 0, STONE: 1, STUCCO: 2, GLASS: 3, IRON: 4, WOOD: 5 };
 
 const pick = (r, list) => list[Math.floor(r() * list.length) % list.length];
 function weighted(r, pairs) { let t = 0; for (const [, w] of pairs) t += w; let x = r() * t; for (const [v, w] of pairs) { if ((x -= w) <= 0) return v; } return pairs[pairs.length - 1][0]; }
@@ -70,53 +72,53 @@ export function lookFor(p, zone) {
   let s = (p.seed * 2654435761) >>> 0 || 1;
   const r = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
   const h = p.y1, st = p.style, z = zone ? zone(p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2, p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2) : '';
-  const L = { wall: '#c0644a', trim: TRIM.stone, win: WIN.PUNCHED, floor: 3.3, base: 0, flags: 0, corn: 0, cornH: 0.9 };
+  const L = { wall: '#c0644a', trim: TRIM.stone, win: WIN.PUNCHED, floor: 3.3, base: 0, flags: 0, corn: 0, cornH: 0.9, mat: MAT.BRICK };
   if (st === 0) {
     if (z === 'castIron' && h >= 8 && h <= 48 && r() < 0.82) {
-      Object.assign(L, { wall: pick(r, SW.castIron), trim: pick(r, [TRIM.dark, TRIM.green, TRIM.white, TRIM.dark]), win: WIN.LOFT, floor: 4.3, corn: 0.6, cornH: 1.2, flags: F.SHOP | (r() < 0.5 ? F.ARCH : 0) | (r() < 0.45 ? F.ESCAPE : 0) | (r() < 0.6 ? F.SIGNS : 0) | (r() < 0.4 ? F.AWNING : 0) });
+      Object.assign(L, { mat: MAT.IRON, wall: pick(r, SW.castIron), trim: pick(r, [TRIM.dark, TRIM.green, TRIM.white, TRIM.dark]), win: WIN.LOFT, floor: 4.3, corn: 0.6, cornH: 1.2, flags: F.SHOP | (r() < 0.5 ? F.ARCH : 0) | (r() < 0.45 ? F.ESCAPE : 0) | (r() < 0.6 ? F.SIGNS : 0) | (r() < 0.4 ? F.AWNING : 0) });
     } else if (z === 'rowhouse' && h < 22 && areaOf(p) < 340) {
       const kind = weighted(r, [['brownstone', 55], ['red', 28], ['pastel', 17]]);
-      Object.assign(L, { wall: kind === 'brownstone' ? pick(r, SW.brownstone) : kind === 'red' ? pick(r, SW.redBrick) : pick(r, SW.pastel), trim: kind === 'brownstone' ? TRIM.cream : TRIM.stone,
+      Object.assign(L, { mat: kind === 'brownstone' ? MAT.STONE : kind === 'red' ? MAT.BRICK : MAT.STUCCO, wall: kind === 'brownstone' ? pick(r, SW.brownstone) : kind === 'red' ? pick(r, SW.redBrick) : pick(r, SW.pastel), trim: kind === 'brownstone' ? TRIM.cream : TRIM.stone,
         win: WIN.ROWHOUSE, floor: 3.4, corn: 0.45, cornH: 0.8, flags: (r() < 0.15 ? F.SHOP | F.AWNING : 0) | (r() < 0.25 ? F.ESCAPE : 0) | (r() < 0.5 ? F.AC : 0) });
     } else if (h >= 60) {
       const kind = weighted(r, [['lime', 45], ['buff', 35], ['brown', 12], ['red', 8]]);
       const wall = kind === 'lime' ? pick(r, SW.limestone) : kind === 'buff' ? pick(r, SW.buffBrick) : kind === 'brown' ? pick(r, SW.brownBrick) : pick(r, SW.redBrick);
-      Object.assign(L, { wall, trim: kind === 'lime' ? TRIM.granite : TRIM.stone, win: r() < 0.55 ? WIN.PAIRED : WIN.PUNCHED, floor: 3.5 + r() * 0.4,
+      Object.assign(L, { mat: kind === 'lime' ? MAT.STONE : MAT.BRICK, wall, trim: kind === 'lime' ? TRIM.granite : TRIM.stone, win: r() < 0.55 ? WIN.PAIRED : WIN.PUNCHED, floor: 3.5 + r() * 0.4,
         base: kind === 'lime' ? 0 : 4 + Math.floor(r() * 2) * 4, corn: h < 150 ? 0.55 : 0, cornH: 1.3, flags: F.SHOP | (kind === 'lime' ? 0 : F.BASE) | (r() < 0.5 ? F.SIGNS : 0) });
     } else if (h >= 12) {
       const kind = weighted(r, [['red', 34], ['brown', 20], ['buff', 20], ['lime', 11], ['white', 6], ['terra', 9]]);
       const wall = { red: SW.redBrick, brown: SW.brownBrick, buff: SW.buffBrick, lime: SW.limestone, white: SW.whiteBrick, terra: SW.terracotta }[kind];
       const brick = kind === 'red' || kind === 'brown' || kind === 'buff';
-      Object.assign(L, { wall: pick(r, wall), trim: kind === 'lime' ? TRIM.granite : r() < 0.7 ? TRIM.stone : TRIM.cream, win: r() < 0.6 ? WIN.PUNCHED : WIN.PAIRED, floor: 3.05 + r() * 0.4,
+      Object.assign(L, { mat: kind === 'lime' || kind === 'terra' ? MAT.STONE : MAT.BRICK, wall: pick(r, wall), trim: kind === 'lime' ? TRIM.granite : r() < 0.7 ? TRIM.stone : TRIM.cream, win: r() < 0.6 ? WIN.PUNCHED : WIN.PAIRED, floor: 3.05 + r() * 0.4,
         base: h > 25 && r() < 0.35 ? 4.4 : 0, corn: r() < 0.86 ? 0.5 : 0, cornH: 0.7 + Math.min(0.6, h / 80),
         flags: (r() < 0.62 ? F.SHOP : 0) | (h > 25 && r() < 0.35 ? F.BASE : 0) | (brick && h < 38 && r() < 0.66 ? F.ESCAPE : 0) | (r() < 0.7 ? F.AC : 0) | (r() < 0.45 ? F.AWNING : 0) | (r() < 0.35 ? F.SIGNS : 0) });
     } else {
       const kind = weighted(r, [['red', 35], ['brown', 20], ['pastel', 20], ['concrete', 15], ['buff', 10]]);
-      Object.assign(L, { wall: pick(r, { red: SW.redBrick, brown: SW.brownBrick, pastel: SW.pastel, concrete: SW.concrete, buff: SW.buffBrick }[kind]), trim: TRIM.stone, win: WIN.PUNCHED, floor: 3.2,
+      Object.assign(L, { mat: kind === 'pastel' || kind === 'concrete' ? MAT.STUCCO : MAT.BRICK, wall: pick(r, { red: SW.redBrick, brown: SW.brownBrick, pastel: SW.pastel, concrete: SW.concrete, buff: SW.buffBrick }[kind]), trim: TRIM.stone, win: WIN.PUNCHED, floor: 3.2,
         corn: r() < 0.6 ? 0.35 : 0, cornH: 0.6, flags: (r() < 0.72 ? F.SHOP : 0) | (r() < 0.5 ? F.AWNING : 0) | (r() < 0.5 ? F.SIGNS : 0) });
     }
   } else if (st === 1) {
     if (h >= 40) {
       const kind = weighted(r, [['white', 40], ['office', 35], ['dark', 25]]);
-      if (kind === 'white') Object.assign(L, { wall: pick(r, SW.whiteBrick), trim: TRIM.concrete, win: WIN.SQUARE, floor: 2.8, flags: F.SHOP | F.AC | (r() < 0.4 ? F.SIGNS : 0) });
-      else if (kind === 'office') Object.assign(L, { wall: pick(r, SW.concrete), trim: pick(r, [TRIM.metal, TRIM.dark]), win: WIN.FINS, floor: 3.7, base: 7.5, flags: F.SHOP | F.BASE });
-      else Object.assign(L, { wall: pick(r, SW.darkGlass), trim: pick(r, [TRIM.bronze, TRIM.dark, TRIM.metal]), win: WIN.RIBBON, floor: 3.7, base: 7.5, flags: F.SHOP | F.BASE });
+      if (kind === 'white') Object.assign(L, { mat: MAT.BRICK, wall: pick(r, SW.whiteBrick), trim: TRIM.concrete, win: WIN.SQUARE, floor: 2.8, flags: F.SHOP | F.AC | (r() < 0.4 ? F.SIGNS : 0) });
+      else if (kind === 'office') Object.assign(L, { mat: MAT.STUCCO, wall: pick(r, SW.concrete), trim: pick(r, [TRIM.metal, TRIM.dark]), win: WIN.FINS, floor: 3.7, base: 7.5, flags: F.SHOP | F.BASE });
+      else Object.assign(L, { mat: MAT.GLASS, wall: pick(r, SW.darkGlass), trim: pick(r, [TRIM.bronze, TRIM.dark, TRIM.metal]), win: WIN.RIBBON, floor: 3.7, base: 7.5, flags: F.SHOP | F.BASE });
     } else {
       const kind = weighted(r, [['concrete', 35], ['brick', 30], ['white', 25], ['buff', 10]]);
-      Object.assign(L, { wall: pick(r, { concrete: SW.concrete, brick: SW.redBrick, white: SW.whiteBrick, buff: SW.buffBrick }[kind]), trim: TRIM.white, win: r() < 0.5 ? WIN.SQUARE : WIN.RIBBON, floor: 3.0,
+      Object.assign(L, { mat: kind === 'concrete' ? MAT.STUCCO : MAT.BRICK, wall: pick(r, { concrete: SW.concrete, brick: SW.redBrick, white: SW.whiteBrick, buff: SW.buffBrick }[kind]), trim: TRIM.white, win: r() < 0.5 ? WIN.SQUARE : WIN.RIBBON, floor: 3.0,
         flags: (r() < 0.6 ? F.SHOP : 0) | (r() < 0.5 ? F.AC : 0) | (r() < 0.4 ? F.SIGNS : 0) | (r() < 0.3 ? F.AWNING : 0) });
     }
   } else if (st === 2) {
-    Object.assign(L, { wall: pick(r, SW.glass), trim: pick(r, [TRIM.metal, TRIM.dark, TRIM.metal, TRIM.white]), win: WIN.CURTAIN, floor: 3.8 + r() * 0.5, base: 8, flags: F.SHOP });
+    Object.assign(L, { mat: MAT.GLASS, wall: pick(r, SW.glass), trim: pick(r, [TRIM.metal, TRIM.dark, TRIM.metal, TRIM.white]), win: WIN.CURTAIN, floor: 3.8 + r() * 0.5, base: 8, flags: F.SHOP });
   } else if (st === 3) {
     const kind = weighted(r, [['concrete', 35], ['buff', 18], ['red', 20], ['pastel', 12], ['glass', 15]]);
-    if (kind === 'glass') Object.assign(L, { wall: pick(r, SW.glass), trim: TRIM.metal, win: WIN.CURTAIN, floor: 3.6, flags: F.SHOP });
-    else Object.assign(L, { wall: pick(r, { concrete: SW.concrete, buff: SW.buffBrick, red: SW.redBrick, pastel: SW.pastel }[kind]), trim: TRIM.white, win: r() < 0.6 ? WIN.SQUARE : WIN.RIBBON, floor: 3.1,
+    if (kind === 'glass') Object.assign(L, { mat: MAT.GLASS, wall: pick(r, SW.glass), trim: TRIM.metal, win: WIN.CURTAIN, floor: 3.6, flags: F.SHOP });
+    else Object.assign(L, { mat: kind === 'buff' || kind === 'red' ? MAT.BRICK : MAT.STUCCO, wall: pick(r, { concrete: SW.concrete, buff: SW.buffBrick, red: SW.redBrick, pastel: SW.pastel }[kind]), trim: TRIM.white, win: r() < 0.6 ? WIN.SQUARE : WIN.RIBBON, floor: 3.1,
       flags: (r() < 0.7 ? F.SHOP : 0) | (r() < 0.45 ? F.AWNING : 0) | (r() < 0.5 ? F.SIGNS : 0) });
-  } else if (st === 4) Object.assign(L, { wall: pick(r, SW.metal), trim: TRIM.metal, win: WIN.FINS, floor: 3.6 });
-  else if (st === 5) Object.assign(L, { wall: pick(r, SW.limestone), trim: TRIM.granite, win: WIN.FINS, floor: 3.6, corn: 0, flags: F.SHOP | F.BASE, base: 12 });
-  else if (st === 6) Object.assign(L, { wall: '#8a5b3c', trim: '#3a2a22' });                 // cedar water tank
-  else Object.assign(L, { wall: pick(r, ['#a9a49b', '#b45f45', '#9c9a93', '#c9c3b6']), trim: TRIM.dark });    // bulkheads and plant
+  } else if (st === 4) Object.assign(L, { mat: MAT.GLASS, wall: pick(r, SW.metal), trim: TRIM.metal, win: WIN.FINS, floor: 3.6 });
+  else if (st === 5) Object.assign(L, { mat: MAT.STONE, wall: pick(r, SW.limestone), trim: TRIM.granite, win: WIN.FINS, floor: 3.6, corn: 0, flags: F.SHOP | F.BASE, base: 12 });
+  else if (st === 6) Object.assign(L, { mat: MAT.WOOD, wall: '#8a5b3c', trim: '#3a2a22' });                 // cedar water tank
+  else Object.assign(L, { mat: MAT.STUCCO, wall: pick(r, ['#a9a49b', '#b45f45', '#9c9a93', '#c9c3b6']), trim: TRIM.dark });    // bulkheads and plant
   // the setback tiers of a tower (and anything that does not stand on the ground) carry no shopfronts
   if (p.y0 > 0.5) { L.flags &= ~(F.SHOP | F.AWNING | F.SIGNS | F.BASE); L.base = 0; }
   if (z === 'times' && (L.flags & F.SHOP)) L.flags |= F.SIGNS;

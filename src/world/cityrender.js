@@ -10,6 +10,7 @@ import { TALL } from './citydata.js';
 import { INK_GLSL } from './sky.js';
 import { makeLineMaterial, buildLineGeometry } from './inklines.js';
 import { lookFor } from './buildinglook.js';
+import { CASTER_LAYER } from './shadows.js';
 
 const VERT = /* glsl */ `
 attribute vec4 aInfo; attribute vec3 aCenter; attribute vec4 aLook; attribute vec4 aCol; attribute vec3 aTrim;
@@ -46,9 +47,71 @@ vec3 grade(vec3 alb, float band){
 float rect(vec2 f, vec4 r, vec2 aa){
   return smoothstep(r.x - aa.x, r.x + aa.x, f.x) * smoothstep(r.y + aa.x, r.y - aa.x, f.x) * smoothstep(r.z - aa.y, r.z + aa.y, f.y) * smoothstep(r.w + aa.y, r.w - aa.y, f.y);
 }
+// ---- the wall's own material, drawn up close and dissolving into plain paint with distance (p: metres on the wall)
+vec3 wallMaterial(vec3 tone, vec3 mortar, vec2 p, float mat, float seed){
+  if (mat > 2.5) return tone;
+  vec2 b, bw; float near, joint, t;
+  if (mat < .5) {
+    // brick in running bond, 21.5 x 7.75 cm courses, each brick fired a little differently
+    b = vec2(p.x / .215, p.y / .0775); b.x += .5 * mod(floor(b.y), 2.0);
+    bw = fwidth(b); near = 1.0 - smoothstep(.2, .55, max(bw.x, bw.y));
+    if (near <= 0.0) return tone;
+    vec2 f = fract(b);
+    joint = max(1.0 - smoothstep(0.0, bw.y * 1.2 + .02, min(f.y, 1.0 - f.y) - .09), 1.0 - smoothstep(0.0, bw.x * 1.2 + .01, min(f.x, 1.0 - f.x) - .035));
+    t = hash(floor(b) + seed * 17.0);
+    vec3 c = tone * (1.0 + (t - .5) * .24 - step(.92, t) * .14);
+    return mix(tone, mix(c, mortar, joint * .6), near);
+  } else if (mat < 1.5) {
+    // dressed stone: ashlar blocks with fine joints, each block cut from a slightly different bed
+    b = vec2(p.x / 1.35, p.y / .61); b.x += .5 * mod(floor(b.y), 2.0);
+    bw = fwidth(b); near = 1.0 - smoothstep(.12, .45, max(bw.x, bw.y));
+    if (near <= 0.0) return tone;
+    vec2 f = fract(b);
+    joint = max(1.0 - smoothstep(0.0, bw.y * 1.2 + .01, min(f.y, 1.0 - f.y) - .018), 1.0 - smoothstep(0.0, bw.x * 1.2 + .005, min(f.x, 1.0 - f.x) - .008));
+    t = hash(floor(b) + seed * 23.0);
+    vec3 c = tone * (1.0 + (t - .5) * .1) * (1.0 - .06 * noise(p * 2.3));
+    return mix(tone, mix(c, mortar * .92, joint * .55), near);
+  }
+  // stucco and concrete: a panel joint every couple of metres and a mottled, trowelled finish
+  b = vec2(p.x / 2.9, p.y / 1.55); bw = fwidth(b); near = 1.0 - smoothstep(.08, .3, max(bw.x, bw.y));
+  vec2 f = fract(b);
+  joint = max(1.0 - smoothstep(0.0, bw.y * 1.2 + .004, min(f.y, 1.0 - f.y) - .006), 1.0 - smoothstep(0.0, bw.x * 1.2 + .003, min(f.x, 1.0 - f.x) - .004));
+  vec3 c = tone * (1.0 - .09 * noise(p * vec2(.9, 2.7) + seed * 9.0) - .05 * noise(p * 6.0));
+  return mix(tone, mix(c, tone * .8, joint * .5), near);
+}
+// A room behind the glass, by interior mapping: the view ray is traced into a box the size of the room, and
+// whichever wall, floor or ceiling it reaches first is what shows.  cp: the point on the glass in the room's
+// metres (0..cs); d: the view direction in the facade's frame, z going into the building.
+vec3 roomAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 paintC, vec3 lamp, vec3 shadeC){
+  float D = 3.0 + 4.0 * fract(rh * 7.3);
+  float tx = (d.x > 0.0 ? cs.x - cp.x : -cp.x) / (abs(d.x) < 1e-4 ? 1e-4 : d.x);
+  float ty = (d.y > 0.0 ? cs.y - cp.y : -cp.y) / (abs(d.y) < 1e-4 ? 1e-4 : d.y);
+  float tz = D / d.z;
+  float t = min(min(tx, ty), tz);
+  vec3 h = vec3(cp, 0.0) + d * t;
+  float deep = clamp(h.z / D, 0.0, 1.0);
+  vec3 wallP = mix(paintC, vec3(.93, .88, .78), .45);
+  vec3 c;
+  if (t == tz) {
+    c = wallP;
+    // something against the back wall: a sofa, a bookcase or a desk, and a picture over it
+    float kind = fract(rh * 13.7), x = h.x / cs.x;
+    float furn = kind < .4 ? step(h.y, .85) * step(.18, x) * step(x, .78) : kind < .7 ? step(h.y, 2.0) * step(.6, x) * step(x, .92) : step(abs(h.y - .75), .04) * step(.2, x) * step(x, .7);
+    vec3 fc = kind < .4 ? mix(vec3(.55, .2, .18), vec3(.2, .32, .5), step(.2, fract(rh * 5.1))) : vec3(.3, .2, .14);
+    c = mix(c, fc, furn);
+    c = mix(c, mix(vec3(.85, .55, .2), vec3(.2, .45, .55), fract(rh * 3.3)), step(abs(h.y - 1.65), .28) * step(abs(x - .45), .13) * step(.5, fract(rh * 9.1)));
+  } else if (t == tx) c = wallP * .8;
+  else if (d.y < 0.0) c = mix(vec3(.42, .27, .17), vec3(.5, .46, .44), step(.55, fract(rh * 4.7)));       // floorboards or carpet
+  else c = vec3(.94, .92, .88);                                                                        // the ceiling
+  // daylight falls off into the room; a lit room glows from the lamp hanging at its centre
+  vec3 day = mix(c, shadeC, .45) * mix(.6, .3, deep);
+  vec3 night = c * lamp * (1.25 - .55 * deep) * (t == ty && d.y > 0.0 ? 1.25 : 1.0);
+  vec3 dark = mix(c, shadeC, .7) * .16;
+  return mix(mix(day, dark, uNight), night, lit);
+}
 void main(){
   // per-building constants are rounded so interpolation jitter cannot leak into the hashes
-  float style = floor(vInfo.x + .5), kind = floor(vInfo.w + .5);
+  float style = floor(vInfo.x + .5), kw = floor(vInfo.w + .5), kind = mod(kw, 4.0), mat = floor(kw / 4.0 + .01);
   float seed = (floor(vInfo.y + .5) + floor(vInfo.z + .5) * 256.0) / 65535.0;
   float s2 = fract(seed * 37.73), s3 = fract(seed * 91.17);
   float ws = floor(vLook.x + .5), floorH = max(2.4, floor(vLook.y + .5) / 10.0), baseH = floor(vLook.z + .5) * .2, flags = floor(vLook.w + .5);
@@ -57,6 +120,10 @@ void main(){
   float detail = 1.0 - smoothstep(.12, .55, vHaze);      // far layers print as plain silhouettes
   float ndl = dot(N, uSunDir);
   float band = N.y > .5 ? 2.0 : N.y < -.5 ? 0.0 : ndl > .42 ? 2.0 : ndl > -.05 ? 1.0 : 0.0;
+  // a cast shadow from the buildings around drops a sunlit face into the shade ink (and its hatching)
+  float sunL = band > .5 && detail > 0.0 ? sunLight(vW, N) : 1.0;
+  float castSh = 1.0 - step(.5, sunL);
+  if (castSh > .5) band = 0.0;
   vec3 col;
   if (kind > 2.5) {
     // the top of a cornice: a pale stone cap that crisps the roof edge
@@ -93,6 +160,9 @@ void main(){
     vec3 tone = grade(vCol, band);
     vec3 trim = grade(vTrim, band);
     vec3 under = band > 1.5 ? uHalf : band > .5 ? uShade : uDeep;
+    vec3 mortar = grade(mix(vec3(.7, .68, .64), vCol * .7, step(.75, dot(vCol, vec3(.33)))), band);
+    vec3 bare = tone;
+    if (style < 5.5 && detail > 0.0) tone = mix(tone, wallMaterial(tone, mortar, vUv, mat, seed), detail);
     col = tone;
     float y = vUv.y, u = vUv.x;
     float shopH = bit(flags, 1.0) > .5 ? max(4.2, floorH * 1.25) : 0.0;
@@ -144,35 +214,73 @@ void main(){
       win = mix(win, ws > 3.5 && ws < 4.5 ? .85 : cover * (ws > .5 && ws < 1.5 ? 2.0 : 1.0), lod);
       float above = step(0.0, gy) * step(y, vTop - .3);
       win *= above; frame *= above * (1.0 - lod); sill *= above * (1.0 - lod);
-      // the glass: dark interiors with a sky reflection that brightens toward the top of a tower
       float hsh = hash(id + seed * 71.0), h2 = hash(id * 1.7 + seed * 13.0);
-      vec3 sky = mix(mix(uMid, uLow, .3), uZen, clamp(vW.y / 320.0 + .1, 0.0, 1.0));     // the sky's warm middle band low down, the zenith up high
-      vec3 glass = mix(mix(uDeep, under, .45), sky, .22 + .2 * step(.5, fract((u * .07 + y * .035) + s2)));
-      if (ws > 3.5 && ws < 4.5) {
-        // a glass tower is its own colour: the material graded, streaked with reflected sky
-        glass = mix(tone, sky, .25 + .25 * step(.55, fract(u * .045 + y * .02 + s3)));
-        glass = mix(glass, mix(glass, uDeep, .35), spand * .9);
-      }
-      // blinds half down and the odd window unit, the way a lived-in facade looks
-      float blinds = step(h2, .26) * step(r.z + (r.w - r.z) * .55, fx.y) * step(ws, 2.5);
-      glass = mix(glass, mix(uLow, tone, .45), blinds * .75);
-      float ac = bit(flags, 8.0) * step(hsh, .13) * rect(fx, vec4(r.x + (r.y - r.x) * .18, r.y - (r.y - r.x) * .18, r.z + .01, r.z + (r.w - r.z) * .26), aa);
       // after dark: runs of lit rooms along a floor, some buildings mostly awake and some mostly asleep
       float litP = uNight * mix(.13, .24, step(3.5, ws) * step(ws, 4.5));
       float awake = .3 + 1.4 * s3;
       float runW = 2.0 + floor(s2 * 4.0);
       float run = hash(vec2(floor(id.x / runW), id.y) + seed * 13.0);
       float lit = mix(step(1.0 - litP * awake * 1.35, run) * step(.2, hsh), litP * awake, lod);
+      vec3 lamp = mix(uAccent, uDisc, step(.9, hsh) * .7);
+      // the glass: a room behind every window (one room spans several panes of a curtain wall), with the
+      // city reflected over it, more of it the flatter the glass is seen; looking up it holds the sky,
+      // looking down the street and the buildings opposite
+      vec3 T = vec3(-N.z, 0.0, N.x);
+      vec3 V = normalize(vW - cameraPosition);
+      vec3 vt = vec3(dot(V, T), V.y, max(-dot(V, N), .04));
+      float curtainW = step(2.5, ws) * step(ws, 4.5);
+      float roomW = cw * mix(1.0, 3.0, curtainW);
+      vec2 rid = vec2(floor(u / roomW), id.y);
+      float rh = hash(rid + seed * 41.0);
+      float litR = curtainW > .5 ? step(1.0 - litP * awake * 1.35, hash(vec2(floor(rid.x / runW), rid.y) + seed * 13.0)) : lit;
+      vec2 cp = vec2(u - rid.x * roomW, gy - id.y * floorH);
+      vec3 inside = roomAt(cp, vec2(roomW, floorH), vt, rh, litR * (1.0 - lod), mix(vCol, tone, .5), lamp, under);
+      vec3 sky = mix(mix(uMid, uLow, .35), uZen, smoothstep(.05, .7, V.y));
+      vec3 refl = mix(mix(under, uHaze, .35), sky, smoothstep(-.1, .14, V.y));
+      refl = mix(refl, mix(uStreet, uDeep, .3), smoothstep(-.12, -.55, V.y));
+      float streak = step(.5, fract((u * .07 + y * .035) + s2));
+      refl = mix(refl, mix(uLow, uDisc, .5), streak * .35 * (1.0 - uNight));
+      refl = mix(refl, mix(uDeep, under, .3), uNight * .7);
+      float fres = mix(.14 + .7 * pow(1.0 - vt.z, 3.0), .3, lod) * (1.0 - .55 * litR);
+      vec3 glass = mix(mix(uDeep, under, .45), sky, .22 + .2 * streak);                    // the far, flat version
+      if (curtainW > .5) {
+        // a glass tower is its own colour: its tint over the room and the reflection
+        inside *= mix(vec3(1.0), vCol * 1.6 + .1, .55);
+        refl = mix(refl, tone, .35);
+        glass = mix(tone, sky, .25 + .25 * step(.55, fract(u * .045 + y * .02 + s3)));
+      }
+      glass = mix(mix(inside, refl, fres), glass, lod);
+      if (ws > 3.5 && ws < 4.5) glass = mix(glass, mix(tone, uDeep, .35), spand * .9);
+      // curtains drawn to the sides, blinds half down and the odd window unit: a lived-in facade
+      float curt = step(h2, .45) * step(ws, 2.5) * step(ws, 6.5) * (1.0 - lod);
+      float side = min(fx.x - r.x, r.y - fx.x) / max(r.y - r.x, .01);
+      vec3 curtC = mix(vec3(.75, .2, .22), mix(vec3(.9, .78, .45), vec3(.25, .45, .5), step(.5, fract(h2 * 7.1))), step(.25, fract(h2 * 3.7)));
+      curtC = mix(mix(curtC, under, .35), curtC * lamp * 1.2, lit);
+      glass = mix(glass, curtC * (.85 + .15 * step(.5, fract(fx.x * 40.0))), curt * step(side, .17 + .06 * hsh));
+      float blinds = step(h2, .26) * step(r.z + (r.w - r.z) * .55, fx.y) * step(ws, 2.5);
+      glass = mix(glass, mix(uLow, tone, .45) * mix(1.0, 1.6, lit), blinds * .75);
+      // the reveal: the head and the side away from the sun throw a sliver of shadow on the glass
+      float rv = (1.0 - lod) * step(.5, band) * step(ws, 2.5);
+      float headSh = step(r.w - .09 * 3.3 / floorH, fx.y);
+      float sideSh = dot(uSunDir, T) > 0.0 ? step(r.y - .07 * 2.6 / cw, fx.x) : step(fx.x, r.x + .07 * 2.6 / cw);
+      glass = mix(glass, mix(glass, uDeep, .55), max(headSh, sideSh) * rv * (1.0 - lit * .7));
+      float ac = bit(flags, 8.0) * step(hsh, .13) * rect(fx, vec4(r.x + (r.y - r.x) * .18, r.y - (r.y - r.x) * .18, r.z + .01, r.z + (r.w - r.z) * .26), aa);
       // on glass towers a lit floor is a strip of ceiling light, not a whole pane of glass
       if (ws > 2.5 && ws < 4.5) lit *= mix(step(.62, f.y) * step(f.y, .9), .3, lod);
-      vec3 lamp = mix(uAccent, uDisc, step(.9, hsh) * .7);
       col = mix(col, trim, (frame + sill) * detail * .9);
+      // the sill throws a short shadow down the wall
+      float sillSh = rect(fx, vec4(r.x - .07, r.y + .07, r.z - .07 - .1 * 3.3 / floorH, r.z - .07), aa) * above * (1.0 - lod) * step(.5, band);
+      col = mix(col, mix(col, uDeep, .35), sillSh * detail);
       col = mix(col, mix(trim, tone, .3), fin * detail);
       col = mix(col, glass, win * detail);
       col = mix(col, mix(glass, trim, .5), mull * above * detail * (1.0 - lod) * .9);
-      col = mix(col, lamp, win * lit * (1.0 - blinds * .4) * mix(1.0, .55, haze));
+      // far off, a lit window is a dab of lamp colour; near, the lit room itself carries the light
+      col = mix(col, lamp, win * lit * (1.0 - blinds * .4) * mix(1.0, .55, haze) * max(lod, 1.0 - detail));
       col = mix(col, mix(uLow, trim, .4), ac * above * detail * (1.0 - lod));
       col = mix(col, uDeep, ac * above * detail * (1.0 - lod) * step(.5, fract(fx.y * 60.0)) * .35);
+      // an inked edge round every frame, the way the window would be drawn
+      float edge = rect(fx, r + vec4(-.062, .062, -.052, .042), aa) - rect(fx, r + vec4(-.05, .05, -.04, .03), aa);
+      col = mix(col, uDeep * .7, clamp(edge, 0.0, 1.0) * above * detail * (1.0 - lod) * .65 * step(ws, 2.5) * uPrint);
       // fire escapes: black iron platforms, railings and zig-zag stairs down the brick
       if (bit(flags, 4.0) > .5) {
         float k = floor(u / 12.0), lx = (u - k * 12.0 - 3.6) / 4.6;
@@ -230,6 +338,15 @@ void main(){
         col = mix(col, sc, mix(1.0, .5, slod));
       }
     }
+    // weather: rain streaks washed down the wall, soot that darkens toward the street, and a top that catches the sky
+    if (style < 5.5 && detail > 0.0) {
+      float sn = noise(vec2(vUv.x * 1.9, vUv.y * .09 + seed * 9.0)) * noise(vec2(vUv.x * 5.3 + 3.0, vUv.y * .35));
+      float grime = smoothstep(.18, .5, sn) * (.55 + .45 * (1.0 - smoothstep(0.0, 40.0, vUv.y)));
+      col = mix(col, col * mix(vec3(.72, .7, .74), vec3(.82), band * .5), grime * .55 * detail * step(mat, 2.5));
+      col *= mix(.8, 1.0, smoothstep(0.0, 14.0, vW.y) * .7 + .3 * step(.5, vTop - 30.0) * 0.0 + .3);
+      float top = smoothstep(.45, 1.0, vUv.y / max(vTop, 1.0)) * smoothstep(18.0, 60.0, vTop);
+      col = mix(col, col * 1.1 + mix(uLow, uMid, .5) * .05, top * detail);
+    }
     // comic shading: printed dots where the light turns away, ink hatching in the shade, crossed where it is deepest,
     // and hatching down into the shadow at the foot of every canyon
     if (uPrint > .5 && detail > 0.0 && style < 5.5) {
@@ -238,16 +355,22 @@ void main(){
       float foot = 1.0 - smoothstep(0.0, 11.0, vW.y);
       if (band < .5) {
         // the way a comic shades: a lighter fill, and the darkness carried by the ink lines over it
-        float h1 = hatchLines(vUv, 1.0, dist, .3), h2 = hatchLines(vUv, -1.0, dist, .22) * smoothstep(-.45, -.7, ndl);
-        col = mix(col, min(col * 1.3 + .035, vec3(1.0)), .7 * detail);
-        col = mix(col, uDeep * .55, max(h1 * .78, h2 * .35) * detail);
+        float h1 = hatchLines(vUv, 1.0, dist, .16), h2 = hatchLines(vUv, -1.0, dist, .13) * smoothstep(-.45, -.7, ndl);
+        col = mix(col, min(col * 1.18 + .02, vec3(1.0)), .6 * detail);
+        col = mix(col, uDeep * .6, max(h1 * .5, h2 * .28) * detail);
       } else {
-        if (band < 1.5) col = mix(col, uDeep * .6, hatchLines(vUv, 1.0, dist, .2) * .42 * detail);     // half light: a single light hatch
+        if (band < 1.5) col = mix(col, uDeep * .6, hatchLines(vUv, 1.0, dist, .12) * .3 * detail);     // half light: a single light hatch
         col = mix(col, inkc, hatchLines(vUv, 1.0, dist, .22) * foot * .45 * detail);
       }
     }
     // a flat band of shadow at the foot of the canyon grounds every block
     col = mix(col, uDeep, (1.0 - smoothstep(0.0, 9.0, vW.y)) * .2 * detail);
+  }
+  // brush strokes over everything near enough to see them
+  if (detail > 0.0) {
+    float dist = length(vW - cameraPosition);
+    vec2 pp = kind > .5 && kind < 1.5 ? vUv : vec2(vUv.x, vUv.y * 1.0);
+    col = mix(col, painted(col, paint(pp + seed * 40.0, dist), .9), detail);
   }
   col = mix(col, uHaze, haze * .94);
   gl_FragColor = vec4(printGrain(col), 1.0);
@@ -287,7 +410,7 @@ export function buildPrismGeometry(prisms, zone = null) {
     if (y1 > maxy) maxy = y1;
     const cell = CELL[L.win] * (L.win === 1 || L.win === 5 || L.win === 0 ? 0.92 + ((seed >> 3) % 17) / 100 : 1);
     const setV = (k, kind) => {
-      info[k * 4] = style; info[k * 4 + 1] = s0; info[k * 4 + 2] = s1; info[k * 4 + 3] = kind;
+      info[k * 4] = style; info[k * 4 + 1] = s0; info[k * 4 + 2] = s1; info[k * 4 + 3] = kind + 4 * (L.mat || 0);
       look[k * 4] = L.win; look[k * 4 + 1] = Math.round(L.floor * 10); look[k * 4 + 2] = Math.min(255, Math.round(L.base * 5)); look[k * 4 + 3] = L.flags;
       colA[k * 4] = L.wallRGB[0]; colA[k * 4 + 1] = L.wallRGB[1]; colA[k * 4 + 2] = L.wallRGB[2]; colA[k * 4 + 3] = Math.round(cell * 20);
       trimA[k * 3] = L.trimRGB[0]; trimA[k * 3 + 1] = L.trimRGB[1]; trimA[k * 3 + 2] = L.trimRGB[2];
@@ -452,6 +575,7 @@ export class CityRenderer {
     const geo = buildPrismGeometry(list, this.zone);
     const m = new THREE.Mesh(geo, this.material);
     m.matrixAutoUpdate = false;
+    m.layers.enable(CASTER_LAYER);                  // walls cast into the sun's shadow map (the ink lines do not)
     const lg = buildLineGeometry(list);
     lg.boundingSphere = geo.boundingSphere;
     const lines = new THREE.Mesh(lg, this.lineMaterial);

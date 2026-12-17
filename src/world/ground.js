@@ -19,7 +19,16 @@ const HEAD_F = /* glsl */ `precision highp float;
 varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol;
 ${INK_GLSL}
 // ground inks fade smoothly into the haze layer (buildings step, the ground does not)
-vec4 ink(vec3 c){ return vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0); }`;
+// a building's shadow on the ground: the shade ink, with a light hatch in the print
+vec3 shadowed(vec3 c){
+  float sl = sunLight(vW, vec3(0.0, 1.0, 0.0));
+  if (sl > .99) return c;
+  vec3 sh = mix(c * .62, uShade * .8, .32);
+  float h = uPrint > .5 ? hatchLines(vW.xz, 1.0, vDepth, .14) * .35 : 0.0;
+  sh = mix(sh, uDeep * .7, h);
+  return mix(c, sh, (1.0 - sl) * (1.0 - smoothstep(380.0, 520.0, vDepth)));
+}
+vec4 ink(vec3 c){ return vec4(printGrain(mix(shadowed(c), uHaze, hazeAmount(vDepth) * .94)), 1.0); }`;
 
 function mat(env, frag, opts = {}) {
   return new THREE.ShaderMaterial({ uniforms: env.uniforms, vertexShader: COMMON_V, fragmentShader: HEAD_F + frag, ...opts });

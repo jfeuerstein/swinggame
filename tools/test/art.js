@@ -1,6 +1,6 @@
 // The art systems: streets only where they are at street level, buildings with varied materials,
-// pedestrians on the pavement who fade in rather than pop, pigeons that scatter, suits that wear
-// their own headgear, and the street-life props placed.
+// pedestrians on the pavement who fade in rather than pop, pigeons that scatter, a crew who each
+// wear their own clothes, and the street-life props placed.
 //   node tools/test/art.js
 const { open } = require('./harness');
 (async () => {
@@ -54,15 +54,22 @@ const { open } = require('./harness');
     L.update(1 / 30, game.camera.position, h2);
     ok('pigeons scatter when the hero comes through', b && b.fly && b.vy > 0);
     ok('the street-life props are placed', L.boardCount > 100 && L.bladeCount > 500 && L.ventCount > 10, { boards: L.boardCount, blades: L.bladeCount, vents: L.ventCount });
-    // suits
-    const av = game.avatar, mods = await import('/src/player/avatar.js'), bad = [];
-    for (const [id, s] of Object.entries(mods.SUITS)) {
-      av.setSuit(id);
-      const shown = Object.entries(av.pieces).filter(([k, o]) => k.startsWith('Acc_') && o.visible).map(([k]) => k);
-      if (shown.length !== (s.hat ? 1 : 0) || (s.hat && shown[0] !== s.hat) || av.pieces.Kit_Goggles.visible !== !!s.goggles) bad.push(id);
+    // the crew: each member is a textured model of their own, and every clip finds its bones on it
+    const av = game.avatar, mods = await import('/src/player/crew.js'), bad = [];
+    for (const id of Object.keys(mods.CREW)) {
+      try { await av.setSuit(id); } catch (e) { bad.push({ id, error: String(e) }); continue; }
+      let skinned = 0, mapped = 0;
+      av.model.traverse((o) => { if (o.isSkinnedMesh && !o.userData.outline) { skinned++; if (o.material.map) mapped++; } });
+      const nodes = new Set(av.clips.flatMap((c) => c.tracks.map((t) => t.name.slice(0, t.name.lastIndexOf('.')))));
+      const missing = [...nodes].filter((n) => !av.model.getObjectByName(n));
+      if (av.suitId !== id || !skinned || mapped !== skinned || missing.length || !av.hand || !av.handL || !av.head) bad.push({ id, skinned, mapped, missing: missing.slice(0, 5) });
     }
-    av.setSuit(game.save.data.suit);
-    ok('every suit wears its own headgear and nothing else', bad.length === 0, { bad });
+    const held = av.live.size;
+    await av.setSuit(game.save.data.suit);
+    ok('every crew member is a textured model that plays every clip', bad.length === 0, { bad });
+    ok('trying on the whole crew keeps only the last few bodies in memory', held <= 3 && av.model.parent === av.tilt, { held });
+    const moving = av.clips.flatMap((c) => c.tracks.filter((t) => !t.name.endsWith('.quaternion')).map((t) => t.name.split('.')[0]));
+    ok('clips only turn bones, besides moving the root and pelvis', moving.every((n) => n === 'root' || n === 'pelvis'), { moving: [...new Set(moving)] });
     return out;
   });
   let pass = errors.length === 0;

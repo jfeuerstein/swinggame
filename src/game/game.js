@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Player } from '../player/player.js';
 import { Avatar } from '../player/avatar.js';
+import { CREW } from '../player/crew.js';
 import { ChaseCamera } from '../player/camera.js';
 import { Input } from '../player/input.js';
 import { Entities } from './entities.js';
@@ -20,6 +21,7 @@ import { StreetProps } from '../world/streetprops.js';
 import { StreetLife } from '../world/streetlife.js';
 import { Boats } from '../world/boats.js';
 import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
+import { SunShadow } from '../world/shadows.js';
 import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
 import { CityMap } from '../ui/map.js';
@@ -48,6 +50,7 @@ export class Game {
   constructor(renderer, scene, camera, world, save) {
     this.renderer = renderer; this.scene = scene; this.camera = camera; this.world = world; this.save = save;
     this.speedLines = new SpeedLines(scene); this.decals = new Decals(scene, world.env); this.misprint = new Misprint(renderer);
+    this.sunShadow = new SunShadow(world.env);
     this.state = 'boot'; this.run = null; this.timeScale = 1; this.stop = 0;
     this.districtName = ''; this.strikeTarget = null;
     this.lmT = 0; this.roamT = 0; this.lmBeacons = new Map();
@@ -64,8 +67,8 @@ export class Game {
     this.entities = new Entities(scene, world, this.player);
     this.traffic = new Traffic(scene, world);
     onProgress(0.92, 'Suiting up');
+    this.avatar.setSuit(save.data.suit);          // before load, so the right crew member is the one fetched
     await Promise.all([this.avatar.load(), this.entities.load(), this.traffic.load()]);
-    this.avatar.setSuit(save.data.suit);
     this.cam = new ChaseCamera(this.camera, this.player, world);
     this.input = new Input(document.getElementById('gl'));
     this.input.enabled = false;
@@ -164,6 +167,7 @@ export class Game {
     if (c.hub || c.over || c.map) return;          // the last frame stays on the canvas under the paper; save the battery
     this.misprint.heroZ = this.world.env.uniforms.uHero.value.z;     // the hero's depth is the page's register
     outlineUniforms.uBoilO.value = this.world.env.uniforms.uBoil.value;
+    this.sunShadow.render(this.renderer, this.scene, this.camera);
     this.misprint.render(this.scene, this.camera, dt);
   }
   /** Tells the world shaders where the hero is on screen, so trees in front of the hero can open up. */
@@ -181,6 +185,7 @@ export class Game {
     Object.assign(this.fps, { scale: 1, trial: null, capped: 0, shed: 0 });
     this.renderer.setPixelRatio(this.baseRatio);
     this.world.render.radius = q === 'low' ? 900 : q === 'high' ? 1700 : 1300;
+    this.sunShadow.setSize(q === 'low' ? 1024 : 2048);
     this.traffic.max = q === 'low' ? 26 : 46;
     this.audio.applyVolumes();
     // accessibility and comfort
@@ -404,7 +409,7 @@ export class Game {
   announce(u) {
     if (u.type === 'set') this.hud.toast('Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
     else if (u.type === 'gear') this.hud.toast('New gear: ' + u.gear.name, 'Equip it from the hub');
-    else if (u.type === 'suit') this.hud.toast('New suit unlocked', 'Find it in the Suits tab');
+    else if (u.type === 'suit') this.hud.toast(CREW[u.suit].name + ' joined the crew', 'Play as them from the Crew tab');
     else if (u.type === 'level') { this.hud.toast('Courier level ' + u.level, ''); this.audio.play('levelup', 0.6); }
     else if (u.type === 'mod') this.hud.toast('New mod in the pool: ' + u.mod.name, u.mod.desc);
     else if (u.type === 'tips') this.hud.toast('Level ' + u.level + ' bonus', '+' + u.n + ' tips');
