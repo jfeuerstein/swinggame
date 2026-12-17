@@ -9,10 +9,12 @@ export const lineUniforms = { uRes: { value: new THREE.Vector2(780, 1688) }, uLi
 export function setLineViewport(w, h, pr) { lineUniforms.uRes.value.set(w * pr, h * pr); }
 
 const VERT = /* glsl */ `
-attribute vec3 aB; attribute float aSide; attribute vec2 aCenter;
-uniform vec2 uRes; uniform float uLineW, uPx, uFogDensity;
-varying float vHaze;
+attribute vec3 aB; attribute float aSide; attribute vec2 aCenter; attribute float aEnd;
+uniform vec2 uRes; uniform float uLineW, uPx, uFogDensity, uPrint, uBoil;
+varying float vHaze; varying float vEnd; varying float vSeg;
+float lh(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 void main(){
+  vEnd = aEnd; vSeg = lh(position.xz + aB.xz);
   float fd = distance(cameraPosition.xz, aCenter) * uFogDensity;
   vHaze = 1.0 - exp(-fd * fd);
   vec4 va = viewMatrix * vec4(position, 1.0), vb = viewMatrix * vec4(aB, 1.0);
@@ -30,14 +32,19 @@ void main(){
   vec2 d = sb - sa; float L = length(d);
   vec2 n = L > 1e-4 ? vec2(-d.y, d.x) / L : vec2(0.0, 1.0);
   float w = uLineW * uPx * (1.0 - smoothstep(.22, .62, vHaze));
-  ca.xy += n * aSide * w / uRes * ca.w;
+  // drawn, not plotted: each end of a line has its own pen pressure, and the whole line wobbles a hair on twos
+  w *= mix(1.0, mix(.45, 1.55, lh(position.xz * .37)), uPrint);
+  vec2 wob = (vec2(lh(position.xz + uBoil), lh(position.zx - uBoil * 1.3)) - .5) * .9 * uPx * uPrint;
+  ca.xy += (n * aSide * w + wob) / uRes * ca.w;
   gl_Position = ca;
 }`;
 
 const FRAG = /* glsl */ `precision highp float;
-varying float vHaze;
+varying float vHaze; varying float vEnd; varying float vSeg;
 ${INK_GLSL}
 void main(){
+  // the pen lifts now and then: a short gap in some lines
+  if (uPrint > .5 && vSeg < .45) { float g = fract(vEnd * (2.0 + floor(vSeg * 6.0)) + vSeg * 3.0); if (g > .8 && g < .9) discard; }
   gl_FragColor = vec4(mix(uDeep, uHaze, layered(vHaze) * .94), 1.0);
   #include <colorspace_fragment>
 }`;
@@ -50,13 +57,13 @@ export function makeLineMaterial(env) {
 export function buildLineGeometry(prisms) {
   let segs = 0;
   for (const p of prisms) segs += p.n * 2;
-  const pos = new Float32Array(segs * 12), b = new Float32Array(segs * 12), side = new Float32Array(segs * 4), ctr = new Float32Array(segs * 8);
+  const pos = new Float32Array(segs * 12), b = new Float32Array(segs * 12), side = new Float32Array(segs * 4), ctr = new Float32Array(segs * 8), end = new Float32Array(segs * 4);
   let v = 0;
   const seg = (ax, ay, az, bx, by, bz, cx, cz) => {
     const o = v * 3;
     pos.set([ax, ay, az, ax, ay, az, bx, by, bz, bx, by, bz], o);
     b.set([bx, by, bz, bx, by, bz, ax, ay, az, ax, ay, az], o);
-    side.set([1, -1, -1, 1], v);
+    side.set([1, -1, -1, 1], v); end.set([0, 0, 1, 1], v);
     for (let k = 0; k < 4; k++) { ctr[(v + k) * 2] = cx; ctr[(v + k) * 2 + 1] = cz; }
     v += 4;
   };
@@ -80,6 +87,7 @@ export function buildLineGeometry(prisms) {
   g.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, v * 3), 3));
   g.setAttribute('aB', new THREE.BufferAttribute(b.subarray(0, v * 3), 3));
   g.setAttribute('aSide', new THREE.BufferAttribute(side.subarray(0, v), 1));
+  g.setAttribute('aEnd', new THREE.BufferAttribute(end.subarray(0, v), 1));
   g.setAttribute('aCenter', new THREE.BufferAttribute(ctr.subarray(0, v * 2), 2));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
@@ -94,7 +102,7 @@ export function buildOutlineGeometry(polys, y, step = 1) {
     prisms.push({ pts, n: pts.length / 2, y0: y, y1: y, flat: true });
   }
   let segs = 0; for (const p of prisms) segs += Math.ceil(p.n / step);
-  const pos = new Float32Array(segs * 12), b = new Float32Array(segs * 12), side = new Float32Array(segs * 4), ctr = new Float32Array(segs * 8);
+  const pos = new Float32Array(segs * 12), b = new Float32Array(segs * 12), side = new Float32Array(segs * 4), ctr = new Float32Array(segs * 8), end = new Float32Array(segs * 4);
   let v = 0;
   for (const p of prisms) {
     for (let a = 0; a < p.n; a += step) {
@@ -103,7 +111,7 @@ export function buildOutlineGeometry(polys, y, step = 1) {
       const o = v * 3;
       pos.set([ax, y, az, ax, y, az, bx, y, bz, bx, y, bz], o);
       b.set([bx, y, bz, bx, y, bz, ax, y, az, ax, y, az], o);
-      side.set([1, -1, -1, 1], v);
+      side.set([1, -1, -1, 1], v); end.set([0, 0, 1, 1], v);
       const mx = (ax + bx) / 2, mz = (az + bz) / 2;
       for (let k = 0; k < 4; k++) { ctr[(v + k) * 2] = mx; ctr[(v + k) * 2 + 1] = mz; }
       v += 4;
@@ -115,6 +123,7 @@ export function buildOutlineGeometry(polys, y, step = 1) {
   g.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, v * 3), 3));
   g.setAttribute('aB', new THREE.BufferAttribute(b.subarray(0, v * 3), 3));
   g.setAttribute('aSide', new THREE.BufferAttribute(side.subarray(0, v), 1));
+  g.setAttribute('aEnd', new THREE.BufferAttribute(end.subarray(0, v), 1));
   g.setAttribute('aCenter', new THREE.BufferAttribute(ctr.subarray(0, v * 2), 2));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeBoundingSphere = function () { this.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); };

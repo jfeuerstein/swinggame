@@ -133,17 +133,49 @@ export class Decals {
 
 /** Print misregistration: for a moment the ink layers jump apart and settle back. */
 export class Misprint {
+  // The print pass.  With the comic print on, every frame goes through it: the scene is drawn to a target
+  // with its depth, and the composite separates the cyan and magenta plates by how far each pixel is from
+  // the hero's depth (a misregistered page instead of depth of field, so the hero stays crisp), and lays
+  // Ben-Day dots into the highlights.  A hit (perfect release, strike, hard landing) is a spike of the
+  // same slip.  With the print off the scene draws straight to the screen and only hits use the pass.
   constructor(renderer) {
     this.renderer = renderer; this.t = 0; this.dur = 0.3; this.amp = 0; this.rt = null; this.scale = 1;
+    this.print = false; this.heroZ = 10;
     this.scene = new THREE.Scene(); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { tMap: { value: null }, uOff: { value: new THREE.Vector2() }, uZoom: { value: 0 } },
+      uniforms: { tMap: { value: null }, tDepth: { value: null }, uOff: { value: new THREE.Vector2() }, uZoom: { value: 0 }, uPrint: { value: 0 },
+        uHeroZ: { value: 10 }, uNear: { value: 0.4 }, uFar: { value: 26000 }, uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: 1 },
+        uPaper: { value: new THREE.Color(INK.paper) } },
       depthTest: false, depthWrite: false,
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-      fragmentShader: `uniform sampler2D tMap; uniform vec2 uOff; uniform float uZoom; varying vec2 vUv;
-        void main(){ vec2 uv = (vUv - .5) * (1.0 - uZoom) + .5;
-          vec3 c = texture2D(tMap, uv).rgb; float r = texture2D(tMap, uv + uOff).r; float b = texture2D(tMap, uv - uOff * .8).b;
-          gl_FragColor = vec4(r, c.g, b, 1.0);
+      fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx; uniform vec3 uPaper;
+        varying vec2 vUv;
+        void main(){
+          vec2 uv = (vUv - .5) * (1.0 - uZoom) + .5;
+          vec3 base = texture2D(tMap, uv).rgb;
+          // how far out of focus, in stops of distance from the hero (the hero's own depth stays in register)
+          float d = texture2D(tDepth, uv).x;
+          float z = (uNear * uFar) / (uFar - d * (uFar - uNear));
+          float stops = abs(log2(max(z, .3) / max(uHeroZ, 1.5)));
+          // the midground stays nearly in register; the plates part properly only well behind (or in front of) the hero
+          float reg = smoothstep(1.0, 4.6, stops) * uPrint;
+          vec2 px = uPx / uRes;
+          // the cyan plate slips up-left and the magenta plate down-right, as on a badly registered press
+          vec2 oc = vec2(-1.0, .6) * px * 1.1 * reg + uOff * .9, om = vec2(1.0, -.45) * px * 1.1 * reg - uOff;
+          float r = texture2D(tMap, uv + oc).r, g = texture2D(tMap, uv + om).g;
+          vec3 c = vec3(r, g, base.b);
+          // Ben-Day dots in the light: a 45 degree screen locked to the page, dots growing into the highlights
+          float L = dot(c, vec3(.2126, .7152, .0722));
+          vec2 q = gl_FragCoord.xy / (uPx * 5.0); q = vec2(q.x + q.y, q.x - q.y) * .7071;
+          float rr = length(fract(q) - .5);
+          // ink dots carry the falloff of the light (mid tones), the brightest highlights stay clean paper-white
+          float mid = smoothstep(.12, .3, L) * (1.0 - smoothstep(.55, .85, L));
+          // the print texture lives away from the focus, like the films' backgrounds; around the hero the page stays clean
+          float away = .25 + .75 * smoothstep(.1, 1.0, reg);
+          float dotm = 1.0 - smoothstep(-.05, .05, rr - .36 * sqrt(mid * away));
+          c *= 1.0 - dotm * mid * .15 * away * uPrint;
+          c = mix(c, c * 1.06 + .02, smoothstep(.7, .95, L) * uPrint);
+          gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
     });
@@ -154,27 +186,34 @@ export class Misprint {
     if (amp > 0.01 && amp >= this.amp * (1 - this.t / this.dur)) { this.amp = amp; this.t = 0; this.dur = dur; }
   }
   get active() { return this.t < this.dur && this.amp > 0; }
-  /** The offscreen target is sized ahead of time (never on the frame of the first hit); no MSAA, the slip hides the edges. */
+  /** The offscreen target (colour and depth) is sized ahead of time, never on the frame of the first hit. */
   _target() {
     const r = this.renderer, size = r.getDrawingBufferSize(this._s ||= new THREE.Vector2());
     if (!this.rt || this.rt.width !== size.x || this.rt.height !== size.y) {
       if (this.rt) this.rt.setSize(size.x, size.y);
-      else { this.rt = new THREE.WebGLRenderTarget(size.x, size.y, { samples: 0 }); this.rt.texture.colorSpace = THREE.SRGBColorSpace; }
+      else {
+        this.rt = new THREE.WebGLRenderTarget(size.x, size.y, { samples: 4, depthTexture: new THREE.DepthTexture(size.x, size.y) });
+        this.rt.texture.colorSpace = THREE.SRGBColorSpace;
+      }
     }
     return size;
   }
   /** Allocate the target and compile the pass at load time. */
-  warm(scene, camera) { this._target(); this.mat.uniforms.tMap.value = this.rt.texture; this.renderer.compile(this.scene, this.cam); void scene; void camera; }
+  warm() { this._target(); this.mat.uniforms.tMap.value = this.rt.texture; this.mat.uniforms.tDepth.value = this.rt.depthTexture; this.renderer.compile(this.scene, this.cam); }
   render(scene, camera, dt) {
     const r = this.renderer;
     if ((this._chk = (this._chk || 0) + 1) % 30 === 0) this._target();      // follow resizes in quiet frames
-    if (!this.active) { r.render(scene, camera); return; }
-    this.t += dt;
-    const size = this._target();
-    const k = Math.max(0, 1 - this.t / this.dur), e = k * k * this.amp;
-    this.mat.uniforms.uOff.value.set((7 / size.x) * e * r.getPixelRatio(), (-4 / size.y) * e * r.getPixelRatio());
-    this.mat.uniforms.uZoom.value = 0.018 * e;
-    this.mat.uniforms.tMap.value = this.rt.texture;
+    const hit = this.active;
+    if (!hit && !this.print) { r.render(scene, camera); return; }
+    if (hit) this.t += dt;
+    const size = this._target(), u = this.mat.uniforms;
+    const k = hit ? Math.max(0, 1 - this.t / this.dur) : 0, e = k * k * this.amp;
+    u.uOff.value.set((7 / size.x) * e * r.getPixelRatio(), (-4 / size.y) * e * r.getPixelRatio());
+    u.uZoom.value = 0.018 * e;
+    u.uPrint.value = this.print ? 1 : 0;
+    u.uHeroZ.value = this.heroZ; u.uNear.value = camera.near; u.uFar.value = camera.far;
+    u.uRes.value.set(size.x, size.y); u.uPx.value = r.getPixelRatio();
+    u.tMap.value = this.rt.texture; u.tDepth.value = this.rt.depthTexture;
     r.setRenderTarget(this.rt); r.render(scene, camera);
     r.setRenderTarget(null); r.render(this.scene, this.cam);
   }

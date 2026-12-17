@@ -14,7 +14,7 @@ import { Hud } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
 import { clamp, hashStr } from '../core/util.js';
-import { setOutlineViewport } from '../core/toon.js';
+import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
 import { setLineViewport } from '../world/inklines.js';
 import { StreetProps } from '../world/streetprops.js';
 import { StreetLife } from '../world/streetlife.js';
@@ -162,6 +162,8 @@ export class Game {
   render(dt) {
     const c = this.covered;
     if (c.hub || c.over || c.map) return;          // the last frame stays on the canvas under the paper; save the battery
+    this.misprint.heroZ = this.world.env.uniforms.uHero.value.z;     // the hero's depth is the page's register
+    outlineUniforms.uBoilO.value = this.world.env.uniforms.uBoil.value;
     this.misprint.render(this.scene, this.camera, dt);
   }
   /** Tells the world shaders where the hero is on screen, so trees in front of the hero can open up. */
@@ -192,6 +194,11 @@ export class Game {
     document.body.classList.toggle('lefty', !!st.lefty);
     if (this.input) this.input.stickRadius = 70 / (st.sensitivity || 1);
     this.fpsCap = st.fpsCap || 0;
+    // the comic print: misregistered plates by depth, Ben-Day dots, hatching, drawn lines
+    const print = st.print !== false;
+    this.misprint.print = print;
+    this.world.env.uniforms.uPrint.value = print ? 1 : 0;
+    outlineUniforms.uPrintO.value = print ? 1 : 0;
   }
 
   applyLoadout() {

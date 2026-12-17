@@ -230,6 +230,22 @@ void main(){
         col = mix(col, sc, mix(1.0, .5, slod));
       }
     }
+    // comic shading: printed dots where the light turns away, ink hatching in the shade, crossed where it is deepest,
+    // and hatching down into the shadow at the foot of every canyon
+    if (uPrint > .5 && detail > 0.0 && style < 5.5) {
+      vec3 inkc = mix(uDeep, under, .2);
+      float dist = length(vW - cameraPosition);
+      float foot = 1.0 - smoothstep(0.0, 11.0, vW.y);
+      if (band < .5) {
+        // the way a comic shades: a lighter fill, and the darkness carried by the ink lines over it
+        float h1 = hatchLines(vUv, 1.0, dist, .3), h2 = hatchLines(vUv, -1.0, dist, .22) * smoothstep(-.45, -.7, ndl);
+        col = mix(col, min(col * 1.3 + .035, vec3(1.0)), .7 * detail);
+        col = mix(col, uDeep * .55, max(h1 * .78, h2 * .35) * detail);
+      } else {
+        if (band < 1.5) col = mix(col, uDeep * .6, hatchLines(vUv, 1.0, dist, .2) * .42 * detail);     // half light: a single light hatch
+        col = mix(col, inkc, hatchLines(vUv, 1.0, dist, .22) * foot * .45 * detail);
+      }
+    }
     // a flat band of shadow at the foot of the canyon grounds every block
     col = mix(col, uDeep, (1.0 - smoothstep(0.0, 9.0, vW.y)) * .2 * detail);
   }
