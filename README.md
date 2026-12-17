@@ -98,7 +98,7 @@ src/world/                  the city
   streetprops.js            lamp posts, signals, hydrants and subway entrances placed from the street map and stations
   boats.js                  the Staten Island ferry, tour boats and tugs on the rivers
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
-src/player/                 player.js (movement model), avatar.js (hero, suits, inked line, scarf, kit, hats), outfit.js (suit painting), camera.js, input.js
+src/player/                 player.js (movement model), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
   motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass and misprint flash
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
@@ -143,7 +143,7 @@ python3 tools/gen_sw.py                # refresh the offline precache list
 
 ### Swinging animations (Blender)
 
-The hero's swing set is authored in Blender by `tools/blender/make_swing_anims.py` and baked into `assets/models/hero.glb`:
+The hero's swing set is authored in Blender by `tools/blender/make_swing_anims.py`:
 
 | Clip | Use |
 | --- | --- |
@@ -157,35 +157,36 @@ The hero's swing set is authored in Blender by `tools/blender/make_swing_anims.p
 
 These are original keyframes. They follow the body mechanics of the genre but use no animation data from any other game. Poses are written in character space (aim a limb along a direction, two-bone IK, bend the spine in degrees) so they are easy to read and retime.
 
+`assets/models/hero.glb` holds the clips alone: every rotation, plus the root and pelvis translations, and no meshes. Start from the rig that `tools/pack_models.mjs` writes (see below):
+
 ```bash
-# Blender 4.2 LTS (https://download.blender.org/release/Blender4.2/), headless
+# Blender 4.2 LTS or later (https://download.blender.org/), headless
 blender -b --python tools/blender/make_swing_anims.py -- assets/models/hero.glb /tmp/hero_raw.glb --preview /tmp/previews
-node tools/blender/optimize_glb.mjs /tmp/hero_raw.glb assets/models/hero.glb
+node tools/blender/pack_crew.mjs moves /tmp/hero_raw.glb assets/models/hero.glb
 ```
 
-`--preview` renders five frames of each clip from two angles with Cycles (CPU, no display needed).
+`--preview` renders five frames of each clip from two angles with Cycles (CPU, no display needed). To pin a pose in the running game, set `game.avatar.debugClip = { name: 'Swing_R', t: 0.5 }` in the console.
 
-The courier kit is modelled onto the same rig by a second script, run after the animations:
+### The crew (Tripo + Blender)
+
+The eight playable couriers (`src/player/crew.js`) are generated models: each was made with [Tripo](https://www.tripo3d.ai/) from an original text prompt (a slim, stylised teenager in a particular hoodie, standing in a T-pose), textured by Tripo, and auto-rigged by it with the Mixamo bone convention. `tools/blender/fit_tripo_crew.py` then seats each one on the game's rig so it plays every clip above:
+
+1. turns the model to face the rig's way, stands it on the floor and scales it so its hips sit at the rig's pelvis height (the clips move the pelvis in absolute units);
+2. poses its skeleton into the rig's T-pose (each limb bone turned to point where the matching game bone points) and applies that pose to the mesh;
+3. moves the game rig's joints onto the character's joints, keeping every bone's orientation, so a rotation in a clip means the same on every body;
+4. renames the skin weights to the game's bones (bones the game rig lacks hand theirs to the nearest ancestor), decimates to 16k triangles and caps the texture at 1024 px.
 
 ```bash
-blender -b --python tools/blender/make_courier_kit.py -- assets/models/hero.glb /tmp/hero_kit.glb --preview /tmp/kit
-node tools/blender/optimize_glb.mjs /tmp/hero_kit.glb assets/models/hero.glb
+blender -b --python tools/blender/fit_tripo_crew.py -- /tmp/hero_raw.glb tobi_rigged.glb /tmp/tobi.glb --preview /tmp/tobi
+node tools/blender/pack_crew.mjs crew /tmp/tobi.glb assets/models/crew/tobi.glb      # quantised + meshopt, ~300 KB
+blender -b --python tools/blender/crew_portrait.py -- /tmp/tobi.glb /tmp/tobi.png    # the menu badge (then 96 px WebP in assets/icons/crew)
 ```
 
-It fits four skinned meshes to the body in the bind pose: a canvas messenger bag behind the right hip (bevelled body, flap with an ink hem, buckle strap, brass buckle and tabs), a cross-body strap laid on the body surface with weights copied from the nearest body vertices, goggles pushed up on the head, and a neck scarf whose tail hangs on six new bones (`scarf_01`..`scarf_06`). The game drives those bones with a small verlet simulation, so the tail streams behind at speed and drapes over the back and the bag at rest. The game inks each piece by material name (`Kit_Bag`, `Kit_Strap`, `Kit_Metal`, `Kit_Lens`, `Kit_Scarf`); the scarf takes the suit's accent colour. The script replaces its own clips if they already exist, so it can be re-run on its own output. To pin a pose in the running game, set `game.avatar.debugClip = { name: 'Swing_R', t: 0.5 }` in the console.
-
-The suit headgear is a third script, run after the kit:
-
-```bash
-blender -b --python tools/blender/make_suit_hats.py -- assets/models/hero.glb /tmp/hero_hats.glb --preview /tmp/hats
-node tools/blender/optimize_glb.mjs /tmp/hero_hats.glb assets/models/hero.glb
-```
-
-It fits six hats to the head in the bind pose, weighted to the head bone (the hood's hem follows the neck): a cab-yellow cap with a lit roof sign, the Liberty crown, a lined hood, a conductor's cap with a badge, a gold-banded top hat and a beanie. Each suit names the one it wears (`hat` in `SUITS`, `src/player/avatar.js`); the game shows only that one, hides the goggles and scarf when the suit says so, and inks the hats by material name (`Acc_Main` takes the suit colour, `Acc_Dark`, `Acc_Gold`, `Acc_Light`). The outfits themselves are painted onto the body by `src/player/outfit.js`, in the mesh's rest pose (its quantised positions), so stripes, panels, emblems and patterns stay put while it animates.
+Tripo's own exports are meshopt-compressed; decode them first (for example with glTF-Transform's `dequantize` and the meshopt decoder) because Blender's importer does not read `EXT_meshopt_compression`. `--preview` renders the rest pose from four sides and a pose sheet (swing, jog, roll, fall, idle) to check the weights. In the game (`src/player/avatar.js`) a crew member's model is loaded when they are first played, gets its own animation mixer on the shared clips, and is painted by `src/player/crewlook.js`: a few brush strokes over the texture, the buildings' cast shadows, print hatching in the shade and a rim of sky light, with an ink outline set back in depth so the folds of the hoodie do not show it through.
 
 ### Rebuilding models
 
-`tools/pack_models.mjs` trims the itch.io source packs into the small GLBs in `assets/models` (needs `@gltf-transform/core|functions|extensions` and `ffmpeg`). It rebuilds `hero.glb` without the swing set, so run the Blender step above afterwards.
+`tools/pack_models.mjs` trims the itch.io source packs into the small GLBs in `assets/models` (needs `@gltf-transform/core|functions|extensions` and `ffmpeg`). It rebuilds `hero.glb` as the plain rig (with its clips but without the swing set), so run the Blender step above afterwards.
 
 ### Tests
 

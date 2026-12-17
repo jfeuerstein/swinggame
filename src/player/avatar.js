@@ -1,23 +1,24 @@
-// Visual side of the hero: the rigged model (Quaternius Universal Animation
-// Library, CC0) dressed as the crew, animation blending driven by the movement
-// mode, the tether line, a blob shadow and the crew member's colours.
+// Visual side of the hero: the crew member being played, animation blending driven by the movement mode, the
+// tether line, a blob shadow and the crew member's rope colour.
 //
-// The swinging clips (Swing_R/L, Air_Fall_Loop, Dive_Loop, Swing_Release_Flip,
-// Zip_Loop, Point_Launch, Perch_Idle_Loop) are authored for this game in Blender:
-// see tools/blender/make_swing_anims.py.  The clothes, hair, faces and bags are
-// modelled on the same rig by tools/blender/make_hoodie_cast.py.
+// assets/models/hero.glb holds the clips alone, on the Quaternius Universal Animation Library rig (CC0).  The
+// swinging clips (Swing_R/L, Air_Fall_Loop, Dive_Loop, Swing_Release_Flip, Zip_Loop, Point_Launch,
+// Perch_Idle_Loop) are authored for this game in Blender: see tools/blender/make_swing_anims.py.
+// Each crew member is a model of their own in assets/models/crew/<id>.glb, generated with Tripo and fitted to the
+// same rig by tools/blender/fit_tripo_crew.py: the same bones, turned the same way, with the joints moved to where
+// that body's joints are.  A clip turns bones (and moves only the root and the pelvis), so it plays on anyone.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from '../../vendor/meshopt/meshopt_decoder.module.js';
 import { damp, clamp } from '../core/util.js';
 import { toonMaterial, addOutline, INK } from '../core/toon.js';
 import { CREW, CREW_START } from './crew.js';
-import { crewUniforms, applyCrewLook } from './crewlook.js';
+import { applyCrewLook, restScale } from './crewlook.js';
 
-// GLB material name -> how crewlook.js paints it
-const LOOK = { hoodie: 'hoodie', rib: 'cloth', lining: 'cloth', cord: 'cloth', pants: 'pants', hair: 'hair', skin: 'skin', face: 'face',
-  shoe: 'hard', sole: 'hard', accmain: 'hard', accdark: 'hard' };
-// the two inks a crew member shows in the menus
-export const crewInks = (c) => [c.hoodie, c.second];
+const crewUrl = (id) => `assets/models/crew/${id}.glb`;
+const HERO_SCALE = 0.985;          // the crew are fitted with the pelvis 0.917 m up; this makes the hero ~1.7 m in the game
+// clips that play once and hold their last frame
+const ONCE = ['Jump_Start', 'Jump_Land', 'Roll', 'Punch_Cross', 'Melee_Hook', 'Hit_Chest', 'Hit_Knockback', 'ClimbUp_1m', 'Death01', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch'];
 
 /** Camera-facing ribbon material: vS runs across the ribbon (-1..1), vT along it (0..1). */
 function ribbonMaterial(body) {
@@ -46,7 +47,7 @@ export class Avatar {
     this.hand = null; this.handL = null;
     this.oneShot = 0;
     this.handPos = new THREE.Vector3();
-    this.suit = CREW[CREW_START];
+    this.suit = CREW[CREW_START]; this.suitId = CREW_START;
 
     // tether line: a camera-facing ribbon, so it can hang slack, snap taut and ring like a plucked string
     this.ropeN = 16;
@@ -86,83 +87,95 @@ export class Avatar {
   }
 
   async load(url = 'assets/models/hero.glb') {
-    const gltf = await new GLTFLoader().loadAsync(url);
-    const model = gltf.scene;
-    const box = new THREE.Box3().setFromObject(model);
-    const h = box.max.y - box.min.y || 1.8;
-    const s = 1.82 / h;
-    model.scale.setScalar(s);
-    model.position.y = -box.min.y * s - this.player.radius;
-    model.rotation.y = Math.PI;          // glTF models face +Z; the game's forward is -Z
-    this.tilt.add(model);
-    this.model = model;
-    this.mats = {};
-    this.look = crewUniforms();
-    model.traverse((o) => {
-      if (o.isMesh || o.isSkinnedMesh) {
-        o.frustumCulled = false;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        const out = mats.map((mm) => {
-          // the cast (tools/blender/make_hoodie_cast.py) is keyed by material name: Hoodie, Rib, Lining, Cord, Pants,
-          // Hair, Skin, Face, Shoe, Sole, AccMain, AccDark
-          const key = (mm.name || '').toLowerCase();
-          if (key === 'face' && mm.map) { mm.map.colorSpace = THREE.NoColorSpace; mm.map.needsUpdate = true; this.look.uFaceMap.value = mm.map; }
-          if (!this.mats[key]) {
-            this.mats[key] = toonMaterial({ color: 0xffffff });
-            applyCrewLook(this.mats[key], LOOK[key] || 'cloth', this.look, this.world.env.uniforms);
-          }
-          return this.mats[key];
-        });
-        o.material = Array.isArray(o.material) ? out : out[0];
-      }
-      if (o.isBone) {
-        if (/hand_r$|hand\.r$|handr$|righthand$/i.test(o.name)) this.hand = o;
-        if (/hand_l$|hand\.l$|handl$|lefthand$/i.test(o.name)) this.handL = o;
-        if (/^head$/i.test(o.name)) this.head = o;
-        if (/^neck/i.test(o.name) && !this.neck) this.neck = o;
-      }
-    });
+    this.loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const moves = await this.loader.loadAsync(url);
+    // a clip may only turn bones, and move the root and the pelvis: every other bone keeps the joint of the body it is on
+    this.clips = moves.animations.map((c) => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter((t) => {
+      const i = t.name.lastIndexOf('.'), node = t.name.slice(0, i), prop = t.name.slice(i + 1);
+      return prop === 'quaternion' || (prop === 'position' && (node === 'root' || node === 'pelvis'));
+    })));
+    this.rigs = {};                // id -> promise of a loaded body
+    this.live = new Map();         // the loaded bodies, least recently worn first
     // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out
-    this.outline = addOutline(model, INK.ink, 1);
-    // pieces a crew member can wear or not: the hood up or down, the hair, the trousers and the accessories
-    this.pieces = {};
-    model.traverse((o) => { const m = /^(Hood_Up|Hood_Down|Hair_[A-Za-z]+|Fringe_[A-Za-z]+|Pants_[A-Za-z]+|Acc_[A-Za-z]+)$/.exec(o.name); if (m && !this.pieces[m[1]]) this.pieces[m[1]] = o; });
-    // wire-thin frames would vanish inside their own ink line: the glasses go without one
-    this.pieces.Acc_Glasses?.traverse((c) => { if (c.userData.twin) { c.userData.twin.removeFromParent(); delete c.userData.twin; } });
-    this.world.env.onChange((t) => this.outline.uniforms.uColor.value.set(t.night > 0.6 ? INK.paper : INK.ink));
-    this.mixer = new THREE.AnimationMixer(model);
-    for (const clip of gltf.animations) {
-      const a = this.mixer.clipAction(clip);
-      this.actions[clip.name] = a;
-    }
-    for (const n of ['Jump_Start', 'Jump_Land', 'Roll', 'Punch_Cross', 'Melee_Hook', 'Hit_Chest', 'Hit_Knockback', 'ClimbUp_1m', 'Death01', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch']) {
-      const a = this.actions[n];
-      if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
-    }
-    this.setSuit(this.suit);
+    this.outlineInk = INK.ink;
+    this.world.env.onChange((t) => {
+      this.outlineInk = t.night > 0.6 ? INK.paper : INK.ink;
+      for (const r of Object.values(this.rigs)) r.then?.((rig) => rig.outline.uniforms.uColor.value.set(this.outlineInk));
+    });
+    await this._wear(this.suitId || CREW_START);
     this.play('Idle_Loop', 0);
     this._bindEvents();
   }
 
-  /** Dress the hero as a crew member (an id from src/player/crew.js, or the entry itself). */
+  /** A crew member's model, ready to play: loaded once, then kept. */
+  _rig(id) {
+    return (this.rigs[id] ||= this.loader.loadAsync(crewUrl(id)).then((gltf) => {
+      const model = gltf.scene;
+      model.scale.setScalar(HERO_SCALE);
+      model.position.y = -this.player.radius;        // the soles are at 0
+      model.rotation.y = Math.PI;                    // glTF models face +Z; the game's forward is -Z
+      const rig = { model, hand: null, handL: null, head: null, neck: null, actions: {} };
+      model.traverse((o) => {
+        if (o.isMesh) {
+          o.frustumCulled = false;
+          const src = o.material;
+          o.material = toonMaterial({ map: src.map || null, color: 0xffffff });
+          applyCrewLook(o.material, this.world.env.uniforms, restScale(o.geometry));
+          src.dispose();
+        }
+        if (o.isBone) {
+          if (o.name === 'hand_r') rig.hand = o;
+          if (o.name === 'hand_l') rig.handL = o;
+          if (o.name === 'Head') rig.head = o;
+          if (o.name === 'neck_01') rig.neck = o;
+        }
+      });
+      rig.outline = addOutline(model, this.outlineInk, 0.6);
+      rig.outline.uniforms.uPush.value = 0.06;       // the hood, pockets and cuffs are deep enough to show the hull through
+      rig.mixer = new THREE.AnimationMixer(model);
+      for (const clip of this.clips) rig.actions[clip.name] = rig.mixer.clipAction(clip);
+      for (const n of ONCE) { const a = rig.actions[n]; if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } }
+      return rig;
+    }, (e) => { delete this.rigs[id]; throw e; }));          // a failed download can be tried again
+  }
+
+  /** Free a body that is not on screen (its geometry, texture, materials and clip bindings). */
+  _drop(id, rig) {
+    rig.mixer.stopAllAction(); rig.mixer.uncacheRoot(rig.model);
+    rig.model.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (!o.userData.outline) { o.material.map?.dispose(); o.material.dispose(); } } });
+    rig.outline.dispose();
+    delete this.rigs[id]; this.live.delete(id);
+  }
+
+  /** Swap the body for another crew member's, carrying on with whatever clip was playing. */
+  async _wear(id) {
+    this.wanted = id;
+    let rig;
+    try { rig = await this._rig(id); } catch (e) {
+      if (this.rig) { console.warn('crew model failed to load:', id, e); return; }     // keep the body on screen
+      if (id !== CREW_START) return this._wear(CREW_START);
+      throw e;
+    }
+    if (this.wanted !== id || this.rig === rig) return;
+    // keep the last few bodies ready for the crew menu; free the rest
+    this.live.delete(id); this.live.set(id, rig);
+    for (const [k, r] of this.live) if (this.live.size > 3 && k !== id) this._drop(k, r);
+    const name = this.currentName, t = this.current ? this.current.time : 0, ts = this.current ? this.current.timeScale : 1;
+    if (this.rig) { this.rig.mixer.stopAllAction(); this.tilt.remove(this.rig.model); }
+    this.rig = rig; this.model = rig.model; this.mixer = rig.mixer; this.actions = rig.actions; this.outline = rig.outline;
+    this.hand = rig.hand; this.handL = rig.handL; this.head = rig.head; this.neck = rig.neck;
+    this.tilt.add(rig.model);
+    this.current = null;
+    if (name && this.actions[name]) { this.play(name, 0, ts); this.current.time = t; }
+  }
+
+  /** Play as a crew member (an id from src/player/crew.js, or the entry itself).  Resolves once they are on screen. */
   setSuit(suit) {
-    if (typeof suit === 'string') suit = CREW[suit] || CREW[CREW_START];
-    this.suit = suit;
-    if (this.pieces) {
-      const show = (o, on) => { if (!o) return; o.visible = on; o.traverse((c) => { if (c.userData.twin) c.userData.twin.visible = on; }); if (o.userData.twin) o.userData.twin.visible = on; };
-      const wear = new Set([suit.hood === 'up' ? 'Hood_Up' : 'Hood_Down', suit.hair, 'Pants_' + suit.pants, ...suit.acc.map((a) => 'Acc_' + a)]);
-      for (const [k, o] of Object.entries(this.pieces)) show(o, wear.has(k));
-    }
-    if (this.mats) {
-      const set = (k, c) => { if (this.mats[k]) this.mats[k].color.set(c); };
-      set('rib', suit.rib); set('lining', suit.lining); set('cord', suit.cord); set('pants', suit.pantsC); set('hair', suit.hairC);
-      set('skin', suit.skin); set('shoe', suit.shoe); set('sole', suit.sole); set('accmain', suit.accMain); set('accdark', suit.accDark);
-      const L = this.look;
-      L.uHoodie.value.set(suit.hoodie); L.uSecond.value.set(suit.second); L.uTrim.value.set(suit.trim);
-      L.uSkin.value.set(suit.skin); L.uIris.value.set(suit.iris); L.uPattern.value = suit.pattern; L.uDenim.value = suit.pants === 'Jeans' ? 1 : 0;
-      L.uFaceOff.value.set((suit.face % 2) * 0.5, -Math.floor(suit.face / 2) * 0.5);
-    }
-    this.ropeColor.set(suit.rope); this.ropeCore.copy(this.ropeColor);
+    let id = typeof suit === 'string' ? suit : Object.keys(CREW).find((k) => CREW[k] === suit);
+    if (!CREW[id]) id = CREW_START;
+    this.suit = CREW[id]; this.suitId = id;
+    this.ropeColor.set(this.suit.rope); this.ropeCore.copy(this.ropeColor);
+    return this.clips ? this._wear(id) : Promise.resolve();
   }
 
   has(name) { return !!this.actions[name]; }

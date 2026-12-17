@@ -19,24 +19,32 @@ export function toonMaterial(opts = {}) { return new THREE.MeshToonMaterial({ gr
 export const outlineUniforms = { uW: { value: 0.006 }, uAspect: { value: 0.5 }, uPrintO: { value: 0 }, uBoilO: { value: 0 } };
 export function setOutlineViewport(w, h, px = 2.4) { outlineUniforms.uW.value = (2 * px) / h; outlineUniforms.uAspect.value = w / h; }
 
-/** near > 0: fragments closer to the camera than this are not drawn (for props the camera can fly through). */
+/** near > 0: fragments closer to the camera than this are not drawn (for props the camera can fly through).
+ *  uniforms.uPush > 0 sets the hull back by that many metres (for detailed meshes with deep folds). */
 export function outlineMaterial(color, near = 0) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide, fog: false,
-    uniforms: { uW: outlineUniforms.uW, uAspect: outlineUniforms.uAspect, uPrintO: outlineUniforms.uPrintO, uBoilO: outlineUniforms.uBoilO, uColor: { value: new THREE.Color(color) }, uScale: { value: 1 }, uNear: { value: near } },
+    uniforms: { uW: outlineUniforms.uW, uAspect: outlineUniforms.uAspect, uPrintO: outlineUniforms.uPrintO, uBoilO: outlineUniforms.uBoilO, uColor: { value: new THREE.Color(color) }, uScale: { value: 1 }, uNear: { value: near }, uPush: { value: 0 } },
     vertexShader: `
       #include <common>
       #include <skinning_pars_vertex>
-      uniform float uW, uAspect, uScale, uPrintO, uBoilO;
+      uniform float uW, uAspect, uScale, uPrintO, uBoilO, uPush;
       varying float vDepth;
       void main(){
         #include <beginnormal_vertex>
         #include <skinbase_vertex>
         #include <skinnormal_vertex>
         #include <defaultnormal_vertex>
+        // three.js flips normals for back-side materials (FLIP_SIDED); the hull must grow along the real normal
+        #ifdef FLIP_SIDED
+          transformedNormal = -transformedNormal;
+        #endif
         #include <begin_vertex>
         #include <skinning_vertex>
         #include <project_vertex>
+        // uPush (metres) sets the hull's depth back from the camera (not its place on screen), so creases and folds in a detailed mesh do not
+        // show it through as blots; the silhouette, where the hull is behind the body anyway, keeps its line
+        if (uPush > 0.0) { vec4 q = projectionMatrix * vec4(mvPosition.xy, mvPosition.z - uPush, 1.0); gl_Position.z = q.z / q.w * gl_Position.w; }
         vec2 n = normalize(transformedNormal.xy + vec2(1e-5));
         float w = uW * uScale * clamp(14.0 / max(gl_Position.w, 0.1), 0.45, 1.6);
         // a brush, not a plotter: the line swells and thins around the figure, and redraws on twos

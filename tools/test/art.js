@@ -54,18 +54,22 @@ const { open } = require('./harness');
     L.update(1 / 30, game.camera.position, h2);
     ok('pigeons scatter when the hero comes through', b && b.fly && b.vy > 0);
     ok('the street-life props are placed', L.boardCount > 100 && L.bladeCount > 500 && L.ventCount > 10, { boards: L.boardCount, blades: L.bladeCount, vents: L.ventCount });
-    // the crew: each wears exactly one hood, one head of hair, one pair of trousers and their own accessories
+    // the crew: each member is a textured model of their own, and every clip finds its bones on it
     const av = game.avatar, mods = await import('/src/player/crew.js'), bad = [];
-    for (const [id, c] of Object.entries(mods.CREW)) {
-      av.setSuit(id);
-      const shown = Object.entries(av.pieces).filter(([, o]) => o.visible).map(([k]) => k).sort();
-      const want = [c.hood === 'up' ? 'Hood_Up' : 'Hood_Down', c.hair, 'Pants_' + c.pants, ...c.acc.map((a) => 'Acc_' + a)].sort();
-      if (shown.join() !== want.join() || (c.hood === 'up') !== c.hair.startsWith('Fringe_')) bad.push({ id, shown, want });
+    for (const id of Object.keys(mods.CREW)) {
+      try { await av.setSuit(id); } catch (e) { bad.push({ id, error: String(e) }); continue; }
+      let skinned = 0, mapped = 0;
+      av.model.traverse((o) => { if (o.isSkinnedMesh && !o.userData.outline) { skinned++; if (o.material.map) mapped++; } });
+      const nodes = new Set(av.clips.flatMap((c) => c.tracks.map((t) => t.name.slice(0, t.name.lastIndexOf('.')))));
+      const missing = [...nodes].filter((n) => !av.model.getObjectByName(n));
+      if (av.suitId !== id || !skinned || mapped !== skinned || missing.length || !av.hand || !av.handL || !av.head) bad.push({ id, skinned, mapped, missing: missing.slice(0, 5) });
     }
-    av.setSuit(game.save.data.suit);
-    ok('every crew member wears their own hood, hair, trousers and kit, and nothing else', bad.length === 0, { bad });
-    const faceMap = av.look.uFaceMap.value;
-    ok('the faces are drawn from the mask atlas, read as data', faceMap && faceMap.colorSpace === '' && faceMap.image && faceMap.image.width === 512, { cs: faceMap && faceMap.colorSpace });
+    const held = av.live.size;
+    await av.setSuit(game.save.data.suit);
+    ok('every crew member is a textured model that plays every clip', bad.length === 0, { bad });
+    ok('trying on the whole crew keeps only the last few bodies in memory', held <= 3 && av.model.parent === av.tilt, { held });
+    const moving = av.clips.flatMap((c) => c.tracks.filter((t) => !t.name.endsWith('.quaternion')).map((t) => t.name.split('.')[0]));
+    ok('clips only turn bones, besides moving the root and pelvis', moving.every((n) => n === 'root' || n === 'pelvis'), { moving: [...new Set(moving)] });
     return out;
   });
   let pass = errors.length === 0;

@@ -67,8 +67,8 @@ export class Game {
     this.entities = new Entities(scene, world, this.player);
     this.traffic = new Traffic(scene, world);
     onProgress(0.92, 'Suiting up');
+    this.avatar.setSuit(save.data.suit);          // before load, so the right crew member is the one fetched
     await Promise.all([this.avatar.load(), this.entities.load(), this.traffic.load()]);
-    this.avatar.setSuit(save.data.suit);
     this.cam = new ChaseCamera(this.camera, this.player, world);
     this.input = new Input(document.getElementById('gl'));
     this.input.enabled = false;

@@ -18,7 +18,8 @@ const coins = (n) => [icon('coin'), ' ' + fmtNum(Math.floor(n))];
 /** Square stamp carrying the glyph of a mod family or gear slot, inked in the rarity colour. */
 const emblem = (glyph, rarity, locked = false) => h('div', { class: 'emb r-' + rarity }, icon(locked ? 'lock' : glyph));
 // a crew member's badge: a face in their hood (or under their hair) on their hoodie colour
-const crewBadge = (c) => `background:radial-gradient(circle at 50% 46%,${c.skin} 0 25%,transparent 26%),radial-gradient(circle at 50% 36%,${c.hood === 'up' ? c.hoodie : c.hairC} 0 36%,transparent 37%),${c.hoodie};border-color:${c.second}`;
+// a crew member's badge: their painted portrait in a ring of their second colour
+const crewBadge = (id, c) => `background:url(assets/icons/crew/${id}.webp) center/cover,${c.hoodie};border-color:${c.second}`;
 
 export class Menus {
   constructor(root, game) {
@@ -140,7 +141,7 @@ export class Menus {
           this.save.addCoins(-price); d.suits[id] = 1;
         }
         d.suit = id; this.save.commit(); this.game.avatar.setSuit(id); this.game.audio.play(own ? 'equip' : 'upgrade'); this.showHub();
-      } }, h('div', { class: 'sw', style: crewBadge(c) }),
+      } }, h('div', { class: 'sw', style: crewBadge(id, c) }),
         h('div', { class: 'grow' }, h('h3', { style: 'font-size:18px' }, c.name, h('span', { class: 's', style: 'font-weight:400' }, ' · ' + c.from)),
           h('div', { class: 's' }, own ? (on ? 'On the line now' : c.blurb) : (CREW_HINT[id] || 'Locked') + (price ? ' · or hire for ' + fmtNum(price) + ' tips' : ''))),
         own ? (on ? icon('check') : null) : price && afford ? h('span', { class: 'btn sm y', style: 'pointer-events:none' }, ...coins(price)) : icon('lock')));
