@@ -77,17 +77,19 @@ export class Crowd {
     const vert = (outline) => /* glsl */ `attribute vec3 aPart; attribute vec4 aWalk; attribute vec3 aShirt; attribute vec3 aPants; attribute vec3 aSkin; attribute vec3 aHair;      // aWalk: phase, stride, hop, fade
         uniform float uW, uAspect;
         varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade;
-        uniform float uTime;
+        uniform float uTime, uPrint;
         void main(){
           vec3 p = position; float part = aPart.x;
+          // comic timing: with the print look on, the walk is drawn on twos (twelve poses a second)
+          float T = uPrint > .5 ? floor(uTime * 12.0) / 12.0 : uTime;
           // swing the limbs about their pivots; left and right are half a cycle apart
-          float sw = sin(uTime * aWalk.y + aWalk.x + (part == 2.0 || part == 3.0 ? 3.14159 : 0.0)) * (part > 0.5 ? .55 : 0.0) * step(.05, aWalk.y);
+          float sw = sin(T * aWalk.y + aWalk.x + (part == 2.0 || part == 3.0 ? 3.14159 : 0.0)) * (part > 0.5 ? .55 : 0.0) * step(.05, aWalk.y);
           float dy = p.y - aPart.y; float c = cos(sw), s = sin(sw);
           if (part > 0.5) { p.y = aPart.y + dy * c - p.z * s; p.z = dy * s + p.z * c; }
           // a standing person breathes and shifts their weight
-          float idle = (1.0 - step(.05, aWalk.y)) * sin(uTime * 1.3 + aWalk.x) * .012;
+          float idle = (1.0 - step(.05, aWalk.y)) * sin(T * 1.3 + aWalk.x) * .012;
           p.x += idle * p.y;
-          p.y += abs(sin(uTime * aWalk.y + aWalk.x)) * .035 * step(.05, aWalk.y) + aWalk.z;
+          p.y += abs(sin(T * aWalk.y + aWalk.x)) * .035 * step(.05, aWalk.y) + aWalk.z;
           if (aPart.z > 2.5 && aPart.z < 3.5) p.y = position.y;
           vec3 shirt = aShirt, pants = aPants, skin = aSkin, hair = aHair;
           float t = aPart.z;

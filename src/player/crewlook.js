@@ -46,9 +46,13 @@ export function applyCrewLook(mat, envU, restK = 1) {
         vec2 sp = gl_FragCoord.xy / (uPx * 3.2);
         float hl = cline(fract((sp.x + sp.y) * .5 + fract(uBoil * .37) * .3) - .5, .17);
         outgoingLight = mix(outgoingLight, outgoingLight * .55 + uShade * .12, hl * shade * mix(.35, .6, uPrint));
-        // rim light: a thin edge of sky colour round the figure, so it reads against any wall
-        float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-        outgoingLight += mix(uLit, uZen, .45) * rim * .28 * (1.0 - uNight * .4);
+        // rim light: a soft edge of sky colour round the figure, so it reads against any wall, and with the print on
+        // a crisp coloured kicker as the films light their heroes: cool and saturated on the shade side, hot on the sun side
+        float fres = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        outgoingLight += mix(uLit, uZen, .45) * pow(fres, 3.0) * .24 * (1.0 - uNight * .4);
+        float band = smoothstep(.6, .68, fres) * uPrint;
+        vec3 kick = mix(mix(uZen * 1.4, vec3(1.0, .35, .8), .42), uDisc * 1.1, smoothstep(-.1, .35, ndl));
+        outgoingLight = mix(outgoingLight, kick, band * .5 * (1.0 - uNight * .2));
       }
       #include <opaque_fragment>`);
   };

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Player } from '../player/player.js';
 import { Avatar } from '../player/avatar.js';
+import { Letters } from '../ui/letters.js';
 import { CREW } from '../player/crew.js';
 import { ChaseCamera } from '../player/camera.js';
 import { Input } from '../player/input.js';
@@ -16,7 +17,7 @@ import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
 import { clamp, hashStr } from '../core/util.js';
 import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
-import { setLineViewport } from '../world/inklines.js';
+import { setLineViewport, lineUniforms } from '../world/inklines.js';
 import { StreetProps } from '../world/streetprops.js';
 import { StreetLife } from '../world/streetlife.js';
 import { Boats } from '../world/boats.js';
@@ -49,7 +50,9 @@ const TUTORIAL = [
 export class Game {
   constructor(renderer, scene, camera, world, save) {
     this.renderer = renderer; this.scene = scene; this.camera = camera; this.world = world; this.save = save;
-    this.speedLines = new SpeedLines(scene); this.decals = new Decals(scene, world.env); this.misprint = new Misprint(renderer);
+    this.speedLines = new SpeedLines(scene); this.decals = new Decals(scene, world.env); this.misprint = new Misprint(renderer); this.misprint.attachEnv(world.env.uniforms);
+    this.letters = new Letters(scene, camera);
+    this.letters.busy = () => this.hud?.bannerT > 0;
     this.sunShadow = new SunShadow(world.env);
     this.state = 'boot'; this.run = null; this.timeScale = 1; this.stop = 0;
     this.districtName = ''; this.strikeTarget = null;
@@ -129,21 +132,22 @@ export class Game {
       a.play('twang', 0.16 + Math.min(load, 1) * 0.5, clamp(Math.sqrt(34 / Math.max(len, 8)), 0.65, 1.7));
       hp.tick(load > 0.55 ? 'heavy' : 'medium');
       if (load > 0.6) this.hitStop(0.04);
+      if (load > 0.85) this.letters.sfx('catch', p.pos);
     });
     p.on('bottom', (load) => { if (load > 1.6) { a.play('dive', clamp((load - 1.2) * 0.12, 0, 0.4), 1.6); hp.tick('light'); } });
     p.on('sweet', () => { a.play('tab', 0.22, 2.0); hp.tick('light'); });
     p.on('nearmiss', () => { a.play('release', 0.55, 1.55); this.cam.addShake(0.14); hp.tick('light'); });
-    p.on('release', (perfect) => { a.play('release', 0.35, 0.9 + Math.random() * 0.2); t.release++; if (perfect) { t.perfect++; this.misprint.hit(1); this.speedLines.burst = 0.55; } });
-    p.on('dash', () => { a.play('dash', 0.8); this.cam.kick = 9; this.haptic(15); t.dash++; this.speedLines.burst = 0.8; });
+    p.on('release', (perfect) => { a.play('release', 0.35, 0.9 + Math.random() * 0.2); t.release++; if (perfect) { t.perfect++; this.misprint.hit(1); this.speedLines.burst = 0.55; if (p.vel.length() > 30) this.impact(0.7); this.letters.sfx('release', p.pos); const mph = Math.round(p.vel.length() * 2.237); this.snap('Perfect release · ' + mph + ' mph', mph * 4); } });
+    p.on('dash', () => { this.letters.sfx('dash', p.pos); a.play('dash', 0.8); this.cam.kick = 9; this.haptic(15); t.dash++; this.speedLines.burst = 0.8; });
     p.on('dive', () => { a.play('dive', 0.5); t.dive++; });
     p.on('jump', () => a.play('jump', 0.5));
     p.on('zip', () => { a.play('zip', 0.6); t.zip++; });
     p.on('launch', () => { a.play('dash', 0.7, 1.2); this.cam.kick = 8; });
     p.on('strikeStart', () => { a.play('zip', 0.6, 1.3); });
-    p.on('strikeHit', () => { a.play('strike', 0.9); a.play('impact', 0.7); t.strike++; this.misprint.hit(0.7, 0.25); });
+    p.on('strikeHit', () => { a.play('strike', 0.9); a.play('impact', 0.7); t.strike++; this.misprint.hit(0.7, 0.25); this.impact(1); this.hitStop(0.05); this.letters.sfx('strike', p.pos, 1.2); this.snap('Line strike!', 900); });
     p.on('wallrun', () => { a.play('land', 0.4, 1.3); t.wall++; });
     p.on('vault', () => a.play('jump', 0.4, 1.2));
-    p.on('land', (impact) => { if (impact > 26) { a.play('slam', 0.8); this.cam.addShake(0.45); this.haptic(25); } else if (impact > 4) a.play('land', 0.5); this._dust(impact); });
+    p.on('land', (impact) => { if (impact > 26) { a.play('slam', 0.8); this.cam.addShake(0.45); this.haptic(25); if (impact > 36) this.impact(0.8); if (impact > 30) this.letters.sfx('slam', p.pos, 1.1); } else if (impact > 4) a.play('land', 0.5); this._dust(impact); });
     p.on('noanchor', () => a.play('deny', 0.25, 1.4));
     p.on('lineBlocked', () => this.hud.hintOnce('Lift and press again to fire a line', 1.6));
     p.on('bonk', () => { a.play('land', 0.5, 0.8); this.cam.addShake(0.2); });
@@ -161,6 +165,26 @@ export class Game {
 
   haptic(ms) { this.haptics.tick(ms >= 25 ? 'heavy' : ms >= 14 ? 'medium' : 'light'); }
   hitStop(sec) { this.stop = sec; }
+  /** Ask for a highlight frame for the end-of-shift comic page; it is taken a beat later, once the moment has
+   *  its lettering on it.  The best few (by weight) are kept, a couple of seconds apart at least. */
+  snap(caption, weight = 1) {
+    if (!this.run || this.run.roam || this.run.over) return;
+    const now = performance.now();
+    if (this._snapReq || now - (this._lastSnap || 0) < 1800) { if (this._snapReq && weight > this._snapReq.weight) Object.assign(this._snapReq, { caption, weight }); return; }
+    this._snapReq = { caption, weight, at: now + 130 };
+  }
+  _takeSnap() {
+    const r = this._snapReq; this._snapReq = null; this._lastSnap = performance.now();
+    const src = this.renderer.domElement, w = 360, h = Math.round((360 * src.height) / Math.max(1, src.width));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    try { c.getContext('2d').drawImage(src, 0, 0, w, h); } catch (e) { return; }
+    const list = (this.snaps ||= []);
+    list.push({ img: c, caption: r.caption, weight: r.weight, t: this.run ? this.run.stat.time : 0 });
+    // keep the six best, in the order they happened
+    if (list.length > 6) { const worst = list.reduce((a, b) => (b.weight < a.weight ? b : a)); list.splice(list.indexOf(worst), 1); }
+  }
+  /** A hammered moment: two-ink impact frames and a beat of hit-stop. */
+  impact(strength = 1) { this.misprint.impact(strength); }
   /** Draws the frame; during a misprint flash the frame goes through the misregistration pass. */
   render(dt) {
     const c = this.covered;
@@ -169,6 +193,8 @@ export class Game {
     outlineUniforms.uBoilO.value = this.world.env.uniforms.uBoil.value;
     this.sunShadow.render(this.renderer, this.scene, this.camera);
     this.misprint.render(this.scene, this.camera, dt);
+    // a highlight frame is copied straight after it is drawn (the canvas is not kept between frames)
+    if (this._snapReq && performance.now() >= this._snapReq.at) this._takeSnap();
   }
   /** Tells the world shaders where the hero is on screen, so trees in front of the hero can open up. */
   _heroOnScreen() {
@@ -202,8 +228,11 @@ export class Game {
     // the comic print: misregistered plates by depth, Ben-Day dots, hatching, drawn lines
     const print = st.print !== false;
     this.misprint.print = print;
+    if (this.avatar) { this.avatar.onTwos = print; this.avatar.ghostsOn = !reduced; }
+    if (this.letters) { this.letters.on = print; this.letters.still = reduced; }
     this.world.env.uniforms.uPrint.value = print ? 1 : 0;
     outlineUniforms.uPrintO.value = print ? 1 : 0;
+    lineUniforms.uLineW.value = print ? 1.7 : 1.35;                    // the comic is drawn with a heavier pen
   }
 
   applyLoadout() {
@@ -261,6 +290,7 @@ export class Game {
 
   // ------------------------------------------------------------------ hub
   toHub() {
+    this.letters.clear();
     if (this.open.active) this.open.leave();
     this.map.close();
     if (this.run) { this.run.dispose(); this.run = null; }
@@ -278,7 +308,9 @@ export class Game {
   transition(fn) {
     if (this._wiping) return;              // a second tap during the wipe must not start a second run
     this._wiping = true;
-    const w = (this._wipe ||= Object.assign(document.body.appendChild(document.createElement('div')), { id: 'wipe' }));
+    // a page turn: three ink panels slam across the screen, then pull away to the next scene
+    let w = this._wipe;
+    if (!w) { w = this._wipe = Object.assign(document.body.appendChild(document.createElement('div')), { id: 'wipe' }); for (let i = 0; i < 3; i++) w.appendChild(document.createElement('i')); }
     w.classList.add('in');
     setTimeout(() => {
       try { fn(); } catch (e) { console.error(e); this.toHub(); }     // never leave the iris closed
@@ -349,6 +381,7 @@ export class Game {
   _begin(ch, opts) {
     this.menus.hideHub(); this.menus.closeOverlay();
     if (this.run) this.run.dispose();
+    this.snaps = []; this._snapReq = null; this.letters.clear();
     this.cam.orbit = null; this.cam.postcard = null; this.avatar.perch = false;
     this._place(ch, Math.PI * 0.1);
     this.cam.intro = { t: 0, dur: 1.3 };
@@ -559,6 +592,7 @@ export class Game {
     const tier = this.run && playing ? this.run.tier : 1;
     this.speedLines.update(rawDt, this.camera, p, tier, playing, this.renderer.getPixelRatio());
     this.decals.update(dt);
+    this.letters.update(dt);
     const fu = this.world.env.uniforms.uFlow;
     fu.value += ((tier >= 3 ? (tier - 2) / 3 : 0) - fu.value) * Math.min(1, rawDt * 2);
     this.avatar.flowTier = tier;

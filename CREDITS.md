@@ -34,12 +34,15 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 | Whooshes | Whoosh Sound Effects | Tagirijus | **CC BY 4.0** | <https://tagirijus.itch.io/whoosh-sound-effects> |
 | Display fonts | Zerove, Operation Napalm (GGBotNet Fonts CC0) | GGBotNet | CC0 | <https://ggbot.itch.io/ggbotnet-fonts-cc0> |
 | Body font | Jupiteroid (GGBotNet Fonts CC0) | GGBotNet | CC0 | <https://ggbot.itch.io/ggbotnet-fonts-cc0> |
+| Comic lettering font ("Letter") | Bangers | Vernon Adams / The Bangers Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-Bangers.txt`) | <https://github.com/googlefonts/bangers> |
+| Caption font ("Caption") | Comic Neue Bold | Craig Rozynski / The Comic Neue Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-ComicNeue.txt`) | <https://github.com/crozynski/comicneue> |
+| Graffiti font ("Marker") | Permanent Marker | Font Diner | Apache 2.0 (`assets/fonts/Apache-PermanentMarker.txt`) | <https://fonts.google.com/specimen/Permanent+Marker> |
 
 **Required attribution:** "Whoosh Sound Effects" by Tagirijus, CC BY 4.0 (also shown in-game under More → Credits).
 
 Music tracks used: "Patreon Challenge 02" (menu), "Patreon Challenge 03" and "Sketchbook 2024-10-23" (shifts), "Sketchbook 2025-12-14" (boss).
 
-Models were trimmed and re-packed with `tools/pack_models.mjs`; audio was transcoded to MP3. The hero's swinging animations (`Swing_R/L`, `Swing_Release_Flip`, `Air_Fall_Loop`, `Dive_Loop`, `Zip_Loop`, `Point_Launch`, `Perch_Idle_Loop`) are original to this project, keyed on the Quaternius rig in Blender 4.2 LTS with `tools/blender/make_swing_anims.py`. The eight playable crew members (`assets/models/crew`) were generated for this project with Tripo (<https://www.tripo3d.ai/>) from original text prompts, using the project owner's own account, then fitted to the Quaternius rig with `tools/blender/fit_tripo_crew.py`; their menu badges are rendered from those models. The characters, names and designs are original and do not depict any existing character. The app icon, the UI line icons and all shaders are original to this project.
+Models were trimmed and re-packed with `tools/pack_models.mjs`; audio was transcoded to MP3. The hero's swinging and trick animations (`Swing_R/L`, `Swing_Release_Flip`, `Air_Fall_Loop`, `Dive_Loop`, `Zip_Loop`, `Point_Launch`, `Perch_Idle_Loop`, `Trick_Twist`, `Trick_Tuck`, `Trick_Star`, `Trick_Grab`, `Trick_Lay`) are original to this project, keyed on the Quaternius rig in Blender with `tools/blender/make_swing_anims.py`. The eight playable crew members (`assets/models/crew`) were generated for this project with Tripo (<https://www.tripo3d.ai/>) from original text prompts, using the project owner's own account, then fitted to the Quaternius rig with `tools/blender/fit_tripo_crew.py`; their menu badges are rendered from those models. The characters, names and designs are original and do not depict any existing character. The app icon, the UI line icons, all shaders, the sound words, and the wall art (every ad brand, graffiti piece and poster is invented and painted in code by `src/world/wallart.js`) are original to this project.
 
 ## Code
 

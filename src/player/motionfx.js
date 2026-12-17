@@ -141,14 +141,18 @@ export class Misprint {
   constructor(renderer) {
     this.renderer = renderer; this.t = 0; this.dur = 0.3; this.amp = 0; this.rt = null; this.scale = 1;
     this.print = false; this.heroZ = 10;
+    this.flash = 0; this.flashCd = 0;      // impact frames still to draw; time until the next may start
     this.scene = new THREE.Scene(); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.mat = new THREE.ShaderMaterial({
       uniforms: { tMap: { value: null }, tDepth: { value: null }, uOff: { value: new THREE.Vector2() }, uZoom: { value: 0 }, uPrint: { value: 0 },
         uHeroZ: { value: 10 }, uNear: { value: 0.4 }, uFar: { value: 26000 }, uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: 1 },
-        uPaper: { value: new THREE.Color(INK.paper) } },
+        uPaper: { value: new THREE.Color(INK.paper) }, uInk: { value: new THREE.Color(INK.ink) }, uImpact: { value: 0 },
+        // the grade: the time of day's shade and deep inks (shared with the world, see attachEnv) and the Flow heat
+        uShade: { value: new THREE.Color('#3f7198') }, uDeep: { value: new THREE.Color('#173a5c') }, uFlow: { value: 0 }, uNight: { value: 0 },
+        uHot: { value: new THREE.Color('#ff3d7f') }, uGold: { value: new THREE.Color(INK.gold) } },
       depthTest: false, depthWrite: false,
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-      fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx; uniform vec3 uPaper;
+      fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx, uImpact, uFlow, uNight; uniform vec3 uPaper, uInk, uShade, uDeep, uHot, uGold;
         varying vec2 vUv;
         void main(){
           vec2 uv = (vUv - .5) * (1.0 - uZoom) + .5;
@@ -164,6 +168,26 @@ export class Misprint {
           vec2 oc = vec2(-1.0, .6) * px * 1.1 * reg + uOff * .9, om = vec2(1.0, -.45) * px * 1.1 * reg - uOff;
           float r = texture2D(tMap, uv + oc).r, g = texture2D(tMap, uv + om).g;
           vec3 c = vec3(r, g, base.b);
+          // --- the grade (comic print only): a film's colour script rather than a photograph's
+          {
+            float L0 = dot(c, vec3(.2126, .7152, .0722));
+            vec3 g0 = c;
+            // contrast: a gentle S around the middle, and a little more saturation
+            g0 = mix(g0, g0 * g0 * (3.0 - 2.0 * g0), .32);
+            g0 = mix(vec3(dot(g0, vec3(.2126, .7152, .0722))), g0, 1.16);
+            // shadows take the hour's hue (never grey): the shade ink, kept at the shadow's own brightness
+            float sh = 1.0 - smoothstep(.06, .42, L0);
+            vec3 tint = uShade / max(dot(uShade, vec3(.2126, .7152, .0722)), .04);
+            g0 = mix(g0, g0 * min(tint, vec3(1.8)), sh * .3);
+            // the deepest shade is printed in solid ink, as a comic's blacks are (lighter at night, so the night keeps its detail)
+            float inkK = 1.0 - smoothstep(.028, .075 - .03 * uNight, L0);
+            g0 = mix(g0, mix(uInk, uDeep, .25), inkK * .85);
+            // Flow heat: as the hero gets into it the light runs hot and the page edges warm up
+            float edge = smoothstep(.36, .74, length((vUv - .5) * vec2(1.0, 1.25)));
+            g0 = mix(g0, g0 * mix(vec3(1.0), uGold * 1.25, .5), smoothstep(.45, .9, L0) * uFlow * .4);
+            g0 = mix(g0, mix(g0, uHot * (.35 + L0), .55), edge * uFlow * .55);
+            c = mix(c, clamp(g0, 0.0, 1.0), uPrint);
+          }
           // Ben-Day dots in the light: a 45 degree screen locked to the page, dots growing into the highlights
           float L = dot(c, vec3(.2126, .7152, .0722));
           vec2 q = gl_FragCoord.xy / (uPx * 5.0); q = vec2(q.x + q.y, q.x - q.y) * .7071;
@@ -175,17 +199,32 @@ export class Misprint {
           float dotm = 1.0 - smoothstep(-.05, .05, rr - .36 * sqrt(mid * away));
           c *= 1.0 - dotm * mid * .15 * away * uPrint;
           c = mix(c, c * 1.06 + .02, smoothstep(.7, .95, L) * uPrint);
+          // impact frame: for a frame or two the page is printed in two inks only (the first frame inverted),
+          // the way a comic film hammers a hit
+          if (uImpact != 0.0) {
+            float s = step(.5 + .14 * (fract(q.x * 1.0) - .5), L);
+            vec3 two = mix(uInk, uPaper, uImpact > 0.0 ? s : 1.0 - s);
+            c = two;
+          }
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
     });
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat));
   }
+  /** Share the world's time-of-day inks and Flow with the grade. */
+  attachEnv(env) { const u = this.mat.uniforms; u.uShade = env.uShade; u.uDeep = env.uDeep; u.uFlow = env.uFlow; u.uNight = env.uNight; }
   hit(amp = 1, dur = 0.32) {
     amp *= this.scale;            // reduced motion turns the print slip down (or off)
     if (amp > 0.01 && amp >= this.amp * (1 - this.t / this.dur)) { this.amp = amp; this.t = 0; this.dur = dur; }
   }
-  get active() { return this.t < this.dur && this.amp > 0; }
+  /** A two-ink impact frame (two frames: inverted, then straight).  Off with reduced motion; never more than one every half second. */
+  impact(strength = 1) {
+    if (this.scale <= 0 || this.flashCd > 0 || strength <= 0) return;
+    this.flash = 2; this.flashCd = 0.5;
+    this.hit(Math.min(1, strength), 0.25);
+  }
+  get active() { return (this.t < this.dur && this.amp > 0) || this.flash > 0; }
   /** The offscreen target (colour and depth) is sized ahead of time, never on the frame of the first hit. */
   _target() {
     const r = this.renderer, size = r.getDrawingBufferSize(this._s ||= new THREE.Vector2());
@@ -203,9 +242,12 @@ export class Misprint {
   render(scene, camera, dt) {
     const r = this.renderer;
     if ((this._chk = (this._chk || 0) + 1) % 30 === 0) this._target();      // follow resizes in quiet frames
+    this.flashCd -= dt;
     const hit = this.active;
     if (!hit && !this.print) { r.render(scene, camera); return; }
     if (hit) this.t += dt;
+    this.mat.uniforms.uImpact.value = this.flash === 2 ? -1 : this.flash === 1 ? 1 : 0;
+    if (this.flash > 0) this.flash--;
     const size = this._target(), u = this.mat.uniforms;
     const k = hit ? Math.max(0, 1 - this.t / this.dur) : 0, e = k * k * this.amp;
     u.uOff.value.set((7 / size.x) * e * r.getPixelRatio(), (-4 / size.y) * e * r.getPixelRatio());

@@ -3,6 +3,10 @@
    Panels are flat blocks with a hard offset shadow, like a mis-registered print layer. */
 @font-face{font-family:Zerove;src:url(../assets/fonts/Zerove-Regular.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Napalm;src:url(../assets/fonts/OperationNapalm-Regular.woff2) format('woff2');font-display:swap}
+/* comic lettering: Bangers (display shouts), Comic Neue (captions), Permanent Marker (hand-painted and tagged) */
+@font-face{font-family:Letter;src:url(../assets/fonts/Bangers-Regular.woff2) format('woff2');font-display:swap}
+@font-face{font-family:Caption;src:url(../assets/fonts/ComicNeue-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:Marker;src:url(../assets/fonts/PermanentMarker-Regular.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Jup;src:url(../assets/fonts/Jupiteroid-Regular.woff2) format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:Jup;src:url(../assets/fonts/Jupiteroid-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 :root{--paper:#f6ead0;--paper2:#ecdcb6;--ink:#161c36;--ink2:#3a4470;--red:#e8452c;--redt:#b8321d;--gold:#f5b83d;--teal:#1f9c96;--tealb:#39c9bd;--mint:#7fdca4;
@@ -317,3 +321,97 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
 .reduced *,.reduced *::before,.reduced *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;animation-delay:0s!important}
 @media (prefers-reduced-motion: reduce){html:not(.motion-full) .notice .card{transform:none}}
 .btn.sm{min-height:44px}
+
+/* trick chain: lettered caption boxes stacking down the left side while the hero is airborne */
+#chain{position:absolute;left:12px;top:30%;display:flex;flex-direction:column;align-items:flex-start;gap:4px;pointer-events:none;opacity:0;transform:translateX(-30px);transition:opacity .12s steps(2),transform .12s steps(2)}
+#chain.on{opacity:1;transform:none}
+#chain .link{font-family:Letter,Jup,sans-serif;font-size:21px;letter-spacing:.04em;color:var(--ink);background:#ffe14a;border:2.5px solid var(--ink);padding:2px 10px 0;
+  box-shadow:3px 3px 0 var(--ink);transform:rotate(calc(-2deg + var(--i) * 1.3deg)) translateX(calc(var(--i) * 6px))}
+#chain .link.new{animation:stamp .16s steps(2) both}
+#chain .more{font-family:Letter,sans-serif;font-size:15px;color:#fff;-webkit-text-stroke:1px var(--ink)}
+#chain .tally{font-family:Letter,Jup,sans-serif;font-size:30px;color:#fff;-webkit-text-stroke:1.5px var(--ink);paint-order:stroke;text-shadow:3px 3px 0 var(--ink);margin:2px 0 0 4px}
+#chain .tally.bank{color:#ffe14a;animation:stamp .2s steps(3) both}
+#chain .tally.bail{color:var(--red);font-size:36px;transform:rotate(-6deg);animation:stamp .2s steps(3) both}
+#chain.bail .link{text-decoration:line-through 3px var(--red);opacity:.85}
+@keyframes stamp{0%{transform:scale(1.6) rotate(-8deg);opacity:0}60%{transform:scale(.92) rotate(2deg);opacity:1}100%{transform:scale(1) rotate(-2deg)}}
+.lefty #chain{left:auto;right:12px;align-items:flex-end}
+/* ---- narration captions: tips and news read as a comic's caption boxes (yellow, lettered, square to the page) */
+#toast{background:#ffe14a;text-align:left;border:2.5px solid var(--ink);box-shadow:3px 3px 0 var(--ink);padding:6px 11px 6px}
+#stack #toast{align-self:flex-start;max-width:92%}
+#toast .a{font-family:Letter,Zerove,sans-serif;font-size:17px;letter-spacing:.05em;color:var(--ink);text-transform:uppercase;line-height:1.05}
+#toast .b{font-family:Caption,system-ui,sans-serif;font-weight:700;font-size:13.5px;line-height:1.25;margin-top:1px}
+#toast .b:empty{display:none}
+#stack #toast.on{transform:none!important;animation:stamp .16s steps(2) both}
+/* ================================================================ comic book interface
+   The hub is a comic's cover, shifts are issues, the album is a page of collected panels, the crew are pin-ups,
+   and everything is lettered: Letter (Bangers) for display, Caption (Comic Neue) for the small print. */
+.title.cover{position:relative;padding:4px 2px 0;text-align:left}
+.title.cover h1{font-family:Letter,Zerove,sans-serif;font-size:86px;letter-spacing:.02em;line-height:.8;color:#ffe14a;transform:rotate(-3deg) skewX(-6deg);transform-origin:left bottom;
+  text-shadow:4px 4px 0 var(--ink),-2px -2px 0 var(--ink),2px -2px 0 var(--ink),-2px 2px 0 var(--ink),9px 10px 0 var(--red)}
+.title.cover h1 small{font-family:Letter,Napalm,sans-serif;font-size:27px;letter-spacing:.34em;color:var(--paper);margin:10px 0 0 8px;text-shadow:2px 2px 0 var(--ink),-1px -1px 0 var(--ink)}
+.cover .issue{position:absolute;right:2px;top:2px;background:var(--paper);border:2.5px solid var(--ink);box-shadow:3px 3px 0 var(--ink);padding:4px 8px 4px;text-align:center;font-family:Letter,Zerove,sans-serif;font-size:14px;line-height:1;transform:rotate(3deg);color:var(--ink)}
+.cover .issue b{display:block;font-size:32px;color:var(--red);font-weight:400}
+.cover .issue small{display:block;font-family:Caption,sans-serif;font-weight:700;font-size:10px;letter-spacing:.04em;margin-top:2px}
+.cover .blurb{display:inline-block;margin:16px 0 0 6px;background:#ffe14a;border:2.5px solid var(--ink);box-shadow:3px 3px 0 var(--ink);padding:5px 10px 4px;font-family:Caption,sans-serif;font-weight:700;font-size:14px;transform:rotate(-2deg);color:var(--ink)}
+.btn{font-family:Letter,Zerove,sans-serif;font-size:25px;letter-spacing:.07em;border-width:2.5px;padding:12px 12px 9px}
+.btn.sm{font-size:16px;letter-spacing:.05em}
+.btn small{font:700 12px Caption,Jup,sans-serif;letter-spacing:.02em}
+.btnrow .btn:first-child{transform:rotate(-1deg)}.btnrow .btn:last-child{transform:rotate(1deg)}
+.btnrow .btn:first-child:active,.btnrow .btn:last-child:active{transform:translate(4px,4px)}
+.sec{font-family:Letter,Napalm,sans-serif;font-size:20px;letter-spacing:.07em;color:var(--ink)}
+.screen.scrim .sec{color:#ffe14a;text-shadow:2px 2px 0 var(--ink),-1px -1px 0 var(--ink)}
+.card{border-width:2.5px}
+.card h3{font-family:Letter,Zerove,sans-serif;font-size:24px;letter-spacing:.03em;font-weight:400}
+.card .s,.note{font-family:Caption,Jup,sans-serif;font-weight:700}
+.card.sel{box-shadow:5px 5px 0 var(--red)}
+/* the album: a page of panels with ink gutters, each captioned like a comic panel */
+.grid{gap:7px;background:var(--ink);padding:7px;border:2.5px solid var(--ink);box-shadow:4px 4px 0 rgba(22,28,54,.35)}
+.grid .pc:nth-child(3n+1){grid-column:span 2}
+.pc{border:0;box-shadow:none;min-height:92px;background:radial-gradient(circle,rgba(232,69,44,.16) 1.3px,transparent 1.7px) 0 0/7px 7px,var(--paper)}
+.pc .n{display:inline-block;font-family:Letter,Zerove,sans-serif;font-size:16px;letter-spacing:.03em;background:#ffe14a;border:2px solid var(--ink);padding:2px 6px 0;margin:-2px 0 5px -2px}
+.pc .f{font-family:Caption,Jup,sans-serif;font-weight:700;font-size:12px}
+.pc.no{background:repeating-linear-gradient(45deg,rgba(22,28,54,.12) 0 1.5px,transparent 1.5px 7px),var(--paper2);border:0}
+.pc.no .n{background:var(--paper)}
+/* the crew: pin-ups on a dotted ground, the badge a tilted snapshot */
+.card.suit{background:radial-gradient(circle,rgba(22,28,54,.13) 1.4px,transparent 1.8px) 0 0/8px 8px,var(--paper)}
+.card.suit .sw{border-radius:5px;transform:rotate(-5deg);width:52px;height:52px;box-shadow:0 0 0 2.5px var(--ink),4px 4px 0 2.5px var(--ink)}
+.card.suit.sel{background:radial-gradient(circle,rgba(232,69,44,.22) 1.4px,transparent 1.8px) 0 0/8px 8px,#fff3c4}
+/* the tab bar: a strip of panels, the open one a yellow sticker */
+.tab{font-family:Letter,Napalm,sans-serif;font-size:14px;letter-spacing:.08em}
+.tab.on{background:#ffe14a;border:2.5px solid var(--ink);box-shadow:0 0 0 2px var(--paper);transform:rotate(-2deg)}
+/* the HUD: lettered numbers, the Flow multiplier a die-cut sticker */
+#score{font-family:Letter,Zerove,sans-serif;letter-spacing:.04em}
+#speed{font-family:Letter,Zerove,sans-serif;font-size:27px;letter-spacing:.03em;transform:rotate(-2deg)}
+#speed small,#speed em{font-family:Caption,Napalm,sans-serif;font-weight:700}
+#mult{font-family:Letter,Zerove,sans-serif;font-size:20px;letter-spacing:.04em;padding:2px 7px 0;border-radius:6px;box-shadow:0 0 0 2.5px var(--paper),3px 3px 0 2.5px var(--ink);transform:rotate(-6deg)}
+#mult.pulse{transform:rotate(-6deg) scale(1.5)}
+#banner .a{font-family:Letter,Zerove,sans-serif;font-size:36px;letter-spacing:.05em}
+#banner .b{font-family:Caption,Napalm,sans-serif;font-weight:700;letter-spacing:.04em}
+/* ---- the page turn: three ink panels with paper gutters slam in from alternate sides, on twos */
+#wipe{background:none;clip-path:none;transition:none}
+#wipe::after{display:none}
+#wipe i{position:absolute;left:-12%;width:124%;height:36%;background:var(--ink);border:5px solid var(--paper);box-shadow:0 0 0 3px var(--ink);transform:translateX(-112%) skewY(-6deg);transition:transform .24s steps(4)}
+#wipe i:nth-child(1){top:-4%}#wipe i:nth-child(2){top:31%;transform:translateX(112%) skewY(-6deg);transition-delay:.04s;background:var(--red)}#wipe i:nth-child(3){top:66%;transition-delay:.08s}
+#wipe.in i{transform:translateX(0) skewY(-6deg)!important}
+.reduced #wipe i{transition:opacity .2s;transform:none!important;opacity:0}.reduced #wipe.in i{opacity:1}
+/* ---- a shift's opening: three panels stacked down the screen, stamped in one after another */
+#opener{position:absolute;left:0;right:0;top:calc(var(--sat) + 96px);display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none;z-index:6;transition:opacity .3s}
+#opener.out{opacity:0}
+#opener .panel{width:min(86%,360px);border:3px solid var(--ink);box-shadow:5px 5px 0 var(--ink);padding:10px 14px 9px;animation:stamp .2s steps(3) both;animation-delay:calc(var(--i) * .38s)}
+#opener .panel:nth-child(1){transform:rotate(-2deg)}#opener .panel:nth-child(2){transform:rotate(1.5deg);margin-left:14%}#opener .panel:nth-child(3){transform:rotate(-1deg);margin-right:12%}
+#opener .a{background:radial-gradient(circle,rgba(22,28,54,.16) 1.4px,transparent 1.8px) 0 0/8px 8px,#ffe14a}
+#opener .b{background:repeating-linear-gradient(-45deg,rgba(0,0,0,.14) 0 2px,transparent 2px 8px),var(--red);color:var(--paper)}
+#opener .c{background:radial-gradient(circle,rgba(31,156,150,.25) 1.4px,transparent 1.8px) 0 0/8px 8px,var(--paper)}
+#opener .k{font-family:Caption,sans-serif;font-weight:700;font-size:12px;letter-spacing:.12em;text-transform:uppercase}
+#opener .h{font-family:Letter,Zerove,sans-serif;font-size:38px;line-height:.95;letter-spacing:.03em;margin-top:2px}
+#opener .b .h{text-shadow:3px 3px 0 var(--ink)}
+#opener .s{font-family:Caption,sans-serif;font-weight:700;font-size:13px;margin-top:3px}
+/* ---- the end-of-shift comic page: the run's best frames, captioned */
+.page{display:grid;grid-template-columns:1fr 1fr;gap:7px;background:var(--ink);padding:7px;border:3px solid var(--ink);margin-bottom:14px}
+.page .panel{margin:0;position:relative;overflow:hidden;background:var(--paper);aspect-ratio:3/4}
+.page .panel:first-child{grid-column:span 2;aspect-ratio:16/10}
+.page.one .panel{aspect-ratio:3/4}
+.page img{width:100%;height:100%;object-fit:cover;display:block}
+.page figcaption{position:absolute;left:5px;top:5px;max-width:86%;background:#ffe14a;border:2px solid var(--ink);padding:2px 6px 1px;font-family:Letter,Zerove,sans-serif;font-size:15px;letter-spacing:.03em;line-height:1.05;color:var(--ink)}
+.page .panel:nth-child(even) figcaption{left:auto;right:5px;top:auto;bottom:5px}
+#opener .a,#opener .c{color:var(--ink)}

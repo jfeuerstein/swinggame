@@ -113,22 +113,32 @@ export class CityMap {
     const dpr = Math.min(window.devicePixelRatio || 1, 2), W = (this.W = cv.clientWidth), H = (this.H = cv.clientHeight);
     if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = C.water; c.fillRect(0, 0, W, H);
+    // a zine's printed map: the water a screen of ink lines, the unexplored city cross-hatched, names lettered by hand
+    if (!this.pats) {
+      const mk = (draw) => { const t = document.createElement('canvas'); t.width = t.height = 12; draw(t.getContext('2d')); return c.createPattern(t, 'repeat'); };
+      this.pats = {
+        water: mk((t) => { t.fillStyle = C.water; t.fillRect(0, 0, 12, 12); t.strokeStyle = 'rgba(22,28,54,.16)'; t.lineWidth = 1.2; t.beginPath(); t.moveTo(0, 12); t.lineTo(12, 0); t.stroke(); }),
+        unseen: mk((t) => { t.fillStyle = 'rgba(22,28,54,.14)'; t.fillRect(0, 0, 12, 12); t.strokeStyle = 'rgba(22,28,54,.34)'; t.lineWidth = 1.1; t.beginPath(); t.moveTo(0, 0); t.lineTo(12, 12); t.moveTo(0, 12); t.lineTo(12, 0); t.stroke(); }),
+      };
+    }
+    c.fillStyle = this.pats.water; c.fillRect(0, 0, W, H);
     const z = this.zoom, b = this.base;
     c.imageSmoothingEnabled = true;
     c.drawImage(b, 0, 0, b.width, b.height, this._sx(this.x0), this._sy(this.z0), (b.width / SCALE) * z, (b.height / SCALE) * z);
     // undiscovered neighbourhoods are greyed out; names appear once visited
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    const WASH = ['rgba(243,183,124,.30)', 'rgba(127,220,164,.26)', 'rgba(57,201,189,.20)', 'rgba(232,69,44,.14)', 'rgba(245,184,61,.26)'];
+    const WASH = ['rgba(255,61,127,.20)', 'rgba(255,225,74,.34)', 'rgba(57,201,189,.26)', 'rgba(240,138,60,.26)', 'rgba(47,107,224,.16)'];
     for (const [hi, hd] of o.hoods.entries()) {
       const seen = !!d.hoods[hd.id];
       // discovered neighbourhoods take a wash of one of the poster inks; the rest stay under a grey screen
-      c.fillStyle = seen ? WASH[hi % WASH.length] : 'rgba(22,28,54,.42)';
+      c.fillStyle = seen ? WASH[hi % WASH.length] : this.pats.unseen;
       for (const r of hd.rings) { c.beginPath(); c.moveTo(this._sx(r[0]), this._sy(r[1])); for (let i = 2; i < r.length; i += 2) c.lineTo(this._sx(r[i]), this._sy(r[i + 1])); c.closePath(); c.fill(); }
       if (z > 0.09) {
-        c.font = `400 ${Math.max(10, Math.min(15, 9 + z * 14))}px Napalm, sans-serif`;
-        c.fillStyle = seen ? C.ink : 'rgba(246,234,208,.85)';
-        c.fillText(seen ? hd.name.toUpperCase() : '?', this._sx(hd.cx), this._sy(hd.cz));
+        c.font = `400 ${Math.max(12, Math.min(19, 11 + z * 17))}px Letter, Napalm, sans-serif`;
+        const lx = this._sx(hd.cx), ly = this._sy(hd.cz), txt = seen ? hd.name.toUpperCase() : '?';
+        c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = seen ? C.land : C.ink; c.strokeText(txt, lx, ly);
+        c.fillStyle = seen ? C.ink : C.land;
+        c.fillText(txt, lx, ly);
       }
     }
     // symbols

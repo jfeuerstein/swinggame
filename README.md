@@ -10,9 +10,18 @@ For a tighter session there are also **dispatch shifts**: roguelite runs through
 
 ## The look
 
-Skyhook is drawn as a screen-printed Art Deco travel poster: every district is one print in a dozen flat inks, light falls in three steps, the skyline stacks up in paper layers, and the interface is paper and ink to match. Every roof edge and building corner carries an ink line; trees are scalloped paper discs; streets are dressed with lamp posts, signals, hydrants and subway globes from the real map; speed is drawn as streaks, big moments as a print misregistration. On top sits a comic-print pass: the colour plates slip out of register with distance from the hero (the focus stays sharp, the far city doubles like an offset print), mid-tones carry Ben-Day ink dots, walls in shade are drawn with hand-ruled hatching, and ink lines and outlines vary in pen weight and "boil" at 12 drawings a second. More → Graphics → Look switches between *Comic print* and *Clean*. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-the-screen-printed-travel-poster) so new content stays on-style.
+Skyhook is drawn as an animated comic book: every frame should read as a still from a comic-book film. Each district is one print in a dozen flat inks with light in three steps, the skyline stacks up in paper layers, and every roof edge and building corner carries an ink line. On top of that:
 
-![The hub postcard, a swing over Bryant Park, a Village street and Midtown at night](docs/img/look.jpg)
+- **Timing.** The hero (and the crowd) move on held poses, twelve drawings a second, while the camera and the world stay smooth. Big hits hold the game for a few frames and flash a two-ink impact frame; dashes and tricks leave fading after-images.
+- **Colour.** Shadows take a hue from the district's sky instead of going grey, the darkest values crush to flat ink, the crew carry a coloured rim light, and Flow heats the frame toward gold and magenta.
+- **Paint and paper.** Thousands of painted wall ads for invented brands, graffiti pieces at the parapets and wheat-pasted bills at street level, all from one atlas painted at load.
+- **Lettering.** Original sound words (TWANG!, FWOOSH!, KRAK!, THOOM!) stamp beside the hero on big moments, neighbourhoods get their name lettered across the skyline, and narration arrives in yellow caption boxes.
+- **The interface is the comic.** The hub is a cover with an issue number, shifts are issues, cuts are panel wipes, a shift opens on three panels and ends on a comic page made from snapshots of its best moments, the album is a page of panels and the map is a riso-printed zine.
+- **Print texture.** The colour plates slip out of register with distance from the hero, mid-tones carry Ben-Day dots, shade is hand-ruled hatching, and ink lines "boil" at 12 drawings a second.
+
+More → Graphics → Look switches between *Comic print* (all of the above) and *Clean*. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-a-comic-book-you-can-swing-through) so new content stays on-style.
+
+![The hub as a comic cover, a neighbourhood title card and a sound word over Hell's Kitchen, Midtown at night, and the album as a page of panels](docs/img/look.jpg)
 
 ## Play it
 
@@ -34,10 +43,11 @@ python3 -m http.server 8080        # then open http://localhost:8080
 | **Drag sideways** | Steer (the stick appears wherever your thumb lands) |
 | **Release on the upswing** | PERFECT release: extra speed and Flow |
 | **Flick up** | Air boost · jump from ground or wall |
-| **Flick down** | Drop straight down onto the gold marker (hold on the way down to catch a line for a speed burst) |
+| **Flick down** | Drop straight down onto the gold marker (hold on the way down to catch a line for a speed burst) · on the ground, a power slide (jump out of it for a long jump) |
+| **Swipe sideways** (in the air, quick stroke and lift) | A trick: a corkscrew that way, a switch flip the other way. Chain them, then catch a line, a wall or the ground to bank the chain; land mid-turn and you bail |
 | **Tap** | Strike the marked drone · otherwise zip to a ledge · on the ground, jump |
 
-On the ground a hold never fires a line by itself: tap (or flick up) to jump, then hold. The one exception is a committed sprint off a roof edge, which carries straight into a swing. A short press is a single careful step; pull the thumb down while holding to stay at a walk.
+On the ground a hold never fires a line by itself: tap (or flick up) to jump, then hold. The one exception is a committed sprint off a roof edge, which carries straight into a swing. A short press is a single careful step; pull the thumb down while holding to stay at a walk. Kerbs and steps are stepped up without a jump, and low walls are vaulted at a run.
 
 ### Things to do in the city
 
@@ -57,14 +67,15 @@ Markers differ by shape as well as ink (diamond, triangle, ring, square, circle)
 
 The city keeps its own clock: a full day passes in about thirteen minutes of play, and each hour re-inks the skyline.
 
-Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap (mouse works as a thumb).
+Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap, `Q`/`R` trick left/right (mouse works as a thumb).
 
 ## What is in it
 
 - **Manhattan from open data.** 45,171 real building footprints extruded to their surveyed roof heights, 12,779 named street segments, 277 parks and the real shoreline, all from NYC Open Data. Street names in the HUD are the real ones under you. The grid is rotated 29° so avenues run straight up a portrait screen.
 - **A city with character.** Every building takes a material from its era, height and neighbourhood: painted cast iron and arched lofts in SoHo, brownstone rows in Harlem and the Village, limestone and buff brick towers in Midtown, white glazed brick and glass from later decades. Prewar blocks get projecting cornices, fire escapes and window units; shopfronts have sign boards and awnings; roofs are tar, silver, gravel or green. Only streets at street level are drawn (no bridges or ramps lying on the ground), with sidewalks, junction-aware markings and crossings.
-- **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the shops, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
-- **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line.
+- **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the shops, painted wall ads, graffiti and wheat-pasted bills, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
+- **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line. On the ground: a walk that builds to a sprint and carves its turns, power slides, long jumps, step-ups and mantles.
+- **Tricks.** Swipe in the air for corkscrews (doubles, triples), switch flips and each crew member's own signature move; perfect releases, dashes and drops join the chain, and catching anything banks it, multiplied by its length.
 - **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
 - **Builds.** 30 mods in four families drafted during a run; 16 gear items in 4 slots with 10 upgrade levels each.
 - **Collection.** 74 real landmarks to find as postcards, in six sets that grant permanent perks; 7 designed suits, each with its own pattern and modelled headgear.
@@ -93,13 +104,14 @@ src/world/                  the city
   streets.js                street graph, names, spatial lookup
   traffic.js                instanced cars on the street graph (re-inked by part: paint, glass, tyres; cabs always gold)
   crowd.js                  pedestrians in four builds on the pavements (dissolving in and out), hot dog carts
-  streetlife.js             Times Square billboards, neon blade signs, steam stacks, pigeons
+  streetlife.js             Times Square billboards, neon blade signs, wall art, steam stacks, pigeons
+  wallart.js                the wall-art atlas painted at load: ads for invented brands, graffiti pieces, wheat-pasted bills
   inklines.js               the ink linework: roof edges, building corners, shoreline and park edges
   streetprops.js            lamp posts, signals, hydrants and subway entrances placed from the street map and stations
   boats.js                  the Staten Island ferry, tour boats and tugs on the rivers
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
 src/player/                 player.js (movement model), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
-  motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass and misprint flash
+  motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass, colour grade, impact frames and misprint flash
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
   run.js                    one shift: call sequencing, Flow, score, rewards; also runs single jobs in the open city
@@ -109,7 +121,7 @@ src/game/
   mods.js gear.js           in-run mods / permanent gear   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
   save.js                   localStorage profile + stat builder
-src/ui/                     hud.js, menus.js, map.js (the city map), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
+src/ui/                     hud.js, menus.js, map.js (the city map, as a zine), letters.js (sound words and title cards in the world), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
 src/audio/audio.js          SFX, music scenes and the open-city rotation, synthesised wind, city bed and horns
 assets/                     data (city), models, audio, fonts, icons
 tools/                      data + asset pipelines (not needed at runtime); tools/blender = animation authoring
@@ -152,6 +164,7 @@ The hero's swing set is authored in Blender by `tools/blender/make_swing_anims.p
 | `Air_Fall_Loop`, `Dive_Loop` | Freefall between lines; head-first dive. |
 | `Zip_Loop`, `Point_Launch` | Hauled along a tight line; springing off a ledge. |
 | `Perch_Idle_Loop` | Crouched on a ledge (hub screen, and after standing still on a roof). |
+| `Trick_Twist`, `Trick_Tuck`, `Trick_Star`, `Trick_Grab`, `Trick_Lay` | Poses held through a trick: corkscrew, switch flip, and the crew's signature moves (the body turn itself is added in code). |
 
 ![Contact sheet of the swing, release flip and perch poses](docs/img/swing-animations.jpg)
 
@@ -160,8 +173,9 @@ These are original keyframes. They follow the body mechanics of the genre but us
 `assets/models/hero.glb` holds the clips alone: every rotation, plus the root and pelvis translations, and no meshes. Start from the rig that `tools/pack_models.mjs` writes (see below):
 
 ```bash
-# Blender 4.2 LTS or later (https://download.blender.org/), headless
+# Blender 4.2 LTS or later, including 5.x (https://download.blender.org/), headless
 blender -b --python tools/blender/make_swing_anims.py -- assets/models/hero.glb /tmp/hero_raw.glb --preview /tmp/previews
+# the packer needs: npm i @gltf-transform/core @gltf-transform/extensions @gltf-transform/functions meshoptimizer
 node tools/blender/pack_crew.mjs moves /tmp/hero_raw.glb assets/models/hero.glb
 ```
 
@@ -199,15 +213,15 @@ node tools/test/shift.js 0              # an autopilot plays a whole shift in di
 node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
-node tools/test/visual.js [outDir]      # the same 15 camera set-ups every run: PNGs, a contact sheet, draw calls and triangles
+node tools/test/visual.js [outDir]      # the same 20 camera set-ups every run (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock
-node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, real gestures
+node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap
 node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, decoded-track eviction, suspended contexts
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
 node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
-node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians on the pavement fading in and out, pigeons, suit headgear
+node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 
 `.github/workflows/test.yml` runs world, moves, control, facing, perf, audio, platform, offline, art on every pull request. The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.

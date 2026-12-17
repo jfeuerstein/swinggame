@@ -3,10 +3,12 @@
 //   blade signs  vertical neon signs over the shops on the commercial blocks
 //   steam stacks the orange-and-white striped Con Ed chimneys on the avenues, puffing steam
 //   pigeons      flocks on the pavement that scatter into the air when the hero lands among them
+//   wall art     painted ads for made-up brands, graffiti and pasted bills (see wallart.js)
 import * as THREE from 'three';
 import { INK_GLSL } from './sky.js';
 import { mulberry32 } from '../core/util.js';
-import { lookFor, F } from './buildinglook.js';
+import { lookFor, F, MAT } from './buildinglook.js';
+import { makeWallArtTexture, ART } from './wallart.js';
 
 const quad = () => {
   const g = new THREE.BufferGeometry();
@@ -128,6 +130,84 @@ export class StreetLife {
     };
     this.buckets.push(...bucketed(this.group, quad(), signMat(false), boards, 7, 900, writeSign(boards)));
     this.buckets.push(...bucketed(this.group, quad(), signMat(true), blades, 7, 380, writeSign(blades)));
+
+    // ---------------------------------------------------------------- wall art
+    // painted ads go on brick walls that face away from the street (the party walls that show above the roofs next
+    // door); graffiti high on the parapets that face the street and low on the side walls; bills at street level
+    const art = [];           // x, z, y, yaw, w, h, cell
+    const artRnd = mulberry32(4242);
+    for (const p of city.prisms) {
+      if (p.y0 > 0.5 || p.style > 3) continue;
+      const L = lookFor(p, zone), brick = L.mat === MAT.BRICK || L.mat === MAT.STUCCO;
+      const n = p.n, pts = p.pts, hgt = p.y1;
+      for (let a = 0; a < n; a++) {
+        const b = (a + 1) % n, ax = pts[a * 2], az = pts[a * 2 + 1], bx = pts[b * 2], bz = pts[b * 2 + 1];
+        const ex = bx - ax, ez = bz - az, len = Math.hypot(ex, ez);
+        if (len < 7) continue;
+        const nx = ez / len, nz = -ex / len, mx = (ax + bx) / 2, mz = (az + bz) / 2, yaw = Math.atan2(nx, nz);
+        const st = streets.nearest(mx + nx * 6, mz + nz * 6, 20);
+        const street = !!st && st.d <= st.seg.w / 2 + 7;
+        const rr = artRnd();
+        if (!street && brick && hgt > 16 && hgt < 95 && len > 11 && rr < 0.16) {
+          const w = Math.min(len * (0.55 + artRnd() * 0.25), 20), h = w * 0.5;
+          art.push(mx + nx * 0.12, mz + nz * 0.12, hgt - h - 1.2 - artRnd() * Math.min(6, hgt * 0.15), yaw, w, h, Math.floor(artRnd() * ART.ADS));
+        } else if (street && brick && hgt > 10 && hgt < 40 && rr < 0.07) {
+          const w = Math.min(len * 0.6, 5 + artRnd() * 4), h = w * 0.5;
+          art.push(mx + nx * 0.12, mz + nz * 0.12, hgt - h - 0.15, yaw, w, h, ART.ADS + Math.floor(artRnd() * ART.TAGS));
+        } else if (street && !(L.flags & F.SHOP) && rr < 0.2) {
+          const w = Math.min(len * 0.5, 3.4 + artRnd() * 1.6), h = w * 0.5, t = 0.2 + artRnd() * 0.6;
+          const tag = artRnd() < 0.35;
+          art.push(ax + ex * t + nx * 0.1, az + ez * t + nz * 0.1, tag ? 0.25 : 0.35, yaw, w, h, tag ? ART.ADS + Math.floor(artRnd() * ART.TAGS) : ART.ADS + ART.TAGS + Math.floor(artRnd() * ART.POSTERS));
+        }
+      }
+    }
+    this.artCount = art.length / 7;
+    const { tex: artTex, ready: artReady } = makeWallArtTexture();
+    const artMat = new THREE.ShaderMaterial({
+      uniforms: { ...world.env.uniforms, tArt: { value: artTex }, uArtReady: artReady },
+      vertexShader: /* glsl */ `attribute float aCell; varying vec2 vUv; varying vec2 vAtlas; varying float vDepth; varying vec2 vSize; varying vec3 vN; varying vec3 vWorldP; varying float vCell;
+        void main(){
+          vUv = uv; vCell = aCell; vSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+          float cx = mod(aCell, ${ART.COLS}.0), cy = floor(aCell / ${ART.COLS}.0 + .001);
+          vAtlas = vec2((cx + mix(.008, .992, uv.x)) / ${ART.COLS}.0, 1.0 - (cy + mix(.992, .008, uv.y)) / ${ART.ROWS}.0);
+          vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * vec3(0.0, 0.0, 1.0));
+          vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0); vWorldP = wp.xyz;
+          vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: /* glsl */ `precision highp float; uniform sampler2D tArt; uniform float uArtReady;
+        varying vec2 vUv; varying vec2 vAtlas; varying float vDepth; varying vec2 vSize; varying vec3 vN; varying vec3 vWorldP; varying float vCell;
+        ${INK_GLSL}
+        void main(){
+          vec4 a = texture2D(tArt, vAtlas);
+          vec2 p = vUv * vSize;
+          float ad = step(vCell, ${ART.ADS}.0 - .5);
+          // the old paint has flaked: the brick shows through in patches, and the courses of brick run through the letters
+          float wear = noise(p * .55 + vCell * 7.0) * .65 + noise(p * 2.3 + vCell) * .35;
+          float flake = ad * smoothstep(.56, .66, wear);
+          if (a.a < .5 || uArtReady < .5 || flake > .5) discard;
+          vec3 c = a.rgb;
+          c *= 1.0 - ad * .14 * step(.84, fract(p.y / .076));
+          c = mix(c, c * .82 + vec3(.05, .03, .02), ad * .35);
+          // lit like the wall it is painted on: the hour's light, the shade ink on the far side, the buildings' shadows
+          vec3 n = normalize(vN);
+          float ndl = dot(n, uSunDir), band = ndl > .42 ? 2.0 : ndl > -.05 ? 1.0 : 0.0;
+          if (band > .5 && sunLight(vWorldP, n) < .5) band = 0.0;
+          vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
+          float lv = band > 1.5 ? 1.0 : band > .5 ? .8 : .6;
+          c = mix(c * lv, inkc, .3 + .3 * uNight);
+          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.buckets.push(...bucketed(this.group, quad(), artMat, art, 7, 700, (mesh, idx) => {
+      const cells = new Float32Array(idx.length);
+      idx.forEach((i, k) => {
+        q.setFromAxisAngle(up, art[i + 3]);
+        mesh.setMatrixAt(k, m4.compose(v.set(art[i], art[i + 2], art[i + 1]), q, sc.set(art[i + 4], art[i + 5], 1)));
+        cells[k] = art[i + 6];
+      });
+      mesh.geometry = mesh.geometry.clone();
+      mesh.geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 1));
+    }));
 
     // ---------------------------------------------------------------- steam stacks
     const vents = [];

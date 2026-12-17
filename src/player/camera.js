@@ -38,11 +38,12 @@ export class ChaseCamera {
       cam.lookAt(o.to);
       cam.fov = portrait ? 74 : 42;
       if (portrait) cam.setViewOffset(innerWidth, innerHeight * 1.44, 0, innerHeight * 0.44, innerWidth, innerHeight);
-      else if (cam.view && cam.view.enabled) cam.clearViewOffset();
+      else if (cam.view && cam.view.enabled) { cam.aspect = cam.view.width / cam.view.height; cam.clearViewOffset(); }
       cam.updateProjectionMatrix();
       return;
     }
-    if (cam.view && cam.view.enabled) cam.clearViewOffset();
+    // the postcard's lens shift sets the camera's aspect to the taller virtual frame; put the real one back
+    if (cam.view && cam.view.enabled) { cam.aspect = cam.view.width / cam.view.height; cam.clearViewOffset(); }
     if (this.orbit) {
       // menu / showcase shot: sway (or spin) around the hero, never clipping into a neighbouring building
       const o = this.orbit; o.clock = (o.clock || 0) + dt;
@@ -58,7 +59,8 @@ export class ChaseCamera {
       return;
     }
     // yaw trails the heading; faster when grounded so turning feels direct
-    this.yaw = dampAngle(this.yaw, p.heading, p.mode === 'wall' ? 3.5 : 6.5, dt);
+    // (on foot it follows more lazily, so a turn reads as the hero turning rather than the street swinging round)
+    this.yaw = dampAngle(this.yaw, p.heading, p.mode === 'wall' ? 3.5 : p.mode === 'ground' ? 4.2 : 6.5, dt);
     // pitch looks along the flight path a little
     let tp = -0.10;
     if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.10 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
@@ -66,11 +68,14 @@ export class ChaseCamera {
     if (p.diving) tp = -1.0;          // look down the drop so the landing marker is in view
     this.pitch = damp(this.pitch, tp, p.mode === 'wall' ? 5 : 2.6, dt);
     const g = p.gForce;
-    const td = (portrait ? 8.2 : 7) + clamp(sp * 0.06, 0, 3) + (p.mode === 'wall' ? 2 : 0) + clamp((g - 1) * 0.6, -0.5, 1.5);
+    // on foot the camera comes down and in, so the street is a place and not a flat field under the hero
+    const onFoot = p.mode === 'ground';
+    this.footK = damp(this.footK || 0, onFoot ? 1 : 0, 3, dt);
+    const td = (portrait ? 8.2 : 7) - 1.3 * this.footK + clamp(sp * 0.06, 0, 3) + (p.mode === 'wall' ? 2 : 0) + clamp((g - 1) * 0.6, -0.5, 1.5);
     this.dist = damp(this.dist, td, 3, dt);
     this.kick = damp(this.kick, 0, 5, dt);
     const motion = this.motionScale === undefined ? 1 : this.motionScale;     // the reduce-motion setting scales every kick
-    const tf = (portrait ? 74 : 56) + (clamp((sp - 12) * 0.4, 0, 14) + this.kick + clamp((g - 1) * 2.6, -2.5, 6)) * motion;
+    const tf = (portrait ? 74 : 56) + (clamp((sp - 12) * 0.4, 0, 14) + (onFoot ? clamp((sp - 8) * 0.9, 0, 6) : 0) + (p.sliding ? 3 : 0) + this.kick + clamp((g - 1) * 2.6, -2.5, 6)) * motion;
     this.fov = damp(this.fov, tf, 4, dt);
     this.roll = damp(this.roll, clamp(-p.steer * (p.mode === 'swing' ? 0.16 : 0.07), -0.2, 0.2), 3.5, dt);
 
@@ -95,7 +100,7 @@ export class ChaseCamera {
     const lagK = 0.028;
     // the aim point rides above the hero; when the camera is squeezed in close it drops toward the hero so they stay in frame
     const squeeze = this.dcur === undefined ? 1 : clamp((this.dcur - 1.2) / 5, 0, 1);
-    const lift = (portrait ? 2.5 : 1.7) * (0.35 + 0.65 * squeeze);
+    const lift = (portrait ? 2.5 - 0.45 * this.footK : 1.7) * (0.35 + 0.65 * squeeze) - (p.sliding ? 0.35 : 0);
     let tx = this.focus.x - clamp(this.acc.x * lagK, -2, 2), ty = this.focus.y + lift - clamp(this.acc.y * lagK, -2.2, 2.2) + this.bump, tz = this.focus.z - clamp(this.acc.z * lagK, -2, 2);
     // the acceleration lag must never push the aim point inside a building
     if (this.city.solidAt(tx, ty, tz)) { tx = this.focus.x; ty = this.focus.y + lift; tz = this.focus.z; }

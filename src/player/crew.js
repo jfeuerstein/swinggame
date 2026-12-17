@@ -5,23 +5,33 @@
 //
 //   hoodie, second   the two inks the menus show them in (the badge ring is `second`)
 //   rope             the colour of their line
+//   sig              their signature trick: the fourth trick of a chain becomes it (see TRICKS in player.js)
+const sig = (name, axis, turns, dur, pose) => ({ name, axis, turns, dur, pose, pts: 600 });
 export const CREW = {
   tobi: { name: 'Tobi', from: 'Bed-Stuy', blurb: 'Knows every water tower in Brooklyn by name.',
-    hoodie: '#e0a526', second: '#55613a', rope: '#f6ead0' },
+    hoodie: '#e0a526', second: '#55613a', rope: '#f6ead0',
+    sig: sig('SUNSPOT', 'roll', 2, 0.72, 'Trick_Star') },
   rosa: { name: 'Rosa', from: 'Sunset Park', blurb: 'Delivers to a playlist; never misses a beat or a door.',
-    hoodie: '#7e2440', second: '#efe0c6', rope: '#ffe0c8' },
+    hoodie: '#7e2440', second: '#efe0c6', rope: '#ffe0c8',
+    sig: sig('LAYOUT BACK', 'pitch', -1, 0.62, 'Trick_Lay') },
   kenji: { name: 'Kenji', from: 'Inwood', blurb: 'Cap pulled low, route planned three blocks ahead.',
-    hoodie: '#f08a3c', second: '#2a3266', rope: '#fff0dc' },
+    hoodie: '#f08a3c', second: '#2a3266', rope: '#fff0dc',
+    sig: sig('CAP SPIN 720', 'yaw', 2, 0.68, 'Trick_Grab') },
   imani: { name: 'Imani', from: 'Harlem', blurb: 'Started swinging to beat the A train. Still does.',
-    hoodie: '#b56ad8', second: '#7d9cc4', rope: '#f3ecff' },
+    hoodie: '#b56ad8', second: '#7d9cc4', rope: '#f3ecff',
+    sig: sig('HALO FLIP', 'pitch', 1, 0.6, 'Trick_Star') },
   june: { name: 'June', from: 'Flushing', blurb: 'Hood up, head down, quickest line in Queens.',
-    hoodie: '#2f9a96', second: '#f5b83d', rope: '#fff1c8' },
+    hoodie: '#2f9a96', second: '#f5b83d', rope: '#fff1c8',
+    sig: sig('RIPTIDE', 'roll', 3, 0.8, 'Trick_Twist') },
   sol: { name: 'Sol', from: 'the Lower East Side', blurb: 'Fixes bikes by day; reads the wind off the river.',
-    hoodie: '#3e8a4a', second: '#c9ad7a', rope: '#eefadc' },
+    hoodie: '#3e8a4a', second: '#c9ad7a', rope: '#eefadc',
+    sig: sig('DOUBLE BACK', 'pitch', -2, 0.82, 'Trick_Tuck') },
   nico: { name: 'Nico', from: 'Astoria', blurb: 'Prints their own hoodies. This is the good one.',
-    hoodie: '#c8e04a', second: '#3a6fd0', rope: '#fbf6c8' },
+    hoodie: '#c8e04a', second: '#3a6fd0', rope: '#fbf6c8',
+    sig: sig('PRINT ROLL', 'roll', 1, 0.62, 'Trick_Grab') },
   ari: { name: 'Ari', from: 'Tribeca', blurb: 'Has been to every landmark in the city. Twice.',
-    hoodie: '#3a3a40', second: '#e0b040', rope: '#ffe6a3' },
+    hoodie: '#3a3a40', second: '#e0b040', rope: '#ffe6a3',
+    sig: sig('GOLDEN TUCK', 'pitch', 2, 0.8, 'Trick_Tuck') },
 };
 export const CREW_START = 'tobi';
 // how each crew member joins (the menus show it until they have)

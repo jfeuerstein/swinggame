@@ -1,6 +1,6 @@
 // The art systems: streets only where they are at street level, buildings with varied materials,
 // pedestrians on the pavement who fade in rather than pop, pigeons that scatter, a crew who each
-// wear their own clothes, and the street-life props placed.
+// wear their own clothes, the street-life props placed, and the comic lettering kept clear of banners.
 //   node tools/test/art.js
 const { open } = require('./harness');
 (async () => {
@@ -45,6 +45,16 @@ const { open } = require('./harness');
     ok('someone far away dissolves out instead of vanishing', far.leaving && cr.people.includes(far));
     const builds = new Set(cr.people.map((c) => c.build));
     ok('the crowd mixes all four builds', builds.size === 4);
+    // the comic layer keeps its own lettering out of the way of a printed banner
+    const hud = game.hud, lt = game.letters;
+    hud.banner('Ring rush', 'Thread every ring in order'); hud.trickChain(['Corkscrew', 'Double cork'], 400, 'open');
+    const cb = hud.chainEl.getBoundingClientRect(), bb = hud.bannerEl.getBoundingClientRect();
+    ok('a trick chain hangs under a banner, not across it', bb.height > 0 && cb.top >= bb.bottom - 1, { chainTop: Math.round(cb.top), bannerBottom: Math.round(bb.bottom) });
+    lt.on = true; lt.clear(); lt.titleCard('Midtown');
+    const waited = !lt.title && !!lt.held;
+    hud.bannerT = 0; lt.update(1 / 60);
+    ok('a neighbourhood title card waits for a banner to clear', waited && !!lt.title);
+    lt.clear(); hud.chainT = 0; hud.chainEl.className = ''; hud.bannerEl.className = '';
     // pigeons
     const L = game.life; L.enabled = true; L.flocks.length = 0; L.birds.length = 0;
     const hero = { x: p.pos.x, y: 0.6, z: p.pos.z, speed: 0 };
@@ -53,7 +63,7 @@ const { open } = require('./harness');
     const h2 = { x: b.x + 2, y: 0.6, z: b.z, speed: 8 };
     L.update(1 / 30, game.camera.position, h2);
     ok('pigeons scatter when the hero comes through', b && b.fly && b.vy > 0);
-    ok('the street-life props are placed', L.boardCount > 100 && L.bladeCount > 500 && L.ventCount > 10, { boards: L.boardCount, blades: L.bladeCount, vents: L.ventCount });
+    ok('the street-life props are placed', L.boardCount > 100 && L.bladeCount > 500 && L.ventCount > 10 && L.artCount > 300, { boards: L.boardCount, blades: L.bladeCount, vents: L.ventCount, wallArt: L.artCount });
     // the crew: each member is a textured model of their own, and every clip finds its bones on it
     const av = game.avatar, mods = await import('/src/player/crew.js'), bad = [];
     for (const id of Object.keys(mods.CREW)) {
@@ -70,6 +80,11 @@ const { open } = require('./harness');
     ok('trying on the whole crew keeps only the last few bodies in memory', held <= 3 && av.model.parent === av.tilt, { held });
     const moving = av.clips.flatMap((c) => c.tracks.filter((t) => !t.name.endsWith('.quaternion')).map((t) => t.name.split('.')[0]));
     ok('clips only turn bones, besides moving the root and pelvis', moving.every((n) => n === 'root' || n === 'pelvis'), { moving: [...new Set(moving)] });
+    // the hub's postcard shot shifts the lens (which changes the camera's aspect); play must get the screen's own back
+    game.toHub(); game.menus.showHub('shift'); game.cam.update(1 / 60);
+    game.menus.hideHub(); game.cam.postcard = null; game.cam.orbit = null; game.cam.update(1 / 60);
+    const asp = game.camera.aspect, want = innerWidth / innerHeight;
+    ok('after the hub, the play camera has the screen\'s aspect (no stretched frame)', Math.abs(asp - want) < 0.01 && !(game.camera.view && game.camera.view.enabled), { aspect: +asp.toFixed(3), screen: +want.toFixed(3) });
     return out;
   });
   let pass = errors.length === 0;

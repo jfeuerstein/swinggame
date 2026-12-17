@@ -48,6 +48,7 @@ export class Hud {
         (this.post = h('div', { id: 'post' })))),
       (this.bannerEl = h('div', { id: 'banner' }, (this.banA = h('div', { class: 'a' })), (this.banB = h('div', { class: 'b' })))),
       (this.pops = h('div', { id: 'pops' })),
+      (this.chainEl = h('div', { id: 'chain', 'aria-live': 'polite' })),
       (this.hint = h('div', { id: 'hint' }, 'No anchor in reach')),
       (this.way = h('div', { id: 'way', class: 'hide' }, (this.wayD = h('div', { class: 'd' })), (this.wayM = h('div', { class: 'm' })))),
       (this.ret = h('div', { id: 'ret', class: 'hide' }, h('i'), h('b', {}, 'TAP'))),
@@ -91,6 +92,39 @@ export class Hud {
     while (this.pops.children.length > 6) this.pops.firstChild.remove();
   }
   /** A short line of guidance in the middle of the screen (used for 'no anchor' and 'line blocked'). */
+  /**
+   * The trick chain as lettered caption boxes down the left side: it builds while the hero is in the air,
+   * stamps its score when the chain is banked, and is struck through on a bail.
+   */
+  trickChain(names, pts, state) {
+    const el = this.chainEl, shown = names.slice(-4);
+    el.replaceChildren(
+      ...(names.length > 4 ? [h('div', { class: 'more' }, '+' + (names.length - 4))] : []),
+      ...shown.map((n, i) => h('div', { class: 'link' + (i === shown.length - 1 && state === 'open' ? ' new' : ''), style: '--i:' + i }, n)),
+      h('div', { class: 'tally ' + state }, state === 'bail' ? 'BAIL!' : (state === 'bank' ? '+' : '') + fmtNum(pts) + (names.length > 1 ? '  ×' + names.length : '')));
+    el.className = 'on ' + state;
+    this.chainT = state === 'open' ? 99 : state === 'bank' ? 1.5 : 1.2;
+    this._placeChain();
+  }
+  /** The chain hangs under whatever the stack is showing, and under a banner when one is up, so the three never print over each other. */
+  _placeChain() {
+    const H = innerHeight, r = this.stack.getBoundingClientRect();
+    let y = Math.max(H * 0.3, r.height > 4 ? r.bottom + 12 : 0);
+    if (this.bannerT > 0 && this.banBottom > 0) y = Math.max(y, this.banBottom + 12);
+    this.chainEl.style.top = Math.min(y, H * 0.6) + 'px';
+    this.chainPlaceT = 0.2;
+  }
+
+  /** The opening of a shift, as three comic panels stamped in one after another. */
+  opener(panels) {
+    this.openerEl?.remove();
+    const el = (this.openerEl = h('div', { id: 'opener', 'aria-live': 'polite' }, ...panels.map((p, i) =>
+      h('div', { class: 'panel ' + p.tone, style: '--i:' + i }, h('div', { class: 'k' }, p.kicker), h('div', { class: 'h' }, p.head), h('div', { class: 's' }, p.sub)))));
+    this.el.append(el);
+    setTimeout(() => el.classList.add('out'), 2600);
+    setTimeout(() => { el.remove(); if (this.openerEl === el) this.openerEl = null; }, 3000);
+  }
+
   hintOnce(text, secs = 1.5) { this.hint.textContent = text; this.hintT = secs; }
   pulseFlow() { this.mult.classList.add('pulse'); setTimeout(() => this.mult.classList.remove('pulse'), 180); }
   flashDamage() { this.dmg.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => this.dmg.classList.remove('on'))); }
@@ -124,6 +158,10 @@ export class Hud {
   }
 
   update(dt) {
+    // an open chain that the hero no longer has (a respawn, a restart) is taken down
+    if (this.chainT > 50 && !this.game.player.chain.length) this.chainT = 0.01;
+    if (this.chainT > 0 && (this.chainT -= dt) <= 0) this.chainEl.className = '';
+    else if (this.chainT > 0 && (this.chainPlaceT -= dt) <= 0) this._placeChain();
     const g = this.game, p = g.player, run = g.run;
     if (!run) return;
     this.t += dt; this.slow -= dt;

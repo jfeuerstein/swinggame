@@ -32,6 +32,20 @@ const MAX_SUBSTEP = 1 / 240;       // physics never integrates a longer step tha
 // The tether is slightly elastic: it gives when it takes the hero's weight, then settles.
 const ROPE_K = 150, ROPE_C = 17;       // spring and damping per unit mass (1/s^2, 1/s)
 const R = 0.55;
+// Ground feel
+const WALK = 3.6, JOG = 7.2;       // a careful step, and where a fresh press starts running from
+const MANTLE = 2.7;                // a wall no taller than this (above the feet) is mantled at a run, not climbed
+const SLIDE_POWER = 0.75;          // length of a flicked power slide (s)
+// Tricks.  A swipe in the air (thumb up, no line) starts one; the avatar supplies the body turn.
+// axis: the body axis the hero turns about; turns: full turns (sign flips the sense); pose: clip held during it.
+export const TRICKS = {
+  cork:   { name: 'CORKSCREW', axis: 'roll', turns: 1, dur: 0.42, pts: 100, pose: 'Trick_Twist' },
+  switch: { name: 'SWITCH FLIP', axis: 'pitch', turns: -1, dur: 0.5, pts: 220, pose: 'Trick_Tuck' },
+  flip:   { name: 'FRONT FLIP', pts: 150 },           // a perfect release (its somersault is the avatar's own)
+  dash:   { name: 'DASH', pts: 40 },
+  drop:   { name: 'DROP', pts: 40 },
+};
+const CORK_NAMES = ['CORKSCREW', 'DOUBLE CORK', 'TRIPLE CORK', 'QUAD CORK'];
 const _hit = { t: 0, nx: 0, ny: 0, nz: 0, prism: null, x: 0, y: 0, z: 0 };
 const _res = { ground: false, wall: false, roof: false, ceil: false, prism: null, wallPrism: null, nx: 0, nz: 0 };
 const D2R = Math.PI / 180;
@@ -74,6 +88,17 @@ export class Player extends Emitter {
     this.lineBlocked = false; this.paceT = 0; this.platform = null; this.holdGrace = false; this.blockedHinted = false; this.noAnchorPressed = false;
     this.floatT = 0; this.tucking = false; this.nearCd = 0; this.sideRepelX = 0; this.sideRepelZ = 0; this.arcSide = -1;
     this.frozen = false;
+    this.slideT = 0; this.sliding = false;     // power slide timer; any slide (flicked, or carried out of a fast landing)
+    this.moves = [];                           // tricks turning now (the first) and queued after it
+    this.chain = []; this.chainPts = 0; this.sigUsed = false;
+  }
+
+  /** The trick turning right now, as { axis, angle } for the avatar (angle in radians), or null. */
+  get spin() {
+    const m = this.moves[0];
+    if (!m) return null;
+    const k = clamp(m.t / m.dur, 0, 1), e = k * k * (3 - 2 * k);
+    return { axis: m.axis, angle: e * Math.PI * 2 * m.turns * m.dir, pose: m.pose, kind: m.kind };
   }
 
   get fx() { return -Math.sin(this.heading); }
@@ -98,10 +123,13 @@ export class Player extends Emitter {
         if (this.mode === 'swing') this._release(false, true);
         this.diving = true; this.diveTime = 0; this.gliding = false; this.lineBlocked = false;
         this.vel.y = Math.min(this.vel.y, -14);
+        this._link('drop');
         this.emit('dive');
       } else if (this.mode === 'wall') { this.mode = 'air'; this.wallCooldown = 0.4; this.vel.x += this.wallN.x * 5; this.vel.z += this.wallN.z * 5; }
+      else if (this.mode === 'ground') this._powerSlide();
       return;
     }
+    if (ev === 'trickL' || ev === 'trickR') return this._trick(ev === 'trickR' ? 1 : -1);
     if (ev === 'cancel') {
       // the press that just ended was a tap: a line it fired in its first moments was never wanted
       if (this.mode === 'swing' && !this.taut && this.modeTime < 0.32) { this.mode = 'air'; this.airTime = 0.2; this.modeTime = 0; this.swingLock = 0; this.load = 0; this.sweet = false; this.emit('detach'); }
@@ -122,12 +150,84 @@ export class Player extends Emitter {
   _jump(k) {
     this.lineBlocked = false;
     if (this.platform) { this.vel.x += this.platform.vx || 0; this.vel.z += this.platform.vz || 0; this.platform = null; }     // keep the ride's speed
+    const long = this.sliding && Math.hypot(this.vel.x, this.vel.z) > 6;
     this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
     const sp = Math.hypot(this.vel.x, this.vel.z);
-    this.vel.y = this.stats.jump * k + Math.min(4, sp * 0.18);
-    this.vel.x += this.fx * 2.5; this.vel.z += this.fz * 2.5;
+    if (long) {
+      // out of a slide: a long, flat leap that keeps everything the slide carried
+      const fwd = Math.min(32, sp + 6), hs = sp || 1;
+      this.vel.x = (this.vel.x / hs) * fwd; this.vel.z = (this.vel.z / hs) * fwd;
+      this.vel.y = this.stats.jump * 0.82 * k;
+      this.floatT = 0.35;
+    } else {
+      this.vel.y = this.stats.jump * k + Math.min(4, sp * 0.18);
+      this.vel.x += this.fx * 2.5; this.vel.z += this.fz * 2.5;
+    }
+    this.sliding = false; this.slideT = 0;
     this.swingLock = 0.16;
-    this.emit('jump', 'ground');
+    this.emit('jump', long ? 'long' : 'ground');
+  }
+
+  /** Flick down on the ground: drop into a fast, low slide (jump out of it for a long jump). */
+  _powerSlide() {
+    const v = this.vel, hs = Math.hypot(v.x, v.z);
+    if (this.platform) return;
+    const sp = Math.max(hs, Math.min(18, Math.max(hs + 5, 9)));
+    const dx = hs > 1 ? v.x / hs : this.fx, dz = hs > 1 ? v.z / hs : this.fz;
+    v.x = dx * sp; v.z = dz * sp;
+    this.slideT = SLIDE_POWER; this.sliding = true;
+    this.emit('slide', 'power');
+  }
+
+  // ------------------------------------------------------------------ tricks
+  /** A swipe in the air: a corkscrew that way, a switch flip if it reverses the last one, or the crew member's signature. */
+  _trick(dir) {
+    if (this.mode !== 'air' || this.frozen) return;
+    if (this.moves.length >= 2) return;                 // one turning and one waiting is plenty
+    const last = this.moves[this.moves.length - 1] || null;
+    const tricks = this.chain.filter((c) => c.move).length;
+    let kind = 'cork';
+    if (this.signature && !this.sigUsed && tricks >= 3) kind = 'sig';
+    else if (last && last.kind === 'cork' && last.dir !== dir) kind = 'switch';
+    const def = kind === 'sig' ? this.signature : TRICKS[kind];
+    let name = def.name;
+    if (kind === 'cork') {
+      // consecutive corkscrews in the same chain build into doubles and triples
+      let n = 0;
+      for (let i = this.chain.length - 1; i >= 0 && this.chain[i].kind === 'cork'; i--) n++;
+      name = CORK_NAMES[Math.min(n, CORK_NAMES.length - 1)];
+    }
+    if (kind === 'sig') this.sigUsed = true;
+    this.moves.push({ kind, dir, t: 0, dur: def.dur, axis: def.axis, turns: def.turns, pose: def.pose });
+    this._link(kind, name, true);
+    // a little hang time so the turn reads, never enough to stay up forever
+    if (this.chain.length < 6 && this.vel.y < 6) this.vel.y += 2.2;
+    this.floatT = Math.max(this.floatT, 0.22);
+    this.emit('trick', name, kind, dir);
+  }
+
+  /** Adds a link to the open trick chain (dashes and drops only count once a chain is open). */
+  _link(kind, name, move = false) {
+    const def = TRICKS[kind] || this.signature || { pts: 100 };
+    if (!move && !this.chain.length && kind !== 'flip') return;
+    name = name || def.name;
+    const seen = this.chain.filter((c) => c.name === name).length;
+    const pts = Math.round((kind === 'sig' ? def.pts || 600 : def.pts) * Math.pow(0.6, seen));        // repeats are worth less
+    this.chain.push({ kind, name, pts, move });
+    this.chainPts += pts;
+    if (!move) this.emit('trickLink', name, kind);
+  }
+
+  /** Closes the chain when the hero catches something.  Coming down onto a surface mid-turn is a bail. */
+  _bank(how) {
+    if (!this.chain.length) { this.moves.length = 0; return; }
+    const m = this.moves[0];
+    const left = m ? 1 - m.t / m.dur + (this.moves.length - 1) : 0;
+    const links = this.chain.length, pts = this.chainPts * links, names = this.chain.map((c) => c.name);
+    this.chain = []; this.chainPts = 0; this.sigUsed = false; this.moves.length = 0;
+    if (how === 'land' && left > 0.35) { this.emit('bail', names); return false; }
+    this.emit('trickBank', { names, pts, links, how });
+    return true;
   }
 
   _wallJump() {
@@ -156,6 +256,7 @@ export class Player extends Emitter {
     const sp = Math.max(this.stats.dashPower, Math.hypot(this.vel.x, this.vel.z) + 9);
     this.vel.set(this.fx * sp, Math.max(this.vel.y * 0.3, 0) + 7.5, this.fz * sp);
     this.diving = false; this.mode = 'air'; this.swingLock = 0.14;
+    this._link('dash');
     this.emit('dash');
   }
 
@@ -166,6 +267,7 @@ export class Player extends Emitter {
     this.mode = 'ground'; this.groundTime = 0; this.modeTime = 0; this.onRoof = roof; this.diving = false;
     this._seedPace();
     this.jumpsLeft = this.stats.doubleJump;
+    this._bank('land');
     this.emit('land', impact, roof, 0);
   }
 
@@ -174,6 +276,7 @@ export class Player extends Emitter {
     amount = Math.max(1, amount * (1 - this.stats.armor));
     this.hp = Math.max(0, this.hp - amount);
     this.invuln = 1.1; this.hurtT = 1.1;
+    if (this.chain.length) { const names = this.chain.map((c) => c.name); this.chain = []; this.chainPts = 0; this.moves.length = 0; this.sigUsed = false; this.emit('bail', names); }
     if (this.mode === 'swing') this._release(false, true);
     if (this.mode === 'zip' || this.mode === 'strike') this.mode = 'air';
     this.vel.x += dx * 9; this.vel.z += dz * 9; this.vel.y += 4;
@@ -236,6 +339,7 @@ export class Player extends Emitter {
     }
     this.mode = 'swing'; this.swingTime = 0; this.modeTime = 0; this.gliding = false; this.taut = false; this.arcSide = -1; this.tucking = false;
     const wasDive = this.diving; this.diving = false;
+    this._bank('line');
     this.emit('attach', wasDive ? this.diveTime : 0);
     return true;
   }
@@ -259,6 +363,7 @@ export class Player extends Emitter {
     this.swingLock = silent ? 0.2 : 0.3;
     this.floatT = silent ? 0 : perfect ? 0.6 : 0.4;        // a beat of hang time at the top of the launch
     this.sweet = false; this.load = 0;
+    if (perfect) this._link('flip');
     this.emit(silent ? 'detach' : 'release', perfect, auto);
   }
 
@@ -306,12 +411,14 @@ export class Player extends Emitter {
     if (this.mode === 'swing') this._release(false, true);
     this.zipTarget.set(perch.x, perch.y, perch.z);
     this.mode = 'zip'; this.modeTime = 0; this.diving = false; this.zipLaunch = launch;
+    this._bank('line');
     this.emit('zip');
   }
 
   _startStrike(tgt) {
     if (this.mode === 'swing') this._release(false, true);
     this.strike = tgt; this.mode = 'strike'; this.modeTime = 0; this.diving = false;
+    this._bank('line');
     this.emit('strikeStart', tgt);
   }
 
@@ -336,9 +443,11 @@ export class Player extends Emitter {
     if (this.lineBlocked && this.mode === 'air' && (this.airTime > 0.9 || this.vel.y < -16)) this.lineBlocked = false;
     if (hold && this.lineBlocked && this.mode === 'air' && !this.blockedHinted) { this.blockedHinted = true; this.emit('lineBlocked'); }
 
-    // steering
-    const m = this.mode;
-    const turn = m === 'ground' ? 2.7 : m === 'swing' ? 1.55 : m === 'air' ? 1.25 * this.stats.airControl : 0;
+    this.holdNow = hold;
+    // steering: on foot it is quick when slow and a wide carve at a sprint
+    const m = this.mode, ghs = Math.hypot(this.vel.x, this.vel.z);
+    const groundTurn = this.sliding ? 1.3 : 5.2 - 2.5 * clamp((ghs - 3) / 10.5, 0, 1) + (Math.abs(inp.steer) > 0.85 && ghs > 9 ? 0.9 : 0);
+    const turn = m === 'ground' ? groundTurn : m === 'swing' ? 1.55 : m === 'air' ? 1.25 * this.stats.airControl : 0;
     this.heading -= inp.steer * turn * dt;
 
     if (m === 'air') {
@@ -360,6 +469,8 @@ export class Player extends Emitter {
     }
     if (this.mode === 'air') { this.airTime += dt; if (this.diving) this.diveTime += dt; } else this.diving = false;
     if (this.mode === 'swing') this.swingTime += dt;
+    if (this.mode !== 'ground') { this.sliding = false; this.slideT = 0; }
+    if (this.moves.length) { const mv = this.moves[0]; mv.t += dt; if (mv.t >= mv.dur) this.moves.shift(); }
     this.speed = this.vel.length();
     this._feel(dt, hold);
     // world bounds: keep the player over the map
@@ -442,7 +553,11 @@ export class Player extends Emitter {
       this.onRoof = _res.roof;
       this.mode = 'ground'; this.groundTime = 0; this.modeTime = 0; v.y = 0;
       this.jumpsLeft = this.stats.doubleJump;
-      if (impact > 30) { v.x *= 0.7; v.z *= 0.7; }
+      const banked = this._bank('land');
+      if (banked === false) { v.x *= 0.35; v.z *= 0.35; }          // came down mid-turn: a stumble
+      else if (impact > 30) { v.x *= 0.85; v.z *= 0.85; }
+      // a fast landing with the thumb up carries on as a slide instead of skating to a stop on its feet
+      this.sliding = banked !== false && !this.holdNow && Math.hypot(v.x, v.z) > 9; this.slideT = 0;
       this._seedPace();
       this.emit('land', impact, _res.roof, this.diving ? this.diveTime : 0);
       this.diving = false;
@@ -459,6 +574,7 @@ export class Player extends Emitter {
     this.wallDir = vt >= 0 ? 1 : -1;
     v.x -= vn * nx; v.z -= vn * nz;
     this.mode = 'wall'; this.modeTime = 0; this.diving = false; this.wallFromGround = false;
+    this._bank('wall');
     this.jumpsLeft = this.stats.doubleJump;
     if (this.wallKind === 'up') { this.heading = Math.atan2(nx, nz); v.x = 0; v.z = 0; v.y = Math.max(v.y, Math.min(this.stats.climbSpeed, this.speed * 0.7)); }
     else this.heading = Math.atan2(-tx * this.wallDir, -tz * this.wallDir);
@@ -575,21 +691,34 @@ export class Player extends Emitter {
   _ground(h, hold, inp) {
     const v = this.vel, p = this.pos, st = this.stats;
     this.groundTime += h;
-    // Pace builds with the hold: a short press is a careful step, a long one a sprint.
-    // Pulling the thumb down holds it at a walk.
+    // Pace builds with the hold: the first instant is a careful step, then a jog that opens into a sprint
+    // within half a second.  Pulling the thumb down holds it at a walk.
     this.paceT = hold ? this.paceT + h : Math.max(0, this.paceT - h * 3);
-    let pace = 3.6 + (st.runSpeed - 3.6) * clamp((this.paceT - 0.3) / 0.75, 0, 1);
-    if (inp.lift < -0.4) pace = Math.min(pace, 3.6);
+    const ramp = clamp((this.paceT - 0.15) / 0.42, 0, 1);
+    let pace = this.paceT < 0.15 ? WALK : JOG + (st.runSpeed - JOG) * (1 - (1 - ramp) * (1 - ramp));
+    if (inp.lift < -0.4) pace = Math.min(pace, WALK);
     // a hard sideways drag at the start of a press turns on the spot instead of walking a circle
     if (hold && this.paceT < 0.6) pace *= 1 - clamp((Math.abs(inp.steer) - 0.6) / 0.3, 0, 1);
+    // a hard turn at a sprint gives up a little speed for a tighter carve
+    pace *= 1 - 0.2 * clamp((Math.abs(inp.steer) - 0.85) / 0.15, 0, 1) * clamp((pace - 9) / 4, 0, 1);
     const hs = Math.hypot(v.x, v.z);
-    if (hold && hs <= pace + 0.5) {
+    if (this.slideT > 0) this.slideT -= h;
+    // pressing again during a coasting slide gets you up and running at whatever speed is left
+    if (this.sliding && this.slideT <= 0 && hold) this.sliding = false;
+    if (this.sliding) {
+      // low to the ground: little friction while the flick lasts, then a scrubbing stop; steering only bends it
+      const nhs = Math.max(0, hs - (this.slideT > 0 ? 4.5 : 14 + 0.3 * hs) * h);
+      if (hs > 0.1) { const k = 1 - Math.exp(-2.5 * h); v.x += (this.fx * hs - v.x) * k; v.z += (this.fz * hs - v.z) * k; }
+      const cur = Math.hypot(v.x, v.z) || 1;
+      v.x *= nhs / cur; v.z *= nhs / cur;
+      if (nhs < 2.5 && this.slideT <= 0) { this.sliding = false; if (!hold) { v.x = 0; v.z = 0; } }       // the slide ends in a stop, not a shuffle
+    } else if (hold && hs <= pace + 0.5) {
       // speeding up or cruising: follow the heading closely
-      const k = 1 - Math.exp(-8 * h);
+      const k = 1 - Math.exp(-11 * h);
       v.x += (this.fx * pace - v.x) * k; v.z += (this.fz * pace - v.z) * k;
     } else {
-      // arriving faster than the pace (a landing) or letting go: skid down at a steady rate, steering as you go
-      const target = hold ? pace : 0, nhs = Math.max(target, hs - (hold ? 9 : 24) * h);
+      // arriving faster than the pace (a landing) runs the speed out; letting go plants the feet
+      const target = hold ? pace : 0, nhs = Math.max(target, hs - (hold ? 6 : hs > 7 ? 24 : 34) * h);
       if (hold && hs > 0.1) { const dot = (v.x * this.fx + v.z * this.fz) / hs; if (dot < 0.98) { const k = 1 - Math.exp(-6 * h); v.x += (this.fx * hs - v.x) * k; v.z += (this.fz * hs - v.z) * k; } }
       const cur = Math.hypot(v.x, v.z) || 1;
       v.x *= nhs / cur; v.z *= nhs / cur;
@@ -607,7 +736,11 @@ export class Player extends Emitter {
     this.city.collide(p, R, -1, _res);
     if (_res.wall) {
       const pr = _res.wallPrism, vn = v.x * _res.nx + v.z * _res.nz;
-      if (pr && pr.y1 - (y0 - R) < 1.35 && pr.y1 > y0 - R) { p.y = pr.y1 + R; p.x -= _res.nx * 0.2; p.z -= _res.nz * 0.2; _res.ground = true; }
+      const rise = pr ? pr.y1 - (y0 - R) : 0;
+      if (pr && rise < 1.35 && pr.y1 > y0 - R) {
+        p.y = pr.y1 + R; p.x -= _res.nx * 0.2; p.z -= _res.nz * 0.2; _res.ground = true;
+        if (rise > 0.35) this.emit('stepup', rise);          // the avatar eases the body up and hops it over
+      } else if (hold && pr && rise < MANTLE && hs > 5 && this.fx * _res.nx + this.fz * _res.nz < -0.5 && this._mantle(pr, rise, _res.nx, _res.nz)) return;
       else if (hold && pr && pr.y1 - (y0 - R) >= 1.35 && this.wallCooldown <= 0 && (vn < -5 || (this.pushT += h) > 0.22) && this.fx * _res.nx + this.fz * _res.nz < -0.3) {
         // sprinting (or leaning) into a wall turns into a wall-run
         p.y = y0; this.speed = Math.hypot(v.x, v.z); this.pushT = 0;
@@ -630,6 +763,19 @@ export class Player extends Emitter {
       this._exitSurface(hold);
       this.emit('ledge');
     } else this.onRoof = _res.roof;
+  }
+
+  /** Running at a wall about chest height: hop straight up onto it and keep going, instead of climbing it. */
+  _mantle(pr, rise, nx, nz) {
+    const p = this.pos, v = this.vel, d = R + 0.6;
+    const x = p.x - nx * d, z = p.z - nz * d;
+    if (Math.abs(this.city.heightAt(x, z) - pr.y1) > 0.3 || this.city.solidAt(x, pr.y1 + 1.4, z)) return false;
+    p.set(x, pr.y1 + R, z);
+    const k = 0.85; v.x *= k; v.z *= k; v.y = 0;
+    // keep only the part of the run that is not straight into the wall we just topped
+    this.onRoof = true; this.sliding = false; this.pushT = 0;
+    this.emit('mantle', rise);
+    return true;
   }
 
   _wall(h, hold, inp) {

@@ -3,7 +3,7 @@
 import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
 import { CALLS } from './calls.js';
 import { rollDraft, MOD_BY_ID } from './mods.js';
-import { xpForLevel } from './chapters.js';
+import { xpForLevel, CHAPTERS } from './chapters.js';
 
 export const FLOW_TIERS = [0, 20, 40, 60, 80];
 export const MAX_STRIKES = 3;
@@ -23,7 +23,7 @@ export class Run {
     this.score = 0; this.coins = 0; this.flow = 0; this.tier = 1; this.strikes = 0;
     this.callIndex = 0; this.callsDone = 0; this.call = null; this.state = 'intro'; this.stateT = 0;
     this.lastType = null; this.cleanCalls = 0; this.hpAtCall = 0; this.usedRevive = false;
-    this.stat = { perfects: 0, drones: 0, maxFlow: 0, topSpeed: 0, distance: 0, time: 0, swings: 0 };
+    this.stat = { perfects: 0, drones: 0, maxFlow: 0, topSpeed: 0, distance: 0, time: 0, swings: 0, tricks: 0, bestChain: 0 };
     this.groundT = 0; this.lastSafe = this.player.pos.clone(); this.safeT = 0;
     this.wingmanT = 0; this.over = false; this.result = null;
     this.popQueue = [];
@@ -70,6 +70,28 @@ export class Run {
     on(p, 'nearmiss', () => { this.addFlow(3); this.addScore(35, 'CLOSE', '#f6ead0'); });
     on(p, 'vault', () => { this.addFlow(3); this.addScore(50, 'VAULT', '#f6ead0'); });
     on(p, 'launch', () => { this.addFlow(5); this.addScore(80, 'POINT LAUNCH', '#f6ead0'); });
+    on(p, 'mantle', () => { this.addFlow(1.5); this.addScore(20, null); });
+    // tricks: the chain is shown as it builds and paid out when the hero catches something
+    const chainShow = () => g.hud.trickChain(p.chain.map((c) => c.name), Math.round(p.chainPts * p.chain.length * this.tier), 'open');
+    on(p, 'trick', (name, kind) => {
+      chainShow();
+      g.audio.play(kind === 'sig' ? 'twang' : 'dash', kind === 'sig' ? 0.5 : 0.3, 1.05 + 0.07 * Math.min(6, p.chain.length)); g.haptic(6);
+    });
+    on(p, 'trickLink', chainShow);
+    on(p, 'trickBank', (b) => {
+      this.stat.tricks += b.names.length; this.stat.bestChain = Math.max(this.stat.bestChain, b.links);
+      this.addFlow(Math.min(18, 2 + b.links * 3));
+      const v = this.addScore(b.pts, null);
+      if (b.pts >= 150) this.addCoins(Math.floor(b.pts / 150));
+      g.hud.trickChain(b.names, v, 'bank');
+      g.audio.play(b.links >= 3 ? 'perfect' : 'tierUp', 0.45, 1 + Math.min(0.4, b.links * 0.06)); g.haptic(10);
+      if (b.links >= 3) { g.impact(1); g.hitStop(0.06); g.letters.sfx('chain', p.pos); }
+      if (b.links >= 2) g.snap(b.names.slice(-3).join(' · '), b.pts);
+    });
+    on(p, 'bail', (names) => {
+      this.addFlow(-12, true); g.hud.trickChain(names, 0, 'bail');
+      g.cam.addShake(0.5); g.audio.play('hurt', 0.4); g.haptic(30); g.letters.sfx('bail', p.pos);
+    });
     on(p, 'dash', () => { if (this.mods.dashInvuln) p.invuln = Math.max(p.invuln, this.mods.dashInvuln); });
     on(p, 'land', (impact, roof, diveTime) => {
       if (diveTime > 0.6 && this.mods.shockwave) {
@@ -104,7 +126,7 @@ export class Run {
       this.stat.drones++;
       if (this.mods.droneBounty) this.addCoins(this.mods.droneBounty);
       this.addFlow(6); this.addScore(en.type === 'boss' ? 1500 : 260, en.type === 'boss' ? 'BOSS DOWN' : 'DRONE DOWN', '#f08a3c');
-      g.audio.play('explode'); g.cam.addShake(en.type === 'boss' ? 1.2 : 0.4);
+      g.audio.play('explode'); g.cam.addShake(en.type === 'boss' ? 1.2 : 0.4); if (en.type === 'boss') { g.impact(1); g.hitStop(0.12); g.letters.sfx('boss', en.pos || p.pos, 1.6); g.snap(this.chapter.boss.name + ' goes down!', 5000); }
     });
     on(e, 'pickup', (k) => {
       if (k.type === 'coin') { this.addCoins(k.loose !== undefined ? k.value * this.mods.dropMult : k.value); g.audio.play('coin', 0.5, 0.95 + Math.random() * 0.15); }
@@ -185,7 +207,14 @@ export class Run {
     const g = this.game;
     if (this.roam) { this.state = 'roam'; return; }
     this.state = 'intro'; this.stateT = 0;
-    g.hud.banner(this.chapter.name.toUpperCase(), this.daily ? 'Daily Shift' : 'Shift ' + (this.save.data.stats.shifts + 1) + ' · ' + this.chapter.calls + ' calls + boss');
+    const ch = this.chapter, idx = CHAPTERS.indexOf(ch);
+    // a shift opens like an issue: three panels (the district, tonight's trouble, who is on the line)
+    if (g.letters.on) g.hud.opener([
+      { kicker: this.daily ? 'Daily shift' : 'Issue #' + (idx + 1), head: ch.name, sub: ch.sub, tone: 'a' },
+      { kicker: "Tonight's trouble", head: ch.boss.name, sub: ch.boss.title, tone: 'b' },
+      { kicker: 'On the line', head: (g.avatar.suit && g.avatar.suit.name) || 'You', sub: ch.calls + ' calls + boss', tone: 'c' },
+    ]);
+    else g.hud.banner(ch.name.toUpperCase(), this.daily ? 'Daily Shift' : 'Shift ' + (this.save.data.stats.shifts + 1) + ' · ' + ch.calls + ' calls + boss');
   }
 
   _offer() {
