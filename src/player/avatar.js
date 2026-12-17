@@ -12,7 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from '../../vendor/meshopt/meshopt_decoder.module.js';
 import { damp, clamp } from '../core/util.js';
-import { toonMaterial, addOutline, INK } from '../core/toon.js';
+import { toonMaterial, addOutline, keepComic, INK } from '../core/toon.js';
 import { CREW, CREW_START } from './crew.js';
 import { applyCrewLook, restScale } from './crewlook.js';
 
@@ -23,14 +23,14 @@ const ONCE = ['Jump_Start', 'Jump_Land', 'Roll', 'ClimbUp_1m', 'Punch_Cross', 'M
 
 /** Camera-facing ribbon material: vS runs across the ribbon (-1..1), vT along it (0..1). */
 function ribbonMaterial(body) {
-  return new THREE.ShaderMaterial({
+  return keepComic(new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: { uCore: { value: new THREE.Color(INK.paper) }, uInk: { value: new THREE.Color(INK.ink) }, uHot: { value: new THREE.Color(INK.gold) }, uPulse: { value: -1 } },
     vertexShader: `attribute float aSide; attribute float aT; varying float vS; varying float vT; void main(){ vS = aSide; vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform vec3 uCore, uInk, uHot; uniform float uPulse; varying float vS; varying float vT; void main(){ ${body} gl_FragColor = vec4(c, 1.0);
       #include <colorspace_fragment>
     }`,
-  });
+  }));
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -79,7 +79,7 @@ export class Avatar {
     this.shadow.renderOrder = 5;
     scene.add(this.shadow);
     const mg = new THREE.RingGeometry(0.78, 1, 4, 1).rotateX(-Math.PI / 2);          // a diamond, like the waypoint marker
-    this.mark = new THREE.Mesh(mg, new THREE.MeshBasicMaterial({ color: INK.gold, fog: false, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }));
+    this.mark = new THREE.Mesh(mg, keepComic(new THREE.MeshBasicMaterial({ color: INK.gold, fog: false, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 })));
     this.mark.renderOrder = 6; this.mark.visible = false; this.markT = 0;
     scene.add(this.mark);
     this.lean = 0; this.pitch = 0; this.yaw = 0;
@@ -216,7 +216,7 @@ export class Avatar {
       g.traverse((o) => {
         if (o.userData.outline) { drop.push(o); return; }
         if (o.isMesh) {
-          const m = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false });
+          const m = keepComic(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false }));
           o.material = m; mats.push(m); o.castShadow = o.receiveShadow = false; o.frustumCulled = false; o.renderOrder = 3;
         }
         if (o.isBone) bones[o.name] = o;

@@ -16,7 +16,9 @@ float cline(float d, float w){ float a = fwidth(d) * 1.2 + 1e-4; return 1.0 - sm
  * quantised, so `position` is in the quantiser's units), which keeps the brush strokes the same size on everyone.
  */
 export function applyCrewLook(mat, envU, restK = 1) {
-  mat.onBeforeCompile = (sh) => {
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;        // keep what was patched before (keepComic)
+  mat.onBeforeCompile = function (sh, r) {
+    prev.call(this, sh, r);
     Object.assign(sh.uniforms, envU);
     sh.uniforms.uRestK = { value: restK };
     sh.vertexShader = 'uniform float uRestK;\nvarying vec3 vRest;\nvarying vec3 vWorldP;\n' + sh.vertexShader
@@ -56,7 +58,7 @@ export function applyCrewLook(mat, envU, restK = 1) {
       }
       #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'crewtex';
+  mat.customProgramCacheKey = function () { return key.call(this) + '|crewtex'; };
   mat.needsUpdate = true;
 }
 

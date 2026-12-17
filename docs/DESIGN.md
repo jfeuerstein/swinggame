@@ -189,8 +189,48 @@ Every frame should read as a still from an animated comic-book film: a printed p
 
 Adding a district means adding one palette; adding an object means picking from the spot inks; adding a screen means paper, ink, a lettered heading and a glyph.
 
-**Next: a medium per district.** The plan is for each district to be drawn in a medium that fits its culture (each with its own line, texture, lettering, held-pose rate, crew looks and collectables) while keeping the rules above. That is written up separately as the district mediums pitch.
+### A medium per district
+
+The hero, the markers and the interface are always a comic. The city around them is printed in the medium of the place, chosen for what each part of the island makes and prints. **Medium follows place, palette follows the clock:** each medium has fixed inks and a day and a night paper stock, and the hour still lights the scene underneath.
+
+| Medium | Where | How it prints | Locals |
+| --- | --- | --- | --- |
+| The Engraved Note | Financial District, Tribeca, the Battery | parallel engraved lines that swell with the shade, crossed in the deepest dark; stock-certificate inks (intaglio green, vermilion, ticker gold, chart blue) on cream; at night gold lines on green-black | on threes |
+| The Photocopy | SoHo, the Villages, Chinatown, the Lower East Side, the East Village | hard toner contrast, a clumped grain redrawn on threes, edges thickened by generation loss, kraft paste-ups on the ground, fluoro pink and safety-yellow spots; at night a reversed copy | on threes |
+| The Silkscreen | Chelsea, Flatiron and Union Square, Gramercy, Stuy Town | flat magenta, cyan and yellow plates (overprinted for reds and greens), silver for greys, a dot screen in the light and a black key off register; at night fluorescent inks on black stock | on twos |
+| Neon & Deco | Midtown, Hell's Kitchen, Murray Hill, Turtle Bay, the UN | by day Deco bands (night navy, slate, limestone, Deco gold) under an airbrushed sky; by night the city sinks into navy and every silhouette burns as a tube, each block its own colour | on twos |
+| The Picture Book | Central Park, the Upper West and East Sides | watercolour glazes on cold-press paper (leaf green, cerulean, coral, ochre, lavender shade), washes that pool at edges and wander, a sepia pen line; at night an indigo wash with gouache lights | on twos |
+| The Relief Print | Morningside Heights to Inwood, Harlem, East Harlem and El Barrio | a linocut: a chewed key block, one colour block by hue (poster red, brass, mural green, teal), white gouge cuts carrying the light into the dark, a linen weave; at night violet stock and brass | on twos |
+
+How it works:
+
+- **The district map** is built at load from the 38 real neighbourhood outlines in `assets/data/places.json` (`src/world/media.js`). It holds one weight per medium, blurred so that districts meet in a band about 150 m wide, in two small textures (1.4 MB) that shaders read by world position. Water takes the medium of the nearest shore.
+- **The print pass draws it** (`src/player/mediumpass.js`, one more stage of the existing composite, so it adds no draw calls).
+  - Every pixel of the city is put back into the world from the depth buffer and looks up its medium. It is then redrawn from its colour, its brightness and its surface.
+  - Marks that belong to a surface (engraved lines, gouge cuts) are laid out in metres on that surface and double their spacing as distance doubles. They keep their size without sliding.
+  - Marks that belong to the paper (toner grain, tooth, weave) are locked to the page.
+- **Where two media meet, the page tears** along the blend band, with a white fibre edge, like a collage.
+- **Distance prints thinner**: far blocks fade toward the stock.
+- **The night stock turns over block by block** as the lights come on, not as a grey cross-fade.
+- **The comic layer is masked, not re-drawn.** What belongs to the comic leaves alpha 0 in the print target (`keepComic` in `src/core/toon.js`), and the pass leaves it alone. That covers the hero, the tether, the markers and spot inks, pickups, drones, sparks, speed lines, decals and lettering. Every medium cuts a knock-out ring of its paper round the hero, so the figure reads at 3:1 or better in every district at every hour (tested).
+- **The locals take their medium's rate.** Pedestrians' held poses are read from the map in the vertex shader: eight a second in the Engraved Note and the Photocopy, twelve elsewhere.
+- **Quiet ground.** The 9/11 Memorial and the island's burial grounds (the African Burial Ground, Trinity and St. Paul's churchyards, the Marble Cemeteries, the First Shearith Israel Graveyard and Trinity Church Cemetery uptown) are calm. There is no grain boil and no spot inks there. No parcels, jobs, carts, summits, calls or requests are placed there, and no sound words are lettered over them.
+- **Comfort and choice:**
+  - Reduced motion holds the grain still.
+  - Nothing flashes more than three times a second (tested on neon and photocopy grain).
+  - *Districts: A medium each / All comic* in Settings turns the media off.
+  - The clean look has no print pass, so there a district arrives as inks alone: the hour's inks are re-mixed from the medium's paper, ink and key by where the hero is.
+  - `?media=debug` paints each medium one flat colour, to check the map.
+
+Still to come, district by district (the plan in the district mediums pitch):
+- in-world lettering per medium (title cards, sound words, signs, wall art);
+- wipes;
+- each district's rival (a ghost race) and its boss's disguise;
+- collectable sets with a Portfolio tab in the Album;
+- the hero's plate (a medium worn by choice, never automatically);
+- variant hub covers;
+- the Broadway Line job through all six.
 
 ## What is deliberately left for later
 
-A medium per district, more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
+The rest of the district mediums (rivals, collectables, plates and lettering per medium; see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).

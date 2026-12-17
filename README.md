@@ -18,8 +18,17 @@ Skyhook is drawn as an animated comic book: every frame should read as a still f
 - **Lettering.** Original sound words (TWANG!, FWOOSH!, KRAK!, THOOM!) stamp beside the hero on big moments, neighbourhoods get their name lettered across the skyline, and narration arrives in yellow caption boxes.
 - **The interface is the comic.** The hub is a cover with an issue number, shifts are issues, cuts are panel wipes, a shift opens on three panels and ends on a comic page made from snapshots of its best moments, the album is a page of panels and the map is a riso-printed zine.
 - **Print texture.** The colour plates slip out of register with distance from the hero, mid-tones carry Ben-Day dots, shade is hand-ruled hatching, and ink lines "boil" at 12 drawings a second.
+- **A medium per district.** The hero stays a comic, but the city around them is printed in the medium of the place:
+  - the Financial District is a line engraving in stock-certificate inks;
+  - SoHo to the East Village is a photocopied zine;
+  - Chelsea is a silkscreen;
+  - Midtown is Deco by day and neon at night;
+  - the Upper West and East Sides are a watercolour picture book;
+  - Harlem and the Heights are a linocut.
 
-More → Graphics → Look switches between *Comic print* (all of the above) and *Clean*. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-a-comic-book-you-can-swing-through) so new content stays on-style.
+  Districts meet along a torn page edge, and the locals move at their medium's rate. Memorials and burial grounds stay quiet.
+
+More → Graphics → Look switches between *Comic print* (all of the above) and *Clean*, and *Districts* between *A medium each* and *All comic*. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-a-comic-book-you-can-swing-through) so new content stays on-style.
 
 ![The hub as a comic cover, a neighbourhood title card and a sound word over Hell's Kitchen, Midtown at night, and the album as a page of panels](docs/img/look.jpg)
 
@@ -110,8 +119,10 @@ src/world/                  the city
   streetprops.js            lamp posts, signals, hydrants and subway entrances placed from the street map and stations
   boats.js                  the Staten Island ferry, tour boats and tugs on the rivers
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
+  media.js                  a medium per district: the six media, the district map built from the neighbourhood outlines, quiet ground
 src/player/                 player.js (movement model), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
   motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass, colour grade, impact frames and misprint flash
+  mediumpass.js             the district media, drawn in the print pass: each pixel put back in the world and reprinted in its district's medium
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
   run.js                    one shift: call sequencing, Flow, score, rewards; also runs single jobs in the open city
@@ -213,7 +224,7 @@ node tools/test/shift.js 0              # an autopilot plays a whole shift in di
 node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
-node tools/test/visual.js [outDir]      # the same 20 camera set-ups every run (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
+node tools/test/visual.js [outDir]      # the same 34 camera set-ups every run (every district by day and night too) (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap
@@ -221,10 +232,11 @@ node tools/test/audio.js                # music scenes, the open-city rotation, 
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
 node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
+node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look
 node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 
-`.github/workflows/test.yml` runs world, moves, control, facing, perf, audio, platform, offline, art on every pull request. The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
+`.github/workflows/test.yml` runs world, moves, control, facing, perf, audio, platform, offline, art, media on every pull request. The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
 
 ### After any change
 

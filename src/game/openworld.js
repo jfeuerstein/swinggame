@@ -78,6 +78,8 @@ export class OpenWorld {
   _generate(legacy = false) {
     const city = this.city, streets = this.streets, w = this.world;
     const onLand = legacy ? (x, z) => w.isLand(x, z) : (x, z) => w.isMainland(x, z);
+    // memorials and burial grounds are quiet ground: nothing to find, take or race through is placed there
+    const quiet = legacy ? () => false : (x, z) => !!w.media && w.media.isQuiet(x, z, 15);
     const pid = (pre, x, z, g) => pre + Math.round(x / g) + '_' + Math.round(z / g);
     const flat = (x, z, h) => city.heightAt(x + 2, z + 2) === h && city.heightAt(x - 2, z - 2) === h && city.heightAt(x + 2, z - 2) === h && city.heightAt(x - 2, z + 2) === h;
     const out = { parcels: [], jobs: [], cartSpots: [], summits: [] };
@@ -96,7 +98,7 @@ export class OpenWorld {
         if (hgt === 0) { const s = streets.nearest(q.x, q.z, 40); if ((h.park || (s && s.d > s.seg.w / 2 + 5) || !s) && roll < 0.5) y = 1.3; }
         else if (hgt < 75 && hgt > 7 && flat(q.x, q.z, hgt)) y = hgt + 1.3;
         else if (hgt >= 75 && roll < 0.25 && flat(q.x, q.z, hgt)) y = hgt + 1.3;
-        if (y < 0 || out.parcels.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 90)) continue;
+        if (y < 0 || quiet(q.x, q.z) || out.parcels.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 90)) continue;
         out.parcels.push({ id: legacy ? 'p' + h.id + '_' + out.parcels.length : pid('p', q.x, q.z, 2), x: q.x, y, z: q.z, hood: h });
         mine++;
       }
@@ -109,7 +111,7 @@ export class OpenWorld {
         const q = inHood(); if (!q) break;
         const s = streets.nearest(q.x, q.z, 80);
         if (!s || s.seg.type !== 1 || city.heightAt(s.x, s.z) > 0 || !onLand(s.x, s.z)) continue;
-        if (out.jobs.some((j) => Math.hypot(j.x - s.x, j.z - s.z) < 170)) continue;
+        if (quiet(s.x, s.z) || out.jobs.some((j) => Math.hypot(j.x - s.x, j.z - s.z) < 170)) continue;
         let type = order[(k + hi) % order.length];
         if (type === 'climb' && (legacy ? city.maxHeightNear(s.x, s.z, 380) < 90 : !climbTargetNear(city, s.x, s.z))) type = 'delivery';
         if (h.park && (type === 'rings' || type === 'chase' || type === 'climb')) type = 'signals';
@@ -128,7 +130,7 @@ export class OpenWorld {
         const L = Math.hypot(s.dx, s.dz) || 1, off = s.seg.w / 2 + 2.6, side = rnd() < 0.5 ? 1 : -1;
         const x = s.x - (s.dz / L) * off * side, z = s.z + (s.dx / L) * off * side;
         if (city.heightAt(x, z) > 0 || city.heightAt(x + 1.5, z) > 0 || city.heightAt(x, z + 1.5) > 0 || !onLand(x, z)) continue;
-        if (out.cartSpots.some((c) => Math.hypot(c.x - x, c.z - z) < 120)) continue;
+        if (quiet(x, z) || out.cartSpots.some((c) => Math.hypot(c.x - x, c.z - z) < 120)) continue;
         out.cartSpots.push({ x, z, yaw: Math.atan2(s.dx, s.dz) }); k++;
       }
     });
@@ -138,7 +140,7 @@ export class OpenWorld {
       if (out.summits.length >= 60) break;
       const h = city.heightAt(p.cx, p.cz);
       if (Math.abs(h - p.y1) > 0.6) continue;                                       // not the top tier at its own centre
-      if (!legacy && !onLand(p.cx, p.cz)) continue;
+      if (!legacy && (!onLand(p.cx, p.cz) || quiet(p.cx, p.cz))) continue;
       if (out.summits.some((s) => Math.hypot(s.x - p.cx, s.z - p.cz) < 190)) continue;
       const named = this.game.nearestNamed(p.cx, p.cz, 70);
       out.summits.push({ id: legacy ? 'm' + p.id : pid('m', p.cx, p.cz, 1), x: p.cx, y: p.y1, z: p.cz, name: named ? named.n : 'Tower on ' + (streets.describe(p.cx, p.cz) || 'the skyline'), hood: this.hoodAt(p.cx, p.cz) });
@@ -460,7 +462,7 @@ export class OpenWorld {
       if (!s || s.seg.type !== 1) return;
       const L = Math.hypot(s.dx, s.dz) || 1, off = s.seg.w / 2 + 2.4;
       const x = s.x - (s.dz / L) * off, z = s.z + (s.dx / L) * off;
-      if (this.city.heightAt(x, z) > 0 || !this.world.isLand(x, z)) return;
+      if (this.city.heightAt(x, z) > 0 || !this.world.isLand(x, z) || this.world.media.isQuiet(x, z, 40)) return;
       const kinds = ['balloon', 'hat', 'cat', 'orders'];
       const kind = kinds[Math.floor(Math.random() * kinds.length)];
       const title = { balloon: 'Runaway balloon', hat: 'Hat in the wind', cat: 'Cat on a roof', orders: 'Lunch orders' }[kind];

@@ -185,7 +185,7 @@ export class Run {
         x = o.x + (Math.cos(a) * 0.5 + (bx / bl) * 0.8) * d; z = o.z + (Math.sin(a) * 0.5 + (bz / bl) * 0.8) * d;
         if (Math.hypot(x - c.x, z - c.z) > R * 1.15) continue;
       }
-      if (!w.isMainland(x, z)) continue;
+      if (!w.isMainland(x, z) || w.media.isQuiet(x, z, 30)) continue;          // never a call on quiet ground (memorials, burial grounds)
       const h = w.city.heightAt(x, z);
       const want = kind === 'any' ? (this.rnd() < 0.5 ? 'roof' : 'street') : kind;
       if (want === 'roof') {
@@ -194,7 +194,7 @@ export class Run {
       }
       const s = w.streets.nearest(x, z, 90);
       if (!s || s.seg.type !== 1) continue;
-      if (w.city.heightAt(s.x, s.z) > 0 || !w.isMainland(s.x, s.z)) continue;
+      if (w.city.heightAt(s.x, s.z) > 0 || !w.isMainland(s.x, s.z) || w.media.isQuiet(s.x, s.z, 30)) continue;
       // a street call needs buildings to swing from (the middle of Central Park has none)
       if (w.city.maxHeightNear(s.x, s.z, 92) < 20) continue;
       return { x: s.x, y: 0, z: s.z };

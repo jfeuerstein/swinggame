@@ -12,6 +12,7 @@
 //   haze              colour distant layers print in (atmospheric perspective)
 //   street / walk / park / parkLit / water / waterLine   ground inks
 import * as THREE from 'three';
+import { mediaUniforms, MEDIA } from './media.js';
 
 const C = (h) => new THREE.Color(h);
 const P = (label, sun, night, inks) => { const o = { label, sun, night }; for (const k in inks) o[k] = C(inks[k]); return o; };
@@ -112,12 +113,19 @@ float surfDots(vec2 p, float dist, float v){
 
 const INKS = ['zen', 'mid', 'low', 'disc', 'lit', 'half', 'shade', 'deep', 'accent', 'haze', 'street', 'walk', 'park', 'parkLit', 'water', 'waterLine'];
 const WHITE = new THREE.Color('#ffffff');
+// the clean look has no print pass, so a district's medium arrives as its inks alone: every ink of the hour is
+// re-mixed from the medium's paper, ink and key by its brightness (lit windows and signs take the first spot ink)
+const MEDIUM_INKS = MEDIA.map((m) => ({ d: [C(m.day.key), C(m.day.ink), C(m.day.paper)], n: [C(m.night.paper), C(m.night.key).lerp(C(m.night.ink), 0.35), C(m.night.ink)], spot: C(m.spots[0]), extra: C(m.extra) }));
+const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+const _t = new THREE.Color(), _r = new THREE.Color();
+function ramp(out, [a, b, c], k) { return k < 0.35 ? out.copy(a).lerp(b, k / 0.35) : out.copy(b).lerp(c, (k - 0.35) / 0.65); }
 
 export class Environment {
   constructor(scene) {
     this.scene = scene;
     const u = (this.uniforms = { uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uFogDensity: { value: 0.00036 }, uNight: { value: 0 }, uTime: { value: 0 }, uPx: { value: 1 }, uFlow: { value: 0 }, uBoil: { value: 0 }, uPrint: { value: 0 }, uHero: { value: new THREE.Vector4(0, 0, -1, 0) } });
     for (const k of ['Zen', 'Mid', 'Low', 'Disc', 'Lit', 'Half', 'Shade', 'Deep', 'Accent', 'Haze', 'Street', 'Walk', 'Park', 'ParkLit', 'Water', 'WaterLine']) u['u' + k] = { value: new THREE.Color() };
+    Object.assign(u, mediaUniforms());          // the district map (src/world/media.js), filled in by useMedia
     // real lights only drive the toon-shaded characters, drones and cars
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
     this.sun = new THREE.DirectionalLight(0xffffff, 1.0);
@@ -203,6 +211,37 @@ export class Environment {
     this.scene.fog.color.copy(t.haze); this.scene.fog.density = u.uFogDensity.value;
     this.scene.background = null;
     if (this._night !== dark) { this._night = dark; for (const fn of this.listeners || []) fn(t); }
+  }
+
+  /** Give the shaders the district map: which medium each part of the island is printed in. */
+  useMedia(map) {
+    const u = this.uniforms;
+    this.media = map;
+    u.uMediaA.value = map.texA; u.uMediaB.value = map.texB; u.uMediaBox.value.copy(map.box);
+  }
+
+  /**
+   * The clean look's district inks: w is the weight of each medium where the hero is (null to clear).  Called every
+   * frame by the game while the print is off; re-mixes the current hour's inks, so the clock still shows through.
+   */
+  tintMedia(w) {
+    const t = this.preset, u = this.uniforms;
+    if (!t) return;
+    for (const key of INKS) {
+      const src = t[key], out = u['u' + key[0].toUpperCase() + key.slice(1)].value.copy(src);
+      if (!w) continue;
+      const L = Math.sqrt(Math.min(1, lum(src) * 1.6));          // perceptual-ish brightness of the ink
+      _r.setRGB(0, 0, 0); let sum = 0;
+      for (let m = 0; m < MEDIUM_INKS.length; m++) {
+        if (w[m] < 0.01) continue;
+        const M = MEDIUM_INKS[m], night = t.night > 0.6;
+        ramp(_t, night ? M.n : M.d, L);
+        if (key === 'accent') _t.copy(M.spot);
+        else if (key === 'park' || key === 'parkLit' || key === 'water') _t.lerp(src, 0.5);       // parks and water still read as themselves
+        _r.r += _t.r * w[m]; _r.g += _t.g * w[m]; _r.b += _t.b * w[m]; sum += w[m];
+      }
+      if (sum > 0) out.lerp(_r.multiplyScalar(1 / sum), 0.6 * Math.min(1, sum));
+    }
   }
 
   onChange(fn) { (this.listeners ||= []).push(fn); fn(this.preset); }

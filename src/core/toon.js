@@ -13,7 +13,32 @@ function gradient() {
   grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.generateMipmaps = false; grad.needsUpdate = true;
   return grad;
 }
-export function toonMaterial(opts = {}) { return new THREE.MeshToonMaterial({ gradientMap: gradient(), ...opts }); }
+/** Toon material for the comic layer (the hero, markers, pickups, drones): kept out of the district media. */
+export function toonMaterial(opts = {}) { return keepComic(new THREE.MeshToonMaterial({ gradientMap: gradient(), ...opts })); }
+
+// The district media (src/world/media.js) reprint the city in the print pass.  What belongs to the comic layer (the
+// hero, the markers and spot inks, the hero's motion graphics and lettering) leaves alpha 0 in the print target,
+// which the pass reads as "leave this in the comic print".  Opaque materials write it; blended ones (sprites, ghosts)
+// keep their normal colour blend and wipe the target's alpha by their own coverage instead.
+const comicMats = new WeakSet();
+const ALPHA0 = (src) => src.replace(/\}\s*$/, '  gl_FragColor.a = 0.0;\n}');
+export function keepComic(mat) {
+  if (!mat || comicMats.has(mat)) return mat;
+  comicMats.add(mat);
+  if (mat.transparent) {
+    Object.assign(mat, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
+  } else if (mat.isShaderMaterial) mat.fragmentShader = ALPHA0(mat.fragmentShader);
+  else {
+    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+    mat.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); sh.fragmentShader = ALPHA0(sh.fragmentShader); };
+    mat.customProgramCacheKey = function () { return key.call(this) + '|comic'; };
+  }
+  mat.needsUpdate = true;
+  return mat;
+}
+/** keepComic for every material under an object (clones lose the patch, so call this after cloning). */
+export function keepComicTree(root) { root.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) keepComic(m); }); return root; }
 
 // outline width is set in screen space so figures stay readable at any distance
 export const outlineUniforms = { uW: { value: 0.006 }, uAspect: { value: 0.5 }, uPrintO: { value: 0 }, uBoilO: { value: 0 } };
@@ -21,8 +46,8 @@ export function setOutlineViewport(w, h, px = 2.4) { outlineUniforms.uW.value = 
 
 /** near > 0: fragments closer to the camera than this are not drawn (for props the camera can fly through).
  *  uniforms.uPush > 0 sets the hull back by that many metres (for detailed meshes with deep folds). */
-export function outlineMaterial(color, near = 0) {
-  return new THREE.ShaderMaterial({
+export function outlineMaterial(color, near = 0, comic = false) {
+  const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, fog: false,
     uniforms: { uW: outlineUniforms.uW, uAspect: outlineUniforms.uAspect, uPrintO: outlineUniforms.uPrintO, uBoilO: outlineUniforms.uBoilO, uColor: { value: new THREE.Color(color) }, uScale: { value: 1 }, uNear: { value: near }, uPush: { value: 0 } },
     vertexShader: `
@@ -57,11 +82,12 @@ export function outlineMaterial(color, near = 0) {
       #include <colorspace_fragment>
     }`,
   });
+  return comic ? keepComic(mat) : mat;
 }
 
 /** Adds an inverted-hull ink outline to every mesh under `root`. Returns the shared material. */
 export function addOutline(root, color = INK.ink, scale = 1) {
-  const mat = outlineMaterial(color);
+  const mat = outlineMaterial(color, 0, true);
   mat.uniforms.uScale.value = scale;
   const list = [];
   root.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && !o.userData.outline) list.push(o); });
