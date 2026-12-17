@@ -30,8 +30,11 @@ const { open } = require('./harness');
     // 2. sprinting over a small step down stays on the ground and fires no line
     let step = null;
     const q0 = world.project(40.7505, -73.9940);
-    for (let i = 0; i < 4000 && !step; i++) {
-      const x = q0.x + (Math.random() - 0.5) * 1400, z = q0.z + (Math.random() - 0.5) * 1400, a = city.heightAt(x, z);
+    // a seeded search, so every run looks at the same spots (a random one sometimes found nothing)
+    let seed = 0x5eed;
+    const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    for (let i = 0; i < 20000 && !step; i++) {
+      const x = q0.x + (rnd() - 0.5) * 1400, z = q0.z + (rnd() - 0.5) * 1400, a = city.heightAt(x, z);
       if (a < 8 || a > 80) continue;
       for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
         const b = city.heightAt(x + dx * 2.2, z + dz * 2.2), b2 = city.heightAt(x + dx * 6, z + dz * 6);
