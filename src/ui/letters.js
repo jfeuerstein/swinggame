@@ -5,7 +5,8 @@
 // The words are drawn once into canvas textures and kept.  Where the city is printed in a district's medium the
 // lettering is that medium's too: banknote capitals in a cartouche in FiDi, marker on packing tape Downtown, the
 // comic's letters pulled as a screen print in Chelsea, Deco capitals in Midtown that turn to neon tubes after dark,
-// brush lettering over a watercolour wash uptown; everywhere else it is the comic's.
+// brush lettering over a watercolour wash uptown, wood type and carved blocks in Harlem & The Heights; everywhere else
+// it is the comic's.
 import * as THREE from 'three';
 import { INK, keepComic } from '../core/toon.js';
 import { mulberry32, hashStr } from '../core/util.js';
@@ -318,7 +319,73 @@ function pictureLetters(text, { w, h, size, title = false }) {
   return { tex: t, aspect: w / h };
 }
 
-export const LETTERING = { photocopy: photocopyLetters, engraved: engravedLetters, neon: neonLetters, silkscreen: silkscreenLetters, picture: pictureLetters };
+/** Harlem & The Heights: sound words set in wood type (a slab face, the grain of the block and the odd unlinked
+ *  speck in the ink, a poster-red pull under it); titles carved out of a block, so the name is the paper showing
+ *  through, with gouge marks fanning out from it.  By night the stock is dusk violet and the ink brass. */
+const RELIEF = { linen: '#EFE4CF', umber: '#2A1D17', red: '#D1342F', violet: '#3B2A5A', brass: '#E0B04A', key: '#160E1C' };
+function reliefLetters(text, { w, h, size, title = false, night = false }) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), rnd = mulberry32(hashStr(text + w + (night ? 'n' : '')));
+  const font = (px) => `${px}px Wood, 'Alfa Slab One', Rockwell, serif`;
+  let s = Math.round(size * (title ? 0.62 : 0.72)); g.font = font(s);
+  while (g.measureText(text).width > w - (title ? 170 : 60) && s > 18) { s -= 3; g.font = font(s); }
+  const tw = g.measureText(text).width, cx = w / 2, cy = h / 2, y = cy + s * 0.04;
+  const ink = night ? RELIEF.brass : RELIEF.umber, stock = night ? RELIEF.key : RELIEF.linen;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const sheet = () => { const k = document.createElement('canvas'); k.width = w; k.height = h; const q = k.getContext('2d'); q.font = g.font; q.textAlign = 'center'; q.textBaseline = 'middle'; q.lineJoin = 'round'; return [k, q]; };
+  // the grain of the block and the specks the roller missed, lifted out of whatever has just been inked
+  const grain = (q, x0, y0, bw, bh, k = 1) => {
+    q.save(); q.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 16 * k; i++) {
+      const yy = y0 + rnd() * bh, a = 1 + rnd() * 3, ph = rnd() * 6;
+      q.strokeStyle = `rgba(0,0,0,${0.18 + rnd() * 0.3})`; q.lineWidth = 0.8 + rnd() * 1.6; q.beginPath();
+      for (let x = x0; x <= x0 + bw; x += 12) q.lineTo(x, yy + Math.sin(x / (40 + a * 20) + ph) * a);
+      q.stroke();
+    }
+    q.fillStyle = 'rgba(0,0,0,0.7)';
+    for (let i = 0; i < 40 * k; i++) { q.beginPath(); q.arc(x0 + rnd() * bw, y0 + rnd() * bh, 0.6 + rnd() * 1.8, 0, 6.283); q.fill(); }
+    q.restore();
+  };
+  if (title) {
+    // the block, inked: everything not cut away prints
+    const bw = tw + 150, bh = Math.min(h - 16, s * 1.75), x0 = cx - bw / 2, y0 = cy - bh / 2;
+    const ragged = (q) => {
+      q.beginPath(); q.moveTo(x0, y0);
+      for (let x = x0; x <= x0 + bw; x += 9) q.lineTo(x, y0 + (rnd() - 0.5) * 5);
+      for (let yy = y0; yy <= y0 + bh; yy += 9) q.lineTo(x0 + bw + (rnd() - 0.5) * 5, yy);
+      for (let x = x0 + bw; x >= x0; x -= 9) q.lineTo(x, y0 + bh + (rnd() - 0.5) * 5);
+      for (let yy = y0 + bh; yy >= y0; yy -= 9) q.lineTo(x0 + (rnd() - 0.5) * 5, yy);
+      q.closePath();
+    };
+    g.save(); g.translate(5, 6); ragged(g); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fill(); g.restore();
+    ragged(g); g.fillStyle = night ? RELIEF.brass : RELIEF.linen; g.fill();                       // what the cuts show
+    const [k, q] = sheet();
+    ragged(q); q.fillStyle = night ? RELIEF.key : RELIEF.umber; q.fill();
+    q.globalCompositeOperation = 'destination-out';
+    q.fillText(text, cx, y);                                                                      // the name, cut away
+    // gouge marks: tapered cuts fanning out from either end of the name, like light coming off it
+    for (const side of [-1, 1]) for (let i = 0; i < 9; i++) {
+      const a = (i / 8 - 0.5) * 1.5, r0 = tw / 2 + 18, len = 22 + rnd() * 34, x1 = cx + side * r0, y1 = cy + Math.sin(a) * bh * 0.32;
+      const dx = Math.cos(a) * side, dy = Math.sin(a) * 0.55, wd = 3 + rnd() * 3;
+      q.beginPath(); q.moveTo(x1 - dy * wd, y1 + dx * wd); q.lineTo(x1 + dx * len, y1 + dy * len); q.lineTo(x1 + dy * wd, y1 - dx * wd); q.closePath(); q.fill();
+    }
+    for (let i = 0; i < 14; i++) { const x = x0 + 16 + rnd() * (bw - 32), yy = rnd() < 0.5 ? y0 + 8 + rnd() * 8 : y0 + bh - 16 + rnd() * 8; q.fillRect(x, yy, 10 + rnd() * 18, 2 + rnd() * 2); }   // nicks along the edges
+    q.globalCompositeOperation = 'source-over';
+    grain(q, x0, y0, bw, bh, 1.5);
+    g.drawImage(k, 0, 0);
+  } else {
+    g.strokeStyle = stock; g.lineWidth = Math.max(10, s * 0.2); g.strokeText(text, cx, y);         // the stock, round the word
+    g.fillStyle = RELIEF.red; g.fillText(text, cx + s * 0.05, y + s * 0.05);                          // the second colour, pulled first
+    const [k, q] = sheet(); q.fillStyle = ink; q.fillText(text, cx, y);
+    grain(q, cx - tw / 2, y - s / 2, tw, s, 1);
+    g.drawImage(k, 0, 0);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return { tex: t, aspect: w / h };
+}
+reliefLetters.byNight = true;
+
+export const LETTERING = { photocopy: photocopyLetters, engraved: engravedLetters, neon: neonLetters, silkscreen: silkscreenLetters, picture: pictureLetters, relief: reliefLetters };
 
 // each moment has its own word and colours (all original onomatopoeia)
 export const SFX = {
@@ -339,7 +406,7 @@ export class Letters {
     this.cd = 0; this.wordCd = {};
     this.title = null;
     // words drawn before the lettering face has loaded would keep the fallback face: draw them again once it is in
-    for (const f of ['64px Letter', '64px Marker', '64px Banknote', '64px Deco', '64px Brush']) document.fonts?.load(f).then(() => this.cache.clear(), () => {});
+    for (const f of ['64px Letter', '64px Marker', '64px Banknote', '64px Deco', '64px Brush', '64px Wood']) document.fonts?.load(f).then(() => this.cache.clear(), () => {});
   }
 
   _tex(key, make) { let t = this.cache.get(key); if (!t) { t = make(); this.cache.set(key, t); } return t; }

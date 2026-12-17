@@ -138,10 +138,10 @@ src/game/
   run.js                    one shift: call sequencing, Flow, score, rewards; also runs single jobs in the open city
   openworld.js              the open city: what exists, what is nearby, discovery, jobs, requests, clock   ← add activities here
   calls.js                  mission types          ← add new ones here
-  portfolio.js              each medium's collectable sets (Downtown: zine, flyers; FiDi: bonds, parade plaques; Chelsea: artist's proofs, opening invitations; Midtown: a sign's letters, show cards; Uptown: pressed leaves, bird sketches), placed by neighbourhood
-  rival.js                  each medium's rival and their ring race (PASTE, BURIN, PROOF, HEADLINER, FIELD NOTES)
+  portfolio.js              each medium's collectable sets (Downtown: zine, flyers; FiDi: bonds, parade plaques; Chelsea: artist's proofs, opening invitations; Midtown: a sign's letters, show cards; Uptown: pressed leaves, bird sketches; Harlem: linocut blocks, record labels, bird plates), placed by neighbourhood
+  rival.js                  each medium's rival and their ring race (PASTE, BURIN, PROOF, HEADLINER, FIELD NOTES, SUGAR)
   plates.js                 the hero's plate: a won medium worn by choice
-  disguise.js               each medium's boss disguise, one layer per shield (notices, certificates, colour separations, bulbs, umbrellas)
+  disguise.js               each medium's boss disguise, one layer per shield (notices, certificates, colour separations, bulbs, umbrellas; HALCYON PRIME's gloss cracks into print)
   entities.js               drones, boss, shots, pickups, rings, beacons, particles
   mods.js gear.js           in-run mods / permanent gear   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
@@ -247,7 +247,7 @@ node tools/test/audio.js                # music scenes, the open-city rotation, 
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
 node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
-node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look; the five finished districts' lettering, wipes, wardrobes, drifts, portfolios, cover, rivals, plate and disguises, and Chinatown's signs
+node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look; the six districts' lettering, wipes, wardrobes, drifts, portfolios, cover, rivals, plate and disguises, and Chinatown's signs
 node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 

@@ -40,6 +40,7 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 | Banknote capitals ("Banknote", the Engraved Note) | Cinzel, Bold instance, subset to Latin | Natanael Gama / The Cinzel Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-Cinzel.txt`) | <https://github.com/NDISCOVER/Cinzel> |
 | Deco capitals and neon tubes ("Deco", Neon & Deco) | Poiret One, subset to Latin | Denis Masharov / The Poiret One Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-PoiretOne.txt`) | <https://github.com/alexeiva/poiretone> |
 | Brush lettering ("Brush", the Picture Book) | Caveat Brush, subset to Latin | Impallari Type (Google Inc.) | SIL OFL 1.1 (`assets/fonts/OFL-CaveatBrush.txt`) | <https://github.com/google/fonts/tree/main/ofl/caveatbrush> |
+| Wood type ("Wood", the Relief Print) | Alfa Slab One, unmodified (only repacked as WOFF2) | JM Solé | SIL OFL 1.1, Reserved Font Name "Alfa Slab" (`assets/fonts/OFL-AlfaSlabOne.txt`) | <https://github.com/google/fonts/tree/main/ofl/alfaslabone> |
 
 **Required attribution:** "Whoosh Sound Effects" by Tagirijus, CC BY 4.0 (also shown in-game under More → Credits).
 

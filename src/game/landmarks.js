@@ -86,8 +86,10 @@ export const LANDMARKS = [
   L('riverside', 'Riverside Church', 40.8118, -73.9631, 'harlem', 'Its tower holds a 74-bell carillon, including one of the largest tuned bells ever cast.'),
   L('grant', "Grant's Tomb", 40.8134, -73.9631, 'harlem', 'The largest mausoleum in North America. (And yes — Grant and his wife Julia are in it.)'),
   L('apollo', 'Apollo Theater', 40.8100, -73.9500, 'harlem', 'Amateur Night at the Apollo launched Ella Fitzgerald, James Brown and the Jackson 5.'),
+  L('edgecombe', '409 Edgecombe Avenue', 40.8297, -73.9403, 'harlem', 'This Sugar Hill apartment house was home over the years to W. E. B. Du Bois, Thurgood Marshall and Aaron Douglas.'),
+  L('atrain', '145th Street station', 40.8248, -73.9444, 'harlem', 'Billy Strayhorn wrote "Take the A Train" (1939) from Duke Ellington\'s subway directions up to Sugar Hill.'),
   L('ccny', 'Shepard Hall, City College', 40.8195, -73.9500, 'harlem', 'A Gothic landmark built from Manhattan schist dug out during subway construction.'),
-  L('lighthouse', 'Little Red Lighthouse', 40.8502, -73.9469, 'harlem', 'A beloved children\'s-book hero that sits beneath the George Washington Bridge.'),
+  L('lighthouse', 'Little Red Lighthouse', 40.8502, -73.9469, 'harlem', 'The hero of a 1942 children\'s book, The Little Red Lighthouse and the Great Gray Bridge.'),
   L('cloisters', 'The Cloisters', 40.8649, -73.9317, 'harlem', 'A museum of medieval art assembled from parts of real French and Spanish monasteries.'),
   L('dyckman', 'Dyckman Farmhouse', 40.8674, -73.9228, 'harlem', 'Built around 1785, it is the last Dutch colonial farmhouse left in Manhattan.'),
 ];

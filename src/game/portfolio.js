@@ -11,6 +11,9 @@
 //              window cards    12 cards for invented shows, in the theatre blocks' windows
 //   Uptown     pressed leaves  20 leaves of the park's trees, in the canopy, for a herbarium
 //              bird cards      15 field sketches of the birds of the park, on the ledges and water towers round it
+//   Harlem     linocut blocks  20 carved blocks of the district's streets and landmarks, on the roofs
+//              record labels   12 78s of invented records in their sleeves, on the stoops and fire escapes
+//              bird plates     15 plates of a field folio of the Heights' birds, on the roofs up there
 // Everything is placed deterministically from the map (the same for every player) and kept out of quiet ground.
 // Finding a whole set of a district's things unlocks that district's variant cover for the hub.
 import * as THREE from 'three';
@@ -114,7 +117,42 @@ export const PAGES = {
       ['#1d1d1f', '#1d1d1f', '#d33a2c'], ['#7a5a40', '#2f6b45', '#f0f0f0'], ['#f4f2ee', '#f4f2ee', '#e0b62c'], ['#2a2a2a', '#f4f2ee', '#c8322b'], ['#9a7a5a', '#efe2c8', '#e0b62c'],
       ['#1d1d1f', '#e8822c', '#f4f2ee'], ['#b8a48c', '#d9c8b0', '#5b4636'], ['#7c8088', '#7c8088', '#1a1a1a'], ['#8a6a4a', '#f4f2ee', '#e0c02c'], ['#f2d02c', '#f2d02c', '#1a1a1a']],
   },
+  // Harlem & The Heights: carved blocks on the roofs, record labels on the stoops and fire escapes, a folio of the
+  // Heights' birds.  Places and birds are real; the records, their labels and their bands are invented.
+  blocks: {
+    medium: 'relief', where: 'roof', hoods: ['MN0901', 'MN0902', 'MN0903', 'MN1001', 'MN1002', 'MN1101', 'MN1102'], minH: 8, maxH: 90, spacing: 50, kind: 'block', pay: [30, 25], tag: (q) => 'block ' + q.n,
+    titles: [
+      'Lenox Avenue at dusk', 'A stoop on Strivers\' Row', 'The Apollo\'s marquee', 'Morningside Park\'s stairs', 'Shepard Hall\'s towers',
+      'Hamilton Grange', 'Edgecombe Avenue from the bluff', 'The Broadway viaduct at 125th Street', 'The fire watchtower in Marcus Garvey Park', 'La Marqueta under the Park Avenue tracks',
+      'Riverside Church at night', 'Jackie Robinson Park\'s pool', 'A water tower over Convent Avenue', 'The High Bridge', 'The Little Red Lighthouse',
+      'The Cloisters\' tower', 'Inwood Hill\'s salt marsh', 'The George Washington Bridge at night', 'The heather garden at Fort Tryon', 'Grant\'s Tomb in the snow',
+    ],
+  },
+  labels: {
+    medium: 'relief', where: 'wall', hoods: ['MN0903', 'MN1001', 'MN1002', 'MN1102'], kind: 'label', pay: [30, 25], tag: (q) => '78 · no. ' + q.n,
+    titles: [
+      'Stoop Light Stomp · The Convent Avenue Five', 'Viaduct Blues · The 125th Street Serenaders', 'Brass on the Bluff · The Edgecombe Orchestra', 'Rooftop Rent Party · The Lenox Lantern Trio',
+      'Guaguancó on 116th · Orquesta Ciento Dieciséis', 'Sunrise on the Hill · The Hamilton Terrace Choir', 'Lindy on the Plaza · The St. Nick Swingtet', 'Fire Escape Lullaby · The Strivers\' Row Strings',
+      'Bomba for the Block · Conjunto Park Avenue', 'Merengue on Dyckman · Orquesta Fort Tryon', 'High Bridge Hymn · The Highbridge Gospel Singers', 'Midnight at the Meer · The Morningside Seven',
+    ],
+    // each record's label: its colour and the (invented) label's name
+    makers: [['#D1342F', 'LENOX LANTERN'], ['#4FA3A5', 'CONVENT 78'], ['#E0B04A', 'HAMILTON TERRACE'], ['#3B2A5A', 'EDGECOMBE BLUFF']],
+  },
+  birdplates: {
+    medium: 'relief', where: 'roof', hoods: ['MN1201', 'MN1202', 'MN1203'], minH: 8, maxH: 80, spacing: 55, kind: 'folio', pay: [30, 25], tag: (q) => 'Pl. ' + roman(q.n),
+    titles: [
+      'Wood thrush · Hylocichla mustelina', 'Baltimore oriole · Icterus galbula', 'Scarlet tanager · Piranga olivacea', 'Canada warbler · Cardellina canadensis', 'Cerulean warbler · Setophaga cerulea',
+      'Bobolink · Dolichonyx oryzivorus', 'Chimney swift · Chaetura pelagica', 'American black duck · Anas rubripes', 'Great blue heron · Ardea herodias', 'Belted kingfisher · Megaceryle alcyon',
+      'Rose-breasted grosbeak · Pheucticus ludovicianus', 'Black-and-white warbler · Mniotilta varia', 'Eastern towhee · Pipilo erythrophthalmus', 'Brown creeper · Certhia americana', 'Peregrine falcon · Falco peregrinus',
+    ],
+    // the block's ink, then the colour blocks for the breast and a mark, as the plate is pulled
+    inks: [['#5a3a22', '#f3eadb', '#9a6a3c'], ['#1a1a1a', '#e8782a', '#f0f0f0'], ['#c8202a', '#c8202a', '#1a1a1a'], ['#4e5560', '#f2d034', '#1a1a1a'], ['#2f5f8f', '#f4f4f0', '#5d9bd1'],
+      ['#1a1a1a', '#1a1a1a', '#f1e3a8'], ['#3a362f', '#6b665c', '#8a8578'], ['#3b2e24', '#5a4535', '#5b3f8c'], ['#4e5f73', '#c9d0d6', '#1a1a1a'], ['#2f5276', '#f4f4f0', '#b5482a'],
+      ['#1a1a1a', '#f4f4f0', '#d83a5a'], ['#1a1a1a', '#f4f4f0', '#1a1a1a'], ['#1a1a1a', '#f4f4f0', '#b5552a'], ['#5a4028', '#efe8dc', '#3a2a1c'], ['#3a4652', '#ece4d6', '#1a1a1a']],
+  },
 };
+/** Plate numbers in a natural-history folio. */
+function roman(n) { let out = ''; for (const [v, r] of [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) while (n >= v) { out += r; n -= v; } return out; }
 // the sign's letters, one piece each, with the word each belongs to
 PAGES.letters.titles = [];
 for (const word of PAGES.letters.phrase.split(' ')) for (const ch of word) PAGES.letters.titles.push(ch + ' · from ' + word);
@@ -199,6 +237,8 @@ export function placePages(ow, ok) {
       if (set.kind === 'proof') q.kind = 'proof:' + (i % 4);                       // four colourways
       if (set.kind === 'leaf') q.kind = 'leaf:' + set.shapes[i];
       if (set.kind === 'bird') q.kind = 'bird:' + i;
+      if (set.kind === 'block') q.kind = 'block:' + (i % 4);                       // four carvings
+      if (set.kind === 'label' || set.kind === 'folio') q.kind = set.kind + ':' + i;
     });
     out.push(...mine);
   }
@@ -209,6 +249,7 @@ export function placePages(ow, ok) {
 /** A piece of the set as it is drawn: one texture per kind (the Album draws each piece's own title). */
 function pieceTexture(kind) {
   if (kind.startsWith('proof:') || kind === 'invite' || kind.startsWith('leaf:') || kind.startsWith('bird:')) return fillTexture(kind);
+  if (kind.startsWith('block:') || kind.startsWith('label:') || kind.startsWith('folio:')) return reliefTexture(kind);
   const land = kind === 'bond', square = kind.startsWith('tube:');
   const c = document.createElement('canvas'); c.width = land ? 352 : 256; c.height = land ? 240 : square ? 256 : 352;
   const g = c.getContext('2d'), rnd = mulberry32(hashStr(kind)), W = c.width, H = c.height;
@@ -373,10 +414,114 @@ function fillTexture(kind) {
   return t;
 }
 
+/** Harlem & The Heights' pieces: a carved linocut block, a 78 in its kraft sleeve, a plate from a field folio. */
+const RL = { linen: '#EFE4CF', umber: '#2A1D17', red: '#D1342F', teal: '#4FA3A5', brass: '#E0B04A', violet: '#3B2A5A', wood: '#B98A5A' };
+function reliefTexture(kind) {
+  const block = kind.startsWith('block:'), label = kind.startsWith('label:'), i = +kind.split(':')[1];
+  const c = document.createElement('canvas'); c.width = 256; c.height = block || label ? 256 : 340;
+  const g = c.getContext('2d'), rnd = mulberry32(hashStr(kind)), W = c.width, H = c.height;
+  // a cut: a tapered gouge stroke, wide where the tool went in
+  const cut = (x0, y0, x1, y1, w0 = 3, col = RL.linen) => {
+    const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+    g.fillStyle = col; g.beginPath(); g.moveTo(x0 + nx * w0, y0 + ny * w0); g.lineTo(x1, y1); g.lineTo(x0 - nx * w0, y0 - ny * w0); g.closePath(); g.fill();
+  };
+  const rays = (cx, cy, r0, r1, n, w0 = 3) => { for (let k = 0; k < n; k++) { const a = (k / n) * 6.283 + rnd() * 0.1, r = r1 * (0.75 + rnd() * 0.25); cut(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, cx + Math.cos(a) * r, cy + Math.sin(a) * r, w0); } };
+  const rings = (cx, cy, r0, r1, step) => { g.strokeStyle = RL.linen; for (let r = r0; r < r1; r += step) { g.lineWidth = 2 + rnd() * 1.5; const a0 = rnd() * 6.283; g.beginPath(); g.arc(cx, cy, r, a0, a0 + 4.6 + rnd()); g.stroke(); } };
+  const hatch = (x0, y0, w, h, n) => { for (let k = 0; k < n; k++) { const y = y0 + (k + 0.5) * (h / n), x = x0 + rnd() * w * 0.3; cut(x, y, x + w * (0.4 + rnd() * 0.5), y + (rnd() - 0.5) * 3, 1.8); } };
+  if (block) {
+    // the block: its wooden edge, the face inked umber, the picture carved out of it in linen-coloured cuts
+    g.fillStyle = RL.wood; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(90,60,30,0.25)'; for (let y = 0; y < H; y += 5) g.fillRect(0, y + rnd() * 2, W, 1);
+    const m = 18; g.fillStyle = RL.umber; g.fillRect(m, m, W - 2 * m, H - 2 * m);
+    g.save(); g.beginPath(); g.rect(m, m, W - 2 * m, H - 2 * m); g.clip();
+    const sky = (top) => { for (let k = 0; k < 7; k++) { const y = m + 12 + k * ((top - m - 20) / 7); cut(m + 6 + rnd() * 30, y, W - m - 6 - rnd() * 30, y + (rnd() - 0.5) * 4, 1.4); } };
+    if (i === 0) {
+      // rooftops and a water tower under a moon, its light cut in rays
+      g.fillStyle = RL.linen; g.beginPath(); g.arc(176, 64, 20, 0, 6.283); g.fill(); rays(176, 64, 28, 92, 22);
+      g.fillStyle = RL.umber; g.beginPath(); g.moveTo(m, 168);
+      for (const [x, y] of [[40, 168], [40, 150], [96, 150], [96, 132], [150, 132], [150, 158], [196, 158], [196, 140], [W - m, 140]]) g.lineTo(x, y);
+      g.lineTo(W - m, H); g.lineTo(m, H); g.closePath(); g.fill();
+      g.fillRect(104, 92, 34, 30); g.fillRect(106, 122, 3, 12); g.fillRect(133, 122, 3, 12); g.beginPath(); g.moveTo(102, 92); g.lineTo(121, 78); g.lineTo(140, 92); g.fill();
+      g.fillStyle = RL.linen; g.fillRect(104, 100, 34, 2); g.fillRect(104, 110, 34, 2);                                   // the tank's hoops
+      for (let k = 0; k < 14; k++) g.fillRect(30 + (k % 7) * 30 + (rnd() - 0.5) * 4, 176 + Math.floor(k / 7) * 28, 8, 12);  // lit windows
+      cut(m, 151, 96, 151, 1.5); cut(96, 133, 150, 133, 1.5); cut(196, 141, W - m, 141, 1.5);                               // the cornices
+    } else if (i === 1) {
+      // a bridge of stone arches over the river, the water cut in long strokes
+      sky(110); hatch(m, 176, W - 2 * m, H - m - 176, 9);
+      g.strokeStyle = RL.linen; g.lineWidth = 4;
+      for (let k = 0; k < 5; k++) { const cx = m + 22 + k * 46; g.beginPath(); g.arc(cx, 176, 19, Math.PI, 0); g.stroke(); }
+      g.lineWidth = 3; g.beginPath(); g.moveTo(m, 128); g.lineTo(W - m, 128); g.stroke(); g.beginPath(); g.moveTo(m, 120); g.lineTo(W - m, 120); g.stroke();
+      for (let k = 0; k < 6; k++) cut(m + 22 + k * 46 - 23, 130, m + 22 + k * 46 - 23, 176, 3);
+    } else if (i === 2) {
+      // a tower with bands of light spreading from its lantern
+      rings(128, 82, 26, 160, 15);
+      g.fillStyle = RL.umber; g.fillRect(106, 96, 44, H); g.beginPath(); g.moveTo(102, 98); g.lineTo(128, 40); g.lineTo(154, 98); g.closePath(); g.fill();
+      g.fillStyle = RL.linen; g.beginPath(); g.arc(128, 82, 7, 0, 6.283); g.fill();
+      for (let k = 0; k < 4; k++) { g.fillRect(116, 116 + k * 26, 6, 16); g.fillRect(134, 116 + k * 26, 6, 16); }
+      hatch(m, 206, W - 2 * m, H - m - 206, 4);
+    } else {
+      // a stoop under a street lamp, the lamp's light in rings, the steps cut along their noses
+      rings(72, 62, 16, 110, 13); g.fillStyle = RL.linen; g.beginPath(); g.arc(72, 62, 9, 0, 6.283); g.fill();
+      cut(72, 76, 72, 230, 2.4);
+      g.strokeStyle = RL.linen; g.lineWidth = 2.5;
+      for (let k = 0; k < 6; k++) { const y = 150 + k * 14, x = 140 - k * 12; g.beginPath(); g.moveTo(x, y); g.lineTo(W - m, y); g.stroke(); g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 14); g.stroke(); }
+      g.beginPath(); g.moveTo(150, 146); g.lineTo(150, 60); g.arc(186, 60, 36, Math.PI, 0); g.lineTo(222, 146); g.stroke();      // the doorway
+      g.beginPath(); g.moveTo(136, 140); g.lineTo(84, 212); g.stroke();                                                       // the railing
+    }
+    // the cutter's own marks: the odd nick and chip out of the inked face
+    for (let k = 0; k < 24; k++) { const x = m + rnd() * (W - 2 * m), y = m + rnd() * (H - 2 * m); cut(x, y, x + 4 + rnd() * 8, y + (rnd() - 0.5) * 6, 1); }
+    g.restore();
+  } else if (label) {
+    // a 78 in its kraft sleeve: the sleeve's round window shows the shellac and the label
+    const [col, maker] = PAGES.labels.makers[i % PAGES.labels.makers.length], [song, band] = PAGES.labels.titles[i].split(' · ');
+    const dark = col === RL.violet || col === RL.red || col === RL.teal, txt = dark ? RL.linen : RL.umber;
+    g.fillStyle = '#C9A873'; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(90,60,30,0.12)'; for (let k = 0; k < 500; k++) g.fillRect(rnd() * W, rnd() * H, 2, 2);
+    const cx = W / 2, cy = H / 2;
+    g.fillStyle = '#141012'; g.beginPath(); g.arc(cx, cy, 104, 0, 6.283); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.07)'; g.lineWidth = 1; for (let r = 76; r < 103; r += 2.5) { g.beginPath(); g.arc(cx, cy, r, 0, 6.283); g.stroke(); }
+    g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 6; g.beginPath(); g.arc(cx, cy, 90, -2.4, -1.9); g.stroke();      // the shine
+    g.fillStyle = col; g.beginPath(); g.arc(cx, cy, 70, 0, 6.283); g.fill();
+    g.strokeStyle = txt; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, 64, 0, 6.283); g.stroke();
+    g.fillStyle = txt; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const fit = (text, px, face, maxW, y, pre = '') => { let s = px; g.font = `${pre}${s}px ${face}`; while (g.measureText(text).width > maxW && s > 7) { s -= 1; g.font = `${pre}${s}px ${face}`; } g.fillText(text, cx, y); };
+    fit(maker, 14, "Wood, 'Alfa Slab One', serif", 104, cy - 44);
+    g.fillStyle = '#141012'; g.beginPath(); g.arc(cx, cy, 5, 0, 6.283); g.fill(); g.fillStyle = txt;                          // the spindle hole
+    fit(song.toUpperCase(), 13, "Wood, 'Alfa Slab One', serif", 116, cy + 20);
+    fit(band, 11, 'Caption, sans-serif', 112, cy + 36, 'bold ');
+    g.font = 'bold 9px Caption, sans-serif'; g.fillText('78 R.P.M.  ·  No. ' + (300 + i * 7), cx, cy + 52);
+  } else {
+    // a plate from a field folio, pulled from blocks: the bird cut in its block's ink, its colours printed in flat
+    // blocks a little off the line, a carved branch, the plate number and the name in wood type
+    const [ink, breast, mark] = PAGES.birdplates.inks[i], [name, latin] = PAGES.birdplates.titles[i].split(' · ');
+    g.fillStyle = RL.linen; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(42,29,23,0.05)'; for (let k = 0; k < 900; k++) g.fillRect(rnd() * W, rnd() * H, 2, 2);
+    g.strokeStyle = RL.umber; g.lineWidth = 2; g.strokeRect(14, 14, W - 28, H - 28);
+    g.fillStyle = RL.umber; g.textAlign = 'center'; g.font = "22px Wood, 'Alfa Slab One', serif"; g.fillText('PL. ' + roman(i + 1), W / 2, 44);
+    const body = () => { g.beginPath(); g.ellipse(124, 150, 58, 34, -0.3, 0, 6.283); g.moveTo(170, 112); g.arc(166, 114, 24, 0, 6.283); g.moveTo(78, 168); g.lineTo(28, 196); g.lineTo(40, 206); g.lineTo(88, 178); g.closePath(); };
+    g.fillStyle = RL.umber; g.fillRect(24, 214, W - 48, 9);                                                                   // the branch
+    g.save(); g.translate(4, 3); g.fillStyle = breast; g.beginPath(); g.ellipse(112, 164, 40, 22, -0.3, 0, 6.283); g.fill(); g.restore();   // the colour blocks, off the line
+    g.fillStyle = ink; body(); g.fill();
+    g.fillStyle = breast; g.beginPath(); g.ellipse(112, 166, 34, 17, -0.3, 0, 6.283); g.fill();
+    g.fillStyle = mark; g.beginPath(); g.ellipse(132, 140, 34, 13, -0.35, 0, 6.283); g.fill();
+    g.strokeStyle = RL.linen; g.lineWidth = 2;                                                                                 // feathers, cut
+    for (let k = 0; k < 5; k++) { g.beginPath(); g.arc(150 - k * 11, 140 + k * 3, 14, 2.2, 3.4); g.stroke(); }
+    g.fillStyle = RL.linen; g.beginPath(); g.arc(174, 108, 4, 0, 6.283); g.fill(); g.fillStyle = '#111'; g.beginPath(); g.arc(175, 108, 2.2, 0, 6.283); g.fill();
+    g.fillStyle = ink; g.beginPath(); g.moveTo(188, 110); g.lineTo(208, 116); g.lineTo(188, 121); g.closePath(); g.fill();          // the bill
+    g.fillRect(114, 180, 4, 36); g.fillRect(134, 178, 4, 38);                                                                  // legs
+    g.fillStyle = RL.umber; let s = 22; g.font = `${s}px Wood, 'Alfa Slab One', serif`;
+    while (g.measureText(name.toUpperCase()).width > W - 44 && s > 11) { s--; g.font = `${s}px Wood, 'Alfa Slab One', serif`; }
+    g.fillText(name.toUpperCase(), W / 2, 268); g.font = 'italic bold 13px Caption, sans-serif'; g.fillText(latin, W / 2, 292);
+    g.font = 'bold 11px Caption, sans-serif'; g.fillText('seen in the Heights', W / 2, 314);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
 /** Registers the pickup look of each kind with the entity layer (thin sheets that turn in the air). */
 export function registerPieces(entities) {
   // drawn before the lettering faces load, a sheet would keep a fallback face: draw it again once they are in
-  const faces = document.fonts ? Promise.all(['40px Marker', '40px Letter', '40px Banknote', '40px Deco', '40px Brush', 'bold 18px Caption'].map((f) => document.fonts.load(f))) : null;
+  const faces = document.fonts ? Promise.all(['40px Marker', '40px Letter', '40px Banknote', '40px Deco', '40px Brush', '40px Wood', 'bold 18px Caption'].map((f) => document.fonts.load(f))) : null;
   const make = (kind, w, h, d, glow = 0.35) => {
     let tex = pieceTexture(kind);
     faces?.then(() => { const t = pieceTexture(kind); mat.map = t; mat.emissiveMap = t; mat.needsUpdate = true; tex.dispose(); tex = t; }, () => {});
@@ -393,4 +538,7 @@ export function registerPieces(entities) {
   make('invite', 0.9, 1.25, 0.03);
   for (const k of new Set(PAGES.leaves.shapes)) make('leaf:' + k, 0.9, 1.25, 0.02);
   PAGES.birds.titles.forEach((_, i) => make('bird:' + i, 1.25, 0.92, 0.03));
+  for (let i = 0; i < 4; i++) make('block:' + i, 1.0, 1.0, 0.18);
+  PAGES.labels.titles.forEach((_, i) => make('label:' + i, 1.05, 1.05, 0.03));
+  PAGES.birdplates.titles.forEach((_, i) => make('folio:' + i, 0.95, 1.26, 0.03));
 }
