@@ -272,15 +272,42 @@ Downtown was the first district with everything the plan gives one; the others f
 - **The boss's disguise.** MARQUEE wears rings of chasing bulbs, one ring for each shield drone. The chase swaps lit and dark bulbs five times a second (each bulb blinks two and a half times a second, and the ring's overall brightness does not change); with reduced motion the bulbs hold still. A ring bursts outward and goes dark as its drone falls.
 - No Hirschfeld line, no Rockettes, and neon flicker stays under three flashes a second.
 
+#### Chelsea & Flatiron: the Silkscreen
+
+- **Lettering** (`silkscreenLetters`) is the comic's own capitals pulled in plates: a yellow fill and a magenta Ben-Day plate each slipped a few pixels off register, a thin cyan plate, then the black key in register. Titles are a poster sheet: a magenta block with a yellow block overprinted, a patch of cyan dots, register marks at the corners and an edition number pencilled underneath.
+- **The wipe** (`#wipe[data-m=silkscreen]`) is a squeegee pull. A black blade with a bead of yellow ink sweeps down the screen and leaves a magenta flood with cyan dots behind it. With reduced motion it fades instead.
+- **The locals' wardrobe**: gallery black, white and grey, with one loud colour (magenta, cyan, yellow, orange) here and there.
+- **The portfolio**:
+  - *Artist's proofs*: 20 numbered screen prints (A/P 1/20 to 20/20) on the roofs, each a district landmark in one of four colourways (magenta on cyan, cyan on yellow, silver on magenta, yellow on black). Screen inks are opaque, so each print is a flat ground with the skyline pulled over it, off register, and the key line on top.
+  - *Opening invitations*: 10 cards for invented gallery openings, at street level in Chelsea and around Union Square.
+- **The rival.** PROOF, a print-studio apprentice pulled in three opaque plates (cyan, yellow, magenta) none of them quite in register, with a black key line, an apron of white dots and a squeegee raised on the line. They wait by a magenta marker on 10th Ave & W 25th St and leave a yellow trail. Beat them for the squeegee and the **Silkscreen plate**. Taunt: "You're out of register."
+- **The boss's disguise.** SKYLARK wears its colour separations: one plate for each shield drone, in the order a printer would pull them (cyan, magenta, yellow, key, silver, magenta again). Every plate is a halftone disc screened at its own angle, so where the plates overlap the dots make rosettes. Each plate sits at the same three places round the body, a little further out than the one before. The plates wander off register while you fight; with reduced motion they hold their places. A plate slides off sideways as its drone falls.
+- Care: no Warhol images (no Marilyn, soup cans or Brillo boxes). Ben-Day dots, misregistration and Lichtenstein-style panels are used only as technique.
+
+#### Uptown: the Picture Book
+
+- **Lettering** (`pictureLetters`) is hand-lettered with a brush (Caveat Brush) in sepia, dry-brushed at the edges, over a wash in one of four colours (cerulean, coral, park green, lavender), picked by the word. Titles sit on a deckled strip of cold-press paper.
+- **The wipe** (`#wipe[data-m=picture]`) is a page turn: a cream page with watercolour washes swings over from the spine. With reduced motion it fades instead.
+- **The locals' wardrobe**: camel, cream, navy and tweed greens, with a coral or lavender coat now and then.
+- **Leaves** drift down uptown, from the park's trees and the side streets' planes (`DRIFTS.leaves` in `src/world/ticker.js`, the same drift as FiDi's ticker tape). Reduced motion keeps the air clear.
+- **The portfolio**:
+  - *Pressed leaves*: 20 herbarium sheets in the trees of Central Park, each a native or long-planted species with its Latin name.
+  - *Bird sketch cards*: 15 field sketches on the roofs of the Upper West and Upper East Sides, birds you can see in the park.
+- **The rival.** FIELD NOTES, a teenage birder in loose washes with a broken sepia line, binoculars round the neck, a sketchbook and a small bird riding on the cap. They wait by a coral marker on Broadway & W 85th St and leave a green wash. Beat them for the sable brush and the **Watercolour plate**. Taunt: "Shh. You'll scare the warblers."
+- **The boss's disguise.** CANOPY goes about under a ring of open umbrellas, two for each shield drone, their eight panels washed in two colours that pool darker at the hem. A lost umbrella drops, its colour runs and it fades into the paper.
+- **Lincoln Center's postcard** says it was built on San Juan Hill, a Black and Puerto Rican neighbourhood whose families were moved out to make way for it. No West Side Story pastiche anywhere; Bemelmans' mural is not copied, and Madeline and Eloise stay out.
+
 Every piece above keeps to one rule for placement: a piece is only put where its own medium is the one printed, so nothing sits in a border band drawn in the neighbour's medium. Pieces already found keep their ids (the Downtown layout is unchanged).
 
-The faces: Permanent Marker for the Photocopy (Apache 2.0), Cinzel (a bold instance) for the Engraved Note and Poiret One for Deco (both under the SIL Open Font License), subset to Latin and shipped in `assets/fonts/` with their licences (see `CREDITS.md`).
+The faces: Permanent Marker for the Photocopy (Apache 2.0), Cinzel (a bold instance) for the Engraved Note, Poiret One for Deco and Caveat Brush for the Picture Book (all three under the SIL Open Font License), subset to Latin and shipped in `assets/fonts/` with their licences (see `CREDITS.md`). The Silkscreen letters in the comic's own face.
 
-Still to come for the other three districts (Chelsea, the Picture Book, the Relief Print; the plan in the district mediums pitch):
-- their lettering, wipe, wardrobe, collectable sets, rival, plate and boss disguise;
+Still to come (the plan in the district mediums pitch):
+- the Relief Print for Harlem & The Heights: its lettering, wipe, wardrobe, sets, rival, plate and boss disguise, after a community review;
+- sub-zones that need their own shading: the gum-print haze over Flatiron in the morning, and the painted diorama horizon at the park's edges;
+- three sets that need things the map does not have yet: the High Line's seed packets (there is no High Line geometry), the crew's picture-book pages and Midtown's constellation tiles;
 - more covers;
 - the Broadway Line job through all six.
 
 ## What is deliberately left for later
 
-The other three districts' sets, rivals, plates and lettering (Downtown, the Financial District and Midtown have them; see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
+Harlem & The Heights' sets, rival, plate and lettering (the other five districts have theirs; see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).

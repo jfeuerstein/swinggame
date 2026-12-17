@@ -3,8 +3,9 @@
 //                   release, a strike, a heavy landing) and hangs for a beat
 //   title cards     a neighbourhood's name lettered huge across the skyline when the hero first reaches it
 // The words are drawn once into canvas textures and kept.  Where the city is printed in a district's medium the
-// lettering is that medium's too: banknote capitals in a cartouche in FiDi, marker on packing tape Downtown, Deco
-// capitals in Midtown that turn to neon tubes after dark; everywhere else it is the comic's.
+// lettering is that medium's too: banknote capitals in a cartouche in FiDi, marker on packing tape Downtown, the
+// comic's letters pulled as a screen print in Chelsea, Deco capitals in Midtown that turn to neon tubes after dark,
+// brush lettering over a watercolour wash uptown; everywhere else it is the comic's.
 import * as THREE from 'three';
 import { INK, keepComic } from '../core/toon.js';
 import { mulberry32, hashStr } from '../core/util.js';
@@ -203,7 +204,121 @@ function neonLetters(text, { w, h, size, title = false, night = false }) {
 }
 neonLetters.byNight = true;
 
-export const LETTERING = { photocopy: photocopyLetters, engraved: engravedLetters, neon: neonLetters };
+/** Chelsea: the comic's own block letters pulled as a screen print.  A yellow plate, a magenta plate laid in Ben-Day
+ *  dots and a thin cyan plate, each slipped a little off register, overprinting where they cross, under a black key
+ *  that is in register.  Titles are printed on a poster sheet with crop and registration marks and a pencilled
+ *  edition number. */
+const PLATES = { c: '#00A7E1', m: '#E6007E', y: '#FFE600', k: '#1A1A1A', white: '#FAFAF7' };
+function benDay(g, colour, pitch = 9, r = 2.6) {
+  const t = document.createElement('canvas'); t.width = t.height = pitch * 2;
+  const q = t.getContext('2d'); q.fillStyle = colour;
+  for (const [x, y] of [[pitch / 2, pitch / 2], [pitch * 1.5, pitch * 1.5]]) { q.beginPath(); q.arc(x, y, r, 0, 6.283); q.fill(); }
+  return g.createPattern(t, 'repeat');
+}
+function regMark(g, x, y, r) {
+  g.save(); g.strokeStyle = PLATES.k; g.lineWidth = 1.6;
+  g.beginPath(); g.arc(x, y, r, 0, 6.283); g.stroke();
+  g.beginPath(); g.moveTo(x - r * 1.7, y); g.lineTo(x + r * 1.7, y); g.moveTo(x, y - r * 1.7); g.lineTo(x, y + r * 1.7); g.stroke();
+  g.restore();
+}
+function silkscreenLetters(text, { w, h, size, title = false }) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), rnd = mulberry32(hashStr(text + w));
+  const font = (px) => `${px}px Letter, Impact, sans-serif`;
+  let s = Math.round(size * (title ? 0.74 : 0.9)); g.font = font(s);
+  while (g.measureText(text).width > w - (title ? 170 : 64) && s > 18) { s -= 3; g.font = font(s); }
+  const tw = g.measureText(text).width, cx = w / 2, cy = h / 2, y = cy + s * 0.05;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  if (title) {
+    // the poster: a white sheet, a flat magenta block a few pixels off its own margin, a yellow block overprinted on
+    // it (red where they cross), crop and registration marks, and the edition pencilled in the margin
+    const bw = tw + 130, bh = Math.min(h - 18, s * 1.62), x0 = cx - bw / 2, y0 = cy - bh / 2;
+    g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(x0 + 6, y0 + 7, bw, bh);
+    g.fillStyle = PLATES.white; g.fillRect(x0, y0, bw, bh);
+    g.fillStyle = PLATES.m; g.fillRect(x0 + 22, y0 + 14, bw - 40, bh - 30);
+    g.save(); g.globalCompositeOperation = 'multiply'; g.fillStyle = PLATES.y; g.fillRect(x0 + 30 + 4, y0 + 20 - 3, bw * 0.38, bh - 30); g.restore();
+    g.save(); g.globalAlpha = 0.5; g.fillStyle = benDay(g, PLATES.c, 10, 2.4); g.fillRect(x0 + bw * 0.55, y0 + 14, bw * 0.45 - 18, bh - 30); g.restore();
+    regMark(g, x0 + 11, y0 + 11, 5); regMark(g, x0 + bw - 11, y0 + bh - 11, 5);
+    g.save(); g.fillStyle = 'rgba(70,70,70,0.8)'; g.font = `italic 15px Caption, 'Comic Neue', sans-serif`; g.textAlign = 'right';
+    g.fillText('A/P ' + (1 + (hashStr(text) % 9)) + '/20', x0 + bw - 22, y0 + bh - 5); g.restore();
+  } else {
+    // a white knock-out under the word, so it reads on the busiest page
+    g.strokeStyle = PLATES.white; g.lineWidth = Math.max(10, s * 0.2); g.strokeText(text, cx, y);
+  }
+  const k = title ? 0.7 : 1, d = () => (rnd() - 0.5) * 2;
+  const oy = [d() * 5 * k - 4 * k, d() * 4 * k + 3 * k], om = [d() * 4 * k + 4 * k, d() * 4 * k - 3 * k], oc = [d() * 4 * k - 2 * k, d() * 4 * k - 5 * k];
+  g.save(); g.globalCompositeOperation = 'multiply';
+  g.fillStyle = PLATES.y; g.fillText(text, cx + oy[0], y + oy[1]);
+  g.fillStyle = benDay(g, PLATES.m, title ? 8 : 9, title ? 2.2 : 2.8); g.fillText(text, cx + om[0], y + om[1]);
+  g.strokeStyle = PLATES.c; g.lineWidth = Math.max(2, s * 0.03); g.strokeText(text, cx + oc[0], y + oc[1]);
+  g.restore();
+  g.strokeStyle = PLATES.k; g.lineWidth = Math.max(5, s * (title ? 0.06 : 0.075)); g.strokeText(text, cx, y);       // the key, in register
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return { tex: t, aspect: w / h };
+}
+
+/** Uptown: words brushed in sepia over a loose watercolour wash that bleeds past them, darker at its edge where the
+ *  pigment dried and grainy in its shade; titles on a deckle-edged strip of cold-press paper. */
+const WASHES = ['#8DB6D9', '#E98A6D', '#7FA36B', '#B9B2D6'];
+export function washBlot(g, cx, cy, rw, rh, colour, rnd, strength = 1) {
+  const blob = (k) => {
+    g.beginPath();
+    const n = 26, ph = rnd() * 6.283;
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * 6.283, wob = 1 + 0.09 * Math.sin(a * 3 + ph) + 0.06 * Math.sin(a * 7 + ph * 2) + (rnd() - 0.5) * 0.05;
+      const x = cx + Math.cos(a) * rw * k * wob, y = cy + Math.sin(a) * rh * k * wob;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.closePath();
+  };
+  g.save(); g.fillStyle = colour;
+  for (let i = 0; i < 9; i++) { g.globalAlpha = 0.11 * strength; blob(0.72 + i * 0.035); g.fill(); }                 // glazes laid one over another
+  g.globalAlpha = 0.42 * strength; g.strokeStyle = colour; g.lineWidth = 2.5; blob(1.02); g.stroke();                // the dried edge
+  g.globalAlpha = 0.2 * strength;                                                                                    // granulation
+  for (let i = 0; i < rw * rh * 0.012; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()); g.fillRect(cx + Math.cos(a) * rw * r * 0.95, cy + Math.sin(a) * rh * r * 0.95, 1.6, 1.6); }
+  g.restore();
+}
+function pictureLetters(text, { w, h, size, title = false }) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), rnd = mulberry32(hashStr(text + w)), SEPIA = '#5B4636', PAPER = '#F7F1E3';
+  const font = (px) => `${px}px Brush, 'Caveat Brush', 'Comic Sans MS', cursive`;
+  let s = Math.round(size * (title ? 0.82 : 0.95)); g.font = font(s);
+  while (g.measureText(text).width > w - (title ? 150 : 70) && s > 18) { s -= 3; g.font = font(s); }
+  const tw = g.measureText(text).width, cx = w / 2, cy = h / 2, y = cy + s * 0.02, colour = WASHES[hashStr(text) % WASHES.length];
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  if (title) {
+    // a strip torn from a sheet of cold-press: deckled edges, a soft shadow, the paper's tooth
+    const bw = tw + 120, bh = Math.min(h - 20, s * 1.3), x0 = cx - bw / 2, y0 = cy - bh / 2;
+    const deckle = () => {
+      g.beginPath(); g.moveTo(x0, y0);
+      for (let x = x0; x <= x0 + bw; x += 7) g.lineTo(x, y0 + (rnd() - 0.5) * 4);
+      for (let yy = y0; yy <= y0 + bh; yy += 7) g.lineTo(x0 + bw + (rnd() - 0.5) * 4, yy);
+      for (let x = x0 + bw; x >= x0; x -= 7) g.lineTo(x, y0 + bh + (rnd() - 0.5) * 4);
+      for (let yy = y0 + bh; yy >= y0; yy -= 7) g.lineTo(x0 + (rnd() - 0.5) * 4, yy);
+      g.closePath();
+    };
+    g.save(); g.translate(5, 6); deckle(); g.fillStyle = 'rgba(40,30,20,0.25)'; g.fill(); g.restore();
+    deckle(); g.fillStyle = PAPER; g.fill();
+    g.save(); deckle(); g.clip(); g.fillStyle = 'rgba(91,70,54,0.06)';
+    for (let i = 0; i < bw * bh * 0.01; i++) g.fillRect(x0 + rnd() * bw, y0 + rnd() * bh, 2, 2);
+    washBlot(g, cx, cy, tw / 2 + 34, bh * 0.36, colour, rnd, 1);
+    g.restore();
+  } else {
+    washBlot(g, cx, cy, tw / 2 + 26, s * 0.46, colour, rnd, 1.25);
+    g.strokeStyle = 'rgba(247,241,227,0.92)'; g.lineWidth = Math.max(8, s * 0.13); g.strokeText(text, cx, y);         // the paper left bare round the ink
+  }
+  // the ink, on its own sheet first so the brush can drag dry across it without lifting the wash
+  const ink = document.createElement('canvas'); ink.width = w; ink.height = h;
+  const q = ink.getContext('2d'); q.font = g.font; q.textAlign = 'center'; q.textBaseline = 'middle';
+  q.fillStyle = SEPIA; q.fillText(text, cx, y);
+  q.globalCompositeOperation = 'destination-out'; q.fillStyle = 'rgba(0,0,0,0.55)';
+  for (let i = 0; i < 26; i++) { const yy = cy - s * 0.45 + rnd() * s * 0.9; q.fillRect(cx - tw / 2 + rnd() * tw * 0.3, yy, tw * (0.2 + rnd() * 0.5), 1 + rnd() * 1.2); }
+  g.drawImage(ink, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return { tex: t, aspect: w / h };
+}
+
+export const LETTERING = { photocopy: photocopyLetters, engraved: engravedLetters, neon: neonLetters, silkscreen: silkscreenLetters, picture: pictureLetters };
 
 // each moment has its own word and colours (all original onomatopoeia)
 export const SFX = {
@@ -224,7 +339,7 @@ export class Letters {
     this.cd = 0; this.wordCd = {};
     this.title = null;
     // words drawn before the lettering face has loaded would keep the fallback face: draw them again once it is in
-    for (const f of ['64px Letter', '64px Marker', '64px Banknote', '64px Deco']) document.fonts?.load(f).then(() => this.cache.clear(), () => {});
+    for (const f of ['64px Letter', '64px Marker', '64px Banknote', '64px Deco', '64px Brush']) document.fonts?.load(f).then(() => this.cache.clear(), () => {});
   }
 
   _tex(key, make) { let t = this.cache.get(key); if (!t) { t = make(); this.cache.set(key, t); } return t; }

@@ -4,8 +4,13 @@
 //              gig flyers      12 flyers for made-up bands, pasted up at street level along the pavements
 //   FiDi       bonds           20 certificates of invented companies, on the ledges and setbacks
 //              rubbings        12 graphite rubbings of parade markers, on the pavements of lower Broadway
+//   Chelsea    artist's proofs 20 numbered screen prints of the district's landmarks, each in its own colourway, on
+//                              the gallery roofs and loading docks
+//              invitations     10 cards for invented gallery openings, at the gallery doors
 //   Midtown    neon letters    20 tube letters on the setbacks; together they spell a sign over Times Square
 //              window cards    12 cards for invented shows, in the theatre blocks' windows
+//   Uptown     pressed leaves  20 leaves of the park's trees, in the canopy, for a herbarium
+//              bird cards      15 field sketches of the birds of the park, on the ledges and water towers round it
 // Everything is placed deterministically from the map (the same for every player) and kept out of quiet ground.
 // Finding a whole set of a district's things unlocks that district's variant cover for the hub.
 import * as THREE from 'three';
@@ -66,6 +71,49 @@ export const PAGES = {
       'STEAM FROM THE STREET · a mystery', 'SEVEN FLIGHTS UP · a farce', 'CURTAIN AT EIGHT · a backstage story', 'THE UPTOWN LOCAL · a musical',
     ],
   },
+  // Chelsea.  Landmarks as prints of our own, in process colours; the openings are invented.  No Warhol images.
+  proofs: {
+    medium: 'silkscreen', where: 'roof', minH: 6, maxH: 70, spacing: 45, kind: 'proof', pay: [30, 25], tag: (q) => 'A/P ' + q.n + '/20',
+    titles: [
+      'The Flatiron · magenta on cyan', 'A Chelsea water tower · cyan on yellow', 'The Metropolitan Life tower · silver on magenta', 'The Hotel Chelsea sign · yellow on black',
+      'Gramercy Park gate · black on yellow', 'The High Line at dusk · magenta on silver', 'Union Square greenmarket · four colours', 'The sidewalk clock at Madison Square · cyan on silver',
+      'A Tenth Avenue loading dock · yellow on magenta', 'The Empire State from Twenty-third Street · cyan on magenta', 'Pigeons of Union Square · black on cyan', 'A cab on Fifth · yellow on yellow',
+      'Stuyvesant Town oval · magenta on yellow', 'The Seminary garden · cyan on black', 'A fire escape on Twenty-second · silver on cyan', 'The L train at Union Square · four colours',
+      "An art handler's crate · yellow on silver", 'Rooftop gardens of Gramercy · magenta on cyan', 'Chelsea Market arcade · black on magenta', 'The squeegee, a self-portrait · four colours',
+    ],
+  },
+  invites: {
+    medium: 'silkscreen', where: 'wall', hoods: ['MN0401', 'MN0501'], kind: 'invite', pay: [30, 25], tag: (q) => 'no. ' + q.n,
+    titles: [
+      'WET INK · new screen prints', 'FOUR COLOURS, ONE CITY · a group show', 'OFF REGISTER · prints that missed, on purpose', 'PIGEON PORTRAITS · forty sitters, all of them pigeons',
+      'THE HALFTONE HOUR · dots, large and small', 'WATER TOWERS OF THE WEST SIDE · drawings', "SECOND PULL · the printers' own show", 'NIGHT SHIFT · paintings of the late trains',
+      'FIRE ESCAPES · a survey', 'OPEN STUDIO · everyone welcome',
+    ],
+  },
+  // Uptown.  Real trees and birds of the park, drawn as our own field sketches.
+  leaves: {
+    medium: 'picture', where: 'park', hoods: ['MN6491'], spacing: 45, kind: 'leaf', pay: [25, 20], tag: (q) => 'no. ' + q.n,
+    titles: [
+      'American elm · Ulmus americana', 'Pin oak · Quercus palustris', 'Red maple · Acer rubrum', 'London plane · Platanus × acerifolia',
+      'Black cherry · Prunus serotina', 'Sugar maple · Acer saccharum', 'Ginkgo · Ginkgo biloba', 'Tulip tree · Liriodendron tulipifera',
+      'Sweetgum · Liquidambar styraciflua', 'Black locust · Robinia pseudoacacia', 'Northern red oak · Quercus rubra', 'White oak · Quercus alba',
+      'American linden · Tilia americana', 'Horse chestnut · Aesculus hippocastanum', 'Sassafras · Sassafras albidum', 'Black tupelo · Nyssa sylvatica',
+      'Kentucky coffeetree · Gymnocladus dioicus', 'Yellowwood · Cladrastis kentukea', 'Hackberry · Celtis occidentalis', 'Swamp white oak · Quercus bicolor',
+    ],
+    // the shape each leaf is pressed in: 0 a plain blade, 1 lobed like an oak, 2 palmate like a maple, 3 a ginkgo's fan
+    shapes: [0, 1, 2, 2, 0, 2, 3, 2, 2, 0, 1, 1, 0, 2, 2, 0, 0, 0, 0, 1],
+  },
+  birds: {
+    medium: 'picture', where: 'roof', hoods: ['MN0701', 'MN0702', 'MN0703', 'MN0801', 'MN0802', 'MN0803'], minH: 15, maxH: 120, spacing: 60, kind: 'bird', pay: [30, 25], tag: (q) => 'no. ' + q.n,
+    titles: [
+      'Red-tailed hawk', 'Northern cardinal', 'Blue jay', 'American robin', 'Black-capped chickadee', 'Red-winged blackbird', 'Mallard', 'Great egret',
+      'Downy woodpecker', 'Northern flicker', 'Baltimore oriole', 'Mourning dove', 'Gray catbird', 'White-throated sparrow', 'American goldfinch',
+    ],
+    // body, breast or head, and a mark, in washes
+    inks: [['#8a5a3a', '#efe2c8', '#b5482c'], ['#c8322b', '#c8322b', '#1a1a1a'], ['#4a7fc1', '#f4f2ee', '#1a1a1a'], ['#6e655c', '#d8662c', '#1a1a1a'], ['#8a8f95', '#f2ede2', '#1a1a1a'],
+      ['#1d1d1f', '#1d1d1f', '#d33a2c'], ['#7a5a40', '#2f6b45', '#f0f0f0'], ['#f4f2ee', '#f4f2ee', '#e0b62c'], ['#2a2a2a', '#f4f2ee', '#c8322b'], ['#9a7a5a', '#efe2c8', '#e0b62c'],
+      ['#1d1d1f', '#e8822c', '#f4f2ee'], ['#b8a48c', '#d9c8b0', '#5b4636'], ['#7c8088', '#7c8088', '#1a1a1a'], ['#8a6a4a', '#f4f2ee', '#e0c02c'], ['#f2d02c', '#f2d02c', '#1a1a1a']],
+  },
 };
 // the sign's letters, one piece each, with the word each belongs to
 PAGES.letters.titles = [];
@@ -120,7 +168,11 @@ export function placePages(ow, ok) {
       for (let i = 0; i < 160 && !spot; i++) {
         const x = h.minx + rnd() * (h.maxx - h.minx), z = h.minz + rnd() * (h.maxz - h.minz);
         if (!inHood(h, x, z) || !ok(x, z) || !own(x, z)) continue;
-        if (set.where === 'roof') {
+        if (set.where === 'park') {
+          // in the canopy over open parkland, among the trees
+          if (city.heightAt(x, z) !== 0 || (ow.world.ground && !ow.world.ground.parkAt(x, z))) continue;
+          spot = { x, y: 4.6 + rnd() * 2.2, z };
+        } else if (set.where === 'roof') {
           const hgt = city.heightAt(x, z);
           if (hgt < minH || hgt > maxH || !flat(x, z, hgt)) continue;
           spot = { x, y: hgt + 1.4, z };
@@ -144,6 +196,9 @@ export function placePages(ow, ok) {
       q.n = i + 1; q.title = set.titles[i]; q.kind = set.kind;
       if (set.kind === 'tube') { q.ch = set.titles[i][0]; q.kind = 'tube:' + q.ch; }
       if (set.kind === 'bond') q.serial = String(1000 + (hashStr(q.id) % 9000));
+      if (set.kind === 'proof') q.kind = 'proof:' + (i % 4);                       // four colourways
+      if (set.kind === 'leaf') q.kind = 'leaf:' + set.shapes[i];
+      if (set.kind === 'bird') q.kind = 'bird:' + i;
     });
     out.push(...mine);
   }
@@ -153,6 +208,7 @@ export function placePages(ow, ok) {
 // ------------------------------------------------------------------------------------------------ the pieces
 /** A piece of the set as it is drawn: one texture per kind (the Album draws each piece's own title). */
 function pieceTexture(kind) {
+  if (kind.startsWith('proof:') || kind === 'invite' || kind.startsWith('leaf:') || kind.startsWith('bird:')) return fillTexture(kind);
   const land = kind === 'bond', square = kind.startsWith('tube:');
   const c = document.createElement('canvas'); c.width = land ? 352 : 256; c.height = land ? 240 : square ? 256 : 352;
   const g = c.getContext('2d'), rnd = mulberry32(hashStr(kind)), W = c.width, H = c.height;
@@ -229,10 +285,98 @@ function pieceTexture(kind) {
   return t;
 }
 
+/** The fill-led media's pieces: Chelsea's prints and invitations, Uptown's pressed leaves and bird sketches. */
+const PROC = { c: '#00A7E1', m: '#E6007E', y: '#FFE600', k: '#1A1A1A', s: '#BFC3C7', w: '#FAFAF7' };
+const WAYS = [['m', 'c'], ['c', 'y'], ['s', 'm'], ['y', 'k']];                  // the four colourways: figure on ground
+function fillTexture(kind) {
+  const proof = kind.startsWith('proof:'), leaf = kind.startsWith('leaf:'), bird = kind.startsWith('bird:');
+  const c = document.createElement('canvas'); c.width = bird ? 300 : 256; c.height = bird ? 220 : 352;
+  const g = c.getContext('2d'), rnd = mulberry32(hashStr(kind)), W = c.width, H = c.height;
+  const dots = (colour, x0, y0, w, h, pitch = 9, r = 2.3) => { g.fillStyle = colour; for (let y = y0; y < y0 + h; y += pitch) for (let x = x0 + ((y / pitch) % 2 ? pitch / 2 : 0); x < x0 + w; x += pitch) { g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill(); } };
+  if (proof) {
+    // a screen print on a deckled sheet: a flat ground, a skyline of the district pulled in a second ink and slipped off
+    // register, the key in register (white where the ground is black), and the edition pencilled underneath
+    const [fig, gr] = WAYS[+kind.slice(6)].map((k) => PROC[k]);
+    g.fillStyle = PROC.w; g.fillRect(0, 0, W, H);
+    g.fillStyle = gr; g.fillRect(22, 22, W - 44, H - 100);
+    g.save(); g.beginPath(); g.rect(22, 22, W - 44, H - 100); g.clip();
+    dots('rgba(255,255,255,0.35)', 22, 22, W - 44, 120, 10, 2.2);
+    const sky = (dx, dy, col) => {
+      g.fillStyle = col; g.beginPath(); g.moveTo(22 + dx, H - 78 + dy);
+      const tops = [[30, 190], [52, 150], [64, 150], [70, 112], [96, 112], [100, 70], [108, 58], [116, 70], [120, 112], [150, 130], [168, 100], [190, 100], [196, 160], [234, 160]];   // a Flatiron-ish prow, a tower, a water tower
+      for (const [x, y] of tops) { g.lineTo(x + dx, y + dy); }
+      g.lineTo(W - 22 + dx, 160 + dy); g.lineTo(W - 22 + dx, H - 78 + dy); g.closePath(); g.fill();
+    };
+    sky(5, -4, fig);                                                                     // screen inks are opaque
+    const key = gr === PROC.k ? PROC.w : PROC.k;
+    g.strokeStyle = key; g.lineWidth = 3.5; g.lineJoin = 'round'; sky(0, 0, 'rgba(0,0,0,0)'); g.stroke();
+    g.fillStyle = key; for (let i = 0; i < 9; i++) g.fillRect(118 + (i % 3) * 9, 128 + Math.floor(i / 3) * 14, 5, 8);   // windows, in the key
+    g.restore();
+    g.fillStyle = 'rgba(70,70,70,0.85)'; g.font = 'italic 20px Caption, sans-serif'; g.textAlign = 'left'; g.fillText('A/P', 24, H - 44);
+    g.textAlign = 'right'; g.fillText('pulled in Chelsea', W - 24, H - 44);
+    g.strokeStyle = 'rgba(70,70,70,0.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(24, H - 34); g.lineTo(W - 24, H - 34); g.stroke();
+  } else if (kind === 'invite') {
+    // an opening invitation: heavy white card, a magenta block overprinted on cyan dots, the evening in black
+    g.fillStyle = PROC.w; g.fillRect(0, 0, W, H);
+    dots(PROC.c, 30, 30, W - 60, 170, 11, 3);
+    g.save(); g.globalCompositeOperation = 'multiply'; g.fillStyle = PROC.m; g.fillRect(56, 60, 150, 120); g.fillStyle = PROC.y; g.beginPath(); g.arc(178, 74, 38, 0, 6.283); g.fill(); g.restore();
+    g.fillStyle = PROC.k; g.textAlign = 'center'; g.font = 'bold 40px Letter, Impact, sans-serif'; g.fillText('OPENING', W / 2, 252);
+    g.font = 'bold 18px Caption, sans-serif'; g.fillText('THURSDAY · SIX TO EIGHT', W / 2, 284); g.fillText('WEST TWENTY-FIFTH STREET', W / 2, 308);
+    g.strokeStyle = PROC.k; g.lineWidth = 3; g.strokeRect(10, 10, W - 20, H - 20);
+  } else if (leaf) {
+    // a herbarium sheet: a pressed leaf taped down, a label in sepia
+    const shape = +kind.slice(5), greens = ['#6f9a5a', '#8a9a4a', '#c27a3a', '#d6b23a'];
+    g.fillStyle = '#F7F1E3'; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(91,70,54,${0.03 + rnd() * 0.05})`; g.fillRect(rnd() * W, rnd() * H, 2, 2); }
+    const col = greens[shape], cx = W / 2, cy = 150;
+    g.save(); g.translate(cx, cy); g.rotate(-0.25);
+    const outline = () => {
+      g.beginPath();
+      if (shape === 3) { g.moveTo(0, 70); g.lineTo(-70, -30); g.quadraticCurveTo(0, -80, 70, -30); g.closePath(); }
+      else for (let i = 0; i <= 64; i++) {
+        const a = (i / 64) * 6.283, base = shape === 0 ? 1 : shape === 1 ? 1 + 0.22 * Math.sin(a * 7) : 1 + 0.38 * Math.max(0, Math.sin(a * 5 + 1.6)) ** 2;
+        const r = base * (shape === 2 ? 72 : 80), x = Math.sin(a) * r * (shape === 0 ? 0.48 : 0.8), y = -Math.cos(a) * r;
+        i ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+      g.closePath();
+    };
+    for (let i = 0; i < 6; i++) { g.globalAlpha = 0.22; g.fillStyle = col; g.save(); g.scale(0.9 + i * 0.03, 0.9 + i * 0.03); outline(); g.fill(); g.restore(); }
+    g.globalAlpha = 0.6; g.strokeStyle = col; g.lineWidth = 2.5; outline(); g.stroke();
+    g.globalAlpha = 0.8; g.strokeStyle = '#5B4636'; g.lineWidth = 1.6;
+    g.beginPath(); g.moveTo(0, 96); g.lineTo(0, -66); g.stroke();                                                         // the stalk and midrib
+    for (let i = -3; i <= 3; i++) { if (!i) continue; g.beginPath(); g.moveTo(0, i * 14 + 10); g.lineTo(Math.sign(i) * 34, i * 14 - 6); g.stroke(); }
+    g.restore(); g.globalAlpha = 1;
+    g.fillStyle = 'rgba(235,224,196,0.9)'; g.fillRect(cx - 18, 228, 36, 14);                                               // the tape over the stalk
+    g.strokeStyle = '#5B4636'; g.lineWidth = 1.5; g.strokeRect(40, 270, W - 80, 58);
+    g.fillStyle = '#5B4636'; g.textAlign = 'center'; g.font = '26px Brush, cursive'; g.fillText('Central Park', W / 2, 300); g.font = '18px Brush, cursive'; g.fillText('pressed by the crew', W / 2, 320);
+  } else {
+    // a field sketch: a quick sepia line over loose washes, the bird on a branch, notes in the margin
+    const [body, breast, mark] = PAGES.birds.inks[+kind.slice(5)];
+    g.fillStyle = '#F7F1E3'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(91,70,54,0.5)'; g.lineWidth = 1; g.strokeRect(8, 8, W - 16, H - 16);
+    const blob = (x, y, rx, ry, col, rot = 0) => { g.save(); g.translate(x, y); g.rotate(rot); for (let i = 0; i < 5; i++) { g.globalAlpha = 0.28; g.fillStyle = col; g.beginPath(); g.ellipse((rnd() - 0.5) * 3, (rnd() - 0.5) * 3, rx * (0.9 + i * 0.03), ry * (0.9 + i * 0.03), 0, 0, 6.283); g.fill(); } g.restore(); g.globalAlpha = 1; };
+    g.strokeStyle = '#5B4636'; g.lineWidth = 5; g.lineCap = 'round'; g.beginPath(); g.moveTo(30, 178); g.quadraticCurveTo(150, 160, 270, 186); g.stroke();   // the branch
+    blob(150, 120, 56, 34, body, -0.25);                       // body
+    blob(178, 88, 26, 24, breast === body ? body : breast);    // head
+    blob(136, 132, 30, 20, breast, -0.2);                      // breast
+    blob(92, 140, 34, 10, body, 0.35);                         // tail
+    blob(150, 112, 26, 12, mark, -0.3);                        // the wing's mark
+    g.strokeStyle = '#5B4636'; g.lineWidth = 2; g.lineJoin = 'round';
+    g.beginPath(); g.ellipse(150, 120, 56, 34, -0.25, 3.3, 6.0); g.stroke();
+    g.beginPath(); g.arc(178, 88, 24, 3.6, 7.2); g.stroke();
+    g.beginPath(); g.moveTo(200, 86); g.lineTo(220, 92); g.lineTo(200, 96); g.stroke();                 // the bill
+    g.fillStyle = '#1a1a1a'; g.beginPath(); g.arc(186, 84, 3.2, 0, 6.283); g.fill();
+    g.beginPath(); g.moveTo(140, 150); g.lineTo(136, 172); g.moveTo(158, 150); g.lineTo(160, 172); g.stroke();     // legs
+    g.fillStyle = '#5B4636'; g.font = '20px Brush, cursive'; g.textAlign = 'left'; g.fillText('seen from the roof', 22, 34);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
 /** Registers the pickup look of each kind with the entity layer (thin sheets that turn in the air). */
 export function registerPieces(entities) {
   // drawn before the lettering faces load, a sheet would keep a fallback face: draw it again once they are in
-  const faces = document.fonts ? Promise.all(['40px Marker', '40px Letter', '40px Banknote', '40px Deco'].map((f) => document.fonts.load(f))) : null;
+  const faces = document.fonts ? Promise.all(['40px Marker', '40px Letter', '40px Banknote', '40px Deco', '40px Brush', 'bold 18px Caption'].map((f) => document.fonts.load(f))) : null;
   const make = (kind, w, h, d, glow = 0.35) => {
     let tex = pieceTexture(kind);
     faces?.then(() => { const t = pieceTexture(kind); mat.map = t; mat.emissiveMap = t; mat.needsUpdate = true; tex.dispose(); tex = t; }, () => {});
@@ -245,4 +389,8 @@ export function registerPieces(entities) {
   make('rubbing', 0.9, 1.25, 0.02);
   make('card', 0.9, 1.4, 0.04);
   for (const ch of new Set(PAGES.letters.phrase.replace(/ /g, ''))) make('tube:' + ch, 1.1, 1.1, 0.14, 0.9);
+  for (let i = 0; i < 4; i++) make('proof:' + i, 0.95, 1.3, 0.03);
+  make('invite', 0.9, 1.25, 0.03);
+  for (const k of new Set(PAGES.leaves.shapes)) make('leaf:' + k, 0.9, 1.25, 0.02);
+  PAGES.birds.titles.forEach((_, i) => make('bird:' + i, 1.25, 0.92, 0.03));
 }
