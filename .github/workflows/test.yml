@@ -21,6 +21,8 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.63.0
           npx playwright install --with-deps chromium
+      - name: Format (Prettier)
+        run: npx --yes prettier@3.3.3 --check "src/**/*.js" "tools/test/*.js" "tools/test/*.mjs"
       - name: Stamp build
         run: python3 tools/gen_sw.py
       - name: Unit (gestures and economy, no browser)

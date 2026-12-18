@@ -395,55 +395,120 @@ export function makeBuildingMaterial(env) {
 }
 
 const _v2pool = [];
-function v2(i) { return _v2pool[i] || (_v2pool[i] = new THREE.Vector2()); }
+function v2(i) {
+  return _v2pool[i] || (_v2pool[i] = new THREE.Vector2());
+}
 
 // window cell width by style (metres), varied a little per building
 const CELL = [2.6, 5.4, 2.8, 1.6, 1.5, 3.1, 2.15, 1.7];
 
 /** Build one merged geometry for a list of prisms.  `zone(x, z)` names the neighbourhood (optional). */
 export function buildPrismGeometry(prisms, zone = null) {
-  let nv = 0, ni = 0;
+  let nv = 0,
+    ni = 0;
   for (const p of prisms) {
-    const L = lookFor(p, zone), c = L.corn > 0 ? 1 : 0;
-    nv += p.n * 4 + p.n + c * p.n * 8; ni += p.n * 6 + (p.n - 2) * 3 + c * p.n * 12;
+    const L = lookFor(p, zone),
+      c = L.corn > 0 ? 1 : 0;
+    nv += p.n * 4 + p.n + c * p.n * 8;
+    ni += p.n * 6 + (p.n - 2) * 3 + c * p.n * 12;
   }
-  const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
-  const nrm = new Int8Array(nv * 3), info = new Uint8Array(nv * 4), ctr = new Float32Array(nv * 3);
-  const look = new Uint8Array(nv * 4), colA = new Uint8Array(nv * 4), trimA = new Uint8Array(nv * 3);
+  const pos = new Float32Array(nv * 3),
+    uv = new Float32Array(nv * 2);
+  const nrm = new Int8Array(nv * 3),
+    info = new Uint8Array(nv * 4),
+    ctr = new Float32Array(nv * 3);
+  const look = new Uint8Array(nv * 4),
+    colA = new Uint8Array(nv * 4),
+    trimA = new Uint8Array(nv * 3);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
-  let v = 0, ii = 0;
-  let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
+  let v = 0,
+    ii = 0;
+  let minx = 1e9,
+    maxx = -1e9,
+    minz = 1e9,
+    maxz = -1e9,
+    maxy = 0;
   for (const p of prisms) {
     const { pts, n, y0, y1, style, seed } = p;
     const L = p._look;
-    const s0 = seed & 255, s1 = seed >> 8, v0 = v;
-    const ccx = p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2, ccz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
-    if (p.minx < minx) minx = p.minx; if (p.maxx > maxx) maxx = p.maxx;
-    if (p.minz < minz) minz = p.minz; if (p.maxz > maxz) maxz = p.maxz;
+    const s0 = seed & 255,
+      s1 = seed >> 8,
+      v0 = v;
+    const ccx = p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2,
+      ccz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
+    if (p.minx < minx) minx = p.minx;
+    if (p.maxx > maxx) maxx = p.maxx;
+    if (p.minz < minz) minz = p.minz;
+    if (p.maxz > maxz) maxz = p.maxz;
     if (y1 > maxy) maxy = y1;
     const cell = CELL[L.win] * (L.win === 1 || L.win === 5 || L.win === 0 ? 0.92 + ((seed >> 3) % 17) / 100 : 1);
     const setV = (k, kind) => {
-      info[k * 4] = style; info[k * 4 + 1] = s0; info[k * 4 + 2] = s1; info[k * 4 + 3] = kind + 4 * (L.mat || 0);
-      look[k * 4] = L.win; look[k * 4 + 1] = Math.round(L.floor * 10); look[k * 4 + 2] = Math.min(255, Math.round(L.base * 5)); look[k * 4 + 3] = L.flags;
-      colA[k * 4] = L.wallRGB[0]; colA[k * 4 + 1] = L.wallRGB[1]; colA[k * 4 + 2] = L.wallRGB[2]; colA[k * 4 + 3] = Math.round(cell * 20);
-      trimA[k * 3] = L.trimRGB[0]; trimA[k * 3 + 1] = L.trimRGB[1]; trimA[k * 3 + 2] = L.trimRGB[2];
+      info[k * 4] = style;
+      info[k * 4 + 1] = s0;
+      info[k * 4 + 2] = s1;
+      info[k * 4 + 3] = kind + 4 * (L.mat || 0);
+      look[k * 4] = L.win;
+      look[k * 4 + 1] = Math.round(L.floor * 10);
+      look[k * 4 + 2] = Math.min(255, Math.round(L.base * 5));
+      look[k * 4 + 3] = L.flags;
+      colA[k * 4] = L.wallRGB[0];
+      colA[k * 4 + 1] = L.wallRGB[1];
+      colA[k * 4 + 2] = L.wallRGB[2];
+      colA[k * 4 + 3] = Math.round(cell * 20);
+      trimA[k * 3] = L.trimRGB[0];
+      trimA[k * 3 + 1] = L.trimRGB[1];
+      trimA[k * 3 + 2] = L.trimRGB[2];
     };
     for (let a = 0; a < n; a++) {
       const b = (a + 1) % n;
-      const ax = pts[a * 2], az = pts[a * 2 + 1], bx = pts[b * 2], bz = pts[b * 2 + 1];
-      const ex = bx - ax, ez = bz - az, len = Math.hypot(ex, ez) || 1;
-      const nx = Math.round((ez / len) * 127), nz = Math.round((-ex / len) * 127);
+      const ax = pts[a * 2],
+        az = pts[a * 2 + 1],
+        bx = pts[b * 2],
+        bz = pts[b * 2 + 1];
+      const ex = bx - ax,
+        ez = bz - az,
+        len = Math.hypot(ex, ez) || 1;
+      const nx = Math.round((ez / len) * 127),
+        nz = Math.round((-ex / len) * 127);
       // each facade's window grid is centred on it, so windows never straddle a corner; jogs too short for a window stay blank
-      const margin = (len % cell) / 2, u0 = len < cell * 0.85 ? -500 - len : cell * (4 + 40 * a) - margin, u1 = u0 + len;
-      const o = v * 3, t = v * 2, m = v * 3;
-      pos[o] = ax; pos[o + 1] = y0; pos[o + 2] = az;
-      pos[o + 3] = bx; pos[o + 4] = y0; pos[o + 5] = bz;
-      pos[o + 6] = bx; pos[o + 7] = y1; pos[o + 8] = bz;
-      pos[o + 9] = ax; pos[o + 10] = y1; pos[o + 11] = az;
-      uv[t] = u0; uv[t + 1] = y0; uv[t + 2] = u1; uv[t + 3] = y0; uv[t + 4] = u1; uv[t + 5] = y1; uv[t + 6] = u0; uv[t + 7] = y1;
-      for (let k = 0; k < 4; k++) { nrm[m + k * 3] = nx; nrm[m + k * 3 + 1] = 0; nrm[m + k * 3 + 2] = nz; setV(v + k, 0); }
-      idx[ii++] = v; idx[ii++] = v + 2; idx[ii++] = v + 1;
-      idx[ii++] = v; idx[ii++] = v + 3; idx[ii++] = v + 2;
+      const margin = (len % cell) / 2,
+        u0 = len < cell * 0.85 ? -500 - len : cell * (4 + 40 * a) - margin,
+        u1 = u0 + len;
+      const o = v * 3,
+        t = v * 2,
+        m = v * 3;
+      pos[o] = ax;
+      pos[o + 1] = y0;
+      pos[o + 2] = az;
+      pos[o + 3] = bx;
+      pos[o + 4] = y0;
+      pos[o + 5] = bz;
+      pos[o + 6] = bx;
+      pos[o + 7] = y1;
+      pos[o + 8] = bz;
+      pos[o + 9] = ax;
+      pos[o + 10] = y1;
+      pos[o + 11] = az;
+      uv[t] = u0;
+      uv[t + 1] = y0;
+      uv[t + 2] = u1;
+      uv[t + 3] = y0;
+      uv[t + 4] = u1;
+      uv[t + 5] = y1;
+      uv[t + 6] = u0;
+      uv[t + 7] = y1;
+      for (let k = 0; k < 4; k++) {
+        nrm[m + k * 3] = nx;
+        nrm[m + k * 3 + 1] = 0;
+        nrm[m + k * 3 + 2] = nz;
+        setV(v + k, 0);
+      }
+      idx[ii++] = v;
+      idx[ii++] = v + 2;
+      idx[ii++] = v + 1;
+      idx[ii++] = v;
+      idx[ii++] = v + 3;
+      idx[ii++] = v + 2;
       v += 4;
     }
     // roof
@@ -452,49 +517,105 @@ export function buildPrismGeometry(prisms, zone = null) {
     const faces = THREE.ShapeUtils.triangulateShape(contour, []);
     const rv = v;
     for (let a = 0; a < n; a++) {
-      const o = v * 3, t = v * 2;
-      pos[o] = pts[a * 2]; pos[o + 1] = y1; pos[o + 2] = pts[a * 2 + 1];
-      uv[t] = pts[a * 2]; uv[t + 1] = pts[a * 2 + 1];
-      nrm[o] = 0; nrm[o + 1] = 127; nrm[o + 2] = 0;
+      const o = v * 3,
+        t = v * 2;
+      pos[o] = pts[a * 2];
+      pos[o + 1] = y1;
+      pos[o + 2] = pts[a * 2 + 1];
+      uv[t] = pts[a * 2];
+      uv[t + 1] = pts[a * 2 + 1];
+      nrm[o] = 0;
+      nrm[o + 1] = 127;
+      nrm[o + 2] = 0;
       setV(v, 1);
       v++;
     }
-    for (const fc of faces) { idx[ii++] = rv + fc[0]; idx[ii++] = rv + fc[2]; idx[ii++] = rv + fc[1]; }
+    for (const fc of faces) {
+      idx[ii++] = rv + fc[0];
+      idx[ii++] = rv + fc[2];
+      idx[ii++] = rv + fc[1];
+    }
     // cornice: a ledge that projects from the top of the wall all the way round (mitred at the corners)
     if (L.corn > 0) {
-      const d = L.corn, ch = L.cornH, ring = (p._corn = new Float32Array(n * 2));
+      const d = L.corn,
+        ch = L.cornH,
+        ring = (p._corn = new Float32Array(n * 2));
       for (let a = 0; a < n; a++) {
-        const pr = (a + n - 1) % n, nx2 = (a + 1) % n;
-        let e0x = pts[a * 2] - pts[pr * 2], e0z = pts[a * 2 + 1] - pts[pr * 2 + 1], e1x = pts[nx2 * 2] - pts[a * 2], e1z = pts[nx2 * 2 + 1] - pts[a * 2 + 1];
-        const l0 = Math.hypot(e0x, e0z) || 1, l1 = Math.hypot(e1x, e1z) || 1;
-        const n0x = e0z / l0, n0z = -e0x / l0, n1x = e1z / l1, n1z = -e1x / l1;
+        const pr = (a + n - 1) % n,
+          nx2 = (a + 1) % n;
+        let e0x = pts[a * 2] - pts[pr * 2],
+          e0z = pts[a * 2 + 1] - pts[pr * 2 + 1],
+          e1x = pts[nx2 * 2] - pts[a * 2],
+          e1z = pts[nx2 * 2 + 1] - pts[a * 2 + 1];
+        const l0 = Math.hypot(e0x, e0z) || 1,
+          l1 = Math.hypot(e1x, e1z) || 1;
+        const n0x = e0z / l0,
+          n0z = -e0x / l0,
+          n1x = e1z / l1,
+          n1z = -e1x / l1;
         const den = Math.max(0.35, 1 + n0x * n1x + n0z * n1z);
-        ring[a * 2] = pts[a * 2] + ((n0x + n1x) / den) * d; ring[a * 2 + 1] = pts[a * 2 + 1] + ((n0z + n1z) / den) * d;
+        ring[a * 2] = pts[a * 2] + ((n0x + n1x) / den) * d;
+        ring[a * 2 + 1] = pts[a * 2 + 1] + ((n0z + n1z) / den) * d;
       }
       for (let a = 0; a < n; a++) {
         const b = (a + 1) % n;
-        const ax = pts[a * 2], az = pts[a * 2 + 1], bx = pts[b * 2], bz = pts[b * 2 + 1];
-        const qx = ring[a * 2], qz = ring[a * 2 + 1], rx = ring[b * 2], rz = ring[b * 2 + 1];
-        const ex = bx - ax, ez = bz - az, len = Math.hypot(ex, ez) || 1;
-        const nx = Math.round((ez / len) * 127), nz = Math.round((-ex / len) * 127);
+        const ax = pts[a * 2],
+          az = pts[a * 2 + 1],
+          bx = pts[b * 2],
+          bz = pts[b * 2 + 1];
+        const qx = ring[a * 2],
+          qz = ring[a * 2 + 1],
+          rx = ring[b * 2],
+          rz = ring[b * 2 + 1];
+        const ex = bx - ax,
+          ez = bz - az,
+          len = Math.hypot(ex, ez) || 1;
+        const nx = Math.round((ez / len) * 127),
+          nz = Math.round((-ex / len) * 127);
         // outer face of the ledge
-        let o = v * 3, t = v * 2;
+        let o = v * 3,
+          t = v * 2;
         pos.set([qx, y1 - ch, qz, rx, y1 - ch, rz, rx, y1, rz, qx, y1, qz], o);
         const ul = a * 37.0;
         uv.set([ul, y1 - ch, ul + len, y1 - ch, ul + len, y1, ul, y1], t);
-        for (let k = 0; k < 4; k++) { nrm[o + k * 3] = nx; nrm[o + k * 3 + 1] = 0; nrm[o + k * 3 + 2] = nz; setV(v + k, 2); }
-        idx[ii++] = v; idx[ii++] = v + 2; idx[ii++] = v + 1; idx[ii++] = v; idx[ii++] = v + 3; idx[ii++] = v + 2;
+        for (let k = 0; k < 4; k++) {
+          nrm[o + k * 3] = nx;
+          nrm[o + k * 3 + 1] = 0;
+          nrm[o + k * 3 + 2] = nz;
+          setV(v + k, 2);
+        }
+        idx[ii++] = v;
+        idx[ii++] = v + 2;
+        idx[ii++] = v + 1;
+        idx[ii++] = v;
+        idx[ii++] = v + 3;
+        idx[ii++] = v + 2;
         v += 4;
         // its top, flush with the roof
-        o = v * 3; t = v * 2;
+        o = v * 3;
+        t = v * 2;
         pos.set([ax, y1, az, qx, y1, qz, rx, y1, rz, bx, y1, bz], o);
         uv.set([ax, az, qx, qz, rx, rz, bx, bz], t);
-        for (let k = 0; k < 4; k++) { nrm[o + k * 3] = 0; nrm[o + k * 3 + 1] = 127; nrm[o + k * 3 + 2] = 0; setV(v + k, 3); }
-        idx[ii++] = v; idx[ii++] = v + 1; idx[ii++] = v + 2; idx[ii++] = v; idx[ii++] = v + 2; idx[ii++] = v + 3;
+        for (let k = 0; k < 4; k++) {
+          nrm[o + k * 3] = 0;
+          nrm[o + k * 3 + 1] = 127;
+          nrm[o + k * 3 + 2] = 0;
+          setV(v + k, 3);
+        }
+        idx[ii++] = v;
+        idx[ii++] = v + 1;
+        idx[ii++] = v + 2;
+        idx[ii++] = v;
+        idx[ii++] = v + 2;
+        idx[ii++] = v + 3;
         v += 4;
       }
     }
-    for (let k = v0; k < v; k++) { ctr[k * 3] = ccx; ctr[k * 3 + 1] = ccz; ctr[k * 3 + 2] = y1; }
+    for (let k = v0; k < v; k++) {
+      ctr[k * 3] = ccx;
+      ctr[k * 3 + 1] = ccz;
+      ctr[k * 3 + 2] = y1;
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -506,15 +627,30 @@ export function buildPrismGeometry(prisms, zone = null) {
   g.setAttribute('aCol', new THREE.BufferAttribute(colA, 4, true));
   g.setAttribute('aTrim', new THREE.BufferAttribute(trimA, 3, true));
   g.setIndex(new THREE.BufferAttribute(ii === ni ? idx : idx.subarray(0, ii), 1));
-  const cx = (minx + maxx) / 2, cz = (minz + maxz) / 2;
+  const cx = (minx + maxx) / 2,
+    cz = (minz + maxz) / 2;
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, maxy / 2, cz), Math.hypot(maxx - minx, maxy, maxz - minz) / 2 + 1);
   return g;
 }
 
-const _rect = (x, z, w, d, y0, y1, style, seed) => ({ pts: Float32Array.from([x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d]), n: 4, y0, y1, style, seed, minx: x - w, maxx: x + w, minz: z - d, maxz: z + d });
+const _rect = (x, z, w, d, y0, y1, style, seed) => ({
+  pts: Float32Array.from([x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d]),
+  n: 4,
+  y0,
+  y1,
+  style,
+  seed,
+  minx: x - w,
+  maxx: x + w,
+  minz: z - d,
+  maxz: z + d,
+});
 function _oct(x, z, r, y0, y1, style, seed) {
   const pts = new Float32Array(16);
-  for (let i = 0; i < 8; i++) { pts[i * 2] = x + Math.cos(i * 0.7854 + 0.39) * r; pts[i * 2 + 1] = z + Math.sin(i * 0.7854 + 0.39) * r; }
+  for (let i = 0; i < 8; i++) {
+    pts[i * 2] = x + Math.cos(i * 0.7854 + 0.39) * r;
+    pts[i * 2 + 1] = z + Math.sin(i * 0.7854 + 0.39) * r;
+  }
   return { pts, n: 8, y0, y1, style, seed, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r };
 }
 /**
@@ -526,13 +662,23 @@ export function roofClutter(prisms, city) {
   const out = [];
   for (const p of prisms) {
     if (p.style > 3 || p.y1 < 10 || p.y1 > 170 || p.y0 > 0) continue;
-    const w = p.maxx - p.minx, d = p.maxz - p.minz;
+    const w = p.maxx - p.minx,
+      d = p.maxz - p.minz;
     if (w < 8 || d < 8) continue;
-    const y = p.y1, s = p.seed;
+    const y = p.y1,
+      s = p.seed;
     let r = s * 9301 + 49297;
-    const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
-    const flat = (x, z, e) => city.heightAt(x - e, z - e) === y && city.heightAt(x + e, z + e) === y && city.heightAt(x + e, z - e) === y && city.heightAt(x - e, z + e) === y;
-    const spot = (e) => { for (let k = 0; k < 6; k++) { const x = p.minx + w * (0.15 + 0.7 * rnd()), z = p.minz + d * (0.15 + 0.7 * rnd()); if (flat(x, z, e)) return { x, z }; } return null; };
+    const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+    const flat = (x, z, e) =>
+      city.heightAt(x - e, z - e) === y && city.heightAt(x + e, z + e) === y && city.heightAt(x + e, z - e) === y && city.heightAt(x - e, z + e) === y;
+    const spot = (e) => {
+      for (let k = 0; k < 6; k++) {
+        const x = p.minx + w * (0.15 + 0.7 * rnd()),
+          z = p.minz + d * (0.15 + 0.7 * rnd());
+        if (flat(x, z, e)) return { x, z };
+      }
+      return null;
+    };
     // stair bulkhead
     const bh = spot(2.6);
     if (bh) out.push(_rect(bh.x, bh.z, 1.9, 2.3, y, y + 2.9, 7, s));
@@ -547,26 +693,39 @@ export function roofClutter(prisms, city) {
     }
     // air-handling units, more of them on bigger roofs
     const units = Math.min(4, Math.floor((w * d) / 260));
-    for (let k = 0; k < units; k++) { const u = spot(1.4); if (u) out.push(_rect(u.x, u.z, 0.9 + rnd() * 0.6, 0.7 + rnd() * 0.4, y, y + 1.0 + rnd() * 0.5, 7, s + k)); }
+    for (let k = 0; k < units; k++) {
+      const u = spot(1.4);
+      if (u) out.push(_rect(u.x, u.z, 0.9 + rnd() * 0.6, 0.7 + rnd() * 0.4, y, y + 1.0 + rnd() * 0.5, 7, s + k));
+    }
     // skylights on older roofs
-    if (p.style <= 1 && rnd() < 0.5) { const k = spot(1.6); if (k) out.push(_rect(k.x, k.z, 1.3, 0.8, y, y + 0.45, 2, s)); }
+    if (p.style <= 1 && rnd() < 0.5) {
+      const k = spot(1.6);
+      if (k) out.push(_rect(k.x, k.z, 1.3, 0.8, y, y + 0.45, 2, s));
+    }
     // a mast on taller buildings
-    if (y > 55 && rnd() < 0.45) { const m = spot(0.4); if (m) out.push(_rect(m.x, m.z, 0.12, 0.12, y, y + 5 + rnd() * 6, 4, s)); }
+    if (y > 55 && rnd() < 0.45) {
+      const m = spot(0.4);
+      if (m) out.push(_rect(m.x, m.z, 0.12, 0.12, y, y + 5 + rnd() * 6, 4, s));
+    }
   }
   return out;
 }
 
 export class CityRenderer {
   constructor(city, scene, env, zone = null) {
-    this.city = city; this.scene = scene; this.zone = zone;
+    this.city = city;
+    this.scene = scene;
+    this.zone = zone;
     this.material = makeBuildingMaterial(env);
     this.lineMaterial = makeLineMaterial(env);
-    this.group = new THREE.Group(); this.group.name = 'city';
+    this.group = new THREE.Group();
+    this.group.name = 'city';
     scene.add(this.group);
-    this.live = new Map();      // key -> mesh
+    this.live = new Map(); // key -> mesh
     this.queue = [];
     this.radius = 1300;
-    this._lastTx = 1e9; this._lastTz = 1e9;
+    this._lastTx = 1e9;
+    this._lastTz = 1e9;
     this._buildSkyline();
   }
 
@@ -588,7 +747,7 @@ export class CityRenderer {
     const geo = buildPrismGeometry(list, this.zone);
     const m = new THREE.Mesh(geo, this.material);
     m.matrixAutoUpdate = false;
-    m.layers.enable(CASTER_LAYER);                  // walls cast into the sun's shadow map (the ink lines do not)
+    m.layers.enable(CASTER_LAYER); // walls cast into the sun's shadow map (the ink lines do not)
     const lg = buildLineGeometry(list);
     lg.boundingSphere = geo.boundingSphere;
     const lines = new THREE.Mesh(lg, this.lineMaterial);
@@ -603,28 +762,37 @@ export class CityRenderer {
     // linework has thinned to nothing in the far haze layers, so far chunks skip its draw call
     for (const m of this.group.children) {
       const l = m.userData && m.userData.lines;
-      if (l) { const b = m.geometry.boundingSphere; l.visible = Math.hypot(b.center.x - x, b.center.z - z) - b.radius < 2300; }
+      if (l) {
+        const b = m.geometry.boundingSphere;
+        l.visible = Math.hypot(b.center.x - x, b.center.z - z) - b.radius < 2300;
+      }
     }
     const ts = this.city.tileSize;
-    const tx = Math.floor(x / ts), tz = Math.floor(z / ts);
+    const tx = Math.floor(x / ts),
+      tz = Math.floor(z / ts);
     if (tx !== this._lastTx || tz !== this._lastTz) {
-      this._lastTx = tx; this._lastTz = tz;
+      this._lastTx = tx;
+      this._lastTz = tz;
       const R = Math.ceil(this.radius / ts);
       const want = [];
-      for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) {
-        const d = Math.hypot(a, b) * ts;
-        if (d > this.radius) continue;
-        const key = (tx + a) + ',' + (tz + b);
-        if (!this.live.has(key) && this.city.tiles.has(key)) want.push({ key, d });
-      }
+      for (let a = -R; a <= R; a++)
+        for (let b = -R; b <= R; b++) {
+          const d = Math.hypot(a, b) * ts;
+          if (d > this.radius) continue;
+          const key = tx + a + ',' + (tz + b);
+          if (!this.live.has(key) && this.city.tiles.has(key)) want.push({ key, d });
+        }
       want.sort((p, q) => p.d - q.d);
       this.queue = want;
       // drop far tiles
       const drop = this.radius + ts * 2;
       for (const [key, mesh] of this.live) {
         const t = mesh.userData;
-        if (Math.hypot((t.tx + .5) * ts - x, (t.tz + .5) * ts - z) > drop) {
-          this.group.remove(mesh); mesh.geometry.dispose(); for (const c of mesh.children || []) c.geometry.dispose(); this.live.delete(key);
+        if (Math.hypot((t.tx + 0.5) * ts - x, (t.tz + 0.5) * ts - z) > drop) {
+          this.group.remove(mesh);
+          mesh.geometry.dispose();
+          for (const c of mesh.children || []) c.geometry.dispose();
+          this.live.delete(key);
         }
       }
     }
@@ -636,7 +804,10 @@ export class CityRenderer {
       if (this.live.has(key)) continue;
       const tile = this.city.tiles.get(key);
       const low = tile.prisms.filter((p) => p.y1 <= TALL);
-      if (!low.length) { this.live.set(key, Object.assign(new THREE.Object3D(), { userData: tile, geometry: { dispose() {} } })); continue; }
+      if (!low.length) {
+        this.live.set(key, Object.assign(new THREE.Object3D(), { userData: tile, geometry: { dispose() {} } }));
+        continue;
+      }
       const mesh = this._mesh(low.concat(roofClutter(low, this.city)));
       mesh.userData = tile;
       this.group.add(mesh);
@@ -649,9 +820,11 @@ export class CityRenderer {
   /** Synchronously build everything around a point (used behind loading screens). */
   warm(x, z, radius = this.radius) {
     const full = this.radius;
-    this.radius = radius; this._lastTx = 1e9;
+    this.radius = radius;
+    this._lastTx = 1e9;
     let guard = 0;
     while (this.update(x, z, 8) > 0 && guard++ < 200);
-    this.radius = full; this._lastTx = 1e9;          // the next frame queues the rest of the full radius to stream in
+    this.radius = full;
+    this._lastTx = 1e9; // the next frame queues the rest of the full radius to stream in
   }
 }

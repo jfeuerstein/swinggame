@@ -22,19 +22,33 @@ const quad = () => {
 
 /** Instances bucketed by 768 m cells, each bucket hidden beyond its draw distance. */
 function bucketed(group, geo, material, list, stride, far, write) {
-  const map = new Map(), out = [];
+  const map = new Map(),
+    out = [];
   for (let i = 0; i < list.length; i += stride) {
     const k = Math.floor(list[i] / 768) + ',' + Math.floor(list[i + 1] / 768);
-    let b = map.get(k); if (!b) map.set(k, (b = [])); b.push(i);
+    let b = map.get(k);
+    if (!b) map.set(k, (b = []));
+    b.push(i);
   }
   for (const idx of map.values()) {
     const mesh = new THREE.InstancedMesh(geo, material, idx.length);
     const extra = write(mesh, idx);
-    let cx = 0, cz = 0; for (const i of idx) { cx += list[i]; cz += list[i + 1]; } cx /= idx.length; cz /= idx.length;
-    let r = 0; for (const i of idx) r = Math.max(r, Math.hypot(list[i] - cx, list[i + 1] - cz));
-    mesh.instanceMatrix.needsUpdate = true; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+    let cx = 0,
+      cz = 0;
+    for (const i of idx) {
+      cx += list[i];
+      cz += list[i + 1];
+    }
+    cx /= idx.length;
+    cz /= idx.length;
+    let r = 0;
+    for (const i of idx) r = Math.max(r, Math.hypot(list[i] - cx, list[i + 1] - cz));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
     mesh.userData = { cx, cz, r, far, extra };
-    group.add(mesh); out.push(mesh);
+    group.add(mesh);
+    out.push(mesh);
   }
   return out;
 }
@@ -42,28 +56,48 @@ function bucketed(group, geo, material, list, stride, far, write) {
 export class StreetLife {
   constructor(scene, world) {
     this.world = world;
-    this.group = new THREE.Group(); this.group.name = 'streetlife';
+    this.group = new THREE.Group();
+    this.group.name = 'streetlife';
     scene.add(this.group);
     this.buckets = [];
-    const city = world.city, streets = world.streets, zone = world.zone, rnd = mulberry32(777);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const city = world.city,
+      streets = world.streets,
+      zone = world.zone,
+      rnd = mulberry32(777);
+    const m4 = new THREE.Matrix4(),
+      q = new THREE.Quaternion(),
+      v = new THREE.Vector3(),
+      sc = new THREE.Vector3(),
+      up = new THREE.Vector3(0, 1, 0);
 
     // ---------------------------------------------------------------- billboards and blade signs
-    const boards = [], blades = [];        // x, z, y, yaw, w, h, seed
+    const boards = [],
+      blades = []; // x, z, y, yaw, w, h, seed
     for (const p of city.prisms) {
       if (p.y0 > 0.5 || p.style > 3) continue;
       const z = zone(p.cx, p.cz);
       const L = lookFor(p, zone);
-      const times = z === 'times', shops = (L.flags & F.SHOP) && (L.flags & F.SIGNS);
+      const times = z === 'times',
+        shops = L.flags & F.SHOP && L.flags & F.SIGNS;
       if (!times && !shops) continue;
-      const n = p.n, pts = p.pts;
+      const n = p.n,
+        pts = p.pts;
       for (let a = 0; a < n; a++) {
-        const b = (a + 1) % n, ax = pts[a * 2], az = pts[a * 2 + 1], bx = pts[b * 2], bz = pts[b * 2 + 1];
-        const ex = bx - ax, ez = bz - az, len = Math.hypot(ex, ez);
+        const b = (a + 1) % n,
+          ax = pts[a * 2],
+          az = pts[a * 2 + 1],
+          bx = pts[b * 2],
+          bz = pts[b * 2 + 1];
+        const ex = bx - ax,
+          ez = bz - az,
+          len = Math.hypot(ex, ez);
         if (len < 6) continue;
-        const nx = ez / len, nz = -ex / len, mx = (ax + bx) / 2, mz = (az + bz) / 2;
+        const nx = ez / len,
+          nz = -ex / len,
+          mx = (ax + bx) / 2,
+          mz = (az + bz) / 2;
         const s = streets.nearest(mx + nx * 6, mz + nz * 6, 20);
-        if (!s || s.d > s.seg.w / 2 + 7) continue;          // only facades that face a street
+        if (!s || s.d > s.seg.w / 2 + 7) continue; // only facades that face a street
         const yaw = Math.atan2(nx, nz);
         if (times && p.y1 > 16) {
           // stacked screens up the corner towers of the Crossroads of the World
@@ -83,27 +117,33 @@ export class StreetLife {
         }
       }
     }
-    this.boardCount = boards.length / 7; this.bladeCount = blades.length / 7;
-    const signMat = (blade) => new THREE.ShaderMaterial({
-      uniforms: { ...world.env.uniforms }, side: blade ? THREE.DoubleSide : THREE.FrontSide,
-      vertexShader: /* glsl */ `attribute float aSeed; varying vec2 vUv; varying float vSeed; varying float vDepth; varying vec2 vSize;
+    this.boardCount = boards.length / 7;
+    this.bladeCount = blades.length / 7;
+    const signMat = (blade) =>
+      new THREE.ShaderMaterial({
+        uniforms: { ...world.env.uniforms },
+        side: blade ? THREE.DoubleSide : THREE.FrontSide,
+        vertexShader: /* glsl */ `attribute float aSeed; varying vec2 vUv; varying float vSeed; varying float vDepth; varying vec2 vSize;
         void main(){ vUv = uv; vSeed = aSeed; vSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
           vec4 mv = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: /* glsl */ `precision highp float; varying vec2 vUv; varying float vSeed; varying float vDepth; varying vec2 vSize;
+        fragmentShader: /* glsl */ `precision highp float; varying vec2 vUv; varying float vSeed; varying float vDepth; varying vec2 vSize;
         ${INK_GLSL}
         vec3 pick(float h){ return h < .2 ? vec3(.95, .2, .14) : h < .4 ? vec3(1., .78, .2) : h < .55 ? vec3(.2, .82, .76) : h < .7 ? vec3(.92, .3, .62) : h < .85 ? vec3(.97, .95, .88) : vec3(.25, .45, .95); }
         void main(){
           vec2 p = vUv * vSize; float h = fract(vSeed * .137), h2 = fract(vSeed * .731), t = uTime;
           vec3 a = pick(h), b = pick(fract(h + .37)), c = pick(fract(h + .61));
           vec3 col;
-          ${blade ? `
+          ${
+            blade
+              ? `
           // a neon blade sign: an ink box, a coloured panel, letters stacked down it, lit tubes after dark
           col = mix(a, vec3(.06, .07, .12), .25);
           float letter = step(.25, vUv.x) * step(vUv.x, .75) * step(.18, fract(p.y / .6)) * step(fract(p.y / .6), .82) * step(vUv.y, .9) * step(.1, vUv.y);
           col = mix(col, mix(b, vec3(1.), .5), letter);
           float rim = 1.0 - step(.07, vUv.x) * step(vUv.x, .93) * step(.04, vUv.y) * step(vUv.y, .96);
           col = mix(col, c, rim);
-          col *= .75 + .55 * uNight;` : `
+          col *= .75 + .55 * uNight;`
+              : `
           // a screen: one of a few layouts, slowly cycling, with an LED dot screen up close
           float lay = floor(fract(vSeed * .91 + floor(t / 7.0 + h * 5.0) * .37) * 4.0);
           if (lay < .5) { col = a; float disc = step(length((vUv - vec2(.3 + .05 * sin(t), .5)) * vec2(vSize.x / vSize.y, 1.0)), .32); col = mix(col, b, disc);
@@ -115,11 +155,12 @@ export class StreetLife {
           col *= 1.0 - .35 * (1.0 - dots) * smoothstep(60.0, 18.0, vDepth);
           float rim = 1.0 - step(.015, vUv.x) * step(vUv.x, .985) * step(.03, vUv.y) * step(vUv.y, .97);
           col = mix(col, vec3(.04, .05, .09), rim);
-          col *= .85 + .45 * uNight;`}
+          col *= .85 + .45 * uNight;`
+          }
           gl_FragColor = vec4(printGrain(mix(col, uHaze, hazeAmount(vDepth) * .9)), 1.0);
           #include <colorspace_fragment>
         }`,
-    });
+      });
     const writeSign = (list) => (mesh, idx) => {
       const seeds = new Float32Array(idx.length);
       idx.forEach((i, k) => {
@@ -136,30 +177,55 @@ export class StreetLife {
     // ---------------------------------------------------------------- wall art
     // painted ads go on brick walls that face away from the street (the party walls that show above the roofs next
     // door); graffiti high on the parapets that face the street and low on the side walls; bills at street level
-    const art = [];           // x, z, y, yaw, w, h, cell
+    const art = []; // x, z, y, yaw, w, h, cell
     const artRnd = mulberry32(4242);
     for (const p of city.prisms) {
       if (p.y0 > 0.5 || p.style > 3) continue;
-      const L = lookFor(p, zone), brick = L.mat === MAT.BRICK || L.mat === MAT.STUCCO;
-      const n = p.n, pts = p.pts, hgt = p.y1;
+      const L = lookFor(p, zone),
+        brick = L.mat === MAT.BRICK || L.mat === MAT.STUCCO;
+      const n = p.n,
+        pts = p.pts,
+        hgt = p.y1;
       for (let a = 0; a < n; a++) {
-        const b = (a + 1) % n, ax = pts[a * 2], az = pts[a * 2 + 1], bx = pts[b * 2], bz = pts[b * 2 + 1];
-        const ex = bx - ax, ez = bz - az, len = Math.hypot(ex, ez);
+        const b = (a + 1) % n,
+          ax = pts[a * 2],
+          az = pts[a * 2 + 1],
+          bx = pts[b * 2],
+          bz = pts[b * 2 + 1];
+        const ex = bx - ax,
+          ez = bz - az,
+          len = Math.hypot(ex, ez);
         if (len < 7) continue;
-        const nx = ez / len, nz = -ex / len, mx = (ax + bx) / 2, mz = (az + bz) / 2, yaw = Math.atan2(nx, nz);
+        const nx = ez / len,
+          nz = -ex / len,
+          mx = (ax + bx) / 2,
+          mz = (az + bz) / 2,
+          yaw = Math.atan2(nx, nz);
         const st = streets.nearest(mx + nx * 6, mz + nz * 6, 20);
         const street = !!st && st.d <= st.seg.w / 2 + 7;
         const rr = artRnd();
         if (!street && brick && hgt > 16 && hgt < 95 && len > 11 && rr < 0.16) {
-          const w = Math.min(len * (0.55 + artRnd() * 0.25), 20), h = w * 0.5;
+          const w = Math.min(len * (0.55 + artRnd() * 0.25), 20),
+            h = w * 0.5;
           art.push(mx + nx * 0.12, mz + nz * 0.12, hgt - h - 1.2 - artRnd() * Math.min(6, hgt * 0.15), yaw, w, h, Math.floor(artRnd() * ART.ADS));
         } else if (street && brick && hgt > 10 && hgt < 40 && rr < 0.07) {
-          const w = Math.min(len * 0.6, 5 + artRnd() * 4), h = w * 0.5;
+          const w = Math.min(len * 0.6, 5 + artRnd() * 4),
+            h = w * 0.5;
           art.push(mx + nx * 0.12, mz + nz * 0.12, hgt - h - 0.15, yaw, w, h, ART.ADS + Math.floor(artRnd() * ART.TAGS));
         } else if (street && !(L.flags & F.SHOP) && rr < 0.2) {
-          const w = Math.min(len * 0.5, 3.4 + artRnd() * 1.6), h = w * 0.5, t = 0.2 + artRnd() * 0.6;
+          const w = Math.min(len * 0.5, 3.4 + artRnd() * 1.6),
+            h = w * 0.5,
+            t = 0.2 + artRnd() * 0.6;
           const tag = artRnd() < 0.35;
-          art.push(ax + ex * t + nx * 0.1, az + ez * t + nz * 0.1, tag ? 0.25 : 0.35, yaw, w, h, tag ? ART.ADS + Math.floor(artRnd() * ART.TAGS) : ART.ADS + ART.TAGS + Math.floor(artRnd() * ART.POSTERS));
+          art.push(
+            ax + ex * t + nx * 0.1,
+            az + ez * t + nz * 0.1,
+            tag ? 0.25 : 0.35,
+            yaw,
+            w,
+            h,
+            tag ? ART.ADS + Math.floor(artRnd() * ART.TAGS) : ART.ADS + ART.TAGS + Math.floor(artRnd() * ART.POSTERS),
+          );
         }
       }
     }
@@ -200,16 +266,18 @@ export class StreetLife {
           #include <colorspace_fragment>
         }`,
     });
-    this.buckets.push(...bucketed(this.group, quad(), artMat, art, 7, 700, (mesh, idx) => {
-      const cells = new Float32Array(idx.length);
-      idx.forEach((i, k) => {
-        q.setFromAxisAngle(up, art[i + 3]);
-        mesh.setMatrixAt(k, m4.compose(v.set(art[i], art[i + 2], art[i + 1]), q, sc.set(art[i + 4], art[i + 5], 1)));
-        cells[k] = art[i + 6];
-      });
-      mesh.geometry = mesh.geometry.clone();
-      mesh.geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 1));
-    }));
+    this.buckets.push(
+      ...bucketed(this.group, quad(), artMat, art, 7, 700, (mesh, idx) => {
+        const cells = new Float32Array(idx.length);
+        idx.forEach((i, k) => {
+          q.setFromAxisAngle(up, art[i + 3]);
+          mesh.setMatrixAt(k, m4.compose(v.set(art[i], art[i + 2], art[i + 1]), q, sc.set(art[i + 4], art[i + 5], 1)));
+          cells[k] = art[i + 6];
+        });
+        mesh.geometry = mesh.geometry.clone();
+        mesh.geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cells, 1));
+      }),
+    );
 
     // ---------------------------------------------------------------- steam stacks
     const vents = [];
@@ -217,13 +285,15 @@ export class StreetLife {
       if (!sg.atGrade || sg.type !== 1 || sg.w < 20 || sg.len < 60) continue;
       const h = Math.abs(Math.sin(sg.id * 12.9898) * 43758.5453) % 1;
       if (h > 0.08) continue;
-      const p = sg.pts, i = Math.floor(p.length / 4) * 2;
+      const p = sg.pts,
+        i = Math.floor(p.length / 4) * 2;
       vents.push(p[i], p[i + 1], h * 1000);
     }
     this.ventCount = vents.length / 3;
     const stack = new THREE.CylinderGeometry(0.42, 0.5, 2.2, 10, 1, true).translate(0, 1.1, 0);
     const stackMat = new THREE.ShaderMaterial({
-      uniforms: world.env.uniforms, side: THREE.DoubleSide,
+      uniforms: world.env.uniforms,
+      side: THREE.DoubleSide,
       vertexShader: /* glsl */ `varying vec3 vN; varying float vY; varying float vDepth; void main(){ vN = normalize(mat3(instanceMatrix) * normal); vY = position.y;
         vec4 mv = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */ `precision highp float; varying vec3 vN; varying float vY; varying float vDepth;
@@ -235,14 +305,18 @@ export class StreetLife {
           #include <colorspace_fragment>
         }`,
     });
-    this.buckets.push(...bucketed(this.group, stack, stackMat, vents, 3, 420, (mesh, idx) => {
-      idx.forEach((i, k) => mesh.setMatrixAt(k, m4.compose(v.set(vents[i], 0, vents[i + 1]), q.identity(), sc.set(1, 1, 1))));
-    }));
+    this.buckets.push(
+      ...bucketed(this.group, stack, stackMat, vents, 3, 420, (mesh, idx) => {
+        idx.forEach((i, k) => mesh.setMatrixAt(k, m4.compose(v.set(vents[i], 0, vents[i + 1]), q.identity(), sc.set(1, 1, 1))));
+      }),
+    );
     // the steam: camera-facing puffs that rise, swell and dissolve in a loop
-    const PUFFS = 8, puffList = [];
-    for (let i = 0; i < vents.length; i += 3) for (let k = 0; k < PUFFS; k++) puffList.push(vents[i], vents[i + 1], (k / PUFFS) + vents[i + 2] * 0.01);
+    const PUFFS = 8,
+      puffList = [];
+    for (let i = 0; i < vents.length; i += 3) for (let k = 0; k < PUFFS; k++) puffList.push(vents[i], vents[i + 1], k / PUFFS + vents[i + 2] * 0.01);
     const puffMat = new THREE.ShaderMaterial({
-      uniforms: world.env.uniforms, transparent: false,
+      uniforms: world.env.uniforms,
+      transparent: false,
       vertexShader: /* glsl */ `attribute float aPhase; varying vec2 vUv; varying float vLife; varying float vDepth;
         uniform float uTime;
         void main(){
@@ -263,12 +337,17 @@ export class StreetLife {
           #include <colorspace_fragment>
         }`,
     });
-    this.buckets.push(...bucketed(this.group, quad(), puffMat, puffList, 3, 420, (mesh, idx) => {
-      const ph = new Float32Array(idx.length);
-      idx.forEach((i, k) => { mesh.setMatrixAt(k, m4.compose(v.set(puffList[i], 0, puffList[i + 1]), q.identity(), sc.set(1, 1, 1))); ph[k] = puffList[i + 2]; });
-      mesh.geometry = mesh.geometry.clone();
-      mesh.geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(ph, 1));
-    }));
+    this.buckets.push(
+      ...bucketed(this.group, quad(), puffMat, puffList, 3, 420, (mesh, idx) => {
+        const ph = new Float32Array(idx.length);
+        idx.forEach((i, k) => {
+          mesh.setMatrixAt(k, m4.compose(v.set(puffList[i], 0, puffList[i + 1]), q.identity(), sc.set(1, 1, 1)));
+          ph[k] = puffList[i + 2];
+        });
+        mesh.geometry = mesh.geometry.clone();
+        mesh.geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(ph, 1));
+      }),
+    );
 
     // ---------------------------------------------------------------- pigeons
     this.birds = [];
@@ -276,14 +355,23 @@ export class StreetLife {
     const MAXB = 120;
     const bg = new THREE.BufferGeometry();
     // body: a little wedge; wings: two triangles that flap about the body axis (aWing -1 / +1)
-    bg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.12, 0.16, -0.07, 0.08, -0.12, 0.07, 0.08, -0.12, 0, 0.17, -0.02, 0, 0.12, 0.16, 0.07, 0.08, -0.12,
-      0, 0.13, 0.04, -0.26, 0.13, -0.02, 0, 0.13, -0.08, 0, 0.13, 0.04, 0, 0.13, -0.08, 0.26, 0.13, -0.02], 3));
+    bg.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [
+          0, 0.12, 0.16, -0.07, 0.08, -0.12, 0.07, 0.08, -0.12, 0, 0.17, -0.02, 0, 0.12, 0.16, 0.07, 0.08, -0.12, 0, 0.13, 0.04, -0.26, 0.13, -0.02, 0, 0.13,
+          -0.08, 0, 0.13, 0.04, 0, 0.13, -0.08, 0.26, 0.13, -0.02,
+        ],
+        3,
+      ),
+    );
     bg.setAttribute('aWing', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 1], 1));
     bg.computeVertexNormals();
     this.birdFlap = new Float32Array(MAXB * 2);
     bg.setAttribute('aFlap', new THREE.InstancedBufferAttribute(this.birdFlap, 2));
     const birdMat = new THREE.ShaderMaterial({
-      uniforms: world.env.uniforms, side: THREE.DoubleSide,
+      uniforms: world.env.uniforms,
+      side: THREE.DoubleSide,
       vertexShader: /* glsl */ `attribute float aWing; attribute vec2 aFlap; varying float vDepth; varying float vW; uniform float uTime;
         void main(){ vec3 p = position;
           // flying birds beat their wings; grounded ones keep them folded and bob their heads
@@ -300,65 +388,131 @@ export class StreetLife {
         }`,
     });
     this.birdMesh = new THREE.InstancedMesh(bg, birdMat, MAXB);
-    this.birdMesh.count = 0; this.birdMesh.frustumCulled = false;
+    this.birdMesh.count = 0;
+    this.birdMesh.frustumCulled = false;
     this.group.add(this.birdMesh);
-    this.rnd = mulberry32(4321); this.flockT = 0; this.enabled = false;
+    this.rnd = mulberry32(4321);
+    this.flockT = 0;
+    this.enabled = false;
     // ticker tape in the Financial District's canyons, leaves coming down uptown (src/world/ticker.js)
-    this.ticker = new Drift(this.group, world, MEDIA.findIndex((m) => m.id === 'engraved'), 'tape');
-    this.leaves = new Drift(this.group, world, MEDIA.findIndex((m) => m.id === 'picture'), 'leaves');
+    this.ticker = new Drift(
+      this.group,
+      world,
+      MEDIA.findIndex((m) => m.id === 'engraved'),
+      'tape',
+    );
+    this.leaves = new Drift(
+      this.group,
+      world,
+      MEDIA.findIndex((m) => m.id === 'picture'),
+      'leaves',
+    );
   }
 
   /** Per frame: hide far buckets; run the pigeons around the hero (open city only). */
   update(dt, cam, hero) {
-    for (const m of this.buckets) { const u = m.userData; m.visible = Math.hypot(u.cx - cam.x, u.cz - cam.z) - u.r < u.far; }
-    this.ticker.update(dt, cam, this.enabled, hero); this.leaves.update(dt, cam, this.enabled, hero);
+    for (const m of this.buckets) {
+      const u = m.userData;
+      m.visible = Math.hypot(u.cx - cam.x, u.cz - cam.z) - u.r < u.far;
+    }
+    this.ticker.update(dt, cam, this.enabled, hero);
+    this.leaves.update(dt, cam, this.enabled, hero);
     const B = this.birds;
-    if (!this.enabled) { this.birdMesh.count = 0; B.length = 0; this.flocks.length = 0; return; }
+    if (!this.enabled) {
+      this.birdMesh.count = 0;
+      B.length = 0;
+      this.flocks.length = 0;
+      return;
+    }
     // keep three or four flocks on the pavements near the hero
     this.flockT -= dt;
     if (this.flockT <= 0 && hero) {
       this.flockT = 1.2;
       this.flocks = this.flocks.filter((f) => f.birds.some((b) => !b.gone));
       if (this.flocks.length < 4 && B.length < 100) {
-        const a = this.rnd() * Math.PI * 2, d = 25 + this.rnd() * 45;
+        const a = this.rnd() * Math.PI * 2,
+          d = 25 + this.rnd() * 45;
         const s = this.world.streets.nearest(hero.x + Math.cos(a) * d, hero.z + Math.sin(a) * d, 40);
         if (s && s.seg.atGrade) {
-          const L = Math.hypot(s.dx, s.dz) || 1, side = this.rnd() < 0.5 ? 1 : -1, off = s.seg.w / 2 + 1.5 + this.rnd() * 2;
-          const fx = s.x - (s.dz / L) * off * side, fz = s.z + (s.dx / L) * off * side;
+          const L = Math.hypot(s.dx, s.dz) || 1,
+            side = this.rnd() < 0.5 ? 1 : -1,
+            off = s.seg.w / 2 + 1.5 + this.rnd() * 2;
+          const fx = s.x - (s.dz / L) * off * side,
+            fz = s.z + (s.dx / L) * off * side;
           const f = { x: fx, z: fz, birds: [] };
           const n = 6 + Math.floor(this.rnd() * 7);
           for (let k = 0; k < n; k++) {
-            const b = { x: fx + (this.rnd() - 0.5) * 3, y: 0.02, z: fz + (this.rnd() - 0.5) * 3, yaw: this.rnd() * 6.28, vx: 0, vy: 0, vz: 0, fly: false, phase: this.rnd() * 6.28, hopT: this.rnd() * 2, gone: false };
-            f.birds.push(b); B.push(b);
+            const b = {
+              x: fx + (this.rnd() - 0.5) * 3,
+              y: 0.02,
+              z: fz + (this.rnd() - 0.5) * 3,
+              yaw: this.rnd() * 6.28,
+              vx: 0,
+              vy: 0,
+              vz: 0,
+              fly: false,
+              phase: this.rnd() * 6.28,
+              hopT: this.rnd() * 2,
+              gone: false,
+            };
+            f.birds.push(b);
+            B.push(b);
           }
           this.flocks.push(f);
         }
       }
     }
     let n = 0;
-    const m4 = (this._m ||= new THREE.Matrix4()), q = (this._q ||= new THREE.Quaternion()), v = (this._v ||= new THREE.Vector3()), s = (this._s ||= new THREE.Vector3(1.2, 1.2, 1.2)), up = (this._up ||= new THREE.Vector3(0, 1, 0));
+    const m4 = (this._m ||= new THREE.Matrix4()),
+      q = (this._q ||= new THREE.Quaternion()),
+      v = (this._v ||= new THREE.Vector3()),
+      s = (this._s ||= new THREE.Vector3(1.2, 1.2, 1.2)),
+      up = (this._up ||= new THREE.Vector3(0, 1, 0));
     for (let i = B.length - 1; i >= 0; i--) {
       const b = B[i];
-      const dx = b.x - hero.x, dz = b.z - hero.z, d = Math.hypot(dx, dz);
+      const dx = b.x - hero.x,
+        dz = b.z - hero.z,
+        d = Math.hypot(dx, dz);
       if (!b.fly && d < 7 && (hero.speed > 2.5 || hero.y - b.y < 3)) {
         // scatter: up and away from the hero, each at its own angle
         b.fly = true;
-        const a = Math.atan2(dz, dx) + (this.rnd() - 0.5) * 1.6, sp = 5 + this.rnd() * 4;
-        b.vx = Math.cos(a) * sp; b.vz = Math.sin(a) * sp; b.vy = 4 + this.rnd() * 3; b.yaw = Math.atan2(b.vx, b.vz);
+        const a = Math.atan2(dz, dx) + (this.rnd() - 0.5) * 1.6,
+          sp = 5 + this.rnd() * 4;
+        b.vx = Math.cos(a) * sp;
+        b.vz = Math.sin(a) * sp;
+        b.vy = 4 + this.rnd() * 3;
+        b.yaw = Math.atan2(b.vx, b.vz);
       }
       if (b.fly) {
-        b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.vy += (2.2 - b.vy) * dt * 0.8;
-        if (b.y > 45 || d > 120) { b.gone = true; B.splice(i, 1); continue; }
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.z += b.vz * dt;
+        b.vy += (2.2 - b.vy) * dt * 0.8;
+        if (b.y > 45 || d > 120) {
+          b.gone = true;
+          B.splice(i, 1);
+          continue;
+        }
       } else {
         // pecking about: the odd hop and turn
         b.hopT -= dt;
-        if (b.hopT <= 0) { b.hopT = 0.6 + this.rnd() * 2.4; b.yaw += (this.rnd() - 0.5) * 2; b.x += Math.sin(b.yaw) * 0.25; b.z += Math.cos(b.yaw) * 0.25; }
-        if (d > 160) { b.gone = true; B.splice(i, 1); continue; }
+        if (b.hopT <= 0) {
+          b.hopT = 0.6 + this.rnd() * 2.4;
+          b.yaw += (this.rnd() - 0.5) * 2;
+          b.x += Math.sin(b.yaw) * 0.25;
+          b.z += Math.cos(b.yaw) * 0.25;
+        }
+        if (d > 160) {
+          b.gone = true;
+          B.splice(i, 1);
+          continue;
+        }
       }
       if (n >= this.birdMesh.instanceMatrix.count) continue;
       q.setFromAxisAngle(up, b.yaw);
       this.birdMesh.setMatrixAt(n, m4.compose(v.set(b.x, b.y, b.z), q, s));
-      this.birdFlap[n * 2] = b.phase; this.birdFlap[n * 2 + 1] = b.fly ? 1 : 0;
+      this.birdFlap[n * 2] = b.phase;
+      this.birdFlap[n * 2 + 1] = b.fly ? 1 : 0;
       n++;
     }
     this.birdMesh.count = n;

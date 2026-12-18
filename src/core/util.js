@@ -17,8 +17,12 @@ export function dampAngle(a, b, lambda, dt) {
 /** Critically damped spring: moves o[k] toward target with stiffness w (1/s), keeping its velocity in o[kv].
  *  Unlike damp(), a jump in the target never jumps the velocity, so the motion gathers and eases (exact for any dt). */
 export function spring(o, k, kv, target, w, dt) {
-  const x = o[k] - target, v = o[kv] || 0, e = Math.exp(-w * dt), t = (v + w * x) * dt;
-  o[kv] = (v - w * t) * e; o[k] = target + (x + t) * e;
+  const x = o[k] - target,
+    v = o[kv] || 0,
+    e = Math.exp(-w * dt),
+    t = (v + w * x) * dt;
+  o[kv] = (v - w * t) * e;
+  o[k] = target + (x + t) * e;
 }
 
 export function mulberry32(seed) {
@@ -52,18 +56,35 @@ export function hashStr(s) {
 }
 
 export class Emitter {
-  constructor() { this._l = {}; }
-  on(ev, fn) { (this._l[ev] ||= []).push(fn); return () => this.off(ev, fn); }
-  off(ev, fn) { const a = this._l[ev]; if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } }
+  constructor() {
+    this._l = {};
+  }
+  on(ev, fn) {
+    (this._l[ev] ||= []).push(fn);
+    return () => this.off(ev, fn);
+  }
+  off(ev, fn) {
+    const a = this._l[ev];
+    if (a) {
+      const i = a.indexOf(fn);
+      if (i >= 0) a.splice(i, 1);
+    }
+  }
   // a listener may remove itself (or another) while the event is going out: walk a copy so nobody is skipped
-  emit(ev, a, b, c) { const l = this._l[ev]; if (l && l.length) for (const fn of l.slice()) fn(a, b, c); }
+  emit(ev, a, b, c) {
+    const l = this._l[ev];
+    if (l && l.length) for (const fn of l.slice()) fn(a, b, c);
+  }
 }
 
 export function pointInPoly(x, z, pts, n) {
   let c = false;
   for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xi = pts[i * 2], zi = pts[i * 2 + 1], xj = pts[j * 2], zj = pts[j * 2 + 1];
-    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+    const xi = pts[i * 2],
+      zi = pts[i * 2 + 1],
+      xj = pts[j * 2],
+      zj = pts[j * 2 + 1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
   }
   return c;
 }

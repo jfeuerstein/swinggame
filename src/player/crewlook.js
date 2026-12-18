@@ -16,16 +16,22 @@ float cline(float d, float w){ float a = fwidth(d) * 1.2 + 1e-4; return 1.0 - sm
  * quantised, so `position` is in the quantiser's units), which keeps the brush strokes the same size on everyone.
  */
 export function applyCrewLook(mat, envU, restK = 1) {
-  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;        // keep what was patched before (keepComic)
+  const prev = mat.onBeforeCompile,
+    key = mat.customProgramCacheKey; // keep what was patched before (keepComic)
   mat.onBeforeCompile = function (sh, r) {
     prev.call(this, sh, r);
     Object.assign(sh.uniforms, envU);
     sh.uniforms.uRestK = { value: restK };
-    sh.vertexShader = 'uniform float uRestK;\nvarying vec3 vRest;\nvarying vec3 vWorldP;\n' + sh.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position * uRestK;')
-      .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n  vWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + COMMON)
-      .replace('#include <map_fragment>', `#include <map_fragment>
+    sh.vertexShader =
+      'uniform float uRestK;\nvarying vec3 vRest;\nvarying vec3 vWorldP;\n' +
+      sh.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRest = position * uRestK;')
+        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\n  vWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + COMMON)
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
         {
           // a little more ink in the colour than the generator painted, and brush strokes laid along the body
           vec3 c = diffuseColor.rgb;
@@ -33,8 +39,11 @@ export function applyCrewLook(mat, envU, restK = 1) {
           c = clamp(mix(vec3(l), c, 1.12), 0.0, 1.0);
           float pv = paintAt(vec2((vRest.x + vRest.z * .8) * 11.0, vRest.y * 6.0));
           diffuseColor.rgb = painted(c, pv, .35);
-        }`)
-      .replace('#include <opaque_fragment>', `{
+        }`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
         // the buildings' shadows: take the sun out where the shadow map says a building is in the way
         vec3 nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
         float sunV = sunLight(vWorldP, nW);
@@ -56,9 +65,12 @@ export function applyCrewLook(mat, envU, restK = 1) {
         vec3 kick = mix(mix(uZen * 1.4, vec3(1.0, .35, .8), .42), uDisc * 1.1, smoothstep(-.1, .35, ndl));
         outgoingLight = mix(outgoingLight, kick, band * .5 * (1.0 - uNight * .2));
       }
-      #include <opaque_fragment>`);
+      #include <opaque_fragment>`,
+      );
   };
-  mat.customProgramCacheKey = function () { return key.call(this) + '|crewtex'; };
+  mat.customProgramCacheKey = function () {
+    return key.call(this) + '|crewtex';
+  };
   mat.needsUpdate = true;
 }
 

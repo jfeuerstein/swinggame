@@ -25,26 +25,70 @@ export class Hud {
     const el = (this.el = h('div', { id: 'hud', class: 'hide' }));
     el.append(
       (this.flowfx = h('div', { id: 'flowfx' })),
-      h('div', { class: 'top' },
-        (this.vitals = h('div', { class: 'vitals' },
+      h(
+        'div',
+        { class: 'top' },
+        (this.vitals = h(
+          'div',
+          { class: 'vitals' },
           (this.hp = h('div', { class: 'bar', id: 'hp' }, h('i'))),
-          h('div', { class: 'pips' }, (this.pips = h('div', { class: 'pips', style: 'margin:0' })), (this.strikes = h('span', { class: 'strikes' }, h('i'), h('i'), h('i')))))),
-        h('div', { class: 'scorebox' },
+          h(
+            'div',
+            { class: 'pips' },
+            (this.pips = h('div', { class: 'pips', style: 'margin:0' })),
+            (this.strikes = h('span', { class: 'strikes' }, h('i'), h('i'), h('i'))),
+          ),
+        )),
+        h(
+          'div',
+          { class: 'scorebox' },
           (this.score = h('div', { id: 'score' }, '0')),
-          (this.flowRow = h('div', { class: 'flow' }, (this.mult = h('span', { id: 'mult' }, 'x1')), (this.flow = h('div', { class: 'bar', id: 'flow' }, h('i')))))),
-        h('div', { class: 'right' },
-          h('div', { class: 'row', style: 'gap:7px' }, (this.coinPill = h('div', { class: 'pill' }, icon('coin'), (this.coins = h('span', {}, '0')))), h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause'))),
+          (this.flowRow = h(
+            'div',
+            { class: 'flow' },
+            (this.mult = h('span', { id: 'mult' }, 'x1')),
+            (this.flow = h('div', { class: 'bar', id: 'flow' }, h('i'))),
+          )),
+        ),
+        h(
+          'div',
+          { class: 'right' },
+          h(
+            'div',
+            { class: 'row', style: 'gap:7px' },
+            (this.coinPill = h('div', { class: 'pill' }, icon('coin'), (this.coins = h('span', {}, '0')))),
+            h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause')),
+          ),
           // the minimap is drawn north-up a few times a second and turned smoothly every frame; the arrow sits on top
-          h('div', { class: 'minibox', 'data-ui': true, role: 'button', 'aria-label': 'Open the city map', onpointerup: () => game.openMap() },
+          h(
+            'div',
+            { class: 'minibox', 'data-ui': true, role: 'button', 'aria-label': 'Open the city map', onpointerup: () => game.openMap() },
             (this.mini = h('canvas', { id: 'mini', width: 184, height: 184 })),
-            (this.miniArrow = h('i', { class: 'arrow' }))))),
+            (this.miniArrow = h('i', { class: 'arrow' })),
+          ),
+        ),
+      ),
       // one column under the top bar: whatever is showing stacks, nothing overlaps
-      (this.stack = h('div', { id: 'stack' },
-        (this.objective = h('div', { id: 'objective', class: 'hide' }, (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))), (this.objTime = h('div', { class: 'time' })), (this.objP = h('div', { class: 'p' })))),
-        (this.bossbar = h('div', { id: 'bossbar', class: 'hide' }, (this.bossName = h('div', { class: 'n' })), (this.bossHp = h('div', { class: 'bar' }, h('i'))))),
+      (this.stack = h(
+        'div',
+        { id: 'stack' },
+        (this.objective = h(
+          'div',
+          { id: 'objective', class: 'hide' },
+          (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))),
+          (this.objTime = h('div', { class: 'time' })),
+          (this.objP = h('div', { class: 'p' })),
+        )),
+        (this.bossbar = h(
+          'div',
+          { id: 'bossbar', class: 'hide' },
+          (this.bossName = h('div', { class: 'n' })),
+          (this.bossHp = h('div', { class: 'bar' }, h('i'))),
+        )),
         (this.tut = h('div', { id: 'tut', class: 'hide' })),
         (this.toastEl = h('div', { id: 'toast' }, (this.toastA = h('div', { class: 'a' })), (this.toastB = h('div', { class: 'b' })))),
-        (this.post = h('div', { id: 'post' })))),
+        (this.post = h('div', { id: 'post' })),
+      )),
       (this.bannerEl = h('div', { id: 'banner' }, (this.banA = h('div', { class: 'a' })), (this.banB = h('div', { class: 'b' })))),
       (this.pops = h('div', { id: 'pops' })),
       (this.chainEl = h('div', { id: 'chain', 'aria-live': 'polite' })),
@@ -52,47 +96,96 @@ export class Hud {
       (this.way = h('div', { id: 'way', class: 'hide' }, (this.wayD = h('div', { class: 'd' })), (this.wayM = h('div', { class: 'm' })))),
       (this.ret = h('div', { id: 'ret', class: 'hide' }, h('i'), h('b', {}, 'TAP'))),
       (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
-      (this.promptEl = h('div', { id: 'prompt', class: 'hide' }, (this.promptI = h('span', { class: 'pi' })), h('div', { class: 'grow' }, (this.promptA = h('div', { class: 'a' })), (this.promptB = h('div', { class: 'b' })), h('div', { class: 'bar' }, (this.promptK = h('i')))))),
+      (this.promptEl = h(
+        'div',
+        { id: 'prompt', class: 'hide' },
+        (this.promptI = h('span', { class: 'pi' })),
+        h(
+          'div',
+          { class: 'grow' },
+          (this.promptA = h('div', { class: 'a' })),
+          (this.promptB = h('div', { class: 'b' })),
+          h('div', { class: 'bar' }, (this.promptK = h('i'))),
+        ),
+      )),
       (this.loc = h('div', { id: 'loc' })),
       (this.speed = h('div', { id: 'speed' })),
       (this.dmg = h('div', { id: 'dmg' })),
     );
     root.append(el);
     this.mctx = this.mini.getContext('2d');
-    this.t = 0; this.slow = 0; this.popN = 0; this.lastBeep = 0;
-    this.boss = null; this.cache = {};
-    this.toastQ = []; this.toastT = 0; this.bannerT = 0; this.postT = 0;
-    this.dScore = 0; this.dCoins = 0; this.hurtT = 0; this.lastHp = 0; this.coinT = 0; this.lastCoins = -1;
+    this.t = 0;
+    this.slow = 0;
+    this.popN = 0;
+    this.lastBeep = 0;
+    this.boss = null;
+    this.cache = {};
+    this.toastQ = [];
+    this.toastT = 0;
+    this.bannerT = 0;
+    this.postT = 0;
+    this.dScore = 0;
+    this.dCoins = 0;
+    this.hurtT = 0;
+    this.lastHp = 0;
+    this.coinT = 0;
+    this.lastCoins = -1;
   }
 
-  show(on) { this.el.classList.toggle('hide', !on); }
-  set(key, el, value) { if (this.cache[key] !== value) { this.cache[key] = value; el.textContent = value; } }
+  show(on) {
+    this.el.classList.toggle('hide', !on);
+  }
+  set(key, el, value) {
+    if (this.cache[key] !== value) {
+      this.cache[key] = value;
+      el.textContent = value;
+    }
+  }
 
   banner(a, b = '', kind = '') {
-    this.banA.textContent = a; this.banB.textContent = b; this.bannerEl.className = 'on ' + kind; this.bannerT = 2.4;
+    this.banA.textContent = a;
+    this.banB.textContent = b;
+    this.bannerEl.className = 'on ' + kind;
+    this.bannerT = 2.4;
     // one headline at a time: a caption being read steps aside and comes back once the banner has gone
-    if (this.toastT > 0) { if (this.toastT > 1) this.toastQ.unshift([this.toastA.textContent, this.toastB.textContent]); this.toastT = 0; this.toastEl.classList.remove('on'); }
+    if (this.toastT > 0) {
+      if (this.toastT > 1) this.toastQ.unshift([this.toastA.textContent, this.toastB.textContent]);
+      this.toastT = 0;
+      this.toastEl.classList.remove('on');
+    }
     this._placeBanner();
   }
   /** Banners sit a little above the middle, or just under the stacked panels when those reach further down. */
   _placeBanner() {
-    const r = this.stack.getBoundingClientRect(), y = Math.max(innerHeight * 0.37, (this.stack.childElementCount ? r.bottom : 0) + 16);
+    const r = this.stack.getBoundingClientRect(),
+      y = Math.max(innerHeight * 0.37, (this.stack.childElementCount ? r.bottom : 0) + 16);
     this.bannerEl.style.top = Math.min(y, innerHeight * 0.58) + 'px';
     // remember where it sits, so score pops and the waypoint can keep clear of it
-    const b = this.bannerEl.getBoundingClientRect(); this.banTop = b.top; this.banBottom = b.bottom;
+    const b = this.bannerEl.getBoundingClientRect();
+    this.banTop = b.top;
+    this.banBottom = b.bottom;
   }
-  toast(a, b = '') { this.toastQ.push([a, b]); if (this.toastQ.length > 3) this.toastQ.shift(); }
+  toast(a, b = '') {
+    this.toastQ.push([a, b]);
+    if (this.toastQ.length > 3) this.toastQ.shift();
+  }
   /**
    * A score pop.  Given a value, a repeat of the same label while the last one is still rising folds into
    * it ("PERFECT ×3 +330") instead of stacking another line: a run of perfect swings is one beat, not five.
    */
   pop(text, color, value) {
-    const now = performance.now(), last = this.lastPop;
+    const now = performance.now(),
+      last = this.lastPop;
     if (value !== undefined && last && last.key === text && now - last.at < 900 && last.el.isConnected) {
-      last.n++; last.sum += value; last.at = now;
+      last.n++;
+      last.sum += value;
+      last.at = now;
       last.el.textContent = text + ' ×' + last.n + ' +' + last.sum;
-      last.el.classList.remove('again'); void last.el.offsetWidth; last.el.classList.add('again');
-      clearTimeout(last.timer); last.timer = setTimeout(() => last.el.remove(), 1100);
+      last.el.classList.remove('again');
+      void last.el.offsetWidth;
+      last.el.classList.add('again');
+      clearTimeout(last.timer);
+      last.timer = setTimeout(() => last.el.remove(), 1100);
       return;
     }
     // while a banner is up, pops rise from just under it instead of printing over it
@@ -109,18 +202,25 @@ export class Hud {
    * stamps its score when the chain is banked, and is struck through on a bail.
    */
   trickChain(names, pts, state) {
-    const el = this.chainEl, shown = names.slice(-4);
+    const el = this.chainEl,
+      shown = names.slice(-4);
     el.replaceChildren(
       ...(names.length > 4 ? [h('div', { class: 'more' }, '+' + (names.length - 4))] : []),
       ...shown.map((n, i) => h('div', { class: 'link' + (i === shown.length - 1 && state === 'open' ? ' new' : ''), style: '--i:' + i }, n)),
-      h('div', { class: 'tally ' + state }, state === 'bail' ? 'BAIL!' : (state === 'bank' ? '+' : '') + fmtNum(pts) + (names.length > 1 ? '  ×' + names.length : '')));
+      h(
+        'div',
+        { class: 'tally ' + state },
+        state === 'bail' ? 'BAIL!' : (state === 'bank' ? '+' : '') + fmtNum(pts) + (names.length > 1 ? '  ×' + names.length : ''),
+      ),
+    );
     el.className = 'on ' + state;
     this.chainT = state === 'open' ? 99 : state === 'bank' ? 1.5 : 1.2;
     this._placeChain();
   }
   /** The chain hangs under whatever the stack is showing, and under a banner when one is up, so the three never print over each other. */
   _placeChain() {
-    const H = innerHeight, r = this.stack.getBoundingClientRect();
+    const H = innerHeight,
+      r = this.stack.getBoundingClientRect();
     let y = Math.max(H * 0.3, r.height > 4 ? r.bottom + 12 : 0);
     if (this.bannerT > 0 && this.banBottom > 0) y = Math.max(y, this.banBottom + 12);
     this.chainEl.style.top = Math.min(y, H * 0.6) + 'px';
@@ -130,54 +230,112 @@ export class Hud {
   /** The opening of a shift, as three comic panels stamped in one after another. */
   opener(panels) {
     this.openerEl?.remove();
-    const el = (this.openerEl = h('div', { id: 'opener', 'aria-live': 'polite' }, ...panels.map((p, i) =>
-      h('div', { class: 'panel ' + p.tone, style: '--i:' + i }, h('div', { class: 'k' }, p.kicker), h('div', { class: 'h' }, p.head), h('div', { class: 's' }, p.sub)))));
+    const el = (this.openerEl = h(
+      'div',
+      { id: 'opener', 'aria-live': 'polite' },
+      ...panels.map((p, i) =>
+        h(
+          'div',
+          { class: 'panel ' + p.tone, style: '--i:' + i },
+          h('div', { class: 'k' }, p.kicker),
+          h('div', { class: 'h' }, p.head),
+          h('div', { class: 's' }, p.sub),
+        ),
+      ),
+    ));
     this.el.append(el);
     setTimeout(() => el.classList.add('out'), 2600);
-    setTimeout(() => { el.remove(); if (this.openerEl === el) this.openerEl = null; }, 3000);
+    setTimeout(() => {
+      el.remove();
+      if (this.openerEl === el) this.openerEl = null;
+    }, 3000);
   }
 
   /** A neighbourhood seen for the first time: the location plate turns yellow and carries the count for a while. */
-  discovered(text, secs = 4.5) { this.locNew = text; this.locNewT = secs; this.slow = 0; }
+  discovered(text, secs = 4.5) {
+    this.locNew = text;
+    this.locNewT = secs;
+    this.slow = 0;
+  }
   /**
    * A one-line coaching hint.  It really is once in a while: the same words wait `gap` seconds before they
    * can show again, and stop after `max` showings in a session (a player who has read it three times knows).
    */
   hintOnce(text, secs = 1.5, gap = 45, max = 3) {
-    const seen = (this.hintSeen ||= {}), s = seen[text] || (seen[text] = { n: 0, at: -1e9 }), now = performance.now() / 1000;
+    const seen = (this.hintSeen ||= {}),
+      s = seen[text] || (seen[text] = { n: 0, at: -1e9 }),
+      now = performance.now() / 1000;
     if (s.n >= max || now - s.at < gap) return false;
-    s.n++; s.at = now;
-    this.hint.textContent = text; this.hintT = secs;
+    s.n++;
+    s.at = now;
+    this.hint.textContent = text;
+    this.hintT = secs;
     return true;
   }
-  pulseFlow() { this.mult.classList.add('pulse'); setTimeout(() => this.mult.classList.remove('pulse'), 180); }
-  flashDamage() { this.dmg.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => this.dmg.classList.remove('on'))); }
-  showBoss(b) { this.boss = b; this.bossbar.classList.toggle('hide', !b); if (b) this.bossName.textContent = b.spec.name; }
+  pulseFlow() {
+    this.mult.classList.add('pulse');
+    setTimeout(() => this.mult.classList.remove('pulse'), 180);
+  }
+  flashDamage() {
+    this.dmg.classList.add('on');
+    requestAnimationFrame(() => requestAnimationFrame(() => this.dmg.classList.remove('on')));
+  }
+  showBoss(b) {
+    this.boss = b;
+    this.bossbar.classList.toggle('hide', !b);
+    if (b) this.bossName.textContent = b.spec.name;
+  }
   postcard(lm, extra) {
     this.post.innerHTML = '';
-    this.post.append(h('div', { class: 'stamp' }, icon('shift')), h('div', { class: 'h' }, 'Greetings from New York'), h('div', { class: 'n' }, lm.name), h('div', { class: 'f' }, lm.fact), h('div', { class: 'c' }, extra));
-    this.post.classList.add('on'); this.postT = 4;
+    this.post.append(
+      h('div', { class: 'stamp' }, icon('shift')),
+      h('div', { class: 'h' }, 'Greetings from New York'),
+      h('div', { class: 'n' }, lm.name),
+      h('div', { class: 'f' }, lm.fact),
+      h('div', { class: 'c' }, extra),
+    );
+    this.post.classList.add('on');
+    this.postT = 4;
   }
   /** Contextual prompt near something you can interact with: { title, sub, k (0..1 progress), icon } or null. */
   prompt(pr) {
-    if (!pr) { if (!this.cache.promptOff) { this.cache.promptOff = true; this.promptEl.classList.add('hide'); } return; }
-    if (this.cache.promptOff !== false) { this.cache.promptOff = false; this.promptEl.classList.remove('hide'); }
-    this.set('prA', this.promptA, pr.title); this.set('prB', this.promptB, pr.sub);
-    if (this.cache.prI !== pr.icon) { this.cache.prI = pr.icon; this.promptI.innerHTML = ''; this.promptI.append(icon(pr.icon)); }
+    if (!pr) {
+      if (!this.cache.promptOff) {
+        this.cache.promptOff = true;
+        this.promptEl.classList.add('hide');
+      }
+      return;
+    }
+    if (this.cache.promptOff !== false) {
+      this.cache.promptOff = false;
+      this.promptEl.classList.remove('hide');
+    }
+    this.set('prA', this.promptA, pr.title);
+    this.set('prB', this.promptB, pr.sub);
+    if (this.cache.prI !== pr.icon) {
+      this.cache.prI = pr.icon;
+      this.promptI.innerHTML = '';
+      this.promptI.append(icon(pr.icon));
+    }
     this.promptK.style.width = Math.round(clamp(pr.k || 0, 0, 1) * 100) + '%';
   }
 
   tutorial(step) {
     this.el.classList.toggle('tut', !!step);
-    if (!step) { this.tut.classList.add('hide'); return; }
-    this.tut.classList.remove('hide'); this.tut.innerHTML = '';
+    if (!step) {
+      this.tut.classList.add('hide');
+      return;
+    }
+    this.tut.classList.remove('hide');
+    this.tut.innerHTML = '';
     this.tut.append(h('div', { class: 'g' }, icon(step.g)), h('div', { class: 'a' }, step.a), h('div', { class: 'b' }, step.b));
   }
 
   /** world position -> screen px; returns false when behind the camera */
   project(x, y, z, out) {
     _v.set(x, y, z).project(this.game.camera);
-    out.x = (_v.x * 0.5 + 0.5) * innerWidth; out.y = (-_v.y * 0.5 + 0.5) * innerHeight;
+    out.x = (_v.x * 0.5 + 0.5) * innerWidth;
+    out.y = (-_v.y * 0.5 + 0.5) * innerHeight;
     return _v.z < 1;
   }
 
@@ -186,26 +344,39 @@ export class Hud {
     if (this.chainT > 50 && !this.game.player.chain.length) this.chainT = 0.01;
     if (this.chainT > 0 && (this.chainT -= dt) <= 0) this.chainEl.className = '';
     else if (this.chainT > 0 && (this.chainPlaceT -= dt) <= 0) this._placeChain();
-    const g = this.game, p = g.player, run = g.run;
+    const g = this.game,
+      p = g.player,
+      run = g.run;
     if (!run) return;
-    this.t += dt; this.slow -= dt;
+    this.t += dt;
+    this.slow -= dt;
     if (this.locNewT > 0 && (this.locNewT -= dt) <= 0) this.slow = 0;
     // --- vitals
     const hpPct = clamp(p.hp / p.stats.maxHp, 0, 1);
     this.hp.firstChild.style.width = (hpPct * 100).toFixed(1) + '%';
     this.hp.classList.toggle('low', hpPct < 0.3);
-    if (this.pips.children.length !== p.stats.dashCharges) { this.pips.innerHTML = ''; for (let i = 0; i < p.stats.dashCharges; i++) this.pips.append(h('div', { class: 'pip' }, h('i'))); }
-    for (let i = 0; i < this.pips.children.length; i++) this.pips.children[i].firstChild.style.width = (i < p.dash ? 100 : i === p.dash ? (p.dashTimer / p.stats.dashCooldown) * 100 : 0) + '%';
+    if (this.pips.children.length !== p.stats.dashCharges) {
+      this.pips.innerHTML = '';
+      for (let i = 0; i < p.stats.dashCharges; i++) this.pips.append(h('div', { class: 'pip' }, h('i')));
+    }
+    for (let i = 0; i < this.pips.children.length; i++)
+      this.pips.children[i].firstChild.style.width = (i < p.dash ? 100 : i === p.dash ? (p.dashTimer / p.stats.dashCooldown) * 100 : 0) + '%';
     // numbers tick up rather than jump
     const coinsNow = run.roam ? g.save.data.coins : run.coins;
-    this.dScore += (run.score - this.dScore) * Math.min(1, dt * 9); if (Math.abs(run.score - this.dScore) < 1) this.dScore = run.score;
-    this.dCoins += (coinsNow - this.dCoins) * Math.min(1, dt * 9); if (Math.abs(coinsNow - this.dCoins) < 1) this.dCoins = coinsNow;
+    this.dScore += (run.score - this.dScore) * Math.min(1, dt * 9);
+    if (Math.abs(run.score - this.dScore) < 1) this.dScore = run.score;
+    this.dCoins += (coinsNow - this.dCoins) * Math.min(1, dt * 9);
+    if (Math.abs(coinsNow - this.dCoins) < 1) this.dCoins = coinsNow;
     this.set('score', this.score, fmtNum(Math.round(this.dScore)));
     this.set('coins', this.coins, fmtNum(Math.floor(this.dCoins + 0.001)));
     // the HUD stays quiet while you roam: vitals when hurt or dashing, score during jobs, tips when they change
     if (p.hp < this.lastHp - 0.01) this.hurtT = 3.5;
-    this.lastHp = p.hp; this.hurtT -= dt;
-    if (coinsNow !== this.lastCoins) { if (this.lastCoins >= 0) this.coinT = 3; this.lastCoins = coinsNow; }
+    this.lastHp = p.hp;
+    this.hurtT -= dt;
+    if (coinsNow !== this.lastCoins) {
+      if (this.lastCoins >= 0) this.coinT = 3;
+      this.lastCoins = coinsNow;
+    }
     this.coinT -= dt;
     const busy = !run.roam || run.state === 'call';
     const dashing = p.dash < p.stats.dashCharges;
@@ -214,9 +385,15 @@ export class Hud {
     // Flow only shows once it is building (a job always shows it)
     this.flowRow.classList.toggle('quiet', !busy && run.tier <= 1 && run.flow < 0.5);
     this.coinPill.classList.toggle('quiet', run.roam && this.coinT <= 0 && g.state === 'play');
-    if (this.cache.flowfx !== run.tier) { this.cache.flowfx = run.tier; this.flowfx.className = 't' + run.tier; }
+    if (this.cache.flowfx !== run.tier) {
+      this.cache.flowfx = run.tier;
+      this.flowfx.className = 't' + run.tier;
+    }
     this.set('mult', this.mult, 'x' + run.tier);
-    if (this.cache.tier !== run.tier) { this.cache.tier = run.tier; this.mult.className = 't' + run.tier; }
+    if (this.cache.tier !== run.tier) {
+      this.cache.tier = run.tier;
+      this.mult.className = 't' + run.tier;
+    }
     this.flow.firstChild.style.width = (run.tier >= 5 ? 100 : ((run.flow % 20) / 20) * 100).toFixed(0) + '%';
     if (this.cache.strikes !== run.strikes + (run.roam ? 'r' : '')) {
       this.cache.strikes = run.strikes + (run.roam ? 'r' : '');
@@ -229,11 +406,17 @@ export class Hud {
     const showObj = call && (run.state === 'call' || run.state === 'travel');
     this.objective.classList.toggle('hide', !showObj);
     if (showObj) {
-      if (this.cache.objI !== call.type) { this.cache.objI = call.type; this.objI.innerHTML = ''; this.objI.append(icon(call.type)); }
+      if (this.cache.objI !== call.type) {
+        this.cache.objI = call.type;
+        this.objI.innerHTML = '';
+        this.objI.append(icon(call.type));
+      }
       if (run.state === 'travel') {
-        const s = call.start, d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z);
+        const s = call.start,
+          d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z);
         this.set('objT', this.objT, call.title);
-        this.set('objTime', this.objTime, ''); this.objTime.classList.remove('low');
+        this.set('objTime', this.objTime, '');
+        this.objTime.classList.remove('low');
         this.set('objP', this.objP, 'Head to the marker · ' + Math.round(d) + ' m');
       } else {
         this.set('objT', this.objT, call.title);
@@ -241,7 +424,10 @@ export class Hud {
           this.set('objTime', this.objTime, fmtTime(call.timer + 0.99));
           const low = call.timer < 6;
           this.objTime.classList.toggle('low', low);
-          if (low && Math.floor(call.timer) !== this.lastBeep) { this.lastBeep = Math.floor(call.timer); g.audio.play('beep', 0.5); }
+          if (low && Math.floor(call.timer) !== this.lastBeep) {
+            this.lastBeep = Math.floor(call.timer);
+            g.audio.play('beep', 0.5);
+          }
         } else this.set('objTime', this.objTime, '');
         this.set('objP', this.objP, call.progress());
       }
@@ -257,24 +443,41 @@ export class Hud {
     const o = this._o || (this._o = { x: 0, y: 0 });
     if (wp) {
       const front = this.project(wp.x, wp.y, wp.z, o);
-      const m = 34, W = innerWidth, H = innerHeight;
+      const m = 34,
+        W = innerWidth,
+        H = innerHeight;
       // keep below the stacked panels (the call card, a notice): measured a few times a second, not every frame
-      if ((this._stackT = (this._stackT || 0) - 1) <= 0) { this._stackT = 15; this._stackB = this.stack.childElementCount ? this.stack.getBoundingClientRect().bottom : 0; }
+      if ((this._stackT = (this._stackT || 0) - 1) <= 0) {
+        this._stackT = 15;
+        this._stackB = this.stack.childElementCount ? this.stack.getBoundingClientRect().bottom : 0;
+      }
       const top = Math.min(H * 0.42, Math.max(m + 150, (this._stackB || 0) + 30));
-      let x = o.x, y = o.y, edge = false;
-      if (!front) { x = W - x; y = H * 2; }
+      let x = o.x,
+        y = o.y,
+        edge = false;
+      if (!front) {
+        x = W - x;
+        y = H * 2;
+      }
       if (x < m || x > W - m || y < top || y > H - m - 70) {
         edge = true;
-        const cx = W / 2, cy = H / 2, dx = x - cx, dy = y - cy;
+        const cx = W / 2,
+          cy = H / 2,
+          dx = x - cx,
+          dy = y - cy;
         const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (dy < 0 ? H / 2 - top : H / 2 - m - 70) / Math.abs(dy || 1e-3));
-        x = cx + dx * k; y = cy + dy * k;
+        x = cx + dx * k;
+        y = cy + dy * k;
       }
       this.way.classList.remove('hide');
       this.way.classList.toggle('edge', edge);
       // a banner is being read: the waypoint steps back rather than printing across it
       this.way.classList.toggle('dim', this.bannerT > 0 && this.banBottom > 0 && y > this.banTop - 24 && y < this.banBottom + 34);
       this.way.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`;
-      if (this.cache.wayC !== wp.color) { this.cache.wayC = wp.color; this.wayD.style.background = wp.color; }
+      if (this.cache.wayC !== wp.color) {
+        this.cache.wayC = wp.color;
+        this.wayD.style.background = wp.color;
+      }
       this.set('wayM', this.wayM, Math.round(Math.hypot(wp.x - p.pos.x, wp.y - p.pos.y, wp.z - p.pos.z)) + ' m');
     } else this.way.classList.add('hide');
 
@@ -286,7 +489,8 @@ export class Hud {
     } else this.ret.classList.add('hide');
 
     this.hintT = (this.hintT || 0) - dt;
-    if (this.hintT <= 0 && p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed && this.hint.textContent !== 'No anchor in reach') this.hint.textContent = 'No anchor in reach';
+    if (this.hintT <= 0 && p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed && this.hint.textContent !== 'No anchor in reach')
+      this.hint.textContent = 'No anchor in reach';
     this.hint.classList.toggle('on', this.hintT > 0 || (p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed));
 
     // --- minimap turns with the camera every frame (cheap: a compositor transform), the arrow with the hero
@@ -297,15 +501,31 @@ export class Hud {
     const t = g.input.touch;
     if (t && g.state === 'play') {
       this.stick.classList.add('on');
-      this.stick.style.left = t.x0 + 'px'; this.stick.style.top = t.y0 + 'px';
+      this.stick.style.left = t.x0 + 'px';
+      this.stick.style.top = t.y0 + 'px';
       this.stickKnob.style.transform = `translate(${clamp(t.x - t.x0, -70, 70)}px,${clamp(t.y - t.y0, -70, 70)}px)`;
     } else this.stick.classList.remove('on');
 
     // --- timers for banner / toast / postcard
-    if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.bannerEl.className = ''; else if (this.slow <= 0) this._placeBanner(); }
-    if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toastEl.classList.remove('on'); }
-    else if (this.toastQ.length && this.bannerT <= 0 && !this.openerEl) { const [a, b] = this.toastQ.shift(); this.toastA.textContent = a; this.toastB.textContent = b; this.toastEl.classList.add('on'); this.toastT = 3.4; }
-    if (this.postT > 0) { this.postT -= dt; if (this.postT <= 0) this.post.classList.remove('on'); }
+    if (this.bannerT > 0) {
+      this.bannerT -= dt;
+      if (this.bannerT <= 0) this.bannerEl.className = '';
+      else if (this.slow <= 0) this._placeBanner();
+    }
+    if (this.toastT > 0) {
+      this.toastT -= dt;
+      if (this.toastT <= 0) this.toastEl.classList.remove('on');
+    } else if (this.toastQ.length && this.bannerT <= 0 && !this.openerEl) {
+      const [a, b] = this.toastQ.shift();
+      this.toastA.textContent = a;
+      this.toastB.textContent = b;
+      this.toastEl.classList.add('on');
+      this.toastT = 3.4;
+    }
+    if (this.postT > 0) {
+      this.postT -= dt;
+      if (this.postT <= 0) this.post.classList.remove('on');
+    }
 
     // --- slow updates: location text, minimap
     if (this.slow <= 0) {
@@ -327,73 +547,144 @@ export class Hud {
   }
 
   _minimap(wp) {
-    const g = this.game, p = g.player, c = this.mctx, S = 184, R = 230, k = S / (R * 2);
+    const g = this.game,
+      p = g.player,
+      c = this.mctx,
+      S = 184,
+      R = 230,
+      k = S / (R * 2);
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, S, S);
     c.save();
-    c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip();
+    c.beginPath();
+    c.arc(S / 2, S / 2, S / 2, 0, 7);
+    c.clip();
     c.fillStyle = g.world.isLand(p.pos.x, p.pos.z) ? '#1f2a52' : '#1f6f7c';
     c.fillRect(0, 0, S, S);
     // drawn north-up (grid space); the canvas itself is rotated every frame so camera-forward is up
-    c.translate(S / 2, S / 2); c.scale(k, k); c.translate(-p.pos.x, -p.pos.z);
+    c.translate(S / 2, S / 2);
+    c.scale(k, k);
+    c.translate(-p.pos.x, -p.pos.z);
     c.lineCap = 'round';
-    const st = g.world.streets, cell = 96;
+    const st = g.world.streets,
+      cell = 96;
     const seen = this._seen || (this._seen = new Set());
     seen.clear();
     c.strokeStyle = 'rgba(246,234,208,.5)';
-    for (let a = Math.floor((p.pos.x - R) / cell); a <= Math.floor((p.pos.x + R) / cell); a++) for (let b = Math.floor((p.pos.z - R) / cell); b <= Math.floor((p.pos.z + R) / cell); b++) {
-      const list = st.grid.get((a + 1024) * 4096 + (b + 1024));
-      if (!list) continue;
-      for (const s of list) {
-        if (seen.has(s.id)) continue;
-        seen.add(s.id);
-        c.lineWidth = Math.max(5, s.w * 0.7);
-        c.beginPath(); c.moveTo(s.pts[0], s.pts[1]);
-        for (let i = 2; i < s.pts.length; i += 2) c.lineTo(s.pts[i], s.pts[i + 1]);
-        c.stroke();
+    for (let a = Math.floor((p.pos.x - R) / cell); a <= Math.floor((p.pos.x + R) / cell); a++)
+      for (let b = Math.floor((p.pos.z - R) / cell); b <= Math.floor((p.pos.z + R) / cell); b++) {
+        const list = st.grid.get((a + 1024) * 4096 + (b + 1024));
+        if (!list) continue;
+        for (const s of list) {
+          if (seen.has(s.id)) continue;
+          seen.add(s.id);
+          c.lineWidth = Math.max(5, s.w * 0.7);
+          c.beginPath();
+          c.moveTo(s.pts[0], s.pts[1]);
+          for (let i = 2; i < s.pts.length; i += 2) c.lineTo(s.pts[i], s.pts[i + 1]);
+          c.stroke();
+        }
       }
-    }
     // landmarks not yet tagged
     const found = g.save.data.landmarks;
     for (const l of LANDMARKS) {
       if (Math.abs(l.x - p.pos.x) > R || Math.abs(l.z - p.pos.z) > R) continue;
       // postcards are squares (the same shape as their marker's topper)
       const r = found[l.id] ? 6 : 10;
-      c.fillStyle = found[l.id] ? 'rgba(246,234,208,.35)' : '#f5b83d'; c.strokeStyle = '#161c36'; c.lineWidth = 3;
-      c.beginPath(); c.rect(l.x - r, l.z - r, r * 2, r * 2); c.fill(); if (!found[l.id]) c.stroke();
+      c.fillStyle = found[l.id] ? 'rgba(246,234,208,.35)' : '#f5b83d';
+      c.strokeStyle = '#161c36';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.rect(l.x - r, l.z - r, r * 2, r * 2);
+      c.fill();
+      if (!found[l.id]) c.stroke();
     }
     // open world: jobs, summits, stations, parcels close by, carts, people asking for help
-    if (g.open && g.open.active) for (const it of g.open.near) {
-      if (Math.abs(it.x - p.pos.x) > R || Math.abs(it.z - p.pos.z) > R) continue;
-      const k = it.kind;
-      c.fillStyle = k === 'job' ? '#39c9bd' : k === 'station' ? '#7fdca4' : k === 'cart' ? '#e8452c' : k === 'page' ? '#ff3ea5' : '#f5b83d';
-      c.strokeStyle = '#161c36'; c.lineWidth = 3;
+    if (g.open && g.open.active)
+      for (const it of g.open.near) {
+        if (Math.abs(it.x - p.pos.x) > R || Math.abs(it.z - p.pos.z) > R) continue;
+        const k = it.kind;
+        c.fillStyle = k === 'job' ? '#39c9bd' : k === 'station' ? '#7fdca4' : k === 'cart' ? '#e8452c' : k === 'page' ? '#ff3ea5' : '#f5b83d';
+        c.strokeStyle = '#161c36';
+        c.lineWidth = 3;
+        c.beginPath();
+        // shapes match the markers in the street: jobs diamonds, summits triangles, stations rings, people circles
+        if (k === 'job') {
+          c.moveTo(it.x, it.z - 15);
+          c.lineTo(it.x + 15, it.z);
+          c.lineTo(it.x, it.z + 15);
+          c.lineTo(it.x - 15, it.z);
+          c.closePath();
+        } else if (k === 'summit') {
+          c.moveTo(it.x, it.z - 15);
+          c.lineTo(it.x + 13, it.z + 10);
+          c.lineTo(it.x - 13, it.z + 10);
+          c.closePath();
+        } else if (k === 'cart') c.rect(it.x - 5, it.z - 5, 10, 10);
+        else if (k === 'page') c.rect(it.x - 5, it.z - 7, 10, 14);
+        else c.arc(it.x, it.z, k === 'parcel' ? 7 : 11, 0, 7);
+        c.fill();
+        if (k !== 'parcel' && k !== 'cart') c.stroke();
+        if (k === 'station') {
+          c.fillStyle = '#161c36';
+          c.beginPath();
+          c.arc(it.x, it.z, 4, 0, 7);
+          c.fill();
+        }
+      }
+    for (const e of g.entities.enemies) {
+      if (e.dead) continue;
+      c.fillStyle = '#e8452c';
       c.beginPath();
-      // shapes match the markers in the street: jobs diamonds, summits triangles, stations rings, people circles
-      if (k === 'job') { c.moveTo(it.x, it.z - 15); c.lineTo(it.x + 15, it.z); c.lineTo(it.x, it.z + 15); c.lineTo(it.x - 15, it.z); c.closePath(); }
-      else if (k === 'summit') { c.moveTo(it.x, it.z - 15); c.lineTo(it.x + 13, it.z + 10); c.lineTo(it.x - 13, it.z + 10); c.closePath(); }
-      else if (k === 'cart') c.rect(it.x - 5, it.z - 5, 10, 10);
-      else if (k === 'page') c.rect(it.x - 5, it.z - 7, 10, 14);
-      else c.arc(it.x, it.z, k === 'parcel' ? 7 : 11, 0, 7);
-      c.fill(); if (k !== 'parcel' && k !== 'cart') c.stroke();
-      if (k === 'station') { c.fillStyle = '#161c36'; c.beginPath(); c.arc(it.x, it.z, 4, 0, 7); c.fill(); }
+      c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : 9, 0, 7);
+      c.fill();
     }
-    for (const e of g.entities.enemies) { if (e.dead) continue; c.fillStyle = '#e8452c'; c.beginPath(); c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : 9, 0, 7); c.fill(); }
     if (wp) {
-      let dx = wp.x - p.pos.x, dz = wp.z - p.pos.z; const d = Math.hypot(dx, dz);
-      if (d > R - 16) { dx *= (R - 16) / d; dz *= (R - 16) / d; }
-      c.fillStyle = wp.color; c.strokeStyle = '#f6ead0'; c.lineWidth = 4;
-      c.beginPath(); c.arc(p.pos.x + dx, p.pos.z + dz, 13, 0, 7); c.fill(); c.stroke();
+      let dx = wp.x - p.pos.x,
+        dz = wp.z - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > R - 16) {
+        dx *= (R - 16) / d;
+        dz *= (R - 16) / d;
+      }
+      c.fillStyle = wp.color;
+      c.strokeStyle = '#f6ead0';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.arc(p.pos.x + dx, p.pos.z + dz, 13, 0, 7);
+      c.fill();
+      c.stroke();
     }
     c.restore();
     // a printed compass ring: paper band, ink ticks, N in vermilion (the grid is rotated 29 degrees from true north)
-    c.save(); c.translate(S / 2, S / 2);
-    c.lineWidth = 16; c.strokeStyle = '#f6ead0'; c.beginPath(); c.arc(0, 0, S / 2 - 8, 0, 7); c.stroke();
-    c.lineWidth = 2; c.strokeStyle = '#161c36'; c.beginPath(); c.arc(0, 0, S / 2 - 16, 0, 7); c.stroke();
+    c.save();
+    c.translate(S / 2, S / 2);
+    c.lineWidth = 16;
+    c.strokeStyle = '#f6ead0';
+    c.beginPath();
+    c.arc(0, 0, S / 2 - 8, 0, 7);
+    c.stroke();
+    c.lineWidth = 2;
+    c.strokeStyle = '#161c36';
+    c.beginPath();
+    c.arc(0, 0, S / 2 - 16, 0, 7);
+    c.stroke();
     c.rotate(-g.world.gridRot);
-    for (let i = 0; i < 24; i++) { if (i === 0) continue; c.rotate(Math.PI / 12); c.lineWidth = i % 6 === 0 ? 3 : 1.6; c.beginPath(); c.moveTo(0, -S / 2 + 3); c.lineTo(0, -S / 2 + (i % 6 === 0 ? 12 : 7)); c.stroke(); }
+    for (let i = 0; i < 24; i++) {
+      if (i === 0) continue;
+      c.rotate(Math.PI / 12);
+      c.lineWidth = i % 6 === 0 ? 3 : 1.6;
+      c.beginPath();
+      c.moveTo(0, -S / 2 + 3);
+      c.lineTo(0, -S / 2 + (i % 6 === 0 ? 12 : 7));
+      c.stroke();
+    }
     c.rotate(Math.PI / 12);
-    c.fillStyle = '#e8452c'; c.font = '400 17px Letter, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', 0, -S / 2 + 9);
+    c.fillStyle = '#e8452c';
+    c.font = '400 17px Letter, Impact, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('N', 0, -S / 2 + 9);
     c.restore();
   }
 }

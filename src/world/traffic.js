@@ -7,7 +7,15 @@ import { mulberry32 } from '../core/util.js';
 import { outlineMaterial, INK } from '../core/toon.js';
 import { INK_GLSL } from './sky.js';
 
-const TYPES = [['taxi', 4.7, 5], ['sedan', 4.6, 2], ['suv', 4.8, 2], ['van', 5.2, 1], ['police', 4.8, 0.5], ['truck', 6.2, 0.7], ['delivery', 6.0, 0.8]];
+const TYPES = [
+  ['taxi', 4.7, 5],
+  ['sedan', 4.6, 2],
+  ['suv', 4.8, 2],
+  ['van', 5.2, 1],
+  ['police', 4.8, 0.5],
+  ['truck', 6.2, 0.7],
+  ['delivery', 6.0, 0.8],
+];
 const PER_TYPE = 22;
 // body inks: cabs are always the gold spot ink, police cars paper, everything else from a small poster set
 const BODY = { taxi: [INK.gold], police: [INK.paper], van: [INK.paper, '#9aa3b5'], delivery: [INK.paper, INK.orange], truck: ['#9aa3b5', INK.paper] };
@@ -15,25 +23,47 @@ const CAR_INKS = [INK.red, INK.teal, INK.paper, '#3a4470', INK.orange, '#9aa3b5'
 
 /** Sorts each vertex of a Kenney car into a role by the swatch its UV lands on: 0 tyre, 1 glass, 2 white, 3 trim, 4 paint. */
 function carRoles(geo, img) {
-  const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
-  const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);
-  const px = cx.getImageData(0, 0, img.width, img.height).data, uv = geo.attributes.uv, n = uv.count, role = new Float32Array(n);
+  const cv = document.createElement('canvas');
+  cv.width = img.width;
+  cv.height = img.height;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(img, 0, 0);
+  const px = cx.getImageData(0, 0, img.width, img.height).data,
+    uv = geo.attributes.uv,
+    n = uv.count,
+    role = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    const x = Math.min(img.width - 1, Math.max(0, Math.floor(uv.getX(i) * img.width))), y = Math.min(img.height - 1, Math.max(0, Math.floor(uv.getY(i) * img.height)));
-    const o = (y * img.width + x) * 4, r = px[o], g = px[o + 1], b = px[o + 2];
-    const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255, sat = Math.max(r, g, b) - Math.min(r, g, b);
+    const x = Math.min(img.width - 1, Math.max(0, Math.floor(uv.getX(i) * img.width))),
+      y = Math.min(img.height - 1, Math.max(0, Math.floor(uv.getY(i) * img.height)));
+    const o = (y * img.width + x) * 4,
+      r = px[o],
+      g = px[o + 1],
+      b = px[o + 2];
+    const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255,
+      sat = Math.max(r, g, b) - Math.min(r, g, b);
     role[i] = lum < 0.2 ? 0 : b > r + 25 && b > g + 10 ? 1 : lum > 0.88 && sat < 30 ? 2 : sat < 25 ? 3 : 4;
   }
   geo.setAttribute('aRole', new THREE.BufferAttribute(role, 1));
 }
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0);
+const _m = new THREE.Matrix4(),
+  _q = new THREE.Quaternion(),
+  _p = new THREE.Vector3(),
+  _s = new THREE.Vector3(1, 1, 1),
+  UP = new THREE.Vector3(0, 1, 0);
 
 export class Traffic {
   constructor(scene, world) {
-    this.scene = scene; this.streets = world.streets; this.world = world;
-    this.cars = []; this.meshes = []; this.rnd = mulberry32(4242);
-    this.max = 46; this.t = 0; this.enabled = true;
-    this.group = new THREE.Group(); this.group.name = 'traffic';
+    this.scene = scene;
+    this.streets = world.streets;
+    this.world = world;
+    this.cars = [];
+    this.meshes = [];
+    this.rnd = mulberry32(4242);
+    this.max = 46;
+    this.t = 0;
+    this.enabled = true;
+    this.group = new THREE.Group();
+    this.group.name = 'traffic';
     scene.add(this.group);
   }
 
@@ -83,7 +113,9 @@ export class Traffic {
       const geo = mergeGeometries(geos);
       if (this.atlas) carRoles(geo, this.atlas);
       geo.computeBoundingBox();
-      const b = geo.boundingBox, len = Math.max(b.max.z - b.min.z, b.max.x - b.min.x), s = TYPES[i][1] / len;
+      const b = geo.boundingBox,
+        len = Math.max(b.max.z - b.min.z, b.max.x - b.min.x),
+        s = TYPES[i][1] / len;
       // normalise: length along +z, wheels on y = 0
       if (b.max.x - b.min.x > b.max.z - b.min.z) geo.rotateY(Math.PI / 2);
       geo.scale(s, s, s);
@@ -91,20 +123,38 @@ export class Traffic {
       geo.translate(0, -geo.boundingBox.min.y, 0);
       // a printed shadow under the car, drawn in the same pass (role 5); the outline uses the car alone
       geo.computeBoundingBox();
-      const bb = geo.boundingBox, sw = (bb.max.x - bb.min.x) * 0.56, sl = (bb.max.z - bb.min.z) * 0.54, sz0 = (bb.max.z + bb.min.z) / 2;
+      const bb = geo.boundingBox,
+        sw = (bb.max.x - bb.min.x) * 0.56,
+        sl = (bb.max.z - bb.min.z) * 0.54,
+        sz0 = (bb.max.z + bb.min.z) / 2;
       const shadowQ = new THREE.BufferGeometry();
-      shadowQ.setAttribute('position', new THREE.Float32BufferAttribute([-sw, 0.03, sz0 - sl, sw, 0.03, sz0 - sl, sw, 0.03, sz0 + sl, -sw, 0.03, sz0 - sl, sw, 0.03, sz0 + sl, -sw, 0.03, sz0 + sl], 3));
-      shadowQ.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(18).fill(0).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+      shadowQ.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute(
+          [-sw, 0.03, sz0 - sl, sw, 0.03, sz0 - sl, sw, 0.03, sz0 + sl, -sw, 0.03, sz0 - sl, sw, 0.03, sz0 + sl, -sw, 0.03, sz0 + sl],
+          3,
+        ),
+      );
+      shadowQ.setAttribute(
+        'normal',
+        new THREE.Float32BufferAttribute(
+          new Array(18).fill(0).map((_, k) => (k % 3 === 1 ? 1 : 0)),
+          3,
+        ),
+      );
       shadowQ.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(12).fill(0), 2));
       shadowQ.setAttribute('aRole', new THREE.Float32BufferAttribute(new Array(6).fill(5), 1));
       const carGeo = geo;
       const full = mergeGeometries([shadowQ, geo]);
       const mesh = new THREE.InstancedMesh(full, material, PER_TYPE);
-      mesh.count = 0; mesh.frustumCulled = false;
+      mesh.count = 0;
+      mesh.frustumCulled = false;
       mesh.setColorAt(0, new THREE.Color());
       this.group.add(mesh);
       const ol = new THREE.InstancedMesh(carGeo, outline, PER_TYPE);
-      ol.instanceMatrix = mesh.instanceMatrix; ol.count = 0; ol.frustumCulled = false;
+      ol.instanceMatrix = mesh.instanceMatrix;
+      ol.count = 0;
+      ol.frustumCulled = false;
       this.group.add(ol);
       this.outlines.push(ol);
       this.meshes.push(mesh);
@@ -114,10 +164,12 @@ export class Traffic {
   }
 
   _spawn(px, pz, minD) {
-    const a = this.rnd() * Math.PI * 2, d = minD + this.rnd() * (300 - minD);
+    const a = this.rnd() * Math.PI * 2,
+      d = minD + this.rnd() * (300 - minD);
     const seg = this.streets.randomNear(px + Math.cos(a) * d, pz + Math.sin(a) * d, 90, this.rnd, 40);
     if (!seg) return;
-    let r = this.rnd() * this.wTotal, type = 0;
+    let r = this.rnd() * this.wTotal,
+      type = 0;
     while (type < this.weights.length - 1 && (r -= this.weights[type]) > 0) type++;
     if (this.cars.filter((c) => c.type === type).length >= PER_TYPE) return;
     const fwd = seg.dir === 1 ? true : seg.dir === 2 ? false : this.rnd() < 0.5;
@@ -128,33 +180,53 @@ export class Traffic {
 
   _advance(c) {
     // at the end of a segment pick a legal continuation
-    const p = c.seg.pts, n = p.length;
-    const ex = c.fwd ? p[n - 2] : p[0], ez = c.fwd ? p[n - 1] : p[1];
-    const hx = c.fwd ? p[n - 2] - p[n - 4] : p[0] - p[2], hz = c.fwd ? p[n - 1] - p[n - 3] : p[1] - p[3];
+    const p = c.seg.pts,
+      n = p.length;
+    const ex = c.fwd ? p[n - 2] : p[0],
+      ez = c.fwd ? p[n - 1] : p[1];
+    const hx = c.fwd ? p[n - 2] - p[n - 4] : p[0] - p[2],
+      hz = c.fwd ? p[n - 1] - p[n - 3] : p[1] - p[3];
     const hl = Math.hypot(hx, hz) || 1;
     const opts = [];
     for (const o of this.streets.nodeAt(ex, ez)) {
       if (o.seg === c.seg || o.seg.type !== 1 || !o.seg.atGrade || o.seg.dir === 0) continue;
       const fwd = o.end === 0;
       if ((o.seg.dir === 1 && !fwd) || (o.seg.dir === 2 && fwd)) continue;
-      const q = o.seg.pts, m = q.length;
-      const ox = fwd ? q[2] - q[0] : q[m - 4] - q[m - 2], oz = fwd ? q[3] - q[1] : q[m - 3] - q[m - 1];
+      const q = o.seg.pts,
+        m = q.length;
+      const ox = fwd ? q[2] - q[0] : q[m - 4] - q[m - 2],
+        oz = fwd ? q[3] - q[1] : q[m - 3] - q[m - 1];
       const dot = (ox * hx + oz * hz) / ((Math.hypot(ox, oz) || 1) * hl);
       if (dot < -0.3) continue;
       opts.push({ o, fwd, w: dot > 0.8 ? 4 : 1 });
     }
     if (!opts.length) return false;
-    let tot = 0; for (const k of opts) tot += k.w;
-    let r = this.rnd() * tot, i = 0;
+    let tot = 0;
+    for (const k of opts) tot += k.w;
+    let r = this.rnd() * tot,
+      i = 0;
     while (i < opts.length - 1 && (r -= opts[i].w) > 0) i++;
-    c.seg = opts[i].o.seg; c.fwd = opts[i].fwd; c.s = 0;
+    c.seg = opts[i].o.seg;
+    c.fwd = opts[i].fwd;
+    c.s = 0;
     return true;
   }
 
   update(dt, px, pz) {
     if (!this.meshes.length) return;
-    if (!this.enabled) { for (const m of this.meshes) { m.count = 0; m.visible = false; } for (const m of this.outlines) { m.count = 0; m.visible = false; } this._shown = false; return; }
-    if (dt === 0 && this._shown) return;      // nothing moves while paused: keep last frame's buffers
+    if (!this.enabled) {
+      for (const m of this.meshes) {
+        m.count = 0;
+        m.visible = false;
+      }
+      for (const m of this.outlines) {
+        m.count = 0;
+        m.visible = false;
+      }
+      this._shown = false;
+      return;
+    }
+    if (dt === 0 && this._shown) return; // nothing moves while paused: keep last frame's buffers
     this._shown = true;
     this.t -= dt;
     if (this.t <= 0) {
@@ -166,41 +238,78 @@ export class Traffic {
     for (let k = this.cars.length - 1; k >= 0; k--) {
       const c = this.cars[k];
       c.s += c.speed * dt;
-      if (c.s >= c.seg.len && !this._advance(c)) { this.cars.splice(k, 1); continue; }
+      if (c.s >= c.seg.len && !this._advance(c)) {
+        this.cars.splice(k, 1);
+        continue;
+      }
       // position along the polyline
-      const p = c.seg.pts, n = p.length / 2;
-      let rem = c.fwd ? c.s : c.seg.len - c.s, i = 0, ax = p[0], az = p[1], bx = p[2], bz = p[3], L = 1;
+      const p = c.seg.pts,
+        n = p.length / 2;
+      let rem = c.fwd ? c.s : c.seg.len - c.s,
+        i = 0,
+        ax = p[0],
+        az = p[1],
+        bx = p[2],
+        bz = p[3],
+        L = 1;
       for (i = 0; i < n - 1; i++) {
-        ax = p[i * 2]; az = p[i * 2 + 1]; bx = p[i * 2 + 2]; bz = p[i * 2 + 3];
+        ax = p[i * 2];
+        az = p[i * 2 + 1];
+        bx = p[i * 2 + 2];
+        bz = p[i * 2 + 3];
         L = Math.hypot(bx - ax, bz - az) || 1e-3;
         if (rem <= L || i === n - 2) break;
         rem -= L;
       }
       const t = Math.min(1, Math.max(0, rem / L));
-      let dx = (bx - ax) / L, dz = (bz - az) / L;
-      if (!c.fwd) { dx = -dx; dz = -dz; }
+      let dx = (bx - ax) / L,
+        dz = (bz - az) / L;
+      if (!c.fwd) {
+        dx = -dx;
+        dz = -dz;
+      }
       // keep right; spread across lanes on wide one-way avenues
       const half = c.seg.w / 2;
       const off = c.seg.dir === 3 ? Math.min(half * 0.5, 3.2) : (c.lane - 0.5) * Math.max(0, half * 2 - 7);
-      const x = ax + (bx - ax) * t - dz * off, z = az + (bz - az) * t + dx * off;
-      c.x = x; c.z = z;
+      const x = ax + (bx - ax) * t - dz * off,
+        z = az + (bz - az) * t + dx * off;
+      c.x = x;
+      c.z = z;
       const yaw = Math.atan2(dx, dz);
       const idx = counts[c.type]++;
-      if (idx >= PER_TYPE) { counts[c.type]--; continue; }
-      _q.setFromAxisAngle(UP, yaw); _p.set(x, 0.02, z);
+      if (idx >= PER_TYPE) {
+        counts[c.type]--;
+        continue;
+      }
+      _q.setFromAxisAngle(UP, yaw);
+      _p.set(x, 0.02, z);
       const mesh = this.meshes[c.type];
       mesh.setMatrixAt(idx, _m.compose(_p, _q, _s));
       // colours only need uploading when a different car takes the slot
       const who = (mesh.userData.who ||= []);
-      if (who[idx] !== c) { who[idx] = c; mesh.setColorAt(idx, c.col); mesh.userData.colorDirty = true; }
+      if (who[idx] !== c) {
+        who[idx] = c;
+        mesh.setColorAt(idx, c.col);
+        mesh.userData.colorDirty = true;
+      }
     }
     this.meshes.forEach((m, i) => {
-      const n = counts[i], ol = this.outlines[i];
-      m.count = n; ol.count = n; m.visible = ol.visible = n > 0;
+      const n = counts[i],
+        ol = this.outlines[i];
+      m.count = n;
+      ol.count = n;
+      m.visible = ol.visible = n > 0;
       if (!n) return;
       // upload only the slots in use, not the whole capacity
-      m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor && m.userData.colorDirty) { m.instanceColor.clearUpdateRanges(); m.instanceColor.addUpdateRange(0, n * 3); m.instanceColor.needsUpdate = true; m.userData.colorDirty = false; }
+      m.instanceMatrix.clearUpdateRanges();
+      m.instanceMatrix.addUpdateRange(0, n * 16);
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor && m.userData.colorDirty) {
+        m.instanceColor.clearUpdateRanges();
+        m.instanceColor.addUpdateRange(0, n * 3);
+        m.instanceColor.needsUpdate = true;
+        m.userData.colorDirty = false;
+      }
     });
   }
 }

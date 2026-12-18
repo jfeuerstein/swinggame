@@ -13,18 +13,29 @@ export function statsOverlay(game, renderer) {
     'font:600 11px/1.35 ui-monospace,Menlo,Consolas,monospace;color:#fff;background:rgba(0,0,0,.62);' +
     'padding:4px 6px;border-radius:4px;white-space:pre';
   document.body.append(el);
-  let last = performance.now(), t0 = last, n = 0, worst = 0;
+  let last = performance.now(),
+    t0 = last,
+    n = 0,
+    worst = 0;
   return function tick() {
-    const now = performance.now(), dt = now - last;
-    last = now; n++; worst = Math.max(worst, dt);
+    const now = performance.now(),
+      dt = now - last;
+    last = now;
+    n++;
+    worst = Math.max(worst, dt);
     if (now - t0 < 500) return;
-    const f = game.fps, i = (game.misprint && game.misprint.sceneInfo) || {}, c = renderer.domElement;
-    const fps = (n * 1000) / (now - t0), q = game.save.data.settings.quality;
+    const f = game.fps,
+      i = (game.misprint && game.misprint.sceneInfo) || {},
+      c = renderer.domElement;
+    const fps = (n * 1000) / (now - t0),
+      q = game.save.data.settings.quality;
     const tags = [f.shed ? 'shed ' + f.shed : '', f.capped > 0 ? '30 Hz cap' : '', game.noAutoQuality ? 'fixed' : ''].filter(Boolean).join(' ');
     el.textContent =
       `${fps.toFixed(0)} fps  worst ${worst.toFixed(0)} ms\n` +
       `${c.width}×${c.height}  dpr ${renderer.getPixelRatio().toFixed(2)}  scale ${f.scale.toFixed(2)} ${q}${tags ? '  ' + tags : ''}\n` +
       `${i.calls ?? '–'} calls  ${i.triangles ? Math.round(i.triangles / 1000) + 'k' : '–'} tris`;
-    t0 = now; n = 0; worst = 0;
+    t0 = now;
+    n = 0;
+    worst = 0;
   };
 }

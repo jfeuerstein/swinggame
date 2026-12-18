@@ -262,6 +262,10 @@ node tools/test/art.js                  # streets only at grade, junction setbac
 
 `.github/workflows/test.yml` runs unit, world, moves, control, facing, perf, audio, platform, offline, art, media, shiftflow, clutter and a11y on every pull request. The bots are blunt (the shift autopilot cannot thread rings, so `shiftflow.js` scripts the calls instead), so read them as regression checks, not balance verdicts.
 
+### Formatting
+
+Code in `src/` and `tools/test/` is formatted with Prettier 3.3.3 (`.prettierrc.json`: single quotes, 160 columns), and CI checks it. Run `npx prettier@3.3.3 --write "src/**/*.js" "tools/test/*.js" "tools/test/*.mjs"` before committing. The commit that first formatted everything is listed in `.git-blame-ignore-revs`; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` look past it.
+
 ### After any change
 
 Run `python3 tools/gen_sw.py` before deploying by hand (the Pages workflow does it for you). It stamps a build id and a content hash for every file into `sw.js`, and the id into `src/version.js`; the id is shown on the loading screen and at the bottom of the More tab, so you can always tell which build a device is running. A new build installs in the background (copying unchanged files from the old one), takes over the next time the app launches, or straight away if the player taps "New version ready" in the hub.

@@ -11,12 +11,49 @@
 import { MEDIA } from '../world/media.js';
 
 export const PERKS = {
-  engraved: { object: 'The folio', perk: '+15% tips from delivery jobs', apply: (s, m) => { m.deliveryTip *= 1.15; } },
-  photocopy: { object: 'The zine', perk: 'Power slides last a third longer', apply: (s) => { s.slideTime *= 1.35; } },
-  silkscreen: { object: 'The portfolio box', perk: 'Flow drains 40% slower while a trick chain is open', apply: (s, m) => { m.chainDrain *= 0.6; } },
-  neon: { object: 'The sign', perk: 'A wider perfect-release window at night', apply: (s) => { s.nightSweet += 0.05; } },
-  picture: { object: 'The picture book', perk: 'A dive caught on a line keeps more of its speed', apply: (s) => { s.diveKeep = Math.max(s.diveKeep, 0.95); s.catchCap += 6; } },
-  relief: { object: 'The print portfolio', perk: 'Banked trick chains pay 15% more', apply: (s, m) => { m.bankMult *= 1.15; } },
+  engraved: {
+    object: 'The folio',
+    perk: '+15% tips from delivery jobs',
+    apply: (s, m) => {
+      m.deliveryTip *= 1.15;
+    },
+  },
+  photocopy: {
+    object: 'The zine',
+    perk: 'Power slides last a third longer',
+    apply: (s) => {
+      s.slideTime *= 1.35;
+    },
+  },
+  silkscreen: {
+    object: 'The portfolio box',
+    perk: 'Flow drains 40% slower while a trick chain is open',
+    apply: (s, m) => {
+      m.chainDrain *= 0.6;
+    },
+  },
+  neon: {
+    object: 'The sign',
+    perk: 'A wider perfect-release window at night',
+    apply: (s) => {
+      s.nightSweet += 0.05;
+    },
+  },
+  picture: {
+    object: 'The picture book',
+    perk: 'A dive caught on a line keeps more of its speed',
+    apply: (s) => {
+      s.diveKeep = Math.max(s.diveKeep, 0.95);
+      s.catchCap += 6;
+    },
+  },
+  relief: {
+    object: 'The print portfolio',
+    perk: 'Banked trick chains pay 15% more',
+    apply: (s, m) => {
+      m.bankMult *= 1.15;
+    },
+  },
 };
 
 /** The id of a medium's main set (the one that assembles into its Portfolio object). */

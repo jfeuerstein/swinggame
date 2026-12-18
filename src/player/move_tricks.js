@@ -8,9 +8,13 @@ export class TrickMoves {
   _trick(dir) {
     if (this.frozen) return;
     // swiping off a line lets go of it into the trick (the lift is the release, timed like any other)
-    if (this.mode === 'swing' && this.taut && this.swingTime > 0.3) { this.trickRelease = true; this._release(false); this.trickRelease = false; }
+    if (this.mode === 'swing' && this.taut && this.swingTime > 0.3) {
+      this.trickRelease = true;
+      this._release(false);
+      this.trickRelease = false;
+    }
     if (this.mode !== 'air') return;
-    if (this.moves.length >= 2) return;                 // one turning and one waiting is plenty
+    if (this.moves.length >= 2) return; // one turning and one waiting is plenty
     const last = this.moves[this.moves.length - 1] || null;
     const tricks = this.chain.filter((c) => c.move).length;
     let kind = 'cork';
@@ -42,7 +46,7 @@ export class TrickMoves {
     if (!move && !this.chain.length && kind !== 'flip') return;
     name = name || def.name;
     const seen = this.chain.filter((c) => c.name === name).length;
-    const pts = Math.round((kind === 'sig' ? def.pts || 600 : def.pts) * Math.pow(0.6, seen));        // repeats are worth less
+    const pts = Math.round((kind === 'sig' ? def.pts || 600 : def.pts) * Math.pow(0.6, seen)); // repeats are worth less
     this.chain.push({ kind, name, pts, move });
     this.chainPts += pts;
     if (!move) this.emit('trickLink', name, kind);
@@ -50,13 +54,24 @@ export class TrickMoves {
 
   /** Closes the chain when the hero catches something.  Coming down onto a surface mid-turn is a bail. */
   _bank(how) {
-    if (!this.chain.length) { this.moves.length = 0; return; }
+    if (!this.chain.length) {
+      this.moves.length = 0;
+      return;
+    }
     const m = this.moves[0];
     // how much of the turning is still to come (a trick whose whip is done has been landed, even while it settles)
     const left = m ? Math.max(0, 1 - m.t / (m.dur * WHIP_END)) + (this.moves.length - 1) : 0;
-    const links = this.chain.length, pts = this.chainPts * links, names = this.chain.map((c) => c.name);
-    this.chain = []; this.chainPts = 0; this.sigUsed = false; this.moves.length = 0;
-    if (how === 'land' && left > 0.35) { this.emit('bail', names); return false; }
+    const links = this.chain.length,
+      pts = this.chainPts * links,
+      names = this.chain.map((c) => c.name);
+    this.chain = [];
+    this.chainPts = 0;
+    this.sigUsed = false;
+    this.moves.length = 0;
+    if (how === 'land' && left > 0.35) {
+      this.emit('bail', names);
+      return false;
+    }
     this.emit('trickBank', { names, pts, links, how });
     return true;
   }

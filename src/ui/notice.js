@@ -8,14 +8,44 @@ const shown = new Map();
 export function notice({ id, title, text, actions = [] }) {
   closeNotice(id);
   const close = () => closeNotice(id);
-  const el = h('div', { class: 'notice', 'data-ui': true, role: 'alertdialog', 'aria-label': title },
-    h('div', { class: 'card' },
+  const el = h(
+    'div',
+    { class: 'notice', 'data-ui': true, role: 'alertdialog', 'aria-label': title },
+    h(
+      'div',
+      { class: 'card' },
       h('div', { class: 't' }, title),
       text ? h('div', { class: 'x' }, text) : null,
-      actions.length ? h('div', { class: 'acts' }, ...actions.map(([label, fn, primary]) => h('button', { class: 'btn' + (primary ? '' : ' g'), onclick: () => { close(); if (fn) fn(); } }, label))) : null));
+      actions.length
+        ? h(
+            'div',
+            { class: 'acts' },
+            ...actions.map(([label, fn, primary]) =>
+              h(
+                'button',
+                {
+                  class: 'btn' + (primary ? '' : ' g'),
+                  onclick: () => {
+                    close();
+                    if (fn) fn();
+                  },
+                },
+                label,
+              ),
+            ),
+          )
+        : null,
+    ),
+  );
   document.body.append(el);
   shown.set(id, el);
   return close;
 }
-export function closeNotice(id) { const el = shown.get(id); if (el) { el.remove(); shown.delete(id); } }
+export function closeNotice(id) {
+  const el = shown.get(id);
+  if (el) {
+    el.remove();
+    shown.delete(id);
+  }
+}
 export const hasNotice = (id) => shown.has(id);

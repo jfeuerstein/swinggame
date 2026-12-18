@@ -18,49 +18,91 @@ import { CREW, CREW_START } from './crew.js';
 import { applyCrewLook, restScale } from './crewlook.js';
 
 const crewUrl = (id) => `assets/models/crew/${id}.glb`;
-const HERO_SCALE = 0.985;          // the crew are fitted with the pelvis 0.917 m up; this makes the hero ~1.7 m in the game
+const HERO_SCALE = 0.985; // the crew are fitted with the pelvis 0.917 m up; this makes the hero ~1.7 m in the game
 // clips that play once and hold their last frame
-const ONCE = ['Jump_Start', 'Jump_Land', 'Roll', 'ClimbUp_1m', 'Punch_Cross', 'Melee_Hook', 'Hit_Chest', 'Hit_Knockback', 'Death01', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch'];
+const ONCE = [
+  'Jump_Start',
+  'Jump_Land',
+  'Roll',
+  'ClimbUp_1m',
+  'Punch_Cross',
+  'Melee_Hook',
+  'Hit_Chest',
+  'Hit_Knockback',
+  'Death01',
+  'NinjaJump_Start',
+  'Swing_Release_Flip',
+  'Point_Launch',
+];
 
 /** Camera-facing ribbon material: vS runs across the ribbon (-1..1), vT along it (0..1). */
 function ribbonMaterial(body) {
-  return keepComic(new THREE.ShaderMaterial({
-    side: THREE.DoubleSide,
-    uniforms: { uCore: { value: new THREE.Color(INK.paper) }, uInk: { value: new THREE.Color(INK.ink) }, uHot: { value: new THREE.Color(INK.gold) }, uPulse: { value: -1 } },
-    vertexShader: `attribute float aSide; attribute float aT; varying float vS; varying float vT; void main(){ vS = aSide; vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform vec3 uCore, uInk, uHot; uniform float uPulse; varying float vS; varying float vT; void main(){ ${body} gl_FragColor = vec4(c, 1.0);
+  return keepComic(
+    new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: {
+        uCore: { value: new THREE.Color(INK.paper) },
+        uInk: { value: new THREE.Color(INK.ink) },
+        uHot: { value: new THREE.Color(INK.gold) },
+        uPulse: { value: -1 },
+      },
+      vertexShader: `attribute float aSide; attribute float aT; varying float vS; varying float vT; void main(){ vS = aSide; vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform vec3 uCore, uInk, uHot; uniform float uPulse; varying float vS; varying float vT; void main(){ ${body} gl_FragColor = vec4(c, 1.0);
       #include <colorspace_fragment>
     }`,
-  }));
+    }),
+  );
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
-const _qs = new THREE.Quaternion(), _qI = new THREE.Quaternion(), _e = new THREE.Euler(), _w = new THREE.Vector3();
-const COM = new THREE.Vector3(0, 0.4, 0);       // the body's centre of mass, above the player's centre (flips and twists turn about it)
+const _v = new THREE.Vector3(),
+  _v2 = new THREE.Vector3(),
+  _q = new THREE.Quaternion(),
+  _q2 = new THREE.Quaternion(),
+  _m = new THREE.Matrix4();
+const _qs = new THREE.Quaternion(),
+  _qI = new THREE.Quaternion(),
+  _e = new THREE.Euler(),
+  _w = new THREE.Vector3();
+const COM = new THREE.Vector3(0, 0.4, 0); // the body's centre of mass, above the player's centre (flips and twists turn about it)
 const _hit = {};
 
 export class Avatar {
   constructor(scene, player, world) {
-    this.scene = scene; this.player = player; this.world = world;
-    this.root = new THREE.Group(); this.root.name = 'hero';
+    this.scene = scene;
+    this.player = player;
+    this.world = world;
+    this.root = new THREE.Group();
+    this.root.name = 'hero';
     this.tilt = new THREE.Group();
     this.root.add(this.tilt);
     scene.add(this.root);
-    this.actions = {}; this.current = null; this.mixer = null;
-    this.hand = null; this.handL = null;
+    this.actions = {};
+    this.current = null;
+    this.mixer = null;
+    this.hand = null;
+    this.handL = null;
     this.oneShot = 0;
     this.handPos = new THREE.Vector3();
-    this.suit = CREW[CREW_START]; this.suitId = CREW_START;
+    this.suit = CREW[CREW_START];
+    this.suitId = CREW_START;
 
     // tether line: a camera-facing ribbon, so it can hang slack, snap taut and ring like a plucked string
     this.ropeN = 16;
     const rg = new THREE.BufferGeometry();
     this.ropePos = new Float32Array(this.ropeN * 2 * 3);
     rg.setAttribute('position', new THREE.BufferAttribute(this.ropePos, 3));
-    const ri = [], rs = [], rt = [];
-    for (let i = 0; i < this.ropeN - 1; i++) { const a = i * 2; ri.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    for (let i = 0; i < this.ropeN; i++) { rs.push(1, -1); rt.push(i / (this.ropeN - 1), i / (this.ropeN - 1)); }
+    const ri = [],
+      rs = [],
+      rt = [];
+    for (let i = 0; i < this.ropeN - 1; i++) {
+      const a = i * 2;
+      ri.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    for (let i = 0; i < this.ropeN; i++) {
+      rs.push(1, -1);
+      rt.push(i / (this.ropeN - 1), i / (this.ropeN - 1));
+    }
     rg.setIndex(ri);
     rg.setAttribute('aSide', new THREE.Float32BufferAttribute(rs, 1));
     rg.setAttribute('aT', new THREE.Float32BufferAttribute(rt, 1));
@@ -70,41 +112,110 @@ export class Avatar {
       vec3 c = abs(vS) > .52 ? uInk : mix(uCore, uHot, pulse);`);
     this.ropeCore = this.ropeMat.uniforms.uCore.value;
     this.rope = new THREE.Mesh(rg, this.ropeMat);
-    this.rope.visible = false; this.rope.frustumCulled = false;
+    this.rope.visible = false;
+    this.rope.frustumCulled = false;
     scene.add(this.rope);
-    this.ropeColor = new THREE.Color(0xf6ead0); this.ropeGold = new THREE.Color(INK.gold); this.pulse = -1;
+    this.ropeColor = new THREE.Color(0xf6ead0);
+    this.ropeGold = new THREE.Color(INK.gold);
+    this.pulse = -1;
     this.flowTier = 1;
-    this.ring = 0; this.ringT = 0; this.squash = 0; this.stretchY = 1; this.camera = null;
-    this.ropeTo = new THREE.Vector3(); this.ropeShow = 0; this.ropeFade = 0;
+    this.ring = 0;
+    this.ringT = 0;
+    this.squash = 0;
+    this.stretchY = 1;
+    this.camera = null;
+    this.ropeTo = new THREE.Vector3();
+    this.ropeShow = 0;
+    this.ropeFade = 0;
     // blob shadow
     const sg = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
-    this.shadow = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x161c36, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
+    this.shadow = new THREE.Mesh(
+      sg,
+      new THREE.MeshBasicMaterial({
+        color: 0x161c36,
+        transparent: true,
+        opacity: 0.4,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -6,
+        polygonOffsetUnits: -6,
+      }),
+    );
     this.shadow.renderOrder = 5;
     scene.add(this.shadow);
-    const mg = new THREE.RingGeometry(0.78, 1, 4, 1).rotateX(-Math.PI / 2);          // a diamond, like the waypoint marker
-    this.mark = new THREE.Mesh(mg, keepComic(new THREE.MeshBasicMaterial({ color: INK.gold, fog: false, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 })));
-    this.mark.renderOrder = 6; this.mark.visible = false; this.markT = 0;
+    const mg = new THREE.RingGeometry(0.78, 1, 4, 1).rotateX(-Math.PI / 2); // a diamond, like the waypoint marker
+    this.mark = new THREE.Mesh(
+      mg,
+      keepComic(
+        new THREE.MeshBasicMaterial({
+          color: INK.gold,
+          fog: false,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -8,
+          polygonOffsetUnits: -8,
+        }),
+      ),
+    );
+    this.mark.renderOrder = 6;
+    this.mark.visible = false;
+    this.markT = 0;
     scene.add(this.mark);
-    this.lean = 0; this.pitch = 0; this.yaw = 0;
-    this.grip = 'R'; this.swingA0 = -0.6; this.swingPhase = 0; this.flipT = 0; this.flipDur = 0.55; this.stillT = 0; this.perch = false;
-    this.liftOff = 0; this.liftRate = 12; this.spinAng = 0;
-    this.onTwos = false; this.poseAcc = 0; this.poseFresh = false;     // posing on twos, an option (see update)
-    this.freeze = 0;                                                     // a held pose: the accent on a hit, a catch, a landing
-    this.ghostT = 0; this.ghostEvery = 0; this.ghostN = 0; this.ghostsOn = true; this.ghostGap = 0.065; this.ghostLife = 0.3;     // after-images (see _ghost)
-    this.quat = new THREE.Quaternion(); this.angV = new THREE.Vector3();
-    this.spinQ = new THREE.Quaternion(); this.spinRes = new THREE.Quaternion(); this.spinId = 0; this.resRate = 16; this.trickPhase = null; this.trickHold = 0; this.hitPose = null; this.whip = 0;
+    this.lean = 0;
+    this.pitch = 0;
+    this.yaw = 0;
+    this.grip = 'R';
+    this.swingA0 = -0.6;
+    this.swingPhase = 0;
+    this.flipT = 0;
+    this.flipDur = 0.55;
+    this.stillT = 0;
+    this.perch = false;
+    this.liftOff = 0;
+    this.liftRate = 12;
+    this.spinAng = 0;
+    this.onTwos = false;
+    this.poseAcc = 0;
+    this.poseFresh = false; // posing on twos, an option (see update)
+    this.freeze = 0; // a held pose: the accent on a hit, a catch, a landing
+    this.ghostT = 0;
+    this.ghostEvery = 0;
+    this.ghostN = 0;
+    this.ghostsOn = true;
+    this.ghostGap = 0.065;
+    this.ghostLife = 0.3; // after-images (see _ghost)
+    this.quat = new THREE.Quaternion();
+    this.angV = new THREE.Vector3();
+    this.spinQ = new THREE.Quaternion();
+    this.spinRes = new THREE.Quaternion();
+    this.spinId = 0;
+    this.resRate = 16;
+    this.trickPhase = null;
+    this.trickHold = 0;
+    this.hitPose = null;
+    this.whip = 0;
   }
 
   async load(url = 'assets/models/hero.glb') {
     this.loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const moves = await this.loader.loadAsync(url);
     // a clip may only turn bones, and move the root and the pelvis: every other bone keeps the joint of the body it is on
-    this.clips = moves.animations.map((c) => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter((t) => {
-      const i = t.name.lastIndexOf('.'), node = t.name.slice(0, i), prop = t.name.slice(i + 1);
-      return prop === 'quaternion' || (prop === 'position' && (node === 'root' || node === 'pelvis'));
-    })));
-    this.rigs = {};                // id -> promise of a loaded body
-    this.live = new Map();         // the loaded bodies, least recently worn first
+    this.clips = moves.animations.map(
+      (c) =>
+        new THREE.AnimationClip(
+          c.name,
+          c.duration,
+          c.tracks.filter((t) => {
+            const i = t.name.lastIndexOf('.'),
+              node = t.name.slice(0, i),
+              prop = t.name.slice(i + 1);
+            return prop === 'quaternion' || (prop === 'position' && (node === 'root' || node === 'pelvis'));
+          }),
+        ),
+    );
+    this.rigs = {}; // id -> promise of a loaded body
+    this.live = new Map(); // the loaded bodies, least recently worn first
     // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out
     this.outlineInk = INK.ink;
     this.world.env.onChange((t) => {
@@ -118,90 +229,148 @@ export class Avatar {
 
   /** A crew member's model, ready to play: loaded once, then kept. */
   _rig(id) {
-    return (this.rigs[id] ||= this.loader.loadAsync(crewUrl(id)).then((gltf) => {
-      const model = gltf.scene;
-      model.scale.setScalar(HERO_SCALE);
-      model.position.y = -this.player.radius;        // the soles are at 0
-      model.rotation.y = Math.PI;                    // glTF models face +Z; the game's forward is -Z
-      const rig = { model, hand: null, handL: null, head: null, neck: null, actions: {}, bones: {}, ghosts: null };
-      model.traverse((o) => {
-        if (o.isMesh) {
-          o.frustumCulled = false;
-          const src = o.material;
-          o.material = toonMaterial({ map: src.map || null, color: 0xffffff });
-          applyCrewLook(o.material, this.world.env.uniforms, restScale(o.geometry));
-          keepHero(o.material);                      // printed in the player's plate, if one is picked
-          src.dispose();
+    return (this.rigs[id] ||= this.loader.loadAsync(crewUrl(id)).then(
+      (gltf) => {
+        const model = gltf.scene;
+        model.scale.setScalar(HERO_SCALE);
+        model.position.y = -this.player.radius; // the soles are at 0
+        model.rotation.y = Math.PI; // glTF models face +Z; the game's forward is -Z
+        const rig = { model, hand: null, handL: null, head: null, neck: null, actions: {}, bones: {}, ghosts: null };
+        model.traverse((o) => {
+          if (o.isMesh) {
+            o.frustumCulled = false;
+            const src = o.material;
+            o.material = toonMaterial({ map: src.map || null, color: 0xffffff });
+            applyCrewLook(o.material, this.world.env.uniforms, restScale(o.geometry));
+            keepHero(o.material); // printed in the player's plate, if one is picked
+            src.dispose();
+          }
+          if (o.isBone) {
+            rig.bones[o.name] = o;
+            if (o.name === 'hand_r') rig.hand = o;
+            if (o.name === 'hand_l') rig.handL = o;
+            if (o.name === 'Head') rig.head = o;
+            if (o.name === 'neck_01') rig.neck = o;
+          }
+        });
+        rig.outline = addOutline(model, this.outlineInk, 0.6);
+        rig.outline.uniforms.uPush.value = 0.06; // the hood, pockets and cuffs are deep enough to show the hull through
+        rig.mixer = new THREE.AnimationMixer(model);
+        for (const clip of this.clips) rig.actions[clip.name] = rig.mixer.clipAction(clip);
+        for (const n of ONCE) {
+          const a = rig.actions[n];
+          if (a) {
+            a.setLoop(THREE.LoopOnce, 1);
+            a.clampWhenFinished = true;
+          }
         }
-        if (o.isBone) {
-          rig.bones[o.name] = o;
-          if (o.name === 'hand_r') rig.hand = o;
-          if (o.name === 'hand_l') rig.handL = o;
-          if (o.name === 'Head') rig.head = o;
-          if (o.name === 'neck_01') rig.neck = o;
-        }
-      });
-      rig.outline = addOutline(model, this.outlineInk, 0.6);
-      rig.outline.uniforms.uPush.value = 0.06;       // the hood, pockets and cuffs are deep enough to show the hull through
-      rig.mixer = new THREE.AnimationMixer(model);
-      for (const clip of this.clips) rig.actions[clip.name] = rig.mixer.clipAction(clip);
-      for (const n of ONCE) { const a = rig.actions[n]; if (a) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } }
-      return rig;
-    }, (e) => { delete this.rigs[id]; throw e; }));          // a failed download can be tried again
+        return rig;
+      },
+      (e) => {
+        delete this.rigs[id];
+        throw e;
+      },
+    )); // a failed download can be tried again
   }
 
   /** Free a body that is not on screen (its geometry, texture, materials and clip bindings). */
   _drop(id, rig) {
-    rig.mixer.stopAllAction(); rig.mixer.uncacheRoot(rig.model);
-    rig.model.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (!o.userData.outline) { o.material.map?.dispose(); o.material.dispose(); } } });
+    rig.mixer.stopAllAction();
+    rig.mixer.uncacheRoot(rig.model);
+    rig.model.traverse((o) => {
+      if (o.isMesh) {
+        o.geometry.dispose();
+        if (!o.userData.outline) {
+          o.material.map?.dispose();
+          o.material.dispose();
+        }
+      }
+    });
     rig.outline.dispose();
-    for (const gh of rig.ghosts || []) { this.scene.remove(gh.g); for (const m of gh.mats) m.dispose(); }
-    delete this.rigs[id]; this.live.delete(id);
+    for (const gh of rig.ghosts || []) {
+      this.scene.remove(gh.g);
+      for (const m of gh.mats) m.dispose();
+    }
+    delete this.rigs[id];
+    this.live.delete(id);
   }
 
   /** Swap the body for another crew member's, carrying on with whatever clip was playing. */
   async _wear(id) {
     this.wanted = id;
     let rig;
-    try { rig = await this._rig(id); } catch (e) {
-      if (this.rig) { console.warn('crew model failed to load:', id, e); return; }     // keep the body on screen
+    try {
+      rig = await this._rig(id);
+    } catch (e) {
+      if (this.rig) {
+        console.warn('crew model failed to load:', id, e);
+        return;
+      } // keep the body on screen
       if (id !== CREW_START) return this._wear(CREW_START);
       throw e;
     }
     if (this.wanted !== id || this.rig === rig) return;
     // keep the last few bodies ready for the crew menu; free the rest
-    this.live.delete(id); this.live.set(id, rig);
+    this.live.delete(id);
+    this.live.set(id, rig);
     for (const [k, r] of this.live) if (this.live.size > 3 && k !== id) this._drop(k, r);
-    const name = this.currentName, t = this.current ? this.current.time : 0, ts = this.current ? this.current.timeScale : 1;
-    if (this.rig) { this.rig.mixer.stopAllAction(); this.tilt.remove(this.rig.model); for (const gh of this.rig.ghosts || []) { gh.t = 0; gh.g.visible = false; } }
-    this.rig = rig; this.model = rig.model; this.mixer = rig.mixer; this.actions = rig.actions; this.outline = rig.outline;
-    this.hand = rig.hand; this.handL = rig.handL; this.head = rig.head; this.neck = rig.neck;
+    const name = this.currentName,
+      t = this.current ? this.current.time : 0,
+      ts = this.current ? this.current.timeScale : 1;
+    if (this.rig) {
+      this.rig.mixer.stopAllAction();
+      this.tilt.remove(this.rig.model);
+      for (const gh of this.rig.ghosts || []) {
+        gh.t = 0;
+        gh.g.visible = false;
+      }
+    }
+    this.rig = rig;
+    this.model = rig.model;
+    this.mixer = rig.mixer;
+    this.actions = rig.actions;
+    this.outline = rig.outline;
+    this.hand = rig.hand;
+    this.handL = rig.handL;
+    this.head = rig.head;
+    this.neck = rig.neck;
     this.tilt.add(rig.model);
     this.current = null;
-    if (name && this.actions[name]) { this.play(name, 0, ts); this.current.time = t; }
+    if (name && this.actions[name]) {
+      this.play(name, 0, ts);
+      this.current.time = t;
+    }
   }
 
   /** Play as a crew member (an id from src/player/crew.js, or the entry itself).  Resolves once they are on screen. */
   setSuit(suit) {
     let id = typeof suit === 'string' ? suit : Object.keys(CREW).find((k) => CREW[k] === suit);
     if (!CREW[id]) id = CREW_START;
-    this.suit = CREW[id]; this.suitId = id;
-    this.ropeColor.set(this.suit.rope); this.ropeCore.copy(this.ropeColor);
-    this.player.signature = this.suit.sig || null;            // the fourth trick of a chain becomes theirs
+    this.suit = CREW[id];
+    this.suitId = id;
+    this.ropeColor.set(this.suit.rope);
+    this.ropeCore.copy(this.ropeColor);
+    this.player.signature = this.suit.sig || null; // the fourth trick of a chain becomes theirs
     return this.clips ? this._wear(id) : Promise.resolve();
   }
 
-  has(name) { return !!this.actions[name]; }
+  has(name) {
+    return !!this.actions[name];
+  }
 
   play(name, fade = 0.16, timeScale = 1) {
     const a = this.actions[name];
     if (!a) return;
     a.timeScale = timeScale;
     if (this.current === a) return;
-    a.reset(); a.enabled = true; a.setEffectiveWeight(1); a.play();
+    a.reset();
+    a.enabled = true;
+    a.setEffectiveWeight(1);
+    a.play();
     if (this.current && fade > 0) this.current.crossFadeTo(a, fade, false);
     else if (this.current) this.current.stop();
-    this.current = a; this.currentName = name;
+    this.current = a;
+    this.currentName = name;
     this.poseFresh = true;
   }
 
@@ -217,18 +386,28 @@ export class Avatar {
     if (rig.ghosts) return rig.ghosts;
     rig.ghosts = [];
     for (let i = 0; i < 4; i++) {
-      const g = cloneSkinned(rig.model), bones = {}, mats = [];
+      const g = cloneSkinned(rig.model),
+        bones = {},
+        mats = [];
       const drop = [];
       g.traverse((o) => {
-        if (o.userData.outline) { drop.push(o); return; }
+        if (o.userData.outline) {
+          drop.push(o);
+          return;
+        }
         if (o.isMesh) {
           const m = keepComic(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-          o.material = m; mats.push(m); o.castShadow = o.receiveShadow = false; o.frustumCulled = false; o.renderOrder = 3;
+          o.material = m;
+          mats.push(m);
+          o.castShadow = o.receiveShadow = false;
+          o.frustumCulled = false;
+          o.renderOrder = 3;
         }
         if (o.isBone) bones[o.name] = o;
       });
       for (const o of drop) o.parent.remove(o);
-      g.matrixAutoUpdate = false; g.visible = false;
+      g.matrixAutoUpdate = false;
+      g.visible = false;
       this.scene.add(g);
       rig.ghosts.push({ g, bones, mats, t: 0, life: 0.3 });
     }
@@ -242,25 +421,40 @@ export class Avatar {
     const pool = this._ghostPool(rig);
     const gh = pool.reduce((a, b) => (a.t <= b.t ? a : b));
     this.root.updateMatrixWorld(true);
-    gh.g.matrix.copy(rig.model.matrixWorld); gh.g.matrixWorldNeedsUpdate = true;
+    gh.g.matrix.copy(rig.model.matrixWorld);
+    gh.g.matrixWorldNeedsUpdate = true;
     for (const n in gh.bones) {
-      const src = rig.bones[n], dst = gh.bones[n];
-      if (src) { dst.position.copy(src.position); dst.quaternion.copy(src.quaternion); dst.scale.copy(src.scale); }
+      const src = rig.bones[n],
+        dst = gh.bones[n];
+      if (src) {
+        dst.position.copy(src.position);
+        dst.quaternion.copy(src.quaternion);
+        dst.scale.copy(src.scale);
+      }
     }
     const col = (this.ghostN++ % 2 ? this.suit.second : this.suit.hoodie) || INK.teal;
     for (const m of gh.mats) m.color.set(col);
-    gh.life = this.ghostLife; gh.t = gh.life; gh.g.visible = true;
+    gh.life = this.ghostLife;
+    gh.t = gh.life;
+    gh.g.visible = true;
   }
 
   _updateGhosts(dt) {
     if (this.ghostT > 0) {
-      this.ghostT -= dt; this.ghostEvery -= dt;
-      if (this.ghostEvery <= 0) { this._ghost(); this.ghostEvery = this.ghostGap; }
+      this.ghostT -= dt;
+      this.ghostEvery -= dt;
+      if (this.ghostEvery <= 0) {
+        this._ghost();
+        this.ghostEvery = this.ghostGap;
+      }
     }
     for (const gh of this.rig?.ghosts || []) {
       if (gh.t <= 0) continue;
       gh.t -= dt;
-      if (gh.t <= 0) { gh.g.visible = false; continue; }
+      if (gh.t <= 0) {
+        gh.g.visible = false;
+        continue;
+      }
       const k = gh.t / gh.life;
       for (const m of gh.mats) m.opacity = 0.5 * k * k;
     }
@@ -271,17 +465,39 @@ export class Avatar {
     p.on('land', (impact) => {
       // a landing into a run or a slide carries straight on; only a drop onto the spot shows the landing pose
       const hs = Math.hypot(p.vel.x, p.vel.z);
-      if (p.sliding) { this.oneShot = 0; return; }
+      if (p.sliding) {
+        this.oneShot = 0;
+        return;
+      }
       if (impact > 22) this.once('Roll', 0.55);
       else if (impact > 6 && hs < 4) this.once('Jump_Land', 0.25);
     });
-    p.on('bail', () => { if (p.mode === 'ground') this.once('Hit_Knockback', 0.55, 0.04); this.resRate = 34; this.trickHold = 0; });     // a stumble: the turn falls out fast
+    p.on('bail', () => {
+      if (p.mode === 'ground') this.once('Hit_Knockback', 0.55, 0.04);
+      this.resRate = 34;
+      this.trickHold = 0;
+    }); // a stumble: the turn falls out fast
     // stepping or mantling up: the body is drawn where it was and eased up, with a hop or a climb
-    p.on('stepup', (rise) => { this.liftOff = Math.min(this.liftOff, -rise); this.liftRate = 16; if (rise > 0.6) this.once('NinjaJump_Start', 0.22, 0.05, 1.6); });
-    p.on('mantle', (rise) => { this.liftOff = Math.min(this.liftOff, -rise); this.liftRate = 9; this.once('ClimbUp_1m', 0.3, 0.04, 2.4); });
-    p.on('taut', (load) => { this.pulse = 0; if (load > 0.6) this.freeze = Math.max(this.freeze, 0.05); });      // the line bites: a held frame
-    p.on('attach', () => { this.flipT = 0; });          // a new line ends the release somersault
-    p.on('jump', (kind) => kind === 'long' ? this.once('NinjaJump_Start', 0.4, 0.05) : this.once(kind === 'double' && this.has('DoubleJump') ? 'DoubleJump' : 'Jump_Start', 0.22));
+    p.on('stepup', (rise) => {
+      this.liftOff = Math.min(this.liftOff, -rise);
+      this.liftRate = 16;
+      if (rise > 0.6) this.once('NinjaJump_Start', 0.22, 0.05, 1.6);
+    });
+    p.on('mantle', (rise) => {
+      this.liftOff = Math.min(this.liftOff, -rise);
+      this.liftRate = 9;
+      this.once('ClimbUp_1m', 0.3, 0.04, 2.4);
+    });
+    p.on('taut', (load) => {
+      this.pulse = 0;
+      if (load > 0.6) this.freeze = Math.max(this.freeze, 0.05);
+    }); // the line bites: a held frame
+    p.on('attach', () => {
+      this.flipT = 0;
+    }); // a new line ends the release somersault
+    p.on('jump', (kind) =>
+      kind === 'long' ? this.once('NinjaJump_Start', 0.4, 0.05) : this.once(kind === 'double' && this.has('DoubleJump') ? 'DoubleJump' : 'Jump_Start', 0.22),
+    );
     p.on('strikeStart', () => this.once('Melee_Hook', 0.5, 0.05));
     p.on('strikeHit', () => this.once('Punch_Cross', 0.3, 0.04));
     p.on('hurt', () => this.once('Hit_Chest', 0.4, 0.05));
@@ -289,93 +505,185 @@ export class Avatar {
     p.on('attach', () => {
       this.oneShot = 0;
       // remember where on the arc the line was caught, so the swing clip can be scrubbed from there
-      this.swingA0 = Math.min(-0.2, this._arcAngle()); this.swingPhase = 0;
+      this.swingA0 = Math.min(-0.2, this._arcAngle());
+      this.swingPhase = 0;
       this.grip = p.lastSide > 0 ? 'R' : 'L';
     });
-    p.on('release', (perfect) => { if (perfect && !p.trickRelease && this.has('Swing_Release_Flip')) { this.once('Swing_Release_Flip', 0.7, 0.06); this.flipT = this.flipDur; } });
+    p.on('release', (perfect) => {
+      if (perfect && !p.trickRelease && this.has('Swing_Release_Flip')) {
+        this.once('Swing_Release_Flip', 0.7, 0.06);
+        this.flipT = this.flipDur;
+      }
+    });
     p.on('launch', () => this.once('Point_Launch', 0.5, 0.04));
-    p.on('taut', (load) => { this.ring = 0.25 + load * 0.9; this.ringT = 0; });       // the line rings when it takes the weight
-    p.on('land', (impact) => { this.squash = clamp(impact * 0.011, 0, 0.28); this.trickHold = 0; if (impact > 22) this.freeze = Math.max(this.freeze, 0.06); });
-    p.on('dash', () => { this.once('NinjaJump_Start', 0.3, 0.05); this.ghostT = 0.24; this.ghostEvery = 0; this.ghostGap = 0.065; this.ghostLife = 0.3; });
+    p.on('taut', (load) => {
+      this.ring = 0.25 + load * 0.9;
+      this.ringT = 0;
+    }); // the line rings when it takes the weight
+    p.on('land', (impact) => {
+      this.squash = clamp(impact * 0.011, 0, 0.28);
+      this.trickHold = 0;
+      if (impact > 22) this.freeze = Math.max(this.freeze, 0.06);
+    });
+    p.on('dash', () => {
+      this.once('NinjaJump_Start', 0.3, 0.05);
+      this.ghostT = 0.24;
+      this.ghostEvery = 0;
+      this.ghostGap = 0.065;
+      this.ghostLife = 0.3;
+    });
     // a trick takes the body at once (a jump or a dash still playing gives way), and a release flip becomes the trick
-    p.on('trick', () => { this.oneShot = 0; this.flipT = 0; });
-    p.on('strikeHit', () => { this.freeze = Math.max(this.freeze, 0.06); });
+    p.on('trick', () => {
+      this.oneShot = 0;
+      this.flipT = 0;
+    });
+    p.on('strikeHit', () => {
+      this.freeze = Math.max(this.freeze, 0.06);
+    });
   }
 
   /** Turns the body toward q on a critically damped angular spring (stiffness w, in 1/s). */
   _turnBody(q, w, dt) {
     if (dt <= 0) return;
-    const n = Math.ceil(dt / (1 / 120)), h = dt / n;
+    const n = Math.ceil(dt / (1 / 120)),
+      h = dt / n;
     for (let i = 0; i < n; i++) {
       // the error as a rotation vector (axis times angle), the short way round
       _q2.copy(q).multiply(_qs.copy(this.quat).invert());
-      if (_q2.w < 0) { _q2.x = -_q2.x; _q2.y = -_q2.y; _q2.z = -_q2.z; _q2.w = -_q2.w; }
-      const sh = Math.hypot(_q2.x, _q2.y, _q2.z), a = 2 * Math.atan2(sh, _q2.w), k = sh > 1e-6 ? a / sh : 2;
+      if (_q2.w < 0) {
+        _q2.x = -_q2.x;
+        _q2.y = -_q2.y;
+        _q2.z = -_q2.z;
+        _q2.w = -_q2.w;
+      }
+      const sh = Math.hypot(_q2.x, _q2.y, _q2.z),
+        a = 2 * Math.atan2(sh, _q2.w),
+        k = sh > 1e-6 ? a / sh : 2;
       _w.set(_q2.x * k, _q2.y * k, _q2.z * k);
       this.angV.addScaledVector(_w, w * w * h).multiplyScalar(1 / (1 + 2 * w * h));
       const wl = this.angV.length();
-      if (wl > 1e-6) { this.quat.premultiply(_q2.setFromAxisAngle(_v2.copy(this.angV).divideScalar(wl), wl * h)); this.quat.normalize(); }
+      if (wl > 1e-6) {
+        this.quat.premultiply(_q2.setFromAxisAngle(_v2.copy(this.angV).divideScalar(wl), wl * h));
+        this.quat.normalize();
+      }
     }
   }
 
   /** Rebuilds the tether ribbon: slack sag before the catch, a decaying ring after it, gold in the release window. */
   _drawRope(dt, show) {
-    const p = this.player, cam = this.camera, N = this.ropeN, P = this.ropePos;
-    const ax = this.handPos.x, ay = this.handPos.y, az = this.handPos.z;
-    let bx = this.ropeTo.x, by = this.ropeTo.y, bz = this.ropeTo.z;
-    let sx = ax, sy = ay, sz = az;
-    if (show) { const k = this.ropeShow; bx = ax + (bx - ax) * k; by = ay + (by - ay) * k; bz = az + (bz - az) * k; }
-    else { const k = this.ropeFade; sx = bx + (ax - bx) * k; sy = by + (ay - by) * k; sz = bz + (az - bz) * k; }   // let go: the line whips up toward the anchor
-    const dx = bx - sx, dy = by - sy, dz = bz - sz, len = Math.hypot(dx, dy, dz) || 1;
+    const p = this.player,
+      cam = this.camera,
+      N = this.ropeN,
+      P = this.ropePos;
+    const ax = this.handPos.x,
+      ay = this.handPos.y,
+      az = this.handPos.z;
+    let bx = this.ropeTo.x,
+      by = this.ropeTo.y,
+      bz = this.ropeTo.z;
+    let sx = ax,
+      sy = ay,
+      sz = az;
+    if (show) {
+      const k = this.ropeShow;
+      bx = ax + (bx - ax) * k;
+      by = ay + (by - ay) * k;
+      bz = az + (bz - az) * k;
+    } else {
+      const k = this.ropeFade;
+      sx = bx + (ax - bx) * k;
+      sy = by + (ay - by) * k;
+      sz = bz + (az - bz) * k;
+    } // let go: the line whips up toward the anchor
+    const dx = bx - sx,
+      dy = by - sy,
+      dz = bz - sz,
+      len = Math.hypot(dx, dy, dz) || 1;
     // slack: how much spare line there is before it takes the weight
     let sag = 0;
-    if (p.mode === 'swing' && !p.taut) { const d = p.pos.distanceTo(p.pivot); sag = Math.sqrt(Math.max(0, p.ropeLen - d) / Math.max(p.ropeLen, 1)) * len * 0.3; }
+    if (p.mode === 'swing' && !p.taut) {
+      const d = p.pos.distanceTo(p.pivot);
+      sag = Math.sqrt(Math.max(0, p.ropeLen - d) / Math.max(p.ropeLen, 1)) * len * 0.3;
+    }
     if (!show) sag = len * 0.12 * (1 - this.ropeFade);
-    this.ringT += dt; this.ring *= Math.exp(-5.5 * dt);
+    this.ringT += dt;
+    this.ring *= Math.exp(-5.5 * dt);
     const wob = this.ring * Math.cos(this.ringT * 46);
-    const cx = cam ? cam.position.x : sx, cy = cam ? cam.position.y : sy + 5, cz = cam ? cam.position.z : sz + 8;
+    const cx = cam ? cam.position.x : sx,
+      cy = cam ? cam.position.y : sy + 5,
+      cz = cam ? cam.position.z : sz + 8;
     // horizontal axis the string rings along (perpendicular to the line)
-    let px = dz, pz = -dx; const pl = Math.hypot(px, pz) || 1; px /= pl; pz /= pl;
+    let px = dz,
+      pz = -dx;
+    const pl = Math.hypot(px, pz) || 1;
+    px /= pl;
+    pz /= pl;
     for (let i = 0; i < N; i++) {
-      const s = i / (N - 1), bow = 4 * s * (1 - s);
-      const x = sx + dx * s + px * wob * Math.sin(Math.PI * s), y = sy + dy * s - sag * bow + wob * 0.35 * Math.sin(2 * Math.PI * s), z = sz + dz * s + pz * wob * Math.sin(Math.PI * s);
+      const s = i / (N - 1),
+        bow = 4 * s * (1 - s);
+      const x = sx + dx * s + px * wob * Math.sin(Math.PI * s),
+        y = sy + dy * s - sag * bow + wob * 0.35 * Math.sin(2 * Math.PI * s),
+        z = sz + dz * s + pz * wob * Math.sin(Math.PI * s);
       // ribbon faces the camera; width holds about two pixels at any distance
-      const tx = cx - x, ty = cy - y, tz = cz - z, td = Math.hypot(tx, ty, tz) || 1;
-      let wx = dy * tz - dz * ty, wy = dz * tx - dx * tz, wz = dx * ty - dy * tx; const wl = Math.hypot(wx, wy, wz) || 1;
+      const tx = cx - x,
+        ty = cy - y,
+        tz = cz - z,
+        td = Math.hypot(tx, ty, tz) || 1;
+      let wx = dy * tz - dz * ty,
+        wy = dz * tx - dx * tz,
+        wz = dx * ty - dy * tx;
+      const wl = Math.hypot(wx, wy, wz) || 1;
       const w = Math.max(0.045, td * 0.0029) * (show ? 1 : this.ropeFade);
-      wx *= w / wl; wy *= w / wl; wz *= w / wl;
+      wx *= w / wl;
+      wy *= w / wl;
+      wz *= w / wl;
       const o = i * 6;
-      P[o] = x + wx; P[o + 1] = y + wy; P[o + 2] = z + wz; P[o + 3] = x - wx; P[o + 4] = y - wy; P[o + 5] = z - wz;
+      P[o] = x + wx;
+      P[o + 1] = y + wy;
+      P[o + 2] = z + wz;
+      P[o + 3] = x - wx;
+      P[o + 4] = y - wy;
+      P[o + 5] = z - wz;
     }
     this.rope.geometry.attributes.position.needsUpdate = true;
     this.ropeCore.lerp(p.sweet ? this.ropeGold : this.ropeColor, 1 - Math.exp(-18 * dt));
-    if (this.pulse >= 0) { this.pulse += dt / 0.2; if (this.pulse > 1.1) this.pulse = -1; }
+    if (this.pulse >= 0) {
+      this.pulse += dt / 0.2;
+      if (this.pulse > 1.1) this.pulse = -1;
+    }
     this.ropeMat.uniforms.uPulse.value = this.pulse < 0 ? -1 : 1 - this.pulse;
   }
 
   /** Signed angle of the hero around the swing pivot: negative behind it, 0 at the bottom, positive on the upswing. */
   _arcAngle() {
-    const p = this.player, dx = p.pos.x - p.pivot.x, dy = p.pos.y - p.pivot.y, dz = p.pos.z - p.pivot.z;
+    const p = this.player,
+      dx = p.pos.x - p.pivot.x,
+      dy = p.pos.y - p.pivot.y,
+      dz = p.pos.z - p.pivot.z;
     return Math.atan2(dx * p.fx + dz * p.fz, -dy);
   }
 
   update(dt) {
-    const p = this.player, v = p.vel;
+    const p = this.player,
+      v = p.vel;
     if (!this.model) return;
     const hs = Math.hypot(v.x, v.z);
     this.oneShot -= dt;
     // --- animation selection (debugClip = { name, t } pins a pose for inspection)
-    if (this.debugClip) { this.play(this.debugClip.name, 0, 0); if (this.current) this.current.time = this.debugClip.t * this.current.getClip().duration * 0.999; }
-    else if (this.oneShot <= 0) {
+    if (this.debugClip) {
+      this.play(this.debugClip.name, 0, 0);
+      if (this.current) this.current.time = this.debugClip.t * this.current.getClip().duration * 0.999;
+    } else if (this.oneShot <= 0) {
       switch (p.mode) {
         case 'ground':
           // settle into a crouch on the ledge after standing still on a roof for a moment
           this.stillT = hs < 0.6 ? this.stillT + dt : 0;
           if (p.sliding && this.has('Slide_Loop')) this.play('Slide_Loop', 0.1, 1);
           else if (hs < 1.2 && (this.perch || (p.onRoof && this.stillT > 2.2)) && this.has('Perch_Idle_Loop')) this.play('Perch_Idle_Loop', 0.4);
-          else if (hs < (this.currentName === 'Idle_Loop' ? 1.5 : 0.9)) this.play('Idle_Loop', 0.25);          // a little hysteresis so clips do not flicker at the boundaries
+          else if (hs < (this.currentName === 'Idle_Loop' ? 1.5 : 0.9))
+            this.play('Idle_Loop', 0.25); // a little hysteresis so clips do not flicker at the boundaries
           else if (hs < (this.currentName === 'Sprint_Loop' ? 6.4 : 7.6)) this.play('Jog_Fwd_Loop', 0.15, clamp(hs / 4.5, 0.7, 1.5));
-          else this.play('Sprint_Loop', 0.15, clamp(hs / 9.5, 0.9, 1.5));           // faster than this the body leans in rather than the legs blurring
+          else this.play('Sprint_Loop', 0.15, clamp(hs / 9.5, 0.9, 1.5)); // faster than this the body leans in rather than the legs blurring
           break;
         // optional clips (WallRun_*) come from the paid UAL2 Source tier and are used when present
         case 'wall':
@@ -386,18 +694,28 @@ export class Avatar {
           if (this.has('Swing_' + this.grip)) this.play('Swing_' + this.grip, 0.14, 0);
           else this.play('Jump_Loop', 0.18, 0.7);
           break;
-        case 'zip': case 'strike': this.play(this.has('Zip_Loop') ? 'Zip_Loop' : 'NinjaJump_Idle_Loop', 0.1); break;
+        case 'zip':
+        case 'strike':
+          this.play(this.has('Zip_Loop') ? 'Zip_Loop' : 'NinjaJump_Idle_Loop', 0.1);
+          break;
         default:
           if (p.spin) {
             // tight through the wind-up and the whip, then flung open into the hit shape as the turn lands
-            const sp = p.spin, hit = sp.phase === 'hold', pose = hit ? sp.hit : sp.pose;
+            const sp = p.spin,
+              hit = sp.phase === 'hold',
+              pose = hit ? sp.hit : sp.pose;
             this.play(this.has(pose) ? pose : 'NinjaJump_Idle_Loop', hit ? 0.08 : 0.06);
-            this.hitPose = this.has(sp.hit) ? sp.hit : null; this.trickHold = 0.16;
-          } else if (this.trickHold > 0 && this.hitPose && !p.diving) this.play(this.hitPose, 0.08);        // ...and held a beat
+            this.hitPose = this.has(sp.hit) ? sp.hit : null;
+            this.trickHold = 0.16;
+          } else if (this.trickHold > 0 && this.hitPose && !p.diving)
+            this.play(this.hitPose, 0.08); // ...and held a beat
           else if (p.diving) this.play(this.has('Dive_Loop') ? 'Dive_Loop' : 'NinjaJump_Idle_Loop', 0.22);
-          else if (p.tucking && this.has('Swing_' + this.grip)) { this.play('Swing_' + this.grip, 0.2, 0); this.current.time = this.current.getClip().duration * 0.999; }   // knees in, dropping toward a line
+          else if (p.tucking && this.has('Swing_' + this.grip)) {
+            this.play('Swing_' + this.grip, 0.2, 0);
+            this.current.time = this.current.getClip().duration * 0.999;
+          } // knees in, dropping toward a line
           else if (p.airTime < 0.3 && v.y > 3 && this.currentName !== 'Air_Fall_Loop') this.play('Jump_Loop', 0.15);
-          else this.play(this.has('Air_Fall_Loop') ? 'Air_Fall_Loop' : 'Jump_Loop', /^Trick_/.test(this.currentName) ? 0.32 : 0.22);       // a trick shape melts back into the fall
+          else this.play(this.has('Air_Fall_Loop') ? 'Air_Fall_Loop' : 'Jump_Loop', /^Trick_/.test(this.currentName) ? 0.32 : 0.22); // a trick shape melts back into the fall
       }
     }
     if (p.mode !== 'ground') this.stillT = 0;
@@ -412,7 +730,12 @@ export class Avatar {
     const spn = p.spin;
     this.whip = spn && spn.phase === 'whip' ? Math.sin(Math.PI * clamp((spn.k - 0.1) / 0.6, 0, 1)) : 0;
     if (this.whip) sT += spn.axis === 'pitch' ? -0.07 * this.whip : 0.1 * this.whip;
-    if (spn && spn.phase === 'whip' && this.ghostsOn) { if (this.ghostT <= 0) this.ghostEvery = 0.012; this.ghostT = 0.02; this.ghostGap = 0.034; this.ghostLife = 0.2; }
+    if (spn && spn.phase === 'whip' && this.ghostsOn) {
+      if (this.ghostT <= 0) this.ghostEvery = 0.012;
+      this.ghostT = 0.02;
+      this.ghostGap = 0.034;
+      this.ghostLife = 0.2;
+    }
     this.stretchY = damp(this.stretchY, sT, this.whip ? 30 : 14, dt);
     const sXZ = 1 / Math.sqrt(this.stretchY);
     this.tilt.scale.set(sXZ, this.stretchY, sXZ);
@@ -431,12 +754,19 @@ export class Avatar {
     if (this.freeze > 0 && !this.debugClip && !this.poseFresh) this.poseAcc = 0;
     else {
       this.poseAcc += dt;
-      if (!stepped || this.poseAcc >= 1 / 12 || this.poseFresh) { this.mixer.update(this.poseAcc); this.poseAcc = 0; this.poseFresh = false; }
+      if (!stepped || this.poseAcc >= 1 / 12 || this.poseFresh) {
+        this.mixer.update(this.poseAcc);
+        this.poseAcc = 0;
+        this.poseFresh = false;
+      }
     }
 
     // --- orientation
     this.root.position.copy(p.pos);
-    if (this.liftOff < 0) { this.liftOff = Math.min(0, this.liftOff + Math.max(-this.liftOff, 0.4) * this.liftRate * dt); this.root.position.y += this.liftOff; }
+    if (this.liftOff < 0) {
+      this.liftOff = Math.min(0, this.liftOff + Math.max(-this.liftOff, 0.4) * this.liftRate * dt);
+      this.root.position.y += this.liftOff;
+    }
     // in the air the body faces where it is going; at a crawl (or straight up and down) it keeps the heading
     let yaw = p.heading;
     if (p.mode === 'air' || p.mode === 'swing') yaw = p.heading + angDiff(p.heading, Math.atan2(-v.x, -v.z)) * clamp((hs - 2.5) / 3, 0, 1);
@@ -446,7 +776,8 @@ export class Avatar {
       this.yawRate = damp(this.yawRate || 0, raw, 9, dt);
     }
     this.yawPrev = yaw;
-    let pitch = 0, roll = 0;
+    let pitch = 0,
+      roll = 0;
     _q.setFromAxisAngle(UP, yaw);
     if (p.mode === 'swing') {
       // hang from the line: body "up" leans toward the anchor, and twists a little into a steered arc
@@ -457,8 +788,14 @@ export class Avatar {
       roll = clamp(this.yawRate * 0.32, -0.35, 0.35);
       _q.multiply(_q2.setFromEuler(_e.set(0, 0, roll, 'YXZ')));
     } else if (p.mode === 'wall') {
-      if (p.wallKind === 'up') { _q.setFromAxisAngle(UP, yaw); _q2.setFromAxisAngle(_v.set(Math.cos(yaw), 0, -Math.sin(yaw)), Math.PI * 0.42); _q.premultiply(_q2); }
-      else { _q2.setFromAxisAngle(_v.set(-Math.sin(yaw), 0, -Math.cos(yaw)), p.wallDir * -0.9); _q.premultiply(_q2); }
+      if (p.wallKind === 'up') {
+        _q.setFromAxisAngle(UP, yaw);
+        _q2.setFromAxisAngle(_v.set(Math.cos(yaw), 0, -Math.sin(yaw)), Math.PI * 0.42);
+        _q.premultiply(_q2);
+      } else {
+        _q2.setFromAxisAngle(_v.set(-Math.sin(yaw), 0, -Math.cos(yaw)), p.wallDir * -0.9);
+        _q.premultiply(_q2);
+      }
     } else if (p.mode === 'air' || p.mode === 'zip' || p.mode === 'strike') {
       const sp = v.length() || 1;
       // in a dive the body points along the fall: head first, straight down once the forward speed is gone
@@ -486,39 +823,63 @@ export class Avatar {
     // trick turns: the player says how far round the current trick is.  Whatever turn the body still has when a
     // trick hands over (to the next one, or to a caught line) is kept as a residue that settles to the nearest
     // whole turn, so nothing ever snaps upright.
-    const sp = p.spin, id = sp ? sp.id : 0;
-    if (id !== this.spinId) { this.spinRes.multiply(this.spinQ); this.spinQ.identity(); this.spinId = id; }
+    const sp = p.spin,
+      id = sp ? sp.id : 0;
+    if (id !== this.spinId) {
+      this.spinRes.multiply(this.spinQ);
+      this.spinQ.identity();
+      this.spinId = id;
+    }
     if (sp) {
       const ax = sp.axis === 'pitch' ? _v.set(1, 0, 0) : sp.axis === 'yaw' ? _v.set(0, 1, 0) : _v.set(0, 0, 1);
       this.spinQ.setFromAxisAngle(ax, sp.angle);
       this.spinAng = sp.angle;
-      if (sp.phase === 'hold' && this.trickPhase === 'whip') this.freeze = Math.max(this.freeze, 0.05);     // the pose lands: hold it a beat
+      if (sp.phase === 'hold' && this.trickPhase === 'whip') this.freeze = Math.max(this.freeze, 0.05); // the pose lands: hold it a beat
       this.trickPhase = sp.phase;
-    } else { this.spinAng = 0; this.trickPhase = null; }
+    } else {
+      this.spinAng = 0;
+      this.trickPhase = null;
+    }
     this.spinRes.slerp(_qI, 1 - Math.exp(-this.resRate * dt));
     if (this.resRate > 16) this.resRate = damp(this.resRate, 16, 4, dt);
     _qs.multiply(this.spinRes).multiply(this.spinQ);
     this.root.quaternion.copy(this.quat).multiply(_qs);
     // pivot about the middle of the body: offset the root by how far the centre would have moved
-    _v.copy(COM).applyQuaternion(this.quat); _v2.copy(COM).applyQuaternion(this.root.quaternion);
+    _v.copy(COM).applyQuaternion(this.quat);
+    _v2.copy(COM).applyQuaternion(this.root.quaternion);
     this.root.position.add(_v.sub(_v2));
-    if (p.hurtT > 0 && p.hp > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1;     // blink only when actually hurt
+    if (p.hurtT > 0 && p.hp > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1; // blink only when actually hurt
     this._updateGhosts(dt);
 
     // --- tether
     this.root.updateMatrixWorld(true);
     const gripBone = this.grip === 'L' && this.handL && p.mode === 'swing' ? this.handL : this.hand;
-    if (gripBone) gripBone.getWorldPosition(this.handPos); else this.handPos.copy(p.pos).y += 0.6;
+    if (gripBone) gripBone.getWorldPosition(this.handPos);
+    else this.handPos.copy(p.pos).y += 0.6;
     let show = false;
-    if (p.mode === 'swing') { this.ropeTo.copy(p.anchor); show = true; }
-    else if (p.mode === 'zip') { this.ropeTo.copy(p.zipTarget); show = true; }
-    else if (p.mode === 'strike' && p.strike) { this.ropeTo.copy(p.strike.pos); show = true; }
-    if (show) { this.ropeFade = 1; this.ropeShow = Math.min(1, this.ropeShow + dt * 14); }
-    else { this.ropeFade -= dt * 7; }
+    if (p.mode === 'swing') {
+      this.ropeTo.copy(p.anchor);
+      show = true;
+    } else if (p.mode === 'zip') {
+      this.ropeTo.copy(p.zipTarget);
+      show = true;
+    } else if (p.mode === 'strike' && p.strike) {
+      this.ropeTo.copy(p.strike.pos);
+      show = true;
+    }
+    if (show) {
+      this.ropeFade = 1;
+      this.ropeShow = Math.min(1, this.ropeShow + dt * 14);
+    } else {
+      this.ropeFade -= dt * 7;
+    }
     if (this.ropeFade > 0) {
       this.rope.visible = true;
       this._drawRope(dt, show);
-    } else { this.rope.visible = false; this.ropeShow = 0; }
+    } else {
+      this.rope.visible = false;
+      this.ropeShow = 0;
+    }
 
     // --- blob shadow on whatever is below
     const city = this.world.city;

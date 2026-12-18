@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { INK_GLSL } from './sky.js';
 
 export const lineUniforms = { uRes: { value: new THREE.Vector2(780, 1688) }, uLineW: { value: 1.35 } };
-export function setLineViewport(w, h, pr) { lineUniforms.uRes.value.set(w * pr, h * pr); }
+export function setLineViewport(w, h, pr) {
+  lineUniforms.uRes.value.set(w * pr, h * pr);
+}
 
 const VERT = /* glsl */ `
 attribute vec3 aB; attribute float aSide; attribute vec2 aCenter; attribute float aEnd;
@@ -57,32 +59,55 @@ export function makeLineMaterial(env) {
 export function buildLineGeometry(prisms) {
   let segs = 0;
   for (const p of prisms) segs += p.n * 2;
-  const pos = new Float32Array(segs * 12), b = new Float32Array(segs * 12), side = new Float32Array(segs * 4), ctr = new Float32Array(segs * 8), end = new Float32Array(segs * 4);
+  const pos = new Float32Array(segs * 12),
+    b = new Float32Array(segs * 12),
+    side = new Float32Array(segs * 4),
+    ctr = new Float32Array(segs * 8),
+    end = new Float32Array(segs * 4);
   let v = 0;
   const seg = (ax, ay, az, bx, by, bz, cx, cz) => {
     const o = v * 3;
     pos.set([ax, ay, az, ax, ay, az, bx, by, bz, bx, by, bz], o);
     b.set([bx, by, bz, bx, by, bz, ax, ay, az, ax, ay, az], o);
-    side.set([1, -1, -1, 1], v); end.set([0, 0, 1, 1], v);
-    for (let k = 0; k < 4; k++) { ctr[(v + k) * 2] = cx; ctr[(v + k) * 2 + 1] = cz; }
+    side.set([1, -1, -1, 1], v);
+    end.set([0, 0, 1, 1], v);
+    for (let k = 0; k < 4; k++) {
+      ctr[(v + k) * 2] = cx;
+      ctr[(v + k) * 2 + 1] = cz;
+    }
     v += 4;
   };
   for (const p of prisms) {
     const { pts, n, y0, y1 } = p;
-    const cx = p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2, cz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
-    const top = p._corn || pts;           // with a cornice the roof edge is the ledge's outer edge
+    const cx = p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2,
+      cz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
+    const top = p._corn || pts; // with a cornice the roof edge is the ledge's outer edge
     for (let a = 0; a < n; a++) {
-      const c = (a + 1) % n, pr = (a + n - 1) % n;
-      const ax = pts[a * 2], az = pts[a * 2 + 1], bx = pts[c * 2], bz = pts[c * 2 + 1];
+      const c = (a + 1) % n,
+        pr = (a + n - 1) % n;
+      const ax = pts[a * 2],
+        az = pts[a * 2 + 1],
+        bx = pts[c * 2],
+        bz = pts[c * 2 + 1];
       seg(top[a * 2], y1, top[a * 2 + 1], top[c * 2], y1, top[c * 2 + 1], cx, cz);
       // a corner only where the outline really turns, so curved facades stay clean
-      const ux = ax - pts[pr * 2], uz = az - pts[pr * 2 + 1], wx = bx - ax, wz = bz - az;
-      const cos = (ux * wx + uz * wz) / ((Math.hypot(ux, uz) * Math.hypot(wx, wz)) || 1);
+      const ux = ax - pts[pr * 2],
+        uz = az - pts[pr * 2 + 1],
+        wx = bx - ax,
+        wz = bz - az;
+      const cos = (ux * wx + uz * wz) / (Math.hypot(ux, uz) * Math.hypot(wx, wz) || 1);
       if (cos < 0.76 && y1 - y0 > 1.2) seg(ax, y0, az, ax, y1, az, cx, cz);
     }
   }
   const idx = new Uint32Array((v / 4) * 6);
-  for (let q = 0, i = 0; q < v; q += 4) { idx[i++] = q; idx[i++] = q + 1; idx[i++] = q + 2; idx[i++] = q; idx[i++] = q + 2; idx[i++] = q + 3; }
+  for (let q = 0, i = 0; q < v; q += 4) {
+    idx[i++] = q;
+    idx[i++] = q + 1;
+    idx[i++] = q + 2;
+    idx[i++] = q;
+    idx[i++] = q + 2;
+    idx[i++] = q + 3;
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, v * 3), 3));
   g.setAttribute('aB', new THREE.BufferAttribute(b.subarray(0, v * 3), 3));
@@ -101,24 +126,44 @@ export function buildOutlineGeometry(polys, y, step = 1) {
     if (!pts) continue;
     prisms.push({ pts, n: pts.length / 2, y0: y, y1: y, flat: true });
   }
-  let segs = 0; for (const p of prisms) segs += Math.ceil(p.n / step);
-  const pos = new Float32Array(segs * 12), b = new Float32Array(segs * 12), side = new Float32Array(segs * 4), ctr = new Float32Array(segs * 8), end = new Float32Array(segs * 4);
+  let segs = 0;
+  for (const p of prisms) segs += Math.ceil(p.n / step);
+  const pos = new Float32Array(segs * 12),
+    b = new Float32Array(segs * 12),
+    side = new Float32Array(segs * 4),
+    ctr = new Float32Array(segs * 8),
+    end = new Float32Array(segs * 4);
   let v = 0;
   for (const p of prisms) {
     for (let a = 0; a < p.n; a += step) {
       const c = Math.min(p.n, a + step) % p.n;
-      const ax = p.pts[a * 2], az = p.pts[a * 2 + 1], bx = p.pts[c * 2], bz = p.pts[c * 2 + 1];
+      const ax = p.pts[a * 2],
+        az = p.pts[a * 2 + 1],
+        bx = p.pts[c * 2],
+        bz = p.pts[c * 2 + 1];
       const o = v * 3;
       pos.set([ax, y, az, ax, y, az, bx, y, bz, bx, y, bz], o);
       b.set([bx, y, bz, bx, y, bz, ax, y, az, ax, y, az], o);
-      side.set([1, -1, -1, 1], v); end.set([0, 0, 1, 1], v);
-      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
-      for (let k = 0; k < 4; k++) { ctr[(v + k) * 2] = mx; ctr[(v + k) * 2 + 1] = mz; }
+      side.set([1, -1, -1, 1], v);
+      end.set([0, 0, 1, 1], v);
+      const mx = (ax + bx) / 2,
+        mz = (az + bz) / 2;
+      for (let k = 0; k < 4; k++) {
+        ctr[(v + k) * 2] = mx;
+        ctr[(v + k) * 2 + 1] = mz;
+      }
       v += 4;
     }
   }
   const idx = new Uint32Array((v / 4) * 6);
-  for (let q = 0, i = 0; q < v; q += 4) { idx[i++] = q; idx[i++] = q + 1; idx[i++] = q + 2; idx[i++] = q; idx[i++] = q + 2; idx[i++] = q + 3; }
+  for (let q = 0, i = 0; q < v; q += 4) {
+    idx[i++] = q;
+    idx[i++] = q + 1;
+    idx[i++] = q + 2;
+    idx[i++] = q;
+    idx[i++] = q + 2;
+    idx[i++] = q + 3;
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, v * 3), 3));
   g.setAttribute('aB', new THREE.BufferAttribute(b.subarray(0, v * 3), 3));
@@ -126,6 +171,8 @@ export function buildOutlineGeometry(polys, y, step = 1) {
   g.setAttribute('aEnd', new THREE.BufferAttribute(end.subarray(0, v), 1));
   g.setAttribute('aCenter', new THREE.BufferAttribute(ctr.subarray(0, v * 2), 2));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
-  g.computeBoundingSphere = function () { this.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7); };
+  g.computeBoundingSphere = function () {
+    this.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
+  };
   return g;
 }
