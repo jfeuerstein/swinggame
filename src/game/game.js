@@ -148,6 +148,10 @@ export class Game {
     p.on('release', (perfect) => { a.play('release', 0.35, 0.9 + Math.random() * 0.2); t.release++; if (perfect) { t.perfect++; this.misprint.hit(1); this.speedLines.burst = 0.55; if (p.vel.length() > 30) this.impact(0.7); this.letters.sfx('release', p.pos); const mph = Math.round(p.vel.length() * 2.237); this.snap('Perfect release · ' + mph + ' mph', mph * 4); } });
     p.on('dash', () => { this.letters.sfx('dash', p.pos); a.play('dash', 0.8); this.cam.kick = 9; this.haptic(15); t.dash++; this.speedLines.burst = 0.8; });
     p.on('dive', () => { a.play('dive', 0.5); t.dive++; });
+    // a trick: the lens punches in and the frame leans with a twist; when the turn lands its shape the page slips a
+    // little (a signature lands with a full impact frame and a held beat)
+    p.on('trick', (name, kind, dir) => { const m = p.moves[p.moves.length - 1]; this.cam.punch(kind === 'sig' ? 3.5 : 2.2, m && m.axis === 'roll' ? -dir * 0.9 : 0); this.speedLines.burst = Math.max(this.speedLines.burst, 0.25); });
+    p.on('trickHit', (kind) => { if (kind === 'sig') { this.impact(0.6); this.hitStop(0.05); this.cam.addShake(0.2); } else this.misprint.hit(0.3, 0.2); hp.tick('light'); });
     p.on('jump', () => a.play('jump', 0.5));
     p.on('zip', () => { a.play('zip', 0.6); t.zip++; });
     p.on('launch', () => { a.play('dash', 0.7, 1.2); this.cam.kick = 8; });
@@ -249,7 +253,8 @@ export class Game {
     const media = st.media !== false;
     this.world.env.uniforms.uMedia.value = media ? 1 : 0;
     this.misprint.still = reduced;
-    if (this.avatar) { this.avatar.onTwos = print; this.avatar.ghostsOn = !reduced; }
+    // the hero's poses flow at the full frame rate; posing on twos (twelve a second) is a look you can choose
+    if (this.avatar) { this.avatar.onTwos = print && st.anim === 'twos'; this.avatar.ghostsOn = !reduced; }
     if (this.letters) { this.letters.on = print; this.letters.still = reduced; }
     applyPlate(this);
     this.world.env.uniforms.uPrint.value = print ? 1 : 0;
