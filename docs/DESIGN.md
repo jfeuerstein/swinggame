@@ -161,8 +161,8 @@ Every frame should read as a still from an animated comic-book film: a printed p
 
 **Lettering** (`src/ui/letters.js`)
 
-15. **Sounds are words.** A hard catch, a perfect release, a dash, a strike, a slam, a long trick chain, a bail and a boss going down each stamp an original sound word (TWANG!, FWOOSH!, VWOOM!, KRAK!, THOOM!, KA-BLAM!, OOF!, SNAP!) beside the hero, in the comic face with an ink block and stroke. Words are rationed (a short cooldown, never more than four at once) so they stay special, and they hold still under reduced motion.
-16. **Places get title cards.** Discovering a neighbourhood letters its name across the skyline ahead, three quarters of the frame wide, in the district's accent. A title card waits for a printed banner to clear rather than lettering over it.
+15. **Sounds are words.** A hard catch, a perfect release, a dash, a strike, a slam, a long trick chain, a bail and a boss going down each stamp an original sound word (TWANG!, FWOOSH!, VWOOM!, KRAK!, THOOM!, KA-BLAM!, OOF!, SNAP!) beside the hero, in the comic face with an ink block and stroke. Words are punctuation, not commentary: each has its own cooldown (seven seconds for a catch, five for a release, under a second for a strike), no two land within 0.9 s, and never more than two hang at once. They hold still under reduced motion.
+16. **Places get title cards.** Discovering a neighbourhood letters its name across the skyline ahead, three quarters of the frame wide, in the district's accent. A title card waits for a printed banner to clear rather than lettering over it. The count ("New · 3 of 38 neighbourhoods") goes on the location plate, which turns yellow for a few seconds; crossing back into a known neighbourhood only changes the plate.
 17. **Narration is a caption box.** Toasts are yellow caption boxes with a lettered heading, the way a comic narrates.
 
 **The city's paper** (`src/world/wallart.js`, placed by `src/world/streetlife.js`)
@@ -178,9 +178,10 @@ Every frame should read as a still from an animated comic-book film: a printed p
 **The interface is the comic**
 
 22. **The hub is a cover.** The title is a masthead with an issue box (your level), a cover line and the hero as the cover art. Dispatch shifts are issues: "Issue #3 of 6".
-23. **Screens are pages.** Buttons and headings are lettered in a comic face (Letter, from Bangers) over a caption face for body text (Caption, from Comic Neue); panels have ink gutters and hard offset shadows; the album is a page of panels, the crew are pin-ups with a dotted ground, and the map is a zine: riso-ink districts, water hatched, unexplored neighbourhoods cross-hatched and names hand-lettered.
+23. **Screens are pages.** The interface uses two faces and no others. Letter (Bangers) is the display face: titles, numbers, buttons, banners, tabs. Jup (Jupiteroid) is the text face: body copy in regular, and labels in bold tracked capitals (`.lab`, `.k`, `.rar`). The district faces only appear on things printed in a district's medium (Portfolio pieces, lettering in the world), and Caption (Comic Neue) only in lettering drawn into the world. Panels come in three kinds: a **paper card** (cream, ink keyline, hard ink offset shadow) holds information; a **yellow caption box** is the narrator (toasts, the trick chain, panel captions); an **ink plate** (navy with a paper keyline) carries a readout over the city: the location, speed, waypoint distance, the strike reticle's TAP and the no-anchor hint. Only stamped moments tilt: banners, stickers, the cover and the shift opener; cards, buttons and readouts sit square. The album is a page of panels, the crew are pin-ups with a dotted ground, and the map is a printed sheet: paper where you have been, a cross-hatched grey screen over neighbourhoods not yet visited, water hatched and names lettered. It opens about a mile and a half across, and names step aside from your own arrow. The loading screen is the cover too: the masthead over the red sun and the skyline.
 24. **Cuts are panel wipes.** Moving between the hub and play slams three skewed slabs across the screen. A shift opens with three panels (the issue, tonight's trouble, who is on the line) and ends on a comic page of the shift's best moments: the game takes snapshots of perfect releases, long chains, line strikes and the boss going down, and lays the best six out as panels with captions.
-25. **The HUD is quiet while you roam.** Health appears when you are hurt, tips when they change, the score only during jobs and shifts. Everything that can appear at once stacks in one column under the top bar, and the trick chain hangs under it (and under any banner) on the left, so nothing prints over anything else.
+25. **The HUD is quiet while you roam.** Health appears when you are hurt, tips when they change, the score only during jobs and shifts, Flow once it starts to build. Everything that can appear at once stacks in one column under the top bar, and the trick chain hangs under it (and under any banner) on the left, so nothing prints over anything else.
+26. **One headline at a time.** A banner is the loudest thing on screen. A caption being read when one arrives steps aside and comes back after it; new captions wait for the banner and for a shift's opening panels; title cards wait for the banner too.
 
 | District | Print | Mood |
 | --- | --- | --- |
@@ -191,7 +192,7 @@ Every frame should read as a still from an animated comic-book film: a printed p
 | Uptown | Slate & Signal | greys with taxi-yellow accents over the park |
 | Harlem & The Heights | Midnight Edition | indigo on indigo, gold windows, paper-cut hero |
 
-Adding a district means adding one palette; adding an object means picking from the spot inks; adding a screen means paper, ink, a lettered heading and a glyph.
+Adding a district means adding one palette; adding an object means picking from the spot inks; adding a screen means paper, ink, a lettered heading and a glyph, with its text in the two faces and its panels from the three kinds above (the tokens are at the top of `css/style.css`).
 
 ### A medium per district
 
