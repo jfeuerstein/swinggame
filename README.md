@@ -12,7 +12,7 @@ For a tighter session there are also **dispatch shifts**: roguelite runs through
 
 Skyhook is drawn as an animated comic book: every frame should read as a still from a comic-book film. Each district is one print in a dozen flat inks with light in three steps, the skyline stacks up in paper layers, and every roof edge and building corner carries an ink line. On top of that:
 
-- **Timing.** The hero (and the crowd) move on held poses, twelve drawings a second, while the camera and the world stay smooth. Big hits hold the game for a few frames and flash a two-ink impact frame; dashes and tricks leave fading after-images.
+- **Timing.** The hero flows at the full frame rate and holds a pose dead on the accents (a trick landing, the line biting, a hard landing, a hit); posing on twos, twelve drawings a second, is a choice in the settings. Tricks wind up, whip round and fling open into a held shape, smeared by after-images. Big hits hold the game for a few frames and flash a two-ink impact frame. The camera and the body ride springs, so nothing lurches.
 - **Colour.** Shadows take a hue from the district's sky instead of going grey, the darkest values crush to flat ink, the crew carry a coloured rim light, and Flow heats the frame toward gold and magenta.
 - **Paint and paper.** Thousands of painted wall ads for invented brands, graffiti pieces at the parapets and wheat-pasted bills at street level, all from one atlas painted at load.
 - **Lettering.** Original sound words (TWANG!, FWOOSH!, KRAK!, THOOM!) stamp beside the hero on big moments, neighbourhoods get their name lettered across the skyline, and narration arrives in yellow caption boxes.
@@ -62,7 +62,7 @@ python3 -m http.server 8080        # then open http://localhost:8080
 | **Release on the upswing** | PERFECT release: extra speed and Flow |
 | **Flick up** | Air boost · jump from ground or wall |
 | **Flick down** | Drop straight down onto the gold marker (hold on the way down to catch a line for a speed burst) · on the ground, a power slide (jump out of it for a long jump) |
-| **Swipe sideways** (in the air, quick stroke and lift) | A trick: a corkscrew that way, a switch flip the other way. Chain them, then catch a line, a wall or the ground to bank the chain; land mid-turn and you bail |
+| **Swipe sideways** (in the air, quick stroke and lift) | A trick: a corkscrew that way, a switch flip the other way (swiped off a line, it lets go into the trick). Chain them, then catch a line, a wall or the ground to bank the chain; land mid-whip and you bail |
 | **Tap** | Strike the marked drone · otherwise zip to a ledge · on the ground, jump |
 
 On the ground a hold never fires a line by itself: tap (or flick up) to jump, then hold. The one exception is a committed sprint off a roof edge, which carries straight into a swing. A short press is a single careful step; pull the thumb down while holding to stay at a walk. Kerbs and steps are stepped up without a jump, and low walls are vaulted at a run.
@@ -193,7 +193,7 @@ The hero's swing set is authored in Blender by `tools/blender/make_swing_anims.p
 | `Air_Fall_Loop`, `Dive_Loop` | Freefall between lines; head-first dive. |
 | `Zip_Loop`, `Point_Launch` | Hauled along a tight line; springing off a ledge. |
 | `Perch_Idle_Loop` | Crouched on a ledge (hub screen, and after standing still on a roof). |
-| `Trick_Twist`, `Trick_Tuck`, `Trick_Star`, `Trick_Grab`, `Trick_Lay` | Poses held through a trick: corkscrew, switch flip, and the crew's signature moves (the body turn itself is added in code). |
+| `Trick_Twist`, `Trick_Tuck`, `Trick_Star`, `Trick_Grab`, `Trick_Lay` | Trick shapes: tight through the whip (twist, tuck, grab), flung open as the turn lands (star, layout), for the corkscrew, the switch flip and the crew's signature moves (the body turn itself is added in code). |
 
 ![Contact sheet of the swing, release flip and perch poses](docs/img/swing-animations.jpg)
 

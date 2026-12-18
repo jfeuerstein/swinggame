@@ -1,6 +1,6 @@
 // Third-person chase camera tuned for a tall portrait screen.
 import * as THREE from 'three';
-import { clamp, damp, dampAngle } from '../core/util.js';
+import { clamp, damp, angDiff, spring } from '../core/util.js';
 
 const _hit = {};
 export class ChaseCamera {
@@ -12,7 +12,9 @@ export class ChaseCamera {
     this.orbit = null;       // {t, speed, radius, height} for menu / intro shots
     this.lookAhead = 0;
     // physical follow: the camera has mass.  It is left behind by acceleration and catches up after.
-    this.prevVel = new THREE.Vector3(); this.acc = new THREE.Vector3(); this.bump = 0; this.bumpV = 0;
+    this.prevVel = new THREE.Vector3(); this.acc = new THREE.Vector3(); this.accS = new THREE.Vector3(); this.bump = 0; this.bumpV = 0;
+    // yaw, pitch, distance, field of view and roll each ride a critically damped spring (see spring() in util.js)
+    this.yawV = 0; this.pitchV = 0; this.distV = 0; this.fovV = 0; this.rollV = 0; this.frameAdj = 0; this.frameAdjV = 0;
     player.on('land', (impact) => { this.bumpV -= Math.min(impact, 60) * 0.075; });
     player.on('taut', (load) => { this.bumpV -= load * 2.2; this.kick += load * 5; });
   }
@@ -20,7 +22,14 @@ export class ChaseCamera {
   snap() {
     const p = this.player;
     this.yaw = p.heading; this.focus.copy(p.pos); this.pitch = -0.12; this.roll = 0;
-    this.prevVel.copy(p.vel); this.acc.set(0, 0, 0); this.bump = 0; this.bumpV = 0;
+    this.prevVel.copy(p.vel); this.acc.set(0, 0, 0); this.accS.set(0, 0, 0); this.bump = 0; this.bumpV = 0;
+    this.yawV = this.pitchV = this.distV = this.fovV = this.rollV = this.frameAdjV = 0;
+  }
+
+  /** A flourish: a punch of the lens and a lean of the frame (a trick, a launch).  Scaled by the reduce-motion setting. */
+  punch(fov = 2.5, roll = 0) {
+    const m = this.motionScale === undefined ? 1 : this.motionScale;
+    this.kick += fov; this.rollV += roll * m;
   }
 
   addShake(a) { this.shake = Math.min(1.2, this.shake + a); }
@@ -60,24 +69,25 @@ export class ChaseCamera {
     }
     // yaw trails the heading; faster when grounded so turning feels direct
     // (on foot it follows more lazily, so a turn reads as the hero turning rather than the street swinging round)
-    this.yaw = dampAngle(this.yaw, p.heading, p.mode === 'wall' ? 3.5 : p.mode === 'ground' ? 4.2 : 6.5, dt);
+    spring(this, 'yaw', 'yawV', this.yaw + angDiff(this.yaw, p.heading), p.mode === 'wall' ? 7.5 : p.mode === 'ground' ? 9 : 13, dt);
     // pitch looks along the flight path a little
     let tp = -0.10;
     if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.10 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
     if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62;
     if (p.diving) tp = -1.0;          // look down the drop so the landing marker is in view
-    this.pitch = damp(this.pitch, tp, p.mode === 'wall' ? 5 : 2.6, dt);
+    spring(this, 'pitch', 'pitchV', tp, p.mode === 'wall' ? 10 : 5.5, dt);
     const g = p.gForce;
     // on foot the camera comes down and in, so the street is a place and not a flat field under the hero
     const onFoot = p.mode === 'ground';
     this.footK = damp(this.footK || 0, onFoot ? 1 : 0, 3, dt);
     const td = (portrait ? 8.2 : 7) - 1.3 * this.footK + clamp(sp * 0.06, 0, 3) + (p.mode === 'wall' ? 2 : 0) + clamp((g - 1) * 0.6, -0.5, 1.5);
-    this.dist = damp(this.dist, td, 3, dt);
+    spring(this, 'dist', 'distV', td, 6, dt);
     this.kick = damp(this.kick, 0, 5, dt);
     const motion = this.motionScale === undefined ? 1 : this.motionScale;     // the reduce-motion setting scales every kick
     const tf = (portrait ? 74 : 56) + (clamp((sp - 12) * 0.4, 0, 14) + (onFoot ? clamp((sp - 8) * 0.9, 0, 6) : 0) + (p.sliding ? 3 : 0) + this.kick + clamp((g - 1) * 2.6, -2.5, 6)) * motion;
-    this.fov = damp(this.fov, tf, 4, dt);
-    this.roll = damp(this.roll, clamp(-p.steer * (p.mode === 'swing' ? 0.16 : 0.07), -0.2, 0.2), 3.5, dt);
+    spring(this, 'fov', 'fovV', tf, 11, dt);
+    // the frame leans with the turn the hero is actually making (the steering eases in, so the lean does too)
+    spring(this, 'roll', 'rollV', clamp((p.turnRate || 0) * (p.mode === 'swing' ? 0.1 : p.mode === 'ground' ? 0.014 : 0.05), -0.2, 0.2), 7, dt);
 
     // focus point leads the player slightly
     const fl = 1 - Math.exp(-14 * dt);
@@ -93,6 +103,9 @@ export class ChaseCamera {
       const al = Math.hypot(axx, ayy, azz);
       if (al > 140) { axx *= 140 / al; ayy *= 140 / al; azz *= 140 / al; }      // ignore teleports and hard stops
       this.acc.x += (axx - this.acc.x) * k; this.acc.y += (ayy - this.acc.y) * k; this.acc.z += (azz - this.acc.z) * k;
+      // a second stage, so a sudden pull (the line biting) eases the frame over instead of jolting it
+      const k2 = 1 - Math.exp(-9 * dt);
+      this.accS.x += (this.acc.x - this.accS.x) * k2; this.accS.y += (this.acc.y - this.accS.y) * k2; this.accS.z += (this.acc.z - this.accS.z) * k2;
       this.prevVel.copy(v);
       // landing / catch bump: a damped spring on camera height
       this.bumpV += (-150 * this.bump - 17 * this.bumpV) * dt; this.bump += this.bumpV * dt;
@@ -101,7 +114,7 @@ export class ChaseCamera {
     // the aim point rides above the hero; when the camera is squeezed in close it drops toward the hero so they stay in frame
     const squeeze = this.dcur === undefined ? 1 : clamp((this.dcur - 1.2) / 5, 0, 1);
     const lift = (portrait ? 2.5 - 0.45 * this.footK : 1.7) * (0.35 + 0.65 * squeeze) - (p.sliding ? 0.35 : 0);
-    let tx = this.focus.x - clamp(this.acc.x * lagK, -2, 2), ty = this.focus.y + lift - clamp(this.acc.y * lagK, -2.2, 2.2) + this.bump, tz = this.focus.z - clamp(this.acc.z * lagK, -2, 2);
+    let tx = this.focus.x - clamp(this.accS.x * lagK, -2, 2), ty = this.focus.y + lift - clamp(this.accS.y * lagK, -2.2, 2.2) + this.bump, tz = this.focus.z - clamp(this.accS.z * lagK, -2, 2);
     // the acceleration lag must never push the aim point inside a building
     if (this.city.solidAt(tx, ty, tz)) { tx = this.focus.x; ty = this.focus.y + lift; tz = this.focus.z; }
     if (sp > 40 && motion > 0.5) this.shake = Math.max(this.shake, (sp - 40) * 0.006);        // wind buffet at speed
@@ -136,7 +149,7 @@ export class ChaseCamera {
       cam.updateMatrixWorld(); v.applyMatrix4(cam.matrixWorldInverse);
       const halfV = (cam.fov * Math.PI) / 360, ang = Math.atan2(v.y, -v.z), floor = -halfV * 0.62;
       const need = v.z < 0 && ang < floor ? Math.min(0.9, floor - ang) : 0;
-      this.frameAdj = damp(this.frameAdj || 0, need, need > (this.frameAdj || 0) ? 14 : 3, dt);
+      spring(this, 'frameAdj', 'frameAdjV', need, need > (this.frameAdj || 0) ? 16 : 6, dt);
       if (this.frameAdj > 0.001) cam.rotation.set(this.pitch + (portrait ? 0.07 : 0) - this.frameAdj, this.yaw, this.roll);
     }
     if (this.intro) {

@@ -40,14 +40,29 @@ const WALK = 3.6, JOG = 7.2;       // a careful step, and where a fresh press st
 const MANTLE = 2.7;                // a wall no taller than this (above the feet) is mantled at a run, not climbed
 // Tricks.  A swipe in the air (thumb up, no line) starts one; the avatar supplies the body turn.
 // axis: the body axis the hero turns about; turns: full turns (sign flips the sense); pose: clip held during it.
+// hit: the open shape the body flares into once the turn is done (a diver's tuck opening out), held for a beat.
 export const TRICKS = {
-  cork:   { name: 'CORKSCREW', axis: 'roll', turns: 1, dur: 0.42, pts: 100, pose: 'Trick_Twist' },
-  switch: { name: 'SWITCH FLIP', axis: 'pitch', turns: -1, dur: 0.5, pts: 220, pose: 'Trick_Tuck' },
+  cork:   { name: 'CORKSCREW', axis: 'roll', turns: 1, dur: 0.52, pts: 100, pose: 'Trick_Twist', hit: 'Trick_Star' },
+  switch: { name: 'SWITCH FLIP', axis: 'pitch', turns: -1, dur: 0.56, pts: 220, pose: 'Trick_Tuck', hit: 'Trick_Lay' },
   flip:   { name: 'FRONT FLIP', pts: 150 },           // a perfect release (its somersault is the avatar's own)
   dash:   { name: 'DASH', pts: 40 },
   drop:   { name: 'DROP', pts: 40 },
 };
 const CORK_NAMES = ['CORKSCREW', 'DOUBLE CORK', 'TRIPLE CORK', 'QUAD CORK'];
+// The timing of a trick, as a fraction of its duration: a wind-up against the turn, a whip through it that is fastest
+// early and coasts in, a little past, and a settle back onto the pose.  WHIP_END is where the turn is done: a queued
+// trick may start from there, and coming down after it is a clean landing, not a bail.
+export const WIND_END = 0.1, WHIP_END = 0.7;
+const WIND = 0.05, OVER = 0.03;               // in turns: how far it winds back, how far the whip carries past
+/** Fraction of the trick's full turn at time k (0..1): C1-continuous, starting and ending at rest. */
+export function trickCurve(k, turns = 1) {
+  const a = WIND / Math.max(1, Math.abs(turns)), o = OVER / Math.max(1, Math.abs(turns));
+  if (k <= 0) return 0;
+  if (k < WIND_END) return -a * 0.5 * (1 - Math.cos(Math.PI * (k / WIND_END)));
+  if (k < WHIP_END) { const x = (k - WIND_END) / (WHIP_END - WIND_END), g = 1 - (1 + 3 * x) * Math.pow(1 - x, 3); return -a + (1 + o + a) * g; }
+  if (k < 1) { const x = (k - WHIP_END) / (1 - WHIP_END); return 1 + o * (1 - x * x * (3 - 2 * x)); }
+  return 1;
+}
 const _hit = { t: 0, nx: 0, ny: 0, nz: 0, prism: null, x: 0, y: 0, z: 0 };
 const _res = { ground: false, wall: false, roof: false, ceil: false, prism: null, wallPrism: null, nx: 0, nz: 0 };
 const D2R = Math.PI / 180;
@@ -80,7 +95,7 @@ export class Player extends Emitter {
     this.zipTarget = new THREE.Vector3(); this.zipLaunch = false;
     this.strike = null;
     this.invuln = 0;
-    this.onRoof = false; this.steer = 0;
+    this.onRoof = false; this.steer = 0; this.turnRate = 0;
     this.speed = 0; this.noAnchorT = 0;
     this.gliding = false; this.pushT = 0; this.pushGrace = 0; this.strikeCd = 0;
     // physical read-outs used by the camera, audio, haptics and animation
@@ -95,12 +110,13 @@ export class Player extends Emitter {
     this.chain = []; this.chainPts = 0; this.sigUsed = false;
   }
 
-  /** The trick turning right now, as { axis, angle } for the avatar (angle in radians), or null. */
+  /** The trick turning right now, for the avatar: { id, axis, angle (radians), k (0..1), phase, pose, hit }, or null. */
   get spin() {
     const m = this.moves[0];
     if (!m) return null;
-    const k = clamp(m.t / m.dur, 0, 1), e = k * k * (3 - 2 * k);
-    return { axis: m.axis, angle: e * Math.PI * 2 * m.turns * m.dir, pose: m.pose, kind: m.kind };
+    const k = clamp(m.t / m.dur, 0, 1);
+    const phase = k < WIND_END ? 'wind' : k < WHIP_END ? 'whip' : 'hold';
+    return { id: m.id, axis: m.axis, angle: trickCurve(k, m.turns) * Math.PI * 2 * m.turns * m.dir, k, phase, pose: m.pose, hit: m.hit, kind: m.kind, dir: m.dir };
   }
 
   get fx() { return -Math.sin(this.heading); }
@@ -184,7 +200,10 @@ export class Player extends Emitter {
   // ------------------------------------------------------------------ tricks
   /** A swipe in the air: a corkscrew that way, a switch flip if it reverses the last one, or the crew member's signature. */
   _trick(dir) {
-    if (this.mode !== 'air' || this.frozen) return;
+    if (this.frozen) return;
+    // swiping off a line lets go of it into the trick (the lift is the release, timed like any other)
+    if (this.mode === 'swing' && this.taut && this.swingTime > 0.3) { this.trickRelease = true; this._release(false); this.trickRelease = false; }
+    if (this.mode !== 'air') return;
     if (this.moves.length >= 2) return;                 // one turning and one waiting is plenty
     const last = this.moves[this.moves.length - 1] || null;
     const tricks = this.chain.filter((c) => c.move).length;
@@ -200,7 +219,10 @@ export class Player extends Emitter {
       name = CORK_NAMES[Math.min(n, CORK_NAMES.length - 1)];
     }
     if (kind === 'sig') this.sigUsed = true;
-    this.moves.push({ kind, dir, t: 0, dur: def.dur, axis: def.axis, turns: def.turns, pose: def.pose });
+    const hit = def.hit || (def.pose === 'Trick_Star' ? 'Trick_Lay' : 'Trick_Star');
+    // (several turns get a little more time, so even a triple stays readable at the top of its whip)
+    const dur = Math.max(def.dur, Math.abs(def.turns || 1) > 1 ? 0.34 + 0.2 * Math.abs(def.turns) : 0);
+    this.moves.push({ id: (this.moveId = (this.moveId || 0) + 1), kind, dir, t: 0, dur, axis: def.axis, turns: def.turns, pose: def.pose, hit });
     this._link(kind, name, true);
     // a little hang time so the turn reads, never enough to stay up forever
     if (this.chain.length < 6 && this.vel.y < 6) this.vel.y += 2.2;
@@ -224,7 +246,8 @@ export class Player extends Emitter {
   _bank(how) {
     if (!this.chain.length) { this.moves.length = 0; return; }
     const m = this.moves[0];
-    const left = m ? 1 - m.t / m.dur + (this.moves.length - 1) : 0;
+    // how much of the turning is still to come (a trick whose whip is done has been landed, even while it settles)
+    const left = m ? Math.max(0, 1 - m.t / (m.dur * WHIP_END)) + (this.moves.length - 1) : 0;
     const links = this.chain.length, pts = this.chainPts * links, names = this.chain.map((c) => c.name);
     this.chain = []; this.chainPts = 0; this.sigUsed = false; this.moves.length = 0;
     if (how === 'land' && left > 0.35) { this.emit('bail', names); return false; }
@@ -366,7 +389,7 @@ export class Player extends Emitter {
     this.swingLock = silent ? 0.2 : 0.3;
     this.floatT = silent ? 0 : perfect ? 0.6 : 0.4;        // a beat of hang time at the top of the launch
     this.sweet = false; this.load = 0;
-    if (perfect) this._link('flip');
+    if (perfect && !this.trickRelease) this._link('flip');          // (let go into a trick: the trick is the flourish)
     this.emit(silent ? 'detach' : 'release', perfect, auto);
   }
 
@@ -451,7 +474,9 @@ export class Player extends Emitter {
     const m = this.mode, ghs = Math.hypot(this.vel.x, this.vel.z);
     const groundTurn = this.sliding ? 1.3 : 5.2 - 2.5 * clamp((ghs - 3) / 10.5, 0, 1) + (Math.abs(inp.steer) > 0.85 && ghs > 9 ? 0.9 : 0);
     const turn = m === 'ground' ? groundTurn : m === 'swing' ? 1.55 : m === 'air' ? 1.25 * this.stats.airControl : 0;
-    this.heading -= inp.steer * turn * dt;
+    // a turn eases in and out over a few frames (a body has to lean into it) instead of stepping with the thumb
+    this.turnRate += (-inp.steer * turn - this.turnRate) * (1 - Math.exp(-(m === 'ground' ? 24 : 13) * dt));
+    this.heading += this.turnRate * dt;
 
     if (m === 'air') {
       this.gliding = this.stats.glide > 0 && hold && this.swingLock <= -0.25 && this.noAnchorT > 0;
@@ -473,7 +498,13 @@ export class Player extends Emitter {
     if (this.mode === 'air') { this.airTime += dt; if (this.diving) this.diveTime += dt; } else this.diving = false;
     if (this.mode === 'swing') this.swingTime += dt;
     if (this.mode !== 'ground') { this.sliding = false; this.slideT = 0; }
-    if (this.moves.length) { const mv = this.moves[0]; mv.t += dt; if (mv.t >= mv.dur) this.moves.shift(); }
+    // a queued trick starts as soon as the one before has whipped round (the avatar blends the settle away)
+    if (this.moves.length) {
+      const mv = this.moves[0], before = mv.t < mv.dur * WHIP_END;
+      mv.t += dt;
+      if (before && mv.t >= mv.dur * WHIP_END) this.emit('trickHit', mv.kind, mv.dir, mv.axis);       // the turn lands on its shape
+      if (mv.t >= mv.dur || (this.moves.length > 1 && mv.t >= mv.dur * WHIP_END)) this.moves.shift();
+    }
     this.speed = this.vel.length();
     this._feel(dt, hold);
     // world bounds: keep the player over the map

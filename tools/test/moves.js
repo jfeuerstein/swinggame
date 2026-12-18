@@ -150,6 +150,27 @@ const { open } = require('./harness');
       for (const d of ['trickR', 'trickR', 'trickR', 'trickR']) { run(1 / 60, { events: [d] }); run(0.45); }
       ok('the fourth trick of a chain is the crew signature', p.chain.length === 4 && p.chain[3].name === 'TEST SIG', { names: p.chain.map((c) => c.name) });
       p.signature = game.avatar.suit && game.avatar.suit.sig || null;
+      // a swipe while hanging on a taut line lets go of it into the trick (the lift is the release)
+      p.reset(a.x, 45, a.z, ah2); p.mode = 'air'; p.vel.set(fx * 22, 0, fz * 22);
+      let swung = false;
+      for (let i = 0; i < 150 && !swung; i++) { game.step(1 / 60, I({ hold: true })); swung = p.mode === 'swing' && p.taut && p.swingTime > 0.4; }
+      const rel = [], offR = p.on('release', (perfect) => rel.push(perfect));
+      game.step(1 / 60, I({ hold: true, events: ['trickR'] }));
+      offR();
+      ok('a trick swipe on a line lets go of it into the trick', swung && rel.length === 1 && p.mode === 'air' && p.moves.length === 1 && p.chain.some((c) => c.name === 'CORKSCREW'),
+        { swung, releases: rel.length, mode: p.mode, chain: p.chain.map((c) => c.name) });
+      // a queued trick starts once the one before has whipped round, not after its settle
+      p.reset(a.x, 80, a.z, ah2); p.mode = 'air'; p.vel.set(fx * 20, 5, fz * 20);
+      run(1 / 60, { events: ['trickR'] }); run(3 / 60); run(1 / 60, { events: ['trickL'] });
+      let startAt = -1;
+      for (let i = 0; i < 60 && startAt < 0; i++) { game.step(1 / 60, I()); if (p.moves.length === 1 && p.moves[0].kind === 'switch') startAt = i + 5; }
+      ok('a queued trick starts as soon as the one before has whipped round', startAt > 0 && startAt / 60 < 0.42, { secs: +(startAt / 60).toFixed(3) });
+      // the turn: rests at both ends, winds back first, carries a little past, and never jumps between frames
+      const { trickCurve } = await import('./src/player/player.js');
+      let jump = 0, lo = 0, hi = 0;
+      for (let i = 0; i < 600; i++) { const a0 = trickCurve(i / 600), a1 = trickCurve((i + 1) / 600); jump = Math.max(jump, Math.abs(a1 - a0)); lo = Math.min(lo, a0); hi = Math.max(hi, a0); }
+      const rest0 = Math.abs(trickCurve(0.002) - trickCurve(0)) < 1e-3, rest1 = Math.abs(trickCurve(1) - trickCurve(0.998)) < 1e-3;
+      ok('a trick turn starts and ends at rest, with a wind-up and an overshoot', rest0 && rest1 && jump < 0.006 && lo < -0.02 && hi > 1.01 && trickCurve(1) === 1, { jump: +jump.toFixed(4), lo: +lo.toFixed(3), hi: +hi.toFixed(3) });
       for (const off of offs) off();
     }
 

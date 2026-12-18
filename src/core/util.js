@@ -14,6 +14,12 @@ export function angDiff(a, b) {
 export function dampAngle(a, b, lambda, dt) {
   return a + angDiff(a, b) * (1 - Math.exp(-lambda * dt));
 }
+/** Critically damped spring: moves o[k] toward target with stiffness w (1/s), keeping its velocity in o[kv].
+ *  Unlike damp(), a jump in the target never jumps the velocity, so the motion gathers and eases (exact for any dt). */
+export function spring(o, k, kv, target, w, dt) {
+  const x = o[k] - target, v = o[kv] || 0, e = Math.exp(-w * dt), t = (v + w * x) * dt;
+  o[kv] = (v - w * t) * e; o[k] = target + (x + t) * e;
+}
 
 export function mulberry32(seed) {
   let a = seed >>> 0;

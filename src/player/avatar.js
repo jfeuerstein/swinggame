@@ -11,7 +11,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from '../../vendor/meshopt/meshopt_decoder.module.js';
-import { damp, clamp } from '../core/util.js';
+import { damp, clamp, angDiff } from '../core/util.js';
+import { trickCurve } from './player.js';
 import { toonMaterial, addOutline, keepComic, keepHero, INK } from '../core/toon.js';
 import { CREW, CREW_START } from './crew.js';
 import { applyCrewLook, restScale } from './crewlook.js';
@@ -35,6 +36,8 @@ function ribbonMaterial(body) {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
+const _qs = new THREE.Quaternion(), _qI = new THREE.Quaternion(), _e = new THREE.Euler(), _w = new THREE.Vector3();
+const COM = new THREE.Vector3(0, 0.4, 0);       // the body's centre of mass, above the player's centre (flips and twists turn about it)
 const _hit = {};
 
 export class Avatar {
@@ -84,10 +87,12 @@ export class Avatar {
     scene.add(this.mark);
     this.lean = 0; this.pitch = 0; this.yaw = 0;
     this.grip = 'R'; this.swingA0 = -0.6; this.swingPhase = 0; this.flipT = 0; this.flipDur = 0.55; this.stillT = 0; this.perch = false;
-    this.liftOff = 0; this.liftRate = 12; this.spinAng = 0; this.spinAxis = 'roll';
-    this.onTwos = true; this.poseAcc = 0; this.poseFresh = false;     // stepped posing (see update)
-    this.ghostT = 0; this.ghostEvery = 0; this.ghostN = 0; this.ghostsOn = true;     // after-images (see _ghost)
-    this.quat = new THREE.Quaternion();
+    this.liftOff = 0; this.liftRate = 12; this.spinAng = 0;
+    this.onTwos = false; this.poseAcc = 0; this.poseFresh = false;     // posing on twos, an option (see update)
+    this.freeze = 0;                                                     // a held pose: the accent on a hit, a catch, a landing
+    this.ghostT = 0; this.ghostEvery = 0; this.ghostN = 0; this.ghostsOn = true; this.ghostGap = 0.065; this.ghostLife = 0.3;     // after-images (see _ghost)
+    this.quat = new THREE.Quaternion(); this.angV = new THREE.Vector3();
+    this.spinQ = new THREE.Quaternion(); this.spinRes = new THREE.Quaternion(); this.spinId = 0; this.resRate = 16; this.trickPhase = null; this.trickHold = 0; this.hitPose = null; this.whip = 0;
   }
 
   async load(url = 'assets/models/hero.glb') {
@@ -244,13 +249,13 @@ export class Avatar {
     }
     const col = (this.ghostN++ % 2 ? this.suit.second : this.suit.hoodie) || INK.teal;
     for (const m of gh.mats) m.color.set(col);
-    gh.t = gh.life; gh.g.visible = true;
+    gh.life = this.ghostLife; gh.t = gh.life; gh.g.visible = true;
   }
 
   _updateGhosts(dt) {
     if (this.ghostT > 0) {
       this.ghostT -= dt; this.ghostEvery -= dt;
-      if (this.ghostEvery <= 0) { this._ghost(); this.ghostEvery = 0.065; }
+      if (this.ghostEvery <= 0) { this._ghost(); this.ghostEvery = this.ghostGap; }
     }
     for (const gh of this.rig?.ghosts || []) {
       if (gh.t <= 0) continue;
@@ -270,11 +275,11 @@ export class Avatar {
       if (impact > 22) this.once('Roll', 0.55);
       else if (impact > 6 && hs < 4) this.once('Jump_Land', 0.25);
     });
-    p.on('bail', () => { if (p.mode === 'ground') this.once('Hit_Knockback', 0.55, 0.04); this.spinAng = 0; });
+    p.on('bail', () => { if (p.mode === 'ground') this.once('Hit_Knockback', 0.55, 0.04); this.resRate = 34; this.trickHold = 0; });     // a stumble: the turn falls out fast
     // stepping or mantling up: the body is drawn where it was and eased up, with a hop or a climb
     p.on('stepup', (rise) => { this.liftOff = Math.min(this.liftOff, -rise); this.liftRate = 16; if (rise > 0.6) this.once('NinjaJump_Start', 0.22, 0.05, 1.6); });
     p.on('mantle', (rise) => { this.liftOff = Math.min(this.liftOff, -rise); this.liftRate = 9; this.once('ClimbUp_1m', 0.3, 0.04, 2.4); });
-    p.on('taut', () => { this.pulse = 0; });
+    p.on('taut', (load) => { this.pulse = 0; if (load > 0.6) this.freeze = Math.max(this.freeze, 0.05); });      // the line bites: a held frame
     p.on('attach', () => { this.flipT = 0; });          // a new line ends the release somersault
     p.on('jump', (kind) => kind === 'long' ? this.once('NinjaJump_Start', 0.4, 0.05) : this.once(kind === 'double' && this.has('DoubleJump') ? 'DoubleJump' : 'Jump_Start', 0.22));
     p.on('strikeStart', () => this.once('Melee_Hook', 0.5, 0.05));
@@ -287,12 +292,30 @@ export class Avatar {
       this.swingA0 = Math.min(-0.2, this._arcAngle()); this.swingPhase = 0;
       this.grip = p.lastSide > 0 ? 'R' : 'L';
     });
-    p.on('release', (perfect) => { if (perfect && this.has('Swing_Release_Flip')) { this.once('Swing_Release_Flip', 0.7, 0.06); this.flipT = this.flipDur; } });
+    p.on('release', (perfect) => { if (perfect && !p.trickRelease && this.has('Swing_Release_Flip')) { this.once('Swing_Release_Flip', 0.7, 0.06); this.flipT = this.flipDur; } });
     p.on('launch', () => this.once('Point_Launch', 0.5, 0.04));
     p.on('taut', (load) => { this.ring = 0.25 + load * 0.9; this.ringT = 0; });       // the line rings when it takes the weight
-    p.on('land', (impact) => { this.squash = clamp(impact * 0.011, 0, 0.28); });
-    p.on('dash', () => { this.once('NinjaJump_Start', 0.3, 0.05); this.ghostT = 0.24; this.ghostEvery = 0; });
-    p.on('trick', () => { this.ghostT = Math.max(this.ghostT, 0.3); });
+    p.on('land', (impact) => { this.squash = clamp(impact * 0.011, 0, 0.28); this.trickHold = 0; if (impact > 22) this.freeze = Math.max(this.freeze, 0.06); });
+    p.on('dash', () => { this.once('NinjaJump_Start', 0.3, 0.05); this.ghostT = 0.24; this.ghostEvery = 0; this.ghostGap = 0.065; this.ghostLife = 0.3; });
+    // a trick takes the body at once (a jump or a dash still playing gives way), and a release flip becomes the trick
+    p.on('trick', () => { this.oneShot = 0; this.flipT = 0; });
+    p.on('strikeHit', () => { this.freeze = Math.max(this.freeze, 0.06); });
+  }
+
+  /** Turns the body toward q on a critically damped angular spring (stiffness w, in 1/s). */
+  _turnBody(q, w, dt) {
+    if (dt <= 0) return;
+    const n = Math.ceil(dt / (1 / 120)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      // the error as a rotation vector (axis times angle), the short way round
+      _q2.copy(q).multiply(_qs.copy(this.quat).invert());
+      if (_q2.w < 0) { _q2.x = -_q2.x; _q2.y = -_q2.y; _q2.z = -_q2.z; _q2.w = -_q2.w; }
+      const sh = Math.hypot(_q2.x, _q2.y, _q2.z), a = 2 * Math.atan2(sh, _q2.w), k = sh > 1e-6 ? a / sh : 2;
+      _w.set(_q2.x * k, _q2.y * k, _q2.z * k);
+      this.angV.addScaledVector(_w, w * w * h).multiplyScalar(1 / (1 + 2 * w * h));
+      const wl = this.angV.length();
+      if (wl > 1e-6) { this.quat.premultiply(_q2.setFromAxisAngle(_v2.copy(this.angV).divideScalar(wl), wl * h)); this.quat.normalize(); }
+    }
   }
 
   /** Rebuilds the tether ribbon: slack sag before the catch, a decaying ring after it, gold in the release window. */
@@ -366,21 +389,31 @@ export class Avatar {
         case 'zip': case 'strike': this.play(this.has('Zip_Loop') ? 'Zip_Loop' : 'NinjaJump_Idle_Loop', 0.1); break;
         default:
           if (p.spin) {
-            const pose = p.spin.pose;
-            this.play(this.has(pose) ? pose : 'NinjaJump_Idle_Loop', 0.07);
-          } else if (p.diving) this.play(this.has('Dive_Loop') ? 'Dive_Loop' : 'NinjaJump_Idle_Loop', 0.22);
+            // tight through the wind-up and the whip, then flung open into the hit shape as the turn lands
+            const sp = p.spin, hit = sp.phase === 'hold', pose = hit ? sp.hit : sp.pose;
+            this.play(this.has(pose) ? pose : 'NinjaJump_Idle_Loop', hit ? 0.08 : 0.06);
+            this.hitPose = this.has(sp.hit) ? sp.hit : null; this.trickHold = 0.16;
+          } else if (this.trickHold > 0 && this.hitPose && !p.diving) this.play(this.hitPose, 0.08);        // ...and held a beat
+          else if (p.diving) this.play(this.has('Dive_Loop') ? 'Dive_Loop' : 'NinjaJump_Idle_Loop', 0.22);
           else if (p.tucking && this.has('Swing_' + this.grip)) { this.play('Swing_' + this.grip, 0.2, 0); this.current.time = this.current.getClip().duration * 0.999; }   // knees in, dropping toward a line
           else if (p.airTime < 0.3 && v.y > 3 && this.currentName !== 'Air_Fall_Loop') this.play('Jump_Loop', 0.15);
-          else this.play(this.has('Air_Fall_Loop') ? 'Air_Fall_Loop' : 'Jump_Loop', 0.22);
+          else this.play(this.has('Air_Fall_Loop') ? 'Air_Fall_Loop' : 'Jump_Loop', /^Trick_/.test(this.currentName) ? 0.32 : 0.22);       // a trick shape melts back into the fall
       }
     }
     if (p.mode !== 'ground') this.stillT = 0;
+    if (!p.spin) this.trickHold -= dt;
+    if (p.mode !== 'air') this.trickHold = 0;
     // The swing clip is scrubbed by position on the arc instead of by time:
     // 0 = line just caught, 0.5 = bottom of the arc, 1 = release point.
     // the body stretches along the line under load, floats long when weightless and squashes on landing
     this.squash *= Math.exp(-9 * dt);
-    const sT = (p.mode === 'swing' ? 1 + clamp((p.gForce - 1) * 0.05, -0.03, 0.14) : p.mode === 'air' ? 1.025 : 1) - this.squash;
-    this.stretchY = damp(this.stretchY, sT, 14, dt);
+    let sT = (p.mode === 'swing' ? 1 + clamp((p.gForce - 1) * 0.05, -0.03, 0.14) : p.mode === 'air' ? 1.025 : 1) - this.squash;
+    // the whip of a trick is a smear: a twist pulls the body long, a flip balls it up
+    const spn = p.spin;
+    this.whip = spn && spn.phase === 'whip' ? Math.sin(Math.PI * clamp((spn.k - 0.1) / 0.6, 0, 1)) : 0;
+    if (this.whip) sT += spn.axis === 'pitch' ? -0.07 * this.whip : 0.1 * this.whip;
+    if (spn && spn.phase === 'whip' && this.ghostsOn) { if (this.ghostT <= 0) this.ghostEvery = 0.012; this.ghostT = 0.02; this.ghostGap = 0.034; this.ghostLife = 0.2; }
+    this.stretchY = damp(this.stretchY, sT, this.whip ? 30 : 14, dt);
     const sXZ = 1 / Math.sqrt(this.stretchY);
     this.tilt.scale.set(sXZ, this.stretchY, sXZ);
     if (!this.debugClip && p.mode === 'swing' && this.current && /^Swing_[RL]$/.test(this.currentName)) {
@@ -390,25 +423,39 @@ export class Avatar {
       const clip = this.current.getClip();
       this.current.time = this.swingPhase * clip.duration * 0.999;
     }
-    // comic timing: the body is posed on twos (twelve new poses a second, as in hand-drawn film) while it travels
-    // smoothly; dives and line strikes run at full rate so the fastest moments stay crisp
+    // Timing.  The body is posed every frame, so it flows; the comic's held frames are kept for the accents (a trick
+    // landing its shape, the line biting, a hard landing, a hit), where the pose stops dead for a few frames while
+    // the body carries on.  "On twos" (twelve poses a second, as in hand-drawn film) is a choice in the settings.
     const stepped = this.onTwos && !this.debugClip && !p.diving && p.mode !== 'strike' && p.mode !== 'zip';
-    this.poseAcc += dt;
-    if (!stepped || this.poseAcc >= 1 / 12 || this.poseFresh) { this.mixer.update(this.poseAcc); this.poseAcc = 0; this.poseFresh = false; }
+    this.freeze -= dt;
+    if (this.freeze > 0 && !this.debugClip && !this.poseFresh) this.poseAcc = 0;
+    else {
+      this.poseAcc += dt;
+      if (!stepped || this.poseAcc >= 1 / 12 || this.poseFresh) { this.mixer.update(this.poseAcc); this.poseAcc = 0; this.poseFresh = false; }
+    }
 
     // --- orientation
     this.root.position.copy(p.pos);
     if (this.liftOff < 0) { this.liftOff = Math.min(0, this.liftOff + Math.max(-this.liftOff, 0.4) * this.liftRate * dt); this.root.position.y += this.liftOff; }
+    // in the air the body faces where it is going; at a crawl (or straight up and down) it keeps the heading
     let yaw = p.heading;
-    if ((p.mode === 'air' || p.mode === 'swing') && hs > 4) yaw = Math.atan2(-v.x, -v.z);
+    if (p.mode === 'air' || p.mode === 'swing') yaw = p.heading + angDiff(p.heading, Math.atan2(-v.x, -v.z)) * clamp((hs - 2.5) / 3, 0, 1);
+    // how fast the line of travel is turning: the body banks into it as a runner or a skater does
+    if (dt > 0) {
+      const raw = clamp(angDiff(this.yawPrev === undefined ? yaw : this.yawPrev, yaw) / dt, -6, 6);
+      this.yawRate = damp(this.yawRate || 0, raw, 9, dt);
+    }
+    this.yawPrev = yaw;
     let pitch = 0, roll = 0;
     _q.setFromAxisAngle(UP, yaw);
     if (p.mode === 'swing') {
-      // hang from the line: body "up" leans toward the anchor
+      // hang from the line: body "up" leans toward the anchor, and twists a little into a steered arc
       _v.copy(p.anchor).sub(p.pos).normalize();
       _v2.set(0, 1, 0).lerp(_v, 0.86).normalize();
       _q2.setFromUnitVectors(UP, _v2);
       _q.premultiply(_q2);
+      roll = clamp(this.yawRate * 0.32, -0.35, 0.35);
+      _q.multiply(_q2.setFromEuler(_e.set(0, 0, roll, 'YXZ')));
     } else if (p.mode === 'wall') {
       if (p.wallKind === 'up') { _q.setFromAxisAngle(UP, yaw); _q2.setFromAxisAngle(_v.set(Math.cos(yaw), 0, -Math.sin(yaw)), Math.PI * 0.42); _q.premultiply(_q2); }
       else { _q2.setFromAxisAngle(_v.set(-Math.sin(yaw), 0, -Math.cos(yaw)), p.wallDir * -0.9); _q.premultiply(_q2); }
@@ -417,37 +464,44 @@ export class Avatar {
       // in a dive the body points along the fall: head first, straight down once the forward speed is gone
       pitch = p.diving ? -(Math.PI / 2 + Math.atan2(-v.y, hs + 0.01) * 0.9) : clamp(-(v.y / sp) * -0.5, -0.9, 0.5);
       if (p.mode !== 'air') pitch = clamp(Math.asin(clamp(v.y / sp, -1, 1)) - 0.6, -1.4, 0.4);
-      roll = clamp(-p.steer * 0.45, -0.5, 0.5);
-      _q2.setFromEuler(new THREE.Euler(pitch, 0, roll, 'YXZ'));
-      _q.multiply(_q2);
+      roll = clamp(this.yawRate * hs * (0.55 / 27), -0.55, 0.55);
+      _q.multiply(_q2.setFromEuler(_e.set(pitch, 0, roll, 'YXZ')));
     } else if (p.mode === 'ground') {
-      roll = clamp(-p.steer * hs * 0.02, -0.3, 0.3);
-      _q2.setFromEuler(new THREE.Euler(clamp(hs * 0.012, 0, 0.2) * -1, 0, roll, 'YXZ'));
-      _q.multiply(_q2);
+      roll = clamp(this.yawRate * hs * (0.35 / 27), -0.3, 0.3);
+      _q.multiply(_q2.setFromEuler(_e.set(clamp(hs * 0.012, 0, 0.2) * -1, 0, roll, 'YXZ')));
     }
-    this.quat.slerp(_q, 1 - Math.exp(-(p.mode === 'wall' ? 18 : 11) * dt));
+    // The body turns toward that on a critically damped spring: it gathers speed into a turn and eases out of it,
+    // so a change of mode (catching a line, hitting a wall, letting go) is a swing of the body, never a snap.
+    this._turnBody(_q, p.mode === 'wall' ? 30 : p.mode === 'ground' ? 22 : 19, dt);
     (this._fwd ||= new THREE.Vector3()).set(-Math.sin(yaw), 0, -Math.cos(yaw));
-    this.root.quaternion.copy(this.quat);
+    // flourishes on top of the body's orientation, turned about the centre of mass (not the feet)
+    _qs.identity();
     if (this.flipT > 0) {
       // forward somersault on a perfect release (the clip supplies the tuck, this supplies the turn)
       this.flipT -= dt;
-      const k = clamp(1 - this.flipT / this.flipDur, 0, 1), e = k * k * (3 - 2 * k);
-      this.root.quaternion.multiply(_q2.setFromAxisAngle(_v.set(1, 0, 0), -Math.PI * 2 * e));
+      const k = clamp(1 - this.flipT / this.flipDur, 0, 1);
+      _qs.multiply(_q2.setFromAxisAngle(_v.set(1, 0, 0), -Math.PI * 2 * trickCurve(k)));
       if (p.mode === 'ground' || p.mode === 'wall') this.flipT = 0;
     }
-    // trick turns: the player says how far round the current trick is; a trick cut short by a catch finishes
-    // its turn quickly instead of snapping upright
-    const sp = p.spin;
-    if (sp) { this.spinAxis = sp.axis; this.spinAng = sp.angle; }
-    else if (this.spinAng !== 0) {
-      const full = Math.PI * 2, target = Math.round(this.spinAng / full) * full;
-      this.spinAng += (target - this.spinAng) * (1 - Math.exp(-14 * dt));
-      if (Math.abs(target - this.spinAng) < 0.02) this.spinAng = 0;
-    }
-    if (this.spinAng !== 0) {
-      const ax = this.spinAxis === 'pitch' ? _v.set(1, 0, 0) : this.spinAxis === 'yaw' ? _v.set(0, 1, 0) : _v.set(0, 0, 1);
-      this.root.quaternion.multiply(_q2.setFromAxisAngle(ax, this.spinAng));
-    }
+    // trick turns: the player says how far round the current trick is.  Whatever turn the body still has when a
+    // trick hands over (to the next one, or to a caught line) is kept as a residue that settles to the nearest
+    // whole turn, so nothing ever snaps upright.
+    const sp = p.spin, id = sp ? sp.id : 0;
+    if (id !== this.spinId) { this.spinRes.multiply(this.spinQ); this.spinQ.identity(); this.spinId = id; }
+    if (sp) {
+      const ax = sp.axis === 'pitch' ? _v.set(1, 0, 0) : sp.axis === 'yaw' ? _v.set(0, 1, 0) : _v.set(0, 0, 1);
+      this.spinQ.setFromAxisAngle(ax, sp.angle);
+      this.spinAng = sp.angle;
+      if (sp.phase === 'hold' && this.trickPhase === 'whip') this.freeze = Math.max(this.freeze, 0.05);     // the pose lands: hold it a beat
+      this.trickPhase = sp.phase;
+    } else { this.spinAng = 0; this.trickPhase = null; }
+    this.spinRes.slerp(_qI, 1 - Math.exp(-this.resRate * dt));
+    if (this.resRate > 16) this.resRate = damp(this.resRate, 16, 4, dt);
+    _qs.multiply(this.spinRes).multiply(this.spinQ);
+    this.root.quaternion.copy(this.quat).multiply(_qs);
+    // pivot about the middle of the body: offset the root by how far the centre would have moved
+    _v.copy(COM).applyQuaternion(this.quat); _v2.copy(COM).applyQuaternion(this.root.quaternion);
+    this.root.position.add(_v.sub(_v2));
     if (p.hurtT > 0 && p.hp > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1;     // blink only when actually hurt
     this._updateGhosts(dt);
 
