@@ -10,7 +10,7 @@ import { Input } from '../player/input.js';
 import { Entities } from './entities.js';
 import { Traffic } from '../world/traffic.js';
 import { Run, dailySeed } from './run.js';
-import { CHAPTERS } from './chapters.js';
+import { CHAPTERS, ROAM_START } from './chapters.js';
 import { LANDMARKS, placeLandmarks } from './landmarks.js';
 import { Hud } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
@@ -29,32 +29,70 @@ import { CityMap } from '../ui/map.js';
 import { MEDIA } from '../world/media.js';
 import { applyPlate } from './plates.js';
 
-const WIPES = new Set(['photocopy', 'engraved', 'neon', 'silkscreen', 'picture', 'relief']);          // media with a wipe of their own in css/style.css (#wipe[data-m=...])
+const WIPES = new Set(['photocopy', 'engraved', 'neon', 'silkscreen', 'picture', 'relief']); // media with a wipe of their own in css/style.css (#wipe[data-m=...])
 
 // hub postcards: where the hero perches for each district and the landmark they look out at
 const HUB_VIEWS = {
-  fidi: { perch: [40.7075, -74.0168], look: [40.7130, -74.0132], lift: 0 },         // One World Trade Center
-  downtown: { perch: [40.7238, -73.9985], look: [40.7130, -74.0132], lift: 0 },
-  chelsea: { perch: [40.7402, -73.9930], look: [40.7484, -73.9857], lift: 0 },     // the Empire State from the south-west
-  midtown: { perch: [40.7552, -73.9852], look: [40.7484, -73.9857], lift: 0 },     // the Empire State from the north
-  uptown: { perch: [40.7652, -73.9785], look: [40.7830, -73.9655], lift: -12 },     // up Central Park from the south end
-  harlem: { perch: [40.8058, -73.9498], look: [40.7580, -73.9800], lift: 0 },       // the Midtown skyline, far off
+  fidi: { perch: [40.7075, -74.0168], look: [40.713, -74.0132], lift: 0 }, // One World Trade Center
+  downtown: { perch: [40.7238, -73.9985], look: [40.713, -74.0132], lift: 0 },
+  chelsea: { perch: [40.7402, -73.993], look: [40.7484, -73.9857], lift: 0 }, // the Empire State from the south-west
+  midtown: { perch: [40.7552, -73.9852], look: [40.7484, -73.9857], lift: 0 }, // the Empire State from the north
+  uptown: { perch: [40.7652, -73.9785], look: [40.783, -73.9655], lift: -12 }, // up Central Park from the south end
+  harlem: { perch: [40.8058, -73.9498], look: [40.758, -73.98], lift: 0 }, // the Midtown skyline, far off
 };
 
 const TUTORIAL = [
-  { id: 'hold', g: 'hold', a: 'HOLD TO SWING', b: 'Press and hold. You run off the roof and your tether grabs a real building. From the street, tap to jump first.', done: (t) => t.attach >= 1 && t.time > 1.2 },
+  {
+    id: 'hold',
+    g: 'hold',
+    a: 'HOLD TO SWING',
+    b: 'Press and hold. You run off the roof and your tether grabs a real building. From the street, tap to jump first.',
+    done: (t) => t.attach >= 1 && t.time > 1.2,
+  },
   { id: 'steer', g: 'drag', a: 'DRAG TO STEER', b: 'Keep holding and slide your thumb left or right to follow the street.', done: (t) => t.steer > 1.2 },
-  { id: 'release', g: 'release', a: 'LET GO ON THE UPSWING', b: 'Release as you rise for a PERFECT — more speed, more Flow.', done: (t) => t.perfect >= 1 || t.release >= 7 },
+  {
+    id: 'release',
+    g: 'release',
+    a: 'LET GO ON THE UPSWING',
+    b: 'Release as you rise for a PERFECT — more speed, more Flow.',
+    done: (t) => t.perfect >= 1 || t.release >= 7,
+  },
   { id: 'boost', g: 'up', a: 'FLICK UP TO BOOST', b: 'A quick upward flick fires an air boost (or a jump on the ground).', done: (t) => t.dash >= 1 },
-  { id: 'dive', g: 'down', a: 'FLICK DOWN TO DIVE', b: 'Drop straight down onto the gold marker, or hold to catch a line out of the fall.', done: (t) => t.dive >= 1 },
-  { id: 'wall', g: 'climb', a: 'RUN UP WALLS', b: 'Swing into a building and keep holding — you sprint straight up it.', done: (t) => t.wall >= 1 || t.time > 14 },
-  { id: 'tap', g: 'tap', a: 'TAP FOR ACTION', b: 'Tap to strike a marked drone, or to zip to a ledge when nothing is marked.', done: (t) => t.zip >= 1 || t.strike >= 1 || t.time > 12 },
+  {
+    id: 'dive',
+    g: 'down',
+    a: 'FLICK DOWN TO DIVE',
+    b: 'Drop straight down onto the gold marker, or hold to catch a line out of the fall.',
+    done: (t) => t.dive >= 1,
+  },
+  {
+    id: 'wall',
+    g: 'climb',
+    a: 'RUN UP WALLS',
+    b: 'Swing into a building and keep holding — you sprint straight up it.',
+    done: (t) => t.wall >= 1 || t.time > 14,
+  },
+  {
+    id: 'tap',
+    g: 'tap',
+    a: 'TAP FOR ACTION',
+    b: 'Tap to strike a marked drone, or to zip to a ledge when nothing is marked.',
+    done: (t) => t.zip >= 1 || t.strike >= 1 || t.time > 12,
+  },
 ];
 
 export class Game {
   constructor(renderer, scene, camera, world, save) {
-    this.renderer = renderer; this.scene = scene; this.camera = camera; this.world = world; this.save = save;
-    this.speedLines = new SpeedLines(scene); this.decals = new Decals(scene, world.env); this.misprint = new Misprint(renderer); this.misprint.attachEnv(world.env.uniforms); this.misprint.attachMedia(world.media);
+    this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
+    this.world = world;
+    this.save = save;
+    this.speedLines = new SpeedLines(scene);
+    this.decals = new Decals(scene, world.env);
+    this.misprint = new Misprint(renderer);
+    this.misprint.attachEnv(world.env.uniforms);
+    this.misprint.attachMedia(world.media);
     this.letters = new Letters(scene, camera);
     this.letters.busy = () => this.hud?.bannerT > 0;
     this.letters.quietAt = (x, z) => world.media.isQuiet(x, z, 20);
@@ -63,11 +101,17 @@ export class Game {
     // ?media=debug paints each district's medium as one flat colour (to check the district map)
     if (/[?&]media=debug\b/.test(location.search)) this.misprint.mat.uniforms.uMediaDebug.value = 1;
     this.sunShadow = new SunShadow(world.env);
-    this.state = 'boot'; this.run = null; this.timeScale = 1; this.stop = 0;
-    this.districtName = ''; this.strikeTarget = null;
-    this.lmT = 0; this.roamT = 0; this.lmBeacons = new Map();
+    this.state = 'boot';
+    this.run = null;
+    this.timeScale = 1;
+    this.stop = 0;
+    this.districtName = '';
+    this.strikeTarget = null;
+    this.lmT = 0;
+    this.roamT = 0;
+    this.lmBeacons = new Map();
     this.fps = { acc: 0, n: 0, band: 0, scale: 1, trial: null, capped: 0, shed: 0 };
-    this.covered = { hub: false, over: false, map: false };      // opaque UI over the whole scene (set by menus and the map)
+    this.covered = { hub: false, over: false, map: false }; // opaque UI over the whole scene (set by menus and the map)
   }
 
   async init(onProgress) {
@@ -79,13 +123,15 @@ export class Game {
     this.entities = new Entities(scene, world, this.player);
     this.traffic = new Traffic(scene, world);
     onProgress(0.92, 'Suiting up');
-    this.avatar.setSuit(save.data.suit);          // before load, so the right crew member is the one fetched
+    this.avatar.setSuit(save.data.suit); // before load, so the right crew member is the one fetched
     await Promise.all([this.avatar.load(), this.entities.load(), this.traffic.load()]);
     this.cam = new ChaseCamera(this.camera, this.player, world);
     this.input = new Input(document.getElementById('gl'));
     this.input.enabled = false;
     // the thumb gets a click on press, release and flick, like a physical trigger
-    this.input.onGesture = (g) => { if (this.state === 'play') this.haptics.tick(g === 'flick' ? 'medium' : 'light'); };
+    this.input.onGesture = (g) => {
+      if (this.state === 'play') this.haptics.tick(g === 'flick' ? 'medium' : 'light');
+    };
     this.avatar.camera = this.camera;
     const ui = document.getElementById('ui');
     this.hud = new Hud(ui, this);
@@ -113,28 +159,62 @@ export class Game {
    * ring, drone or impact never stalls a frame while the GPU driver compiles.
    */
   async warmShaders() {
-    const r = this.renderer, extra = this.entities.warmGroup(), hidden = [];
+    const r = this.renderer,
+      extra = this.entities.warmGroup(),
+      hidden = [];
     extra.position.copy(this.camera.position);
     this.scene.add(extra);
-    this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    this.scene.traverse((o) => {
+      if (!o.visible) {
+        hidden.push(o);
+        o.visible = true;
+      }
+    });
     try {
-      if (r.compileAsync) await r.compileAsync(this.scene, this.camera); else r.compile(this.scene, this.camera);
+      if (r.compileAsync) await r.compileAsync(this.scene, this.camera);
+      else r.compile(this.scene, this.camera);
       // the misprint flash draws the scene into an offscreen target, which needs its own variant of every program
       this.misprint.warm();
       r.setRenderTarget(this.misprint.rt);
-      if (r.compileAsync) await r.compileAsync(this.scene, this.camera); else r.compile(this.scene, this.camera);
+      if (r.compileAsync) await r.compileAsync(this.scene, this.camera);
+      else r.compile(this.scene, this.camera);
       r.setRenderTarget(null);
-    } catch (e) { console.warn('shader warm-up skipped', e); }
+    } catch (e) {
+      console.warn('shader warm-up skipped', e);
+    }
     for (const o of hidden) o.visible = false;
     this.scene.remove(extra);
     // the boss arrives later: compile it as soon as it lands
-    if (this.entities.bossReady) this.entities.bossReady.then((ok) => { if (!ok) return; const b = this.entities._instance('boss').holder; b.traverse((o) => { o.frustumCulled = false; }); this.scene.add(b); try { r.compile(this.scene, this.camera); r.setRenderTarget(this.misprint.rt); r.compile(this.scene, this.camera); } catch (e) { /* not fatal */ } r.setRenderTarget(null); this.scene.remove(b); });
+    if (this.entities.bossReady)
+      this.entities.bossReady.then((ok) => {
+        if (!ok) return;
+        const b = this.entities._instance('boss').holder;
+        b.traverse((o) => {
+          o.frustumCulled = false;
+        });
+        this.scene.add(b);
+        try {
+          r.compile(this.scene, this.camera);
+          r.setRenderTarget(this.misprint.rt);
+          r.compile(this.scene, this.camera);
+        } catch (e) {
+          /* not fatal */
+        }
+        r.setRenderTarget(null);
+        this.scene.remove(b);
+      });
   }
 
   _wireAudio() {
-    const p = this.player, a = this.audio, t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, strike: 0, time: 0, step: -1 });
+    const p = this.player,
+      a = this.audio,
+      t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, strike: 0, time: 0, step: -1 });
     const hp = this.haptics;
-    p.on('attach', () => { a.play('attach', 0.5, 0.9 + Math.random() * 0.25); t.attach++; this.decals.star(p.anchor, 1.1); });
+    p.on('attach', () => {
+      a.play('attach', 0.5, 0.9 + Math.random() * 0.25);
+      t.attach++;
+      this.decals.star(p.anchor, 1.1);
+    });
     // the catch: the line takes the hero's weight.  A long line sounds lower, a hard catch hits harder.
     p.on('taut', (load, len) => {
       a.play('twang', 0.16 + Math.min(load, 1) * 0.5, clamp(Math.sqrt(34 / Math.max(len, 8)), 0.65, 1.7));
@@ -142,72 +222,177 @@ export class Game {
       if (load > 0.6) this.hitStop(0.04);
       if (load > 0.85) this.letters.sfx('catch', p.pos);
     });
-    p.on('bottom', (load) => { if (load > 1.6) { a.play('dive', clamp((load - 1.2) * 0.12, 0, 0.4), 1.6); hp.tick('light'); } });
-    p.on('sweet', () => { a.play('tab', 0.22, 2.0); hp.tick('light'); });
-    p.on('nearmiss', () => { a.play('release', 0.55, 1.55); this.cam.addShake(0.14); hp.tick('light'); });
-    p.on('release', (perfect) => { a.play('release', 0.35, 0.9 + Math.random() * 0.2); t.release++; if (perfect) { t.perfect++; this.misprint.hit(1); this.speedLines.burst = 0.55; if (p.vel.length() > 30) this.impact(0.7); this.letters.sfx('release', p.pos); const mph = Math.round(p.vel.length() * 2.237); this.snap('Perfect release · ' + mph + ' mph', mph * 4); } });
-    p.on('dash', () => { this.letters.sfx('dash', p.pos); a.play('dash', 0.8); this.cam.kick = 9; this.haptic(15); t.dash++; this.speedLines.burst = 0.8; });
-    p.on('dive', () => { a.play('dive', 0.5); t.dive++; });
+    p.on('bottom', (load) => {
+      if (load > 1.6) {
+        a.play('dive', clamp((load - 1.2) * 0.12, 0, 0.4), 1.6);
+        hp.tick('light');
+      }
+    });
+    p.on('sweet', () => {
+      a.play('tab', 0.22, 2.0);
+      hp.tick('light');
+    });
+    p.on('nearmiss', () => {
+      a.play('release', 0.55, 1.55);
+      this.cam.addShake(0.14);
+      hp.tick('light');
+    });
+    p.on('release', (perfect) => {
+      a.play('release', 0.35, 0.9 + Math.random() * 0.2);
+      t.release++;
+      if (perfect) {
+        t.perfect++;
+        this.misprint.hit(1);
+        this.speedLines.burst = 0.55;
+        if (p.vel.length() > 30) this.impact(0.7);
+        this.letters.sfx('release', p.pos);
+        const mph = Math.round(p.vel.length() * 2.237);
+        this.snap('Perfect release · ' + mph + ' mph', mph * 4);
+      }
+    });
+    p.on('dash', () => {
+      this.letters.sfx('dash', p.pos);
+      a.play('dash', 0.8);
+      this.cam.kick = 9;
+      this.haptic(15);
+      t.dash++;
+      this.speedLines.burst = 0.8;
+    });
+    p.on('dive', () => {
+      a.play('dive', 0.5);
+      t.dive++;
+    });
     // a trick: the lens punches in and the frame leans with a twist; when the turn lands its shape the page slips a
     // little (a signature lands with a full impact frame and a held beat)
-    p.on('trick', (name, kind, dir) => { const m = p.moves[p.moves.length - 1]; this.cam.punch(kind === 'sig' ? 3.5 : 2.2, m && m.axis === 'roll' ? -dir * 0.9 : 0); this.speedLines.burst = Math.max(this.speedLines.burst, 0.25); });
-    p.on('trickHit', (kind) => { if (kind === 'sig') { this.impact(0.6); this.hitStop(0.05); this.cam.addShake(0.2); } else this.misprint.hit(0.3, 0.2); hp.tick('light'); });
+    p.on('trick', (name, kind, dir) => {
+      const m = p.moves[p.moves.length - 1];
+      this.cam.punch(kind === 'sig' ? 3.5 : 2.2, m && m.axis === 'roll' ? -dir * 0.9 : 0);
+      this.speedLines.burst = Math.max(this.speedLines.burst, 0.25);
+    });
+    p.on('trickHit', (kind) => {
+      if (kind === 'sig') {
+        this.impact(0.6);
+        this.hitStop(0.05);
+        this.cam.addShake(0.2);
+      } else this.misprint.hit(0.3, 0.2);
+      hp.tick('light');
+    });
     p.on('jump', () => a.play('jump', 0.5));
-    p.on('zip', () => { a.play('zip', 0.6); t.zip++; });
-    p.on('launch', () => { a.play('dash', 0.7, 1.2); this.cam.kick = 8; });
-    p.on('strikeStart', () => { a.play('zip', 0.6, 1.3); });
-    p.on('strikeHit', () => { a.play('strike', 0.9); a.play('impact', 0.7); t.strike++; this.misprint.hit(0.7, 0.25); this.impact(1); this.hitStop(0.05); this.letters.sfx('strike', p.pos, 1.2); this.snap('Line strike!', 900); });
-    p.on('wallrun', () => { a.play('land', 0.4, 1.3); t.wall++; });
+    p.on('zip', () => {
+      a.play('zip', 0.6);
+      t.zip++;
+    });
+    p.on('launch', () => {
+      a.play('dash', 0.7, 1.2);
+      this.cam.kick = 8;
+    });
+    p.on('strikeStart', () => {
+      a.play('zip', 0.6, 1.3);
+    });
+    p.on('strikeHit', () => {
+      a.play('strike', 0.9);
+      a.play('impact', 0.7);
+      t.strike++;
+      this.misprint.hit(0.7, 0.25);
+      this.impact(1);
+      this.hitStop(0.05);
+      this.letters.sfx('strike', p.pos, 1.2);
+      this.snap('Line strike!', 900);
+    });
+    p.on('wallrun', () => {
+      a.play('land', 0.4, 1.3);
+      t.wall++;
+    });
     p.on('vault', () => a.play('jump', 0.4, 1.2));
-    p.on('land', (impact) => { if (impact > 26) { a.play('slam', 0.8); this.cam.addShake(0.45); this.haptic(25); if (impact > 36) this.impact(0.8); if (impact > 30) this.letters.sfx('slam', p.pos, 1.1); } else if (impact > 4) a.play('land', 0.5); this._dust(impact); });
+    p.on('land', (impact) => {
+      if (impact > 26) {
+        a.play('slam', 0.8);
+        this.cam.addShake(0.45);
+        this.haptic(25);
+        if (impact > 36) this.impact(0.8);
+        if (impact > 30) this.letters.sfx('slam', p.pos, 1.1);
+      } else if (impact > 4) a.play('land', 0.5);
+      this._dust(impact);
+    });
     p.on('noanchor', () => a.play('deny', 0.25, 1.4));
     p.on('lineBlocked', () => this.hud.hintOnce('Lift and press again to fire a line', 1.6));
-    p.on('bonk', () => { a.play('land', 0.5, 0.8); this.cam.addShake(0.2); });
+    p.on('bonk', () => {
+      a.play('land', 0.5, 0.8);
+      this.cam.addShake(0.2);
+    });
     p.on('denied', () => a.play('deny', 0.3));
     p.on('dashReady', () => a.play('tab', 0.3, 1.5));
   }
 
   _dust(impact) {
     if (impact < 8) return;
-    const p = this.player.pos, fy = p.y - this.player.radius;
+    const p = this.player.pos,
+      fy = p.y - this.player.radius;
     this.decals.ring(p.x, fy, p.z, 1.6 + Math.min(impact, 40) * 0.07);
-    if (impact > 26) { this.decals.crack(p.x, fy, p.z, 2.2 + Math.min(impact, 50) * 0.04); this.misprint.hit(0.5, 0.25); }
+    if (impact > 26) {
+      this.decals.crack(p.x, fy, p.z, 2.2 + Math.min(impact, 50) * 0.04);
+      this.misprint.hit(0.5, 0.25);
+    }
     this.entities.fx.burst(p.x, p.y - 0.4, p.z, 0xf6ead0, Math.min(24, 6 + impact * 0.5), 5 + impact * 0.1, 0.6, 0.5, 3);
   }
 
-  haptic(ms) { this.haptics.tick(ms >= 25 ? 'heavy' : ms >= 14 ? 'medium' : 'light'); }
-  hitStop(sec) { this.stop = sec; }
+  haptic(ms) {
+    this.haptics.tick(ms >= 25 ? 'heavy' : ms >= 14 ? 'medium' : 'light');
+  }
+  hitStop(sec) {
+    this.stop = sec;
+  }
   /** Ask for a highlight frame for the end-of-shift comic page; it is taken a beat later, once the moment has
    *  its lettering on it.  The best few (by weight) are kept, a couple of seconds apart at least. */
   snap(caption, weight = 1) {
     if (!this.run || this.run.roam || this.run.over) return;
     const now = performance.now();
-    if (this._snapReq || now - (this._lastSnap || 0) < 1800) { if (this._snapReq && weight > this._snapReq.weight) Object.assign(this._snapReq, { caption, weight }); return; }
+    if (this._snapReq || now - (this._lastSnap || 0) < 1800) {
+      if (this._snapReq && weight > this._snapReq.weight) Object.assign(this._snapReq, { caption, weight });
+      return;
+    }
     this._snapReq = { caption, weight, at: now + 130 };
   }
   _takeSnap() {
-    const r = this._snapReq; this._snapReq = null; this._lastSnap = performance.now();
-    const src = this.renderer.domElement, w = 360, h = Math.round((360 * src.height) / Math.max(1, src.width));
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    try { c.getContext('2d').drawImage(src, 0, 0, w, h); } catch (e) { return; }
+    const r = this._snapReq;
+    this._snapReq = null;
+    this._lastSnap = performance.now();
+    const src = this.renderer.domElement,
+      w = 360,
+      h = Math.round((360 * src.height) / Math.max(1, src.width));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    try {
+      c.getContext('2d').drawImage(src, 0, 0, w, h);
+    } catch (e) {
+      return;
+    }
     const list = (this.snaps ||= []);
     list.push({ img: c, caption: r.caption, weight: r.weight, t: this.run ? this.run.stat.time : 0 });
     // keep the six best, in the order they happened
-    if (list.length > 6) { const worst = list.reduce((a, b) => (b.weight < a.weight ? b : a)); list.splice(list.indexOf(worst), 1); }
+    if (list.length > 6) {
+      const worst = list.reduce((a, b) => (b.weight < a.weight ? b : a));
+      list.splice(list.indexOf(worst), 1);
+    }
   }
   /** A hammered moment: two-ink impact frames and a beat of hit-stop. */
-  impact(strength = 1) { this.misprint.impact(strength); }
+  impact(strength = 1) {
+    this.misprint.impact(strength);
+  }
   /** Draws the frame; during a misprint flash the frame goes through the misregistration pass. */
   render(dt) {
     const c = this.covered;
-    if (c.hub || c.over || c.map) return;          // the last frame stays on the canvas under the paper; save the battery
-    this.misprint.heroZ = this.world.env.uniforms.uHero.value.z;     // the hero's depth is the page's register
-    const env = this.world.env, st = this.save.data.settings;
+    if (c.hub || c.over || c.map) return; // the last frame stays on the canvas under the paper; save the battery
+    this.misprint.heroZ = this.world.env.uniforms.uHero.value.z; // the hero's depth is the page's register
+    const env = this.world.env,
+      st = this.save.data.settings;
     // a variant cover prints the hub's page in one medium (src/ui/menus.js _coverPick)
     const cov = this.state === 'hub' && st.media !== false && this.save.data.cover ? MEDIA.findIndex((m) => m.id === this.save.data.cover) : -1;
     this.misprint.mat.uniforms.uForceM.value = cov >= 0 && this.open.portfolio().covers.has(this.save.data.cover) ? cov : -1;
     // the clean look has no print pass: the district's medium arrives as its inks, mixed by where the hero is
-    if (!this.misprint.print && st.media !== false && this.player) env.tintMedia(this.world.media.weights(this.player.pos.x, this.player.pos.z, this._mw ||= []));
+    if (!this.misprint.print && st.media !== false && this.player)
+      env.tintMedia(this.world.media.weights(this.player.pos.x, this.player.pos.z, (this._mw ||= [])));
     else if (this._tinted !== false) env.tintMedia(null);
     this._tinted = !this.misprint.print && st.media !== false;
     outlineUniforms.uBoilO.value = this.world.env.uniforms.uBoil.value;
@@ -218,7 +403,9 @@ export class Game {
   }
   /** Tells the world shaders where the hero is on screen, so trees in front of the hero can open up. */
   _heroOnScreen() {
-    const u = this.world.env.uniforms.uHero.value, p = this.player.pos, v = (this._hv ||= new THREE.Vector3());
+    const u = this.world.env.uniforms.uHero.value,
+      p = this.player.pos,
+      v = (this._hv ||= new THREE.Vector3());
     v.set(p.x, p.y + 0.4, p.z).applyMatrix4(this.camera.matrixWorldInverse);
     const depth = -v.z;
     v.set(p.x, p.y + 0.4, p.z).project(this.camera);
@@ -226,7 +413,8 @@ export class Game {
   }
 
   applySettings() {
-    const q = this.save.data.settings.quality, dpr = window.devicePixelRatio || 1;
+    const q = this.save.data.settings.quality,
+      dpr = window.devicePixelRatio || 1;
     this.baseRatio = q === 'low' ? Math.min(dpr, 1.25) : q === 'high' ? Math.min(dpr, 3) : Math.min(dpr, 2);
     Object.assign(this.fps, { scale: 1, trial: null, capped: 0, shed: 0 });
     this.renderer.setPixelRatio(this.baseRatio);
@@ -239,8 +427,8 @@ export class Game {
     const reduced = st.motion === 'reduced' || (st.motion === 'auto' && matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.reducedMotion = reduced;
     if (this.life) this.life.ticker.still = this.life.leaves.still = reduced;
-    if (this.cam) this.cam.motionScale = reduced ? 0.25 : 1;        // camera kick, FOV punch and shake
-    this.misprint.scale = reduced ? 0 : 1;                           // no print slip at all
+    if (this.cam) this.cam.motionScale = reduced ? 0.25 : 1; // camera kick, FOV punch and shake
+    this.misprint.scale = reduced ? 0 : 1; // no print slip at all
     this.speedLines.scale = reduced ? 0.35 : 1;
     document.body.classList.toggle('reduced', reduced);
     document.body.classList.toggle('lefty', !!st.lefty);
@@ -254,61 +442,94 @@ export class Game {
     this.world.env.uniforms.uMedia.value = media ? 1 : 0;
     this.misprint.still = reduced;
     // the hero's poses flow at the full frame rate; posing on twos (twelve a second) is a look you can choose
-    if (this.avatar) { this.avatar.onTwos = print && st.anim === 'twos'; this.avatar.ghostsOn = !reduced; }
-    if (this.letters) { this.letters.on = print; this.letters.still = reduced; }
+    if (this.avatar) {
+      this.avatar.onTwos = print && st.anim === 'twos';
+      this.avatar.ghostsOn = !reduced;
+    }
+    if (this.letters) {
+      this.letters.on = print;
+      this.letters.still = reduced;
+    }
     applyPlate(this);
     this.world.env.uniforms.uPrint.value = print ? 1 : 0;
     outlineUniforms.uPrintO.value = print ? 1 : 0;
-    lineUniforms.uLineW.value = print ? 1.7 : 1.35;                    // the comic is drawn with a heavier pen
+    lineUniforms.uLineW.value = print ? 1.7 : 1.35; // the comic is drawn with a heavier pen
   }
 
   applyLoadout() {
     const { stats } = this.save.build(this.run ? this.run.held : {});
     this.player.stats = stats;
-    if (!this.run) { this.player.hp = stats.maxHp; this.player.dash = stats.dashCharges; }
+    if (!this.run) {
+      this.player.hp = stats.maxHp;
+      this.player.dash = stats.dashCharges;
+    }
   }
 
   nearestNamed(x, z, r) {
-    let best = null, bd = r;
-    for (const n of this.world.named) { const d = Math.hypot(n.x - x, n.z - z); if (d < bd) { bd = d; best = n; } }
+    let best = null,
+      bd = r;
+    for (const n of this.world.named) {
+      const d = Math.hypot(n.x - x, n.z - z);
+      if (d < bd) {
+        bd = d;
+        best = n;
+      }
+    }
     return best;
   }
 
   // ------------------------------------------------------------------ placement
   /** A sensible rooftop near a lat/lon to stand the hero on. */
   spawnPoint(lat, lon) {
-    const c = this.world.project(lat, lon), city = this.world.city;
+    const c = this.world.project(lat, lon);
+    return this.spawnAt(c.x, c.z);
+  }
+  /** The same, from a point in world metres. */
+  spawnAt(cx, cz) {
+    const c = { x: cx, z: cz },
+      city = this.world.city;
     // prefer a tall-ish flat roof (a good view and a good first dive), then settle for any roof
-    for (const [lo, hi] of [[42, 125], [18, 80]]) {
-      for (let r = 0; r <= 170; r += 14) for (let a = 0; a < 8; a++) {
-        const x = c.x + Math.cos(a * 0.785 + r) * r, z = c.z + Math.sin(a * 0.785 + r) * r;
-        const h = city.heightAt(x, z);
-        if (!(h > lo && h < hi && city.heightAt(x + 4, z + 4) === h && city.heightAt(x - 4, z - 4) === h && city.heightAt(x + 4, z - 4) === h)) continue;
-        // not boxed in by taller neighbours: the chase camera and the first swing both need open sky around
-        let walls = 0;
-        for (let k = 0; k < 8; k++) if (city.heightAt(x + Math.cos(k * 0.785) * 9, z + Math.sin(k * 0.785) * 9) > h + 3) walls++;
-        if (walls <= 2) return { x, y: h + 0.56, z };
-      }
+    for (const [lo, hi] of [
+      [42, 125],
+      [18, 80],
+    ]) {
+      for (let r = 0; r <= 170; r += 14)
+        for (let a = 0; a < 8; a++) {
+          const x = c.x + Math.cos(a * 0.785 + r) * r,
+            z = c.z + Math.sin(a * 0.785 + r) * r;
+          const h = city.heightAt(x, z);
+          if (!(h > lo && h < hi && city.heightAt(x + 4, z + 4) === h && city.heightAt(x - 4, z - 4) === h && city.heightAt(x + 4, z - 4) === h)) continue;
+          // not boxed in by taller neighbours: the chase camera and the first swing both need open sky around
+          let walls = 0;
+          for (let k = 0; k < 8; k++) if (city.heightAt(x + Math.cos(k * 0.785) * 9, z + Math.sin(k * 0.785) * 9) > h + 3) walls++;
+          if (walls <= 2) return { x, y: h + 0.56, z };
+        }
     }
     return { x: c.x, y: city.heightAt(c.x, c.z) + 0.56, z: c.z };
   }
 
   _place(ch, heading = 0) {
-    const s = this.spawnPoint(ch.start[0], ch.start[1]), p = this.player;
+    const s = this.spawnPoint(ch.start[0], ch.start[1]),
+      p = this.player;
     // face the most open direction so a run never starts staring at a wall
-    const hit = {}; let bestD = -1;
+    const hit = {};
+    let bestD = -1;
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       const d = this.world.city.raycast(s.x, s.y + 1.2, s.z, -Math.sin(a), 0.05, -Math.cos(a), 260, hit, false) ? hit.t : 260;
       // and leave the chase camera room behind (it sits about 8 m back and 3 m up)
       const back = this.world.city.raycast(s.x, s.y + 2.5, s.z, Math.sin(a), 0.3, Math.cos(a), 10, hit, false) ? hit.t : 10;
       const score = d + Math.cos(a) * 12 + Math.min(back, 9) * 14;
-      if (score > bestD) { bestD = score; heading = a; }
+      if (score > bestD) {
+        bestD = score;
+        heading = a;
+      }
     }
     p.reset(s.x, s.y, s.z, heading);
-    p.mode = 'ground'; p.onRoof = true;
+    p.mode = 'ground';
+    p.onRoof = true;
     this.world.env.set(ch.time);
-    this.world.render.warm(s.x, s.z, this.state === 'hub' ? 520 : undefined);      // the hub only needs the view; the rest streams in
+    this.world.render.warm(s.x, s.z, this.state === 'hub' ? 520 : undefined); // the hub only needs the view; the rest streams in
     this.cam.dcur = undefined;
     this.cam.snap();
     this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
@@ -320,11 +541,17 @@ export class Game {
     this.letters.clear();
     if (this.open.active) this.open.leave();
     this.map.close();
-    if (this.run) { this.run.dispose(); this.run = null; }
+    if (this.run) {
+      this.run.dispose();
+      this.run = null;
+    }
     this._clearLandmarkBeacons();
     this.state = 'hub';
-    this.input.enabled = false; this.input.reset();
-    this.hud.show(false); this.hud.showBoss(null); this.hud.tutorial(null);
+    this.input.enabled = false;
+    this.input.reset();
+    this.hud.show(false);
+    this.hud.showBoss(null);
+    this.hud.tutorial(null);
     this.player.frozen = true;
     this.applyLoadout();
     this.audio.setScene('menu');
@@ -332,11 +559,19 @@ export class Game {
     this.menus.showHub();
   }
   /** The id of the medium a point is printed in, or null with the district media switched off. */
-  mediumIdAt(x, z) { return this.save.data.settings.media !== false ? MEDIA[this.world.media.mediumAt(x, z)]?.id || null : null; }
+  mediumIdAt(x, z) {
+    return this.save.data.settings.media !== false ? MEDIA[this.world.media.mediumAt(x, z)]?.id || null : null;
+  }
   /** The medium of the place the open city resumes at. */
-  roamMedium() { const q = this.save.data.world.pos, s = q ? null : this.world.project(40.7074, -74.0113); return q ? this.mediumIdAt(q[0], q[2]) : this.mediumIdAt(s.x, s.z); }
+  roamMedium() {
+    const q = this.save.data.world.pos,
+      s = q ? null : this.world.project(ROAM_START[0], ROAM_START[1]);
+    return q ? this.mediumIdAt(q[0], q[2]) : this.mediumIdAt(s.x, s.z);
+  }
   /** The medium a chapter's district is printed in (for its wipe and its cover). */
-  chapterMedium(ch) { return this.save.data.settings.media !== false && ch ? MEDIA.find((m) => m.district === ch.id)?.id || null : null; }
+  chapterMedium(ch) {
+    return this.save.data.settings.media !== false && ch ? MEDIA.find((m) => m.district === ch.id)?.id || null : null;
+  }
 
   /**
    * Covers the screen while `fn` swaps the scene underneath, then opens it again.  The wipe is the medium's
@@ -344,20 +579,41 @@ export class Game {
    * place being gone to; left out, it is wherever the hero stands.
    */
   transition(fn, medium) {
-    if (this._wiping) return;              // a second tap during the wipe must not start a second run
+    if (this._wiping) return; // a second tap during the wipe must not start a second run
     this._wiping = true;
     // a page turn: three ink panels slam across the screen, then pull away to the next scene
     let w = this._wipe;
-    if (!w) { w = this._wipe = Object.assign(document.body.appendChild(document.createElement('div')), { id: 'wipe' }); for (let i = 0; i < 3; i++) w.appendChild(document.createElement('i')); }
-    const p = this.player?.pos, m = medium !== undefined ? medium : p ? this.mediumIdAt(p.x, p.z) : null;
+    if (!w) {
+      w = this._wipe = Object.assign(document.body.appendChild(document.createElement('div')), { id: 'wipe' });
+      for (let i = 0; i < 3; i++) w.appendChild(document.createElement('i'));
+    }
+    const p = this.player?.pos,
+      m = medium !== undefined ? medium : p ? this.mediumIdAt(p.x, p.z) : null;
     w.dataset.m = WIPES.has(m) ? m : '';
     w.classList.add('in');
     setTimeout(() => {
-      try { fn(); } catch (e) { console.error(e); this.toHub(); }     // never leave the iris closed
-      finally { requestAnimationFrame(() => requestAnimationFrame(() => { w.classList.remove('in'); this._wiping = false; })); }
+      try {
+        fn();
+      } catch (e) {
+        console.error(e);
+        this.toHub();
+      } finally {
+        // never leave the iris closed
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            w.classList.remove('in');
+            this._wiping = false;
+          }),
+        );
+      }
     }, 300);
   }
-  onHubTab(tab) { if (tab !== 'shift') { if (this._previewed < 0) this.previewChapter(0); this.previewSuit(); } }
+  onHubTab(tab) {
+    if (tab !== 'shift') {
+      if (this._previewed < 0) this.previewChapter(0);
+      this.previewSuit();
+    }
+  }
   previewChapter(i) {
     if (this._previewed !== i) {
       this._previewed = i;
@@ -365,19 +621,28 @@ export class Game {
       this.player.frozen = true;
     }
     // park the camera where it has room behind the hero and open skyline beyond, then sway gently
-    const p = this.player.pos, city = this.world.city, hit = {};
-    let best = -1, base = this._heading;
+    const p = this.player.pos,
+      city = this.world.city,
+      hit = {};
+    let best = -1,
+      base = this._heading;
     for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a);
+      const a = (i / 16) * Math.PI * 2,
+        dx = Math.sin(a),
+        dz = Math.cos(a);
       const camFree = city.raycast(p.x, p.y + 1.2, p.z, dx, 0.12, dz, 14, hit, false) ? hit.t : 14;
       const viewFree = city.raycast(p.x, p.y + 1.2, p.z, -dx, 0.03, -dz, 400, hit, false) ? hit.t : 400;
       const score = Math.min(camFree, 11) * 30 + viewFree;
-      if (score > best) { best = score; base = a; }
+      if (score > best) {
+        best = score;
+        base = a;
+      }
     }
-    this.player.heading = base; this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), base);
+    this.player.heading = base;
+    this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), base);
     this.cam.orbit = { base, sweep: 0.32, speed: 0.25, radius: 9, height: 1.5, lookUp: -2.4 };
     this.cam.postcard = null;
-    this.avatar.perch = true;            // the hub shows the hero crouched on the ledge, looking out over the district
+    this.avatar.perch = true; // the hub shows the hero crouched on the ledge, looking out over the district
     this._postcard(CHAPTERS[i]);
   }
 
@@ -385,28 +650,55 @@ export class Game {
   _postcard(ch) {
     const v = HUB_VIEWS[ch.id];
     if (!v) return;
-    const city = this.world.city, T = this.world.project(v.look[0], v.look[1]), p = this.player, hit = {};
+    const city = this.world.city,
+      T = this.world.project(v.look[0], v.look[1]),
+      p = this.player,
+      hit = {};
     const th = Math.max(40, city.heightAt(T.x, T.z));
     // a flat roof near the perch with a clear line of sight to the landmark
     const c0 = this.world.project(v.perch[0], v.perch[1]);
     let spot = null;
-    for (let r = 0; r <= 300 && !spot; r += 30) for (let a = 0; a < (r ? 10 : 1) && !spot; a++) {
-      const x = c0.x + Math.cos(a * 0.628) * r, z = c0.z + Math.sin(a * 0.628) * r, h = city.heightAt(x, z);
-      if (h < 35 || h > 170 || city.heightAt(x + 3, z + 3) !== h || city.heightAt(x - 3, z - 3) !== h) continue;
-      const dx = T.x - x, dz = T.z - z, L = Math.hypot(dx, dz), ty = Math.max(h + 10, th * 0.55), dy = ty - (h + 1.4), D = Math.hypot(L, dy);
-      if (!city.raycast(x, h + 1.4, z, dx / D, dy / D, dz / D, D - 40, hit, false)) spot = { x, y: h + 0.56, z };
-    }
+    for (let r = 0; r <= 300 && !spot; r += 30)
+      for (let a = 0; a < (r ? 10 : 1) && !spot; a++) {
+        const x = c0.x + Math.cos(a * 0.628) * r,
+          z = c0.z + Math.sin(a * 0.628) * r,
+          h = city.heightAt(x, z);
+        if (h < 35 || h > 170 || city.heightAt(x + 3, z + 3) !== h || city.heightAt(x - 3, z - 3) !== h) continue;
+        const dx = T.x - x,
+          dz = T.z - z,
+          L = Math.hypot(dx, dz),
+          ty = Math.max(h + 10, th * 0.55),
+          dy = ty - (h + 1.4),
+          D = Math.hypot(L, dy);
+        if (!city.raycast(x, h + 1.4, z, dx / D, dy / D, dz / D, D - 40, hit, false)) spot = { x, y: h + 0.56, z };
+      }
     const s = spot || this.spawnPoint(v.perch[0], v.perch[1]);
-    let dx = T.x - s.x, dz = T.z - s.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+    let dx = T.x - s.x,
+      dz = T.z - s.z;
+    const L = Math.hypot(dx, dz) || 1;
+    dx /= L;
+    dz /= L;
     const roof = s.y - 0.56;
-    let ex = s.x, ez = s.z;
-    for (let d = 0; d < 90; d += 0.5) { const x = s.x + dx * d, z = s.z + dz * d; if (city.heightAt(x, z) < roof - 0.4) break; ex = x; ez = z; }
-    ex -= dx * 0.8; ez -= dz * 0.8;
+    let ex = s.x,
+      ez = s.z;
+    for (let d = 0; d < 90; d += 0.5) {
+      const x = s.x + dx * d,
+        z = s.z + dz * d;
+      if (city.heightAt(x, z) < roof - 0.4) break;
+      ex = x;
+      ez = z;
+    }
+    ex -= dx * 0.8;
+    ez -= dz * 0.8;
     const heading = Math.atan2(-dx, -dz);
-    p.reset(ex, s.y, ez, heading); p.mode = 'ground'; p.onRoof = true; p.heading = heading;
+    p.reset(ex, s.y, ez, heading);
+    p.mode = 'ground';
+    p.onRoof = true;
+    p.heading = heading;
     this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
     this.world.render.warm(ex, ez, 520);
-    const sx = -dz, sz = dx;      // to the hero's right
+    const sx = -dz,
+      sz = dx; // to the hero's right
     const camY = roof + 0.95;
     this.cam.orbit = null;
     this.cam.postcard = {
@@ -415,31 +707,48 @@ export class Game {
       side: new THREE.Vector3(sx, 0, sz),
     };
   }
-  previewSuit() { this.avatar.perch = false; this.cam.postcard = null; this.cam.orbit = { t: this.player.heading + 2.6, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 }; }
+  previewSuit() {
+    this.avatar.perch = false;
+    this.cam.postcard = null;
+    this.cam.orbit = { t: this.player.heading + 2.6, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 };
+  }
 
   // ------------------------------------------------------------------ runs
   _begin(ch, opts) {
-    this.menus.hideHub(); this.menus.closeOverlay();
+    this.menus.hideHub();
+    this.menus.closeOverlay();
     if (this.run) this.run.dispose();
-    this.snaps = []; this._snapReq = null; this.letters.clear();
-    this.cam.orbit = null; this.cam.postcard = null; this.avatar.perch = false;
+    this.snaps = [];
+    this._snapReq = null;
+    this.letters.clear();
+    this.cam.orbit = null;
+    this.cam.postcard = null;
+    this.avatar.perch = false;
     this._place(ch, Math.PI * 0.1);
     this.cam.intro = { t: 0, dur: 1.3 };
     this.player.frozen = false;
     this.run = new Run(this, ch, opts);
     this.lastStart = { ch, opts };
     this.state = 'play';
-    this.input.enabled = true; this.input.reset();
-    this.hud.show(true); this.hud.cache = {}; this.hud.showBoss(null);
+    this.input.enabled = true;
+    this.input.reset();
+    this.hud.show(true);
+    this.hud.cache = {};
+    this.hud.showBoss(null);
     this.entities.level = ch.level;
     this.run.start();
-    if (opts.roam) this.audio.setScene('roam'); else this.audio.setScene('shift', { track: hashStr(ch.id) % 2 ? 'action1' : 'action2' });
+    if (opts.roam) this.audio.setScene('roam');
+    else this.audio.setScene('shift', { track: hashStr(ch.id) % 2 ? 'action1' : 'action2' });
     // training picks up where it was left (a run that ends mid-tutorial does not start it over)
     this.tut.step = this.save.data.settings.tutorialDone ? 99 : Math.min(TUTORIAL.length - 1, this.save.data.settings.tutorialStep || 0);
     this._tutReset();
-    if (this.tut.step < TUTORIAL.length) this.hud.tutorial(TUTORIAL[this.tut.step]); else this.hud.tutorial(null);
+    if (this.tut.step < TUTORIAL.length) this.hud.tutorial(TUTORIAL[this.tut.step]);
+    else this.hud.tutorial(null);
   }
-  _tutReset() { const t = this.tut; t.attach = t.steer = t.perfect = t.release = t.dash = t.dive = t.wall = t.zip = t.strike = t.time = 0; }
+  _tutReset() {
+    const t = this.tut;
+    t.attach = t.steer = t.perfect = t.release = t.dash = t.dive = t.wall = t.zip = t.strike = t.time = 0;
+  }
 
   startShift(index, opts = {}) {
     let ch = index === null ? null : CHAPTERS[index];
@@ -452,16 +761,25 @@ export class Game {
   }
   /** The open city: pick up where you left off. */
   startRoam(index) {
-    const first = !this.save.data.world.pos;
-    this._begin(CHAPTERS[index] || CHAPTERS[0], { roam: true });
-    const pos = this.save.data.world.pos, p = this.player;
+    const first = !this.save.data.world.pos,
+      ch = CHAPTERS[index] || CHAPTERS[0];
+    this._begin(first && index === undefined ? { ...ch, start: ROAM_START } : ch, { roam: true });
+    const pos = this.save.data.world.pos,
+      p = this.player;
     if (pos && index === undefined) {
-      p.reset(pos[0], pos[1] + 0.3, pos[2], pos[3] || 0); p.mode = 'air';
-      this.world.render.warm(pos[0], pos[2]); this.cam.dcur = undefined; this.cam.snap();
+      p.reset(pos[0], pos[1] + 0.3, pos[2], pos[3] || 0);
+      p.mode = 'air';
+      this.world.render.warm(pos[0], pos[2]);
+      this.cam.dcur = undefined;
+      this.cam.snap();
     }
     this.open.enter();
     // first time, the training card does the talking; the welcome note comes when training is done
-    if (this.save.data.settings.tutorialDone) this.hud.toast(first ? 'New York is yours' : 'Back on the street', first ? 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.' : 'Tap the minimap for the city map');
+    if (this.save.data.settings.tutorialDone)
+      this.hud.toast(
+        first ? 'New York is yours' : 'Back on the street',
+        first ? 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.' : 'Tap the minimap for the city map',
+      );
   }
 
   /** A new build has installed in the background: offer it in the hub (never forced mid-shift). */
@@ -472,53 +790,108 @@ export class Game {
 
   openMap() {
     if (this.state !== 'play' || !this.run || !this.run.roam) return;
-    this.state = 'map'; this.input.enabled = false; this.input.reset(); this.player.holdGrace = true;
+    this.state = 'map';
+    this.input.enabled = false;
+    this.input.reset();
+    this.player.holdGrace = true;
     this.audio.play('tab', 0.5);
     this.map.open();
   }
-  closeMap() { this.map.close(); if (this.state === 'map') { this.state = 'play'; this.input.enabled = true; } }
+  closeMap() {
+    this.map.close();
+    if (this.state === 'map') {
+      this.state = 'play';
+      this.input.enabled = true;
+    }
+  }
 
+  /**
+   * Everything one moment unlocked, in as few toasts as it takes: a level-up and the mods and tips that came
+   * with it share one card, rather than four queuing up behind each other.
+   */
+  announceAll(list) {
+    if (!list || !list.length) return;
+    const of = (t) => list.filter((u) => u.type === t),
+      lv = of('level'),
+      mods = of('mod'),
+      tips = of('tips').reduce((a, u) => a + u.n, 0);
+    const bits = [];
+    if (mods.length === 1) bits.push('New mod: ' + mods[0].mod.name);
+    else if (mods.length) bits.push(mods.length + ' new mods in the pool');
+    if (tips) bits.push('+' + tips + ' tips');
+    if (lv.length) {
+      this.hud.toast('Courier level ' + lv[lv.length - 1].level, bits.join(' · '));
+      this.audio.play('levelup', 0.6);
+    } else if (mods.length === 1 && !tips) this.announce(mods[0]);
+    else if (bits.length) this.hud.toast(bits[0], bits.slice(1).join(' · '));
+    for (const u of list) if (!['level', 'mod', 'tips'].includes(u.type)) this.announce(u);
+  }
   /** One line of feedback for something newly unlocked. */
   announce(u) {
     if (u.type === 'set') this.hud.toast('Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
     else if (u.type === 'gear') this.hud.toast('New gear: ' + u.gear.name, 'Equip it from the hub');
     else if (u.type === 'suit') this.hud.toast(CREW[u.suit].name + ' joined the crew', 'Play as them from the Crew tab');
-    else if (u.type === 'level') { this.hud.toast('Courier level ' + u.level, ''); this.audio.play('levelup', 0.6); }
-    else if (u.type === 'mod') this.hud.toast('New mod in the pool: ' + u.mod.name, u.mod.desc);
+    else if (u.type === 'level') {
+      this.hud.toast('Courier level ' + u.level, '');
+      this.audio.play('levelup', 0.6);
+    } else if (u.type === 'mod') this.hud.toast('New mod in the pool: ' + u.mod.name, u.mod.desc);
     else if (u.type === 'tips') this.hud.toast('Level ' + u.level + ' bonus', '+' + u.n + ' tips');
   }
 
   pause() {
     if (this.state !== 'play') return;
-    this.state = 'paused'; this.input.enabled = false; this.input.reset(); this.player.holdGrace = true;
+    this.state = 'paused';
+    this.input.enabled = false;
+    this.input.reset();
+    this.player.holdGrace = true;
     this.audio.play('tab', 0.5);
     this.menus.pause(this.run, {
-      onResume: () => { this.state = 'play'; this.input.enabled = true; },
-      onQuit: () => { if (this.run.roam) { this.save.commit(); this.toHub(); } else this.run.end(false, 'Shift ended early'); },
+      onResume: () => {
+        this.state = 'play';
+        this.input.enabled = true;
+      },
+      onQuit: () => {
+        if (this.run.roam) {
+          this.save.commit();
+          this.toHub();
+        } else this.run.end(false, 'Shift ended early');
+      },
       onRestart: () => this._begin(this.lastStart.ch, this.lastStart.opts),
-      onMap: () => { this.state = 'play'; this.openMap(); },
+      onMap: () => {
+        this.state = 'play';
+        this.openMap();
+      },
     });
   }
 
   openDraft(choices) {
-    this.state = 'draft'; this.input.enabled = false; this.input.reset(); this.player.holdGrace = true;
+    this.state = 'draft';
+    this.input.enabled = false;
+    this.input.reset();
+    this.player.holdGrace = true;
     this.menus.draft(choices, this.run, (mod) => {
       this.run.pickMod(mod);
       this.hud.toast(mod.name, mod.desc);
-      this.state = 'play'; this.input.enabled = true;
+      this.state = 'play';
+      this.input.enabled = true;
     });
   }
 
   onRunEnd(run) {
-    this.state = 'summary'; this.input.enabled = false; this.input.reset();
+    this.state = 'summary';
+    this.input.enabled = false;
+    this.input.reset();
     this.hud.tutorial(null);
     this.audio.setScene(null);
     this.audio.play(run.result.victory ? 'success' : 'fail');
     if (run.result.victory) this.audio.play('bigboom', 0.6);
-    setTimeout(() => {
-      this.hud.show(false);
-      this.menus.summary(run.result, () => this.toHub());
-    }, run.result.victory ? 1800 : 1200);
+    setTimeout(
+      () => {
+        this.hud.show(false);
+        this.menus.summary(run.result, () => this.toHub());
+      },
+      run.result.victory ? 1800 : 1200,
+    );
   }
 
   // ------------------------------------------------------------------ landmarks
@@ -526,14 +899,20 @@ export class Game {
     this.lmT -= dt;
     if (this.lmT > 0) return;
     this.lmT = 0.25;
-    const p = this.player.pos, found = this.save.data.landmarks, roam = this.run && this.run.roam;
-    const settle = this.run && this.run.stat.time < 6;      // let the shift intro breathe before any postcard pops
+    const p = this.player.pos,
+      found = this.save.data.landmarks,
+      roam = this.run && this.run.roam;
+    const settle = this.run && this.run.stat.time < 6; // let the shift intro breathe before any postcard pops
     // district label
-    let name = '', bd = 1e9;
+    let name = '',
+      bd = 1e9;
     for (const ch of CHAPTERS) {
       const c = ch._c || (ch._c = this.world.project(ch.lat, ch.lon));
       const d = Math.hypot(c.x - p.x, c.z - p.z) / ch.radius;
-      if (d < 1.35 && d < bd) { bd = d; name = ch.name.toUpperCase(); }
+      if (d < 1.35 && d < bd) {
+        bd = d;
+        name = ch.name.toUpperCase();
+      }
     }
     if (!this.open.active) this.districtName = name || (this.world.isLand(p.x, p.z) ? 'MANHATTAN' : 'ON THE WATER');
     for (const l of LANDMARKS) {
@@ -541,7 +920,10 @@ export class Game {
       const d = Math.hypot(l.x - p.x, l.z - p.z);
       // landmark markers come and go with distance (and are dropped if something else cleared them)
       const lb = this.lmBeacons.get(l.id);
-      if (lb && (lb.removed || d > 900)) { if (!lb.removed) this.entities.removeBeacon(lb); this.lmBeacons.delete(l.id); }
+      if (lb && (lb.removed || d > 900)) {
+        if (!lb.removed) this.entities.removeBeacon(lb);
+        this.lmBeacons.delete(l.id);
+      }
       if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xf5b83d, 5, 120, 3));
       const py = p.y - 0.55;
       const near = d < 34 || (d < 62 && Math.abs(py - l.top) < 70) || (d < 90 && l.top > 150 && py > l.top * 0.5);
@@ -550,38 +932,57 @@ export class Game {
       this.save.addCoins(40);
       const xpUnl = this.save.addXp(60);
       this.save.commit();
-      if (this.run) { this.run.addScore(400, null); this.run.addFlow(12); }
+      if (this.run) {
+        this.run.addScore(400, null);
+        this.run.addFlow(12);
+      }
       this.hud.postcard(l, 'POSTCARD ' + this.save.landmarkCount() + ' OF ' + LANDMARKS.length + ' · +40 TIPS');
       this.audio.play('landmark', 0.8);
       const b = this.lmBeacons.get(l.id);
-      if (b) { this.entities.removeBeacon(b); this.lmBeacons.delete(l.id); }
-      for (const u of [...unlocked, ...xpUnl]) this.announce(u);
+      if (b) {
+        this.entities.removeBeacon(b);
+        this.lmBeacons.delete(l.id);
+      }
+      this.announceAll([...unlocked, ...xpUnl]);
       if (this.run) this.run.rebuild();
     }
   }
-  _clearLandmarkBeacons() { for (const b of this.lmBeacons.values()) this.entities.removeBeacon(b); this.lmBeacons.clear(); }
+  _clearLandmarkBeacons() {
+    for (const b of this.lmBeacons.values()) this.entities.removeBeacon(b);
+    this.lmBeacons.clear();
+  }
 
-  /** Free roam keeps the sky busy: coin lines to chase and the odd patrol to fight. */
+  /** Free roam keeps the sky busy with coin lines to chase.  Fights belong to jobs and shifts: no patrols drift in uninvited. */
   _roam(dt) {
     this.roamT -= dt;
     if (this.roamT > 0) return;
     this.roamT = 2.5;
-    const p = this.player, e = this.entities, city = this.world.city;
+    const p = this.player,
+      e = this.entities,
+      city = this.world.city;
     if (e.pickups.length < 26) {
-      const a = p.heading + (Math.random() - 0.5) * 1.6, d = 70 + Math.random() * 90;
-      const x = p.pos.x - Math.sin(a) * d, z = p.pos.z - Math.cos(a) * d;
+      const a = p.heading + (Math.random() - 0.5) * 1.6,
+        d = 70 + Math.random() * 90;
+      const x = p.pos.x - Math.sin(a) * d,
+        z = p.pos.z - Math.cos(a) * d;
       const s = this.world.streets.nearest(x, z, 80);
       if (s && this.world.isLand(s.x, s.z)) {
-        const L = Math.hypot(s.dx, s.dz) || 1, y = 16 + Math.random() * 30;
-        for (let i = -2; i <= 2; i++) { const cx = s.x + (s.dx / L) * i * 7, cz = s.z + (s.dz / L) * i * 7; if (city.heightAt(cx, cz) === 0) e.spawnPickup('coin', cx, y + Math.sin(i) * 2, cz, 1); }
+        const L = Math.hypot(s.dx, s.dz) || 1,
+          y = 16 + Math.random() * 30;
+        for (let i = -2; i <= 2; i++) {
+          const cx = s.x + (s.dx / L) * i * 7,
+            cz = s.z + (s.dz / L) * i * 7;
+          if (city.heightAt(cx, cz) === 0) e.spawnPickup('coin', cx, y + Math.sin(i) * 2, cz, 1);
+        }
       }
     }
-    e.pickups = e.pickups.filter((k) => { if (!k.taken && k.type === 'coin' && k.pos.distanceTo(p.pos) > 420) { e.removePickup(k); return false; } return true; });
-    if (!e.enemies.length && this.run.state === 'roam' && Math.random() < 0.03) {
-      const a = p.heading + (Math.random() - 0.5), d = 120;
-      const x = p.pos.x - Math.sin(a) * d, z = p.pos.z - Math.cos(a) * d, h = city.heightAt(x, z);
-      if (h < 80) for (let i = 0; i < 2; i++) e.spawnDrone(x + i * 12, Math.max(h + 8, 24), z + i * 5, { hp: 1, coins: 4 });
-    }
+    e.pickups = e.pickups.filter((k) => {
+      if (!k.taken && k.type === 'coin' && k.pos.distanceTo(p.pos) > 420) {
+        e.removePickup(k);
+        return false;
+      }
+      return true;
+    });
     if (this.run.state === 'roam') for (const en of e.enemies) if (!en.dead && en.pos.distanceTo(p.pos) > 500) e.removeEnemy(en);
   }
 
@@ -591,15 +992,19 @@ export class Game {
     t.time += dt;
     if (this.player.mode === 'swing' && Math.abs(this.input.steer) > 0.4) t.steer += dt;
     if (TUTORIAL[t.step].done(t)) {
-      t.step++; this._tutReset();
-      this.save.data.settings.tutorialStep = t.step; this.save.commit();
+      t.step++;
+      this._tutReset();
+      this.save.data.settings.tutorialStep = t.step;
+      this.save.commit();
       this.audio.play('perfect', 0.4);
       if (t.step >= TUTORIAL.length) {
-        this.hud.tutorial(null); this.save.data.settings.tutorialDone = true; this.save.commit();
+        this.hud.tutorial(null);
+        this.save.data.settings.tutorialDone = true;
+        this.save.commit();
         this.hud.toast('Training complete', 'Chain swings without touching the street to build Flow.');
-        if (this.run && this.run.roam) this.hud.toast('New York is yours', 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.');
-      }
-      else this.hud.tutorial(TUTORIAL[t.step]);
+        if (this.run && this.run.roam)
+          this.hud.toast('New York is yours', 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.');
+      } else this.hud.tutorial(TUTORIAL[t.step]);
     }
   }
 
@@ -614,12 +1019,22 @@ export class Game {
 
   update(rawDt) {
     let dt = rawDt;
-    if (this.stop > 0) { this.stop -= rawDt; dt = rawDt * 0.08; }
+    if (this.stop > 0) {
+      this.stop -= rawDt;
+      dt = rawDt * 0.08;
+    }
     const playing = this.state === 'play';
     if (playing) {
       this.input.update();
       this.step(dt, { hold: this.input.hold, steer: this.input.steer, lift: this.input.lift, events: this.input.take() });
-      if (this.state === 'play' || this.state === 'summary') { this._landmarks(dt); this._tutorial(dt); if (this.run && this.run.roam) { this._roam(dt); this.open.update(dt); } }
+      if (this.state === 'play' || this.state === 'summary') {
+        this._landmarks(dt);
+        this._tutorial(dt);
+        if (this.run && this.run.roam) {
+          this._roam(dt);
+          this.open.update(dt);
+        }
+      }
     } else if (this.state === 'summary') {
       // let the world coast behind the result banner
       this.entities.update(dt * 0.3);
@@ -639,7 +1054,11 @@ export class Game {
     if (this.props) this.props.update(this.camera.position);
     if (this.life) {
       this.life.enabled = !!(this.open && this.open.active);
-      const h = (this._heroInfo ||= {}); h.x = p.pos.x; h.y = p.pos.y; h.z = p.pos.z; h.speed = p.speed;
+      const h = (this._heroInfo ||= {});
+      h.x = p.pos.x;
+      h.y = p.pos.y;
+      h.z = p.pos.z;
+      h.speed = p.speed;
       this.life.update(playing ? dt : 0, this.camera.position, h);
     }
     if (this.boats) this.boats.update(rawDt, this.world.env.uniforms.uTime.value);
@@ -650,8 +1069,13 @@ export class Game {
     this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
     this.audio.strain(playing && p.mode === 'swing' ? p.gForce : 0);
     const run = this.run;
-    p.night = this.world.env.uniforms.uNight.value > 0.5;              // Midtown's perk widens the release window at night
-    this.audio.tick(rawDt, { alt: this.camera.position.y, night: this.world.env.uniforms.uNight.value, job: !!(run && run.roam && run.state === 'call'), active: this.state !== 'boot' });
+    p.night = this.world.env.uniforms.uNight.value > 0.5; // Midtown's perk widens the release window at night
+    this.audio.tick(rawDt, {
+      alt: this.camera.position.y,
+      night: this.world.env.uniforms.uNight.value,
+      job: !!(run && run.roam && run.state === 'call'),
+      active: this.state !== 'boot',
+    });
     setOutlineViewport(innerWidth, innerHeight);
     setLineViewport(innerWidth, innerHeight, this.renderer.getPixelRatio());
     this.world.env.uniforms.uPx.value = this.renderer.getPixelRatio();
@@ -662,28 +1086,51 @@ export class Game {
   _autoQuality(dt) {
     if (this.save.data.settings.quality !== 'auto' || this.noAutoQuality) return;
     const f = this.fps;
-    if (this.state !== 'play' && this.state !== 'hub') { f.acc = 0; f.n = 0; f.band = 0; return; }     // menus over a still scene say nothing
-    f.acc += dt; f.n++;
-    if (dt > 0.0305 && dt < 0.0365) f.band++;            // frames that look like a 30 Hz display cap (low power mode)
+    if (this.state !== 'play' && this.state !== 'hub') {
+      f.acc = 0;
+      f.n = 0;
+      f.band = 0;
+      return;
+    } // menus over a still scene say nothing
+    f.acc += dt;
+    f.n++;
+    if (dt > 0.0305 && dt < 0.0365) f.band++; // frames that look like a 30 Hz display cap (low power mode)
     if (f.acc < 2) return;
     // with the 30 fps battery setting the frame budget is twice as long, and a 33 ms frame is the cap, not a struggle
-    const avg = (f.acc / f.n) * (this.fpsCap ? this.fpsCap / 60 : 1), capLike = !this.fpsCap && f.band / f.n > 0.85;
-    f.acc = 0; f.n = 0; f.band = 0;
-    if (f.capped > 0) { f.capped -= 2; return; }
+    const avg = (f.acc / f.n) * (this.fpsCap ? this.fpsCap / 60 : 1),
+      capLike = !this.fpsCap && f.band / f.n > 0.85;
+    f.acc = 0;
+    f.n = 0;
+    f.band = 0;
+    if (f.capped > 0) {
+      f.capped -= 2;
+      return;
+    }
     // a step down that changed nothing means the display is capped, not the GPU busy: put the resolution back
     if (f.trial) {
-      const t = f.trial; f.trial = null;
-      if (capLike && avg > t.avg * 0.93) { f.scale = t.scale; this.renderer.setPixelRatio(this.baseRatio * f.scale); f.capped = 30; return; }
+      const t = f.trial;
+      f.trial = null;
+      if (capLike && avg > t.avg * 0.93) {
+        f.scale = t.scale;
+        this.renderer.setPixelRatio(this.baseRatio * f.scale);
+        f.capped = 30;
+        return;
+      }
     }
     let s = f.scale;
-    if (avg > 1 / 44 && s > 0.6) { if (capLike) f.trial = { avg, scale: s }; s -= 0.1; }
-    else if (avg > 1 / 40 && s <= 0.6 && f.shed < 3 && !capLike) {
+    if (avg > 1 / 44 && s > 0.6) {
+      if (capLike) f.trial = { avg, scale: s };
+      s -= 0.1;
+    } else if (avg > 1 / 40 && s <= 0.6 && f.shed < 3 && !capLike) {
       // already at the lowest resolution and still slow: draw less city and fewer cars
       f.shed++;
       this.world.render.radius = Math.max(800, this.world.render.radius * 0.85);
       this.traffic.max = Math.max(20, Math.round(this.traffic.max * 0.75));
     } else if (avg < 1 / 57 && s < 1) s += 0.05;
     s = clamp(s, 0.6, 1);
-    if (s !== f.scale) { f.scale = s; this.renderer.setPixelRatio(this.baseRatio * s); }
+    if (s !== f.scale) {
+      f.scale = s;
+      this.renderer.setPixelRatio(this.baseRatio * s);
+    }
   }
 }

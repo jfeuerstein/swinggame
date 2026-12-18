@@ -7,59 +7,149 @@
 // decoded stereo is ~20 MB, so keeping every track resident would cost ~80 MB on
 // a phone).  Decoded buffers rather than streamed media elements keep the loops
 // gapless and avoid per-element autoplay rules on iOS.
-const SFX = ['attach', 'release', 'twang', 'dash', 'dive', 'zip', 'land', 'slam', 'jump', 'strike', 'impact', 'explode', 'bigboom', 'shot', 'hurt', 'coin', 'signal',
-  'perfect', 'heal', 'ring', 'tierUp', 'call', 'start', 'success', 'fail', 'mod', 'click', 'back', 'tab', 'deny', 'upgrade', 'zap', 'splash', 'landmark', 'levelup', 'beep', 'equip'];
+const SFX = [
+  'attach',
+  'release',
+  'twang',
+  'dash',
+  'dive',
+  'zip',
+  'land',
+  'slam',
+  'jump',
+  'strike',
+  'impact',
+  'explode',
+  'bigboom',
+  'shot',
+  'hurt',
+  'coin',
+  'signal',
+  'perfect',
+  'heal',
+  'ring',
+  'tierUp',
+  'call',
+  'start',
+  'success',
+  'fail',
+  'mod',
+  'click',
+  'back',
+  'tab',
+  'deny',
+  'upgrade',
+  'zap',
+  'splash',
+  'landmark',
+  'levelup',
+  'beep',
+  'equip',
+];
 // the open city rotates through tracks with quiet stretches between them; nights lean calmer
 const ROAM = { day: ['action1', 'action2'], night: ['menu', 'action1'] };
 
 export class AudioEngine {
   constructor(save) {
     this.save = save;
-    this.ctx = null; this.buffers = {}; this.musicBuffers = {}; this.loading = {};
-    this.current = null; this.currentName = null; this.wantMusic = null; this.wantOpts = {};
-    this.token = 0; this.sceneName = null; this.roam = null; this.hornT = 8;
+    this.ctx = null;
+    this.buffers = {};
+    this.musicBuffers = {};
+    this.loading = {};
+    this.current = null;
+    this.currentName = null;
+    this.wantMusic = null;
+    this.wantOpts = {};
+    this.token = 0;
+    this.sceneName = null;
+    this.roam = null;
+    this.hornT = 8;
     this.lastPlay = {};
-    const unlock = () => { this.init(); this.resume(); };
+    const unlock = () => {
+      this.init();
+      this.resume();
+    };
     for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock, { passive: true });
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
-      if (document.hidden) this.ctx.suspend().catch(() => {}); else this.resume();
+      if (document.hidden) this.ctx.suspend().catch(() => {});
+      else this.resume();
     });
     // mix with whatever else is playing and respect the silent switch (iOS 17+)
-    try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch (e) { /* not supported */ }
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'ambient';
+    } catch (e) {
+      /* not supported */
+    }
   }
 
   /** True while the context is actually producing sound (not suspended or interrupted). */
-  get live() { return !!this.ctx && this.ctx.state === 'running'; }
+  get live() {
+    return !!this.ctx && this.ctx.state === 'running';
+  }
 
   /** Resume after a suspend or an iOS interruption (a call, Siri): any state that is not running. */
-  resume() { if (this.ctx && this.ctx.state !== 'running' && !document.hidden) this.ctx.resume().catch(() => {}); }
+  resume() {
+    if (this.ctx && this.ctx.state !== 'running' && !document.hidden) this.ctx.resume().catch(() => {});
+  }
 
   init() {
     if (this.ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    try { this.ctx = new AC(); } catch (e) { return; }
+    try {
+      this.ctx = new AC();
+    } catch (e) {
+      return;
+    }
     const c = this.ctx;
-    this.master = c.createGain(); this.master.connect(c.destination);
-    this.sfxGain = c.createGain(); this.sfxGain.connect(this.master);
-    this.musicGain = c.createGain(); this.musicGain.connect(this.master);
+    this.master = c.createGain();
+    this.master.connect(c.destination);
+    this.sfxGain = c.createGain();
+    this.sfxGain.connect(this.master);
+    this.musicGain = c.createGain();
+    this.musicGain.connect(this.master);
     this.applyVolumes();
-    for (const n of SFX) this._load('assets/audio/sfx/' + n + '.mp3').then((b) => { if (b) this.buffers[n] = b; });
+    for (const n of SFX)
+      this._load('assets/audio/sfx/' + n + '.mp3').then((b) => {
+        if (b) this.buffers[n] = b;
+      });
     // wind: filtered noise whose loudness and brightness follow speed
-    const len = c.sampleRate * 2, nb = c.createBuffer(1, len, c.sampleRate), d = nb.getChannelData(0);
+    const len = c.sampleRate * 2,
+      nb = c.createBuffer(1, len, c.sampleRate),
+      d = nb.getChannelData(0);
     let last = 0;
-    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.04 * w) / 1.04; d[i] = last * 6; }
-    const src = c.createBufferSource(); src.buffer = nb; src.loop = true;
-    this.windFilter = c.createBiquadFilter(); this.windFilter.type = 'bandpass'; this.windFilter.frequency.value = 400; this.windFilter.Q.value = 0.6;
-    this.windGain = c.createGain(); this.windGain.gain.value = 0;
-    src.connect(this.windFilter); this.windFilter.connect(this.windGain); this.windGain.connect(this.sfxGain);
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      last = (last + 0.04 * w) / 1.04;
+      d[i] = last * 6;
+    }
+    const src = c.createBufferSource();
+    src.buffer = nb;
+    src.loop = true;
+    this.windFilter = c.createBiquadFilter();
+    this.windFilter.type = 'bandpass';
+    this.windFilter.frequency.value = 400;
+    this.windFilter.Q.value = 0.6;
+    this.windGain = c.createGain();
+    this.windGain.gain.value = 0;
+    src.connect(this.windFilter);
+    this.windFilter.connect(this.windGain);
+    this.windGain.connect(this.sfxGain);
     src.start();
     // line strain: a low hum that rises with the load on the tether
-    this.strainOsc = c.createOscillator(); this.strainOsc.type = 'sawtooth'; this.strainOsc.frequency.value = 55;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 210; lp.Q.value = 2.5;
-    this.strainGain = c.createGain(); this.strainGain.gain.value = 0;
-    this.strainOsc.connect(lp); lp.connect(this.strainGain); this.strainGain.connect(this.sfxGain);
+    this.strainOsc = c.createOscillator();
+    this.strainOsc.type = 'sawtooth';
+    this.strainOsc.frequency.value = 55;
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 210;
+    lp.Q.value = 2.5;
+    this.strainGain = c.createGain();
+    this.strainGain.gain.value = 0;
+    this.strainOsc.connect(lp);
+    lp.connect(this.strainGain);
+    this.strainGain.connect(this.sfxGain);
     this.strainOsc.start();
     this._cityBed();
     if (this.wantMusic) this.music(this.wantMusic, this.wantOpts);
@@ -67,53 +157,114 @@ export class AudioEngine {
 
   /** The city underneath you: a deep traffic rumble plus a thin distant hiss, and a bus for the odd horn. */
   _cityBed() {
-    const c = this.ctx, len = c.sampleRate * 4, nb = c.createBuffer(2, len, c.sampleRate);
+    const c = this.ctx,
+      len = c.sampleRate * 4,
+      nb = c.createBuffer(2, len, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
-      const d = nb.getChannelData(ch); let b = 0;
-      for (let i = 0; i < len; i++) { b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.5; }
+      const d = nb.getChannelData(ch);
+      let b = 0;
+      for (let i = 0; i < len; i++) {
+        b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+        d[i] = b * 3.5;
+      }
       // blend the loop seam so the bed never clicks
-      for (let i = 0; i < 2048; i++) { const k = i / 2048; d[i] = d[i] * k + d[len - 2048 + i] * (1 - k); }
+      for (let i = 0; i < 2048; i++) {
+        const k = i / 2048;
+        d[i] = d[i] * k + d[len - 2048 + i] * (1 - k);
+      }
     }
-    const src = c.createBufferSource(); src.buffer = nb; src.loop = true; src.loopEnd = (len - 2048) / c.sampleRate;
-    const rumble = c.createBiquadFilter(); rumble.type = 'lowpass'; rumble.frequency.value = 240; rumble.Q.value = 0.4;
-    const hiss = c.createBiquadFilter(); hiss.type = 'bandpass'; hiss.frequency.value = 1100; hiss.Q.value = 0.5;
-    const hissGain = c.createGain(); hissGain.gain.value = 0.18;
-    this.cityGain = c.createGain(); this.cityGain.gain.value = 0;
-    src.connect(rumble); rumble.connect(this.cityGain);
-    src.connect(hiss); hiss.connect(hissGain); hissGain.connect(this.cityGain);
+    const src = c.createBufferSource();
+    src.buffer = nb;
+    src.loop = true;
+    src.loopEnd = (len - 2048) / c.sampleRate;
+    const rumble = c.createBiquadFilter();
+    rumble.type = 'lowpass';
+    rumble.frequency.value = 240;
+    rumble.Q.value = 0.4;
+    const hiss = c.createBiquadFilter();
+    hiss.type = 'bandpass';
+    hiss.frequency.value = 1100;
+    hiss.Q.value = 0.5;
+    const hissGain = c.createGain();
+    hissGain.gain.value = 0.18;
+    this.cityGain = c.createGain();
+    this.cityGain.gain.value = 0;
+    src.connect(rumble);
+    rumble.connect(this.cityGain);
+    src.connect(hiss);
+    hiss.connect(hissGain);
+    hissGain.connect(this.cityGain);
     this.cityGain.connect(this.sfxGain);
     src.start();
     // horns bounce off the avenues: a short filtered echo
-    this.hornBus = c.createGain(); this.hornBus.gain.value = 1;
-    const dl = c.createDelay(1), fb = c.createGain(), dlp = c.createBiquadFilter();
-    dl.delayTime.value = 0.21; fb.gain.value = 0.28; dlp.type = 'lowpass'; dlp.frequency.value = 1500;
-    this.hornBus.connect(this.sfxGain); this.hornBus.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(this.sfxGain);
+    this.hornBus = c.createGain();
+    this.hornBus.gain.value = 1;
+    const dl = c.createDelay(1),
+      fb = c.createGain(),
+      dlp = c.createBiquadFilter();
+    dl.delayTime.value = 0.21;
+    fb.gain.value = 0.28;
+    dlp.type = 'lowpass';
+    dlp.frequency.value = 1500;
+    this.hornBus.connect(this.sfxGain);
+    this.hornBus.connect(dl);
+    dl.connect(dlp);
+    dlp.connect(fb);
+    fb.connect(dl);
+    dlp.connect(this.sfxGain);
   }
 
   _horn(level) {
-    const c = this.ctx, t = c.currentTime + 0.02, f = 330 + Math.random() * 140, honks = Math.random() < 0.35 ? 2 : 1;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900 + Math.random() * 700;
-    const g = c.createGain(); g.gain.value = 0;
+    const c = this.ctx,
+      t = c.currentTime + 0.02,
+      f = 330 + Math.random() * 140,
+      honks = Math.random() < 0.35 ? 2 : 1;
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 900 + Math.random() * 700;
+    const g = c.createGain();
+    g.gain.value = 0;
     let out = g;
-    if (c.createStereoPanner) { const pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8; g.connect(pan); out = pan; }
+    if (c.createStereoPanner) {
+      const pan = c.createStereoPanner();
+      pan.pan.value = Math.random() * 1.6 - 0.8;
+      g.connect(pan);
+      out = pan;
+    }
     out.connect(this.hornBus);
-    const oscs = [f, f * 1.26].map((fr) => { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; o.connect(lp); return o; });
+    const oscs = [f, f * 1.26].map((fr) => {
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = fr;
+      o.connect(lp);
+      return o;
+    });
     lp.connect(g);
     let at = t;
     for (let i = 0; i < honks; i++) {
       const dur = i === 0 && honks === 1 ? 0.35 + Math.random() * 0.4 : 0.16;
-      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(level, at + 0.025);
-      g.gain.setValueAtTime(level, at + dur); g.gain.linearRampToValueAtTime(0, at + dur + 0.05);
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(level, at + 0.025);
+      g.gain.setValueAtTime(level, at + dur);
+      g.gain.linearRampToValueAtTime(0, at + dur + 0.05);
       at += dur + 0.12;
     }
-    for (const o of oscs) { o.start(t); o.stop(at + 0.1); }
-    oscs[0].onended = () => { lp.disconnect(); g.disconnect(); if (out !== g) out.disconnect(); };
+    for (const o of oscs) {
+      o.start(t);
+      o.stop(at + 0.1);
+    }
+    oscs[0].onended = () => {
+      lp.disconnect();
+      g.disconnect();
+      if (out !== g) out.disconnect();
+    };
   }
 
   applyVolumes() {
     if (!this.ctx) return;
     const s = this.save.data.settings;
-    this.sfxGain.gain.value = s.sfx; this.musicGain.gain.value = s.music * 0.55;
+    this.sfxGain.gain.value = s.sfx;
+    this.musicGain.gain.value = s.music * 0.55;
   }
 
   async _load(url) {
@@ -122,30 +273,41 @@ export class AudioEngine {
       if (!res.ok) return null;
       const buf = await res.arrayBuffer();
       return await new Promise((ok) => this.ctx.decodeAudioData(buf, ok, () => ok(null)));
-    } catch (e) { return null; }
+    } catch (e) {
+      return null;
+    }
   }
 
   play(name, vol = 1, rate = 1) {
-    const c = this.ctx, b = this.buffers[name];
+    const c = this.ctx,
+      b = this.buffers[name];
     if (!c || !b || c.state !== 'running') return;
     const now = c.currentTime;
-    if (this.lastPlay[name] && now - this.lastPlay[name] < 0.035) return;    // avoid stacking identical hits
+    if (this.lastPlay[name] && now - this.lastPlay[name] < 0.035) return; // avoid stacking identical hits
     this.lastPlay[name] = now;
-    const src = c.createBufferSource(); src.buffer = b; src.playbackRate.value = rate;
-    const g = c.createGain(); g.gain.value = vol;
-    src.connect(g); g.connect(this.sfxGain); src.start();
+    const src = c.createBufferSource();
+    src.buffer = b;
+    src.playbackRate.value = rate;
+    const g = c.createGain();
+    g.gain.value = vol;
+    src.connect(g);
+    g.connect(this.sfxGain);
+    src.start();
   }
 
   // ------------------------------------------------------------------ music
 
   /** What the music is doing: 'menu', 'shift' (opts.track), 'roam' (a rotation with quiet stretches) or null. */
   setScene(name, opts = {}) {
-    this.sceneName = name; this.roam = null; this.preload = null;
+    this.sceneName = name;
+    this.roam = null;
+    this.preload = null;
     if (name === 'menu') this.music('menu');
     else if (name === 'shift') this.music(opts.track || 'action1');
     else if (name === 'roam') {
       // straight into a track as you arrive (crossfading out of the hub's), then the city gets its quiet stretches
-      const idx = Math.floor(Math.random() * 2), first = ROAM.day[idx];
+      const idx = Math.floor(Math.random() * 2),
+        first = ROAM.day[idx];
       this.roam = { gap: 0, idx: idx + 1, last: first, loops: 2, job: false };
       this.music(first, { fadeIn: 2 });
     } else this.music(null);
@@ -153,30 +315,55 @@ export class AudioEngine {
 
   /** Crossfade to a looping track by name (menu | action1 | action2 | boss), or fade to silence with null. */
   music(name, opts = {}) {
-    this.wantMusic = name; this.wantOpts = opts;
+    this.wantMusic = name;
+    this.wantOpts = opts;
     if (!this.ctx) return;
     if (name === this.currentName) return;
-    const token = ++this.token;      // a newer request always wins, however the loads finish
+    const token = ++this.token; // a newer request always wins, however the loads finish
     this.currentName = name;
     this._fadeOut(opts.fadeOut ?? 1.6);
-    if (!name) { this._evict(); return; }
+    if (!name) {
+      this._evict();
+      return;
+    }
     this._buffer(name).then((b) => {
       if (!b || token !== this.token || !this.ctx) return;
-      const c = this.ctx, src = c.createBufferSource(); src.buffer = b; src.loop = true;
-      const g = c.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(1, c.currentTime, (opts.fadeIn ?? 1.6) / 4);
-      src.connect(g); g.connect(this.musicGain); src.start();
+      const c = this.ctx,
+        src = c.createBufferSource();
+      src.buffer = b;
+      src.loop = true;
+      const g = c.createGain();
+      g.gain.value = 0;
+      g.gain.setTargetAtTime(1, c.currentTime, (opts.fadeIn ?? 1.6) / 4);
+      src.connect(g);
+      g.connect(this.musicGain);
+      src.start();
       this.current = { src, gain: g, name, started: c.currentTime, dur: b.duration };
       this._evict();
     });
   }
 
   _fadeOut(secs) {
-    const old = this.current; if (!old) return;
+    const old = this.current;
+    if (!old) return;
     this.current = null;
-    const c = this.ctx, now = c.currentTime;
-    old.gain.gain.cancelScheduledValues(now); old.gain.gain.setValueAtTime(old.gain.gain.value, now);
+    const c = this.ctx,
+      now = c.currentTime;
+    old.gain.gain.cancelScheduledValues(now);
+    old.gain.gain.setValueAtTime(old.gain.gain.value, now);
     old.gain.gain.setTargetAtTime(0, now, secs / 4);
-    setTimeout(() => { try { old.src.stop(); } catch (e) { /* already stopped */ } old.src.disconnect(); old.gain.disconnect(); }, secs * 1000 + 600);
+    setTimeout(
+      () => {
+        try {
+          old.src.stop();
+        } catch (e) {
+          /* already stopped */
+        }
+        old.src.disconnect();
+        old.gain.disconnect();
+      },
+      secs * 1000 + 600,
+    );
   }
 
   _buffer(name) {
@@ -208,35 +395,55 @@ export class AudioEngine {
     this.cityGain.gain.setTargetAtTime(bed, t, 0.4);
     if (info.active && info.alt < 90) {
       this.hornT -= dt * (1 - 0.6 * info.night);
-      if (this.hornT <= 0) { this.hornT = 7 + Math.random() * 22; this._horn((0.02 + 0.05 * near) * (0.6 + Math.random() * 0.4)); }
+      if (this.hornT <= 0) {
+        this.hornT = 7 + Math.random() * 22;
+        this._horn((0.02 + 0.05 * near) * (0.6 + Math.random() * 0.4));
+      }
     }
     const r = this.roam;
     if (!r) return;
     if (info.job !== r.job) {
       // a street job swells into action music; finishing one lets the city settle again
       r.job = info.job;
-      if (r.job) { r.last = r.last === 'action2' ? 'action1' : 'action2'; this.music(r.last, { fadeIn: 1.2 }); }
-      else { this.music(null, { fadeOut: 3 }); r.gap = 8; }
+      if (r.job) {
+        r.last = r.last === 'action2' ? 'action1' : 'action2';
+        this.music(r.last, { fadeIn: 1.2 });
+      } else {
+        this.music(null, { fadeOut: 3 });
+        r.gap = 8;
+      }
       return;
     }
     if (r.job) return;
     if (this.currentName) {
       // a roam track plays through a couple of times, then fades out across its last bars
       const cur = this.current;
-      if (cur && cur.name === this.currentName && t - cur.started > cur.dur * r.loops - 3.5) { this.music(null, { fadeOut: 3.5 }); r.gap = 25 + Math.random() * 35; }
+      if (cur && cur.name === this.currentName && t - cur.started > cur.dur * r.loops - 3.5) {
+        this.music(null, { fadeOut: 3.5 });
+        r.gap = 25 + Math.random() * 35;
+      }
       return;
     }
     r.gap -= dt;
     const list = info.night > 0.5 ? ROAM.night : ROAM.day;
     let name = list[r.idx % list.length];
     if (name === r.last) name = list[(r.idx + 1) % list.length];
-    if (r.gap < 8 && this.preload !== name) { this.preload = name; this._buffer(name); }     // decode ahead of time so the start is on cue
-    if (r.gap <= 0) { r.idx++; r.last = name; r.loops = 2; this.preload = null; this.music(name, { fadeIn: 2.5 }); }
+    if (r.gap < 8 && this.preload !== name) {
+      this.preload = name;
+      this._buffer(name);
+    } // decode ahead of time so the start is on cue
+    if (r.gap <= 0) {
+      r.idx++;
+      r.last = name;
+      r.loops = 2;
+      this.preload = null;
+      this.music(name, { fadeIn: 2.5 });
+    }
   }
 
   /** Per-frame: load on the tether in g (0 when not swinging) drives the strain hum. */
   strain(g) {
-    if (!this.live) return;       // automation queued on a suspended context would pile up and play out at once on resume
+    if (!this.live) return; // automation queued on a suspended context would pile up and play out at once on resume
     const t = this.ctx.currentTime;
     this.strainGain.gain.setTargetAtTime(Math.min(0.2, Math.max(0, (g - 1.15) * 0.075)), t, 0.06);
     this.strainOsc.frequency.setTargetAtTime(46 + g * 15, t, 0.08);

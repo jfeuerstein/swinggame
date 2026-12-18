@@ -19,12 +19,16 @@ async function fetchProgress(url, onProgress) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value); got += value.length;
+    chunks.push(value);
+    got += value.length;
     onProgress(Math.min(1, got / total));
   }
   const out = new Uint8Array(got);
   let o = 0;
-  for (const c of chunks) { out.set(c, o); o += c.length; }
+  for (const c of chunks) {
+    out.set(c, o);
+    o += c.length;
+  }
   return out.buffer;
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -57,28 +61,38 @@ export class World {
     await tick();
     w.named = worldJson.named;
     const o = worldJson.origin;
-    const rot = (o.rotDeg * Math.PI) / 180, cr = Math.cos(rot), sr = Math.sin(rot);
+    const rot = (o.rotDeg * Math.PI) / 180,
+      cr = Math.cos(rot),
+      sr = Math.sin(rot);
     w.gridRot = rot;
     w.project = (lat, lon) => {
-      const e = (lon - o.lon) * o.mLon, n = (lat - o.lat) * o.mLat;
+      const e = (lon - o.lon) * o.mLon,
+        n = (lat - o.lat) * o.mLat;
       return { x: e * cr - n * sr, z: -(e * sr + n * cr) };
     };
     // which medium each district is printed in, from the real neighbourhood outlines
     w.media = new MediaMap(places.hoods, w.project);
-    w.env.useMedia(w.media); w.env.uniforms.uSigns.value = signAtlas();
+    w.env.useMedia(w.media);
+    w.env.uniforms.uSigns.value = signAtlas();
     // neighbourhood character for the buildings: cast iron, brownstone rows, limestone cores
     w.zone = makeZones(w.project);
     w.render = new CityRenderer(w.city, scene, w.env, w.zone);
     w.ground.attachFarSkyline(w.render.material);
     w.unproject = (x, z) => {
-      const u = x, v = -z;
-      const e = u * cr + v * sr, n = -u * sr + v * cr;
+      const u = x,
+        v = -z;
+      const e = u * cr + v * sr,
+        n = -u * sr + v * cr;
       return { lat: o.lat + n / o.mLat, lon: o.lon + e / o.mLon };
     };
     onProgress(0.9, 'Almost there');
     return w;
   }
 
-  isLand(x, z) { return this.ground.isLand(x, z); }
-  isMainland(x, z) { return this.ground.isMainland(x, z); }
+  isLand(x, z) {
+    return this.ground.isLand(x, z);
+  }
+  isMainland(x, z) {
+    return this.ground.isMainland(x, z);
+  }
 }

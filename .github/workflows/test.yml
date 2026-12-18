@@ -16,13 +16,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Install Playwright
         run: |
           npm install --no-save --no-package-lock playwright@1.63.0
           npx playwright install --with-deps chromium
+      - name: Format (Prettier)
+        run: npx --yes prettier@3.3.3 --check "src/**/*.js" "tools/test/*.js" "tools/test/*.mjs"
       - name: Stamp build
         run: python3 tools/gen_sw.py
+      - name: Unit (gestures and economy, no browser)
+        run: node tools/test/unit.mjs
       - name: World data and jobs
         run: node tools/test/world.js
       - name: Movement regressions
@@ -43,3 +47,9 @@ jobs:
         run: node tools/test/art.js
       - name: District media
         run: node tools/test/media.js
+      - name: Shift flow (dispatch to summary)
+        run: node tools/test/shiftflow.js
+      - name: Flat colour
+        run: node tools/test/clutter.js
+      - name: Accessibility
+        run: node tools/test/a11y.js

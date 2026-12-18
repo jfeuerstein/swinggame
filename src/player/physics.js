@@ -1,0 +1,72 @@
+// The movement model's tuning and shared scratch objects (src/player/player.js and the mode files beside it).
+// Feel constants are kept together so they can be tuned in one place.
+export const G = 27;
+export const ZIP_SPEED = 78,
+  STRIKE_SPEED = 88;
+export const EXIT_KEEP_LINE = 8; // leaving a surface faster than this (m/s) while holding keeps the line armed
+export const CATCH_CAP = 46; // the most speed a line catch can hand on along the arc (m/s)
+export const SWEET_LO = 0.28,
+  SWEET_HI = 0.7,
+  SWEET_MID = 0.49; // release window, as the upward share of velocity
+export const STEP_DOWN = 1.3; // walking off a ledge lower than this just steps down
+export const MAX_SUBSTEP = 1 / 240; // physics never integrates a longer step than this, so it feels the same at any refresh rate
+// The tether is slightly elastic: it gives when it takes the hero's weight, then settles.
+export const ROPE_K = 150,
+  ROPE_C = 17; // spring and damping per unit mass (1/s^2, 1/s)
+export const R = 0.55;
+// Ground feel
+export const WALK = 3.6,
+  JOG = 7.2; // a careful step, and where a fresh press starts running from
+export const MANTLE = 2.7; // a wall no taller than this (above the feet) is mantled at a run, not climbed
+// Tricks.  A swipe in the air (thumb up, no line) starts one; the avatar supplies the body turn.
+// axis: the body axis the hero turns about; turns: full turns (sign flips the sense); pose: clip held during it.
+// hit: the open shape the body flares into once the turn is done (a diver's tuck opening out), held for a beat.
+export const TRICKS = {
+  cork: { name: 'CORKSCREW', axis: 'roll', turns: 1, dur: 0.52, pts: 100, pose: 'Trick_Twist', hit: 'Trick_Star' },
+  switch: { name: 'SWITCH FLIP', axis: 'pitch', turns: -1, dur: 0.56, pts: 220, pose: 'Trick_Tuck', hit: 'Trick_Lay' },
+  flip: { name: 'FRONT FLIP', pts: 150 }, // a perfect release (its somersault is the avatar's own)
+  dash: { name: 'DASH', pts: 40 },
+  drop: { name: 'DROP', pts: 40 },
+};
+export const CORK_NAMES = ['CORKSCREW', 'DOUBLE CORK', 'TRIPLE CORK', 'QUAD CORK'];
+// The timing of a trick, as a fraction of its duration: a wind-up against the turn, a whip through it that is fastest
+// early and coasts in, a little past, and a settle back onto the pose.  WHIP_END is where the turn is done: a queued
+// trick may start from there, and coming down after it is a clean landing, not a bail.
+export const WIND_END = 0.1,
+  WHIP_END = 0.7;
+export const WIND = 0.05,
+  OVER = 0.03; // in turns: how far it winds back, how far the whip carries past
+/** Fraction of the trick's full turn at time k (0..1): C1-continuous, starting and ending at rest. */
+export function trickCurve(k, turns = 1) {
+  const a = WIND / Math.max(1, Math.abs(turns)),
+    o = OVER / Math.max(1, Math.abs(turns));
+  if (k <= 0) return 0;
+  if (k < WIND_END) return -a * 0.5 * (1 - Math.cos(Math.PI * (k / WIND_END)));
+  if (k < WHIP_END) {
+    const x = (k - WIND_END) / (WHIP_END - WIND_END),
+      g = 1 - (1 + 3 * x) * Math.pow(1 - x, 3);
+    return -a + (1 + o + a) * g;
+  }
+  if (k < 1) {
+    const x = (k - WHIP_END) / (1 - WHIP_END);
+    return 1 + o * (1 - x * x * (3 - 2 * x));
+  }
+  return 1;
+}
+export const _hit = { t: 0, nx: 0, ny: 0, nz: 0, prism: null, x: 0, y: 0, z: 0 };
+export const _res = { ground: false, wall: false, roof: false, ceil: false, prism: null, wallPrism: null, nx: 0, nz: 0 };
+export const D2R = Math.PI / 180;
+export const FAN = [
+  [16, 54],
+  [30, 46],
+  [46, 40],
+  [8, 64],
+  [28, 68],
+  [62, 38],
+  [78, 36],
+  [0, 58],
+  [20, 30],
+  [36, 17],
+  [56, 14],
+  [22, 22],
+];

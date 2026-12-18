@@ -7,11 +7,15 @@ import { MEDIA } from '../world/media.js';
 import { heroUniforms } from '../core/toon.js';
 
 /** The plates the player has won, in the media table's order. */
-export function wonPlates(save) { return MEDIA.filter((m) => save.data.plates[m.id]); }
+export function wonPlates(save) {
+  return MEDIA.filter((m) => save.data.plates[m.id]);
+}
 
 /** Prints the hero in the picked plate (or the comic, with none). */
 export function applyPlate(game) {
-  const d = game.save.data, i = MEDIA.findIndex((m) => m.id === d.plate && d.plates[m.id]);
+  // a plate prints the hero in a district's medium: part of the district looks, so off with them
+  const d = game.save.data,
+    i = d.settings.media === false ? -1 : MEDIA.findIndex((m) => m.id === d.plate && d.plates[m.id]);
   heroUniforms.uHeroA.value = i >= 0 ? 0.502 : 0;
   game.misprint.mat.uniforms.uPlate.value = i;
 }

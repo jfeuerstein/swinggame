@@ -10,11 +10,15 @@ let grad = null;
 function gradient() {
   if (grad) return grad;
   grad = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 200, 200, 200, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
-  grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.generateMipmaps = false; grad.needsUpdate = true;
+  grad.minFilter = grad.magFilter = THREE.NearestFilter;
+  grad.generateMipmaps = false;
+  grad.needsUpdate = true;
   return grad;
 }
 /** Toon material for the comic layer (the hero, markers, pickups, drones): kept out of the district media. */
-export function toonMaterial(opts = {}) { return keepComic(new THREE.MeshToonMaterial({ gradientMap: gradient(), ...opts })); }
+export function toonMaterial(opts = {}) {
+  return keepComic(new THREE.MeshToonMaterial({ gradientMap: gradient(), ...opts }));
+}
 
 // The district media (src/world/media.js) reprint the city in the print pass.  What belongs to the comic layer (the
 // hero, the markers and spot inks, the hero's motion graphics and lettering) leaves alpha 0 in the print target,
@@ -26,13 +30,26 @@ export function keepComic(mat) {
   if (!mat || comicMats.has(mat)) return mat;
   comicMats.add(mat);
   if (mat.transparent) {
-    Object.assign(mat, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
+    Object.assign(mat, {
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendEquationAlpha: THREE.AddEquation,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    });
   } else if (mat.isShaderMaterial) mat.fragmentShader = ALPHA0(mat.fragmentShader);
   else {
-    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
-    mat.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); sh.fragmentShader = ALPHA0(sh.fragmentShader); };
-    mat.customProgramCacheKey = function () { return key.call(this) + '|comic'; };
+    const prev = mat.onBeforeCompile,
+      key = mat.customProgramCacheKey;
+    mat.onBeforeCompile = function (sh, r) {
+      prev.call(this, sh, r);
+      sh.fragmentShader = ALPHA0(sh.fragmentShader);
+    };
+    mat.customProgramCacheKey = function () {
+      return key.call(this) + '|comic';
+    };
   }
   mat.needsUpdate = true;
   return mat;
@@ -44,29 +61,57 @@ const heroMats = new WeakSet();
 const HEROA = (src) => 'uniform float uHeroA;\n' + src.replace('gl_FragColor.a = 0.0;', 'gl_FragColor.a = uHeroA;');
 export function keepHero(mat) {
   if (!mat || heroMats.has(mat) || mat.transparent) return keepComic(mat);
-  keepComic(mat); heroMats.add(mat);
-  if (mat.isShaderMaterial) { mat.uniforms.uHeroA = heroUniforms.uHeroA; mat.fragmentShader = HEROA(mat.fragmentShader); }
-  else {
-    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
-    mat.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); sh.uniforms.uHeroA = heroUniforms.uHeroA; sh.fragmentShader = HEROA(sh.fragmentShader); };
-    mat.customProgramCacheKey = function () { return key.call(this) + '|hero'; };
+  keepComic(mat);
+  heroMats.add(mat);
+  if (mat.isShaderMaterial) {
+    mat.uniforms.uHeroA = heroUniforms.uHeroA;
+    mat.fragmentShader = HEROA(mat.fragmentShader);
+  } else {
+    const prev = mat.onBeforeCompile,
+      key = mat.customProgramCacheKey;
+    mat.onBeforeCompile = function (sh, r) {
+      prev.call(this, sh, r);
+      sh.uniforms.uHeroA = heroUniforms.uHeroA;
+      sh.fragmentShader = HEROA(sh.fragmentShader);
+    };
+    mat.customProgramCacheKey = function () {
+      return key.call(this) + '|hero';
+    };
   }
   mat.needsUpdate = true;
   return mat;
 }
 /** keepComic for every material under an object (clones lose the patch, so call this after cloning). */
-export function keepComicTree(root) { root.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) keepComic(m); }); return root; }
+export function keepComicTree(root) {
+  root.traverse((o) => {
+    if (o.material) for (const m of [].concat(o.material)) keepComic(m);
+  });
+  return root;
+}
 
 // outline width is set in screen space so figures stay readable at any distance
 export const outlineUniforms = { uW: { value: 0.006 }, uAspect: { value: 0.5 }, uPrintO: { value: 0 }, uBoilO: { value: 0 } };
-export function setOutlineViewport(w, h, px = 2.4) { outlineUniforms.uW.value = (2 * px) / h; outlineUniforms.uAspect.value = w / h; }
+export function setOutlineViewport(w, h, px = 2.4) {
+  outlineUniforms.uW.value = (2 * px) / h;
+  outlineUniforms.uAspect.value = w / h;
+}
 
 /** near > 0: fragments closer to the camera than this are not drawn (for props the camera can fly through).
  *  uniforms.uPush > 0 sets the hull back by that many metres (for detailed meshes with deep folds). */
 export function outlineMaterial(color, near = 0, comic = false) {
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, fog: false,
-    uniforms: { uW: outlineUniforms.uW, uAspect: outlineUniforms.uAspect, uPrintO: outlineUniforms.uPrintO, uBoilO: outlineUniforms.uBoilO, uColor: { value: new THREE.Color(color) }, uScale: { value: 1 }, uNear: { value: near }, uPush: { value: 0 } },
+    side: THREE.BackSide,
+    fog: false,
+    uniforms: {
+      uW: outlineUniforms.uW,
+      uAspect: outlineUniforms.uAspect,
+      uPrintO: outlineUniforms.uPrintO,
+      uBoilO: outlineUniforms.uBoilO,
+      uColor: { value: new THREE.Color(color) },
+      uScale: { value: 1 },
+      uNear: { value: near },
+      uPush: { value: 0 },
+    },
     vertexShader: `
       #include <common>
       #include <skinning_pars_vertex>
@@ -107,14 +152,21 @@ export function addOutline(root, color = INK.ink, scale = 1) {
   const mat = outlineMaterial(color, 0, true);
   mat.uniforms.uScale.value = scale;
   const list = [];
-  root.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && !o.userData.outline) list.push(o); });
+  root.traverse((o) => {
+    if ((o.isMesh || o.isSkinnedMesh) && !o.userData.outline) list.push(o);
+  });
   for (const m of list) {
     let twin;
-    if (m.isSkinnedMesh) { twin = new THREE.SkinnedMesh(m.geometry, mat); twin.bind(m.skeleton, m.bindMatrix); }
-    else twin = new THREE.Mesh(m.geometry, mat);
-    twin.position.copy(m.position); twin.quaternion.copy(m.quaternion); twin.scale.copy(m.scale);
-    twin.frustumCulled = false; twin.userData.outline = true;
-    m.userData.twin = twin;          // so hiding a piece can hide its outline too
+    if (m.isSkinnedMesh) {
+      twin = new THREE.SkinnedMesh(m.geometry, mat);
+      twin.bind(m.skeleton, m.bindMatrix);
+    } else twin = new THREE.Mesh(m.geometry, mat);
+    twin.position.copy(m.position);
+    twin.quaternion.copy(m.quaternion);
+    twin.scale.copy(m.scale);
+    twin.frustumCulled = false;
+    twin.userData.outline = true;
+    m.userData.twin = twin; // so hiding a piece can hide its outline too
     m.parent.add(twin);
   }
   return mat;

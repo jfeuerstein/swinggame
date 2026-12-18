@@ -47,13 +47,16 @@ float lineAt(float t, float cover){
 // the spacing doubles each time the distance doubles (k blends one octave into the next)
 float octave(float z, float base, out float k){ float o = log2(max(z * .0088 / base, 1.0)); float lo = floor(o); k = o - lo; return base * exp2(lo); }
 // The spacing is picked from how many metres one pixel spans across the lines, so the lines stay at least
-// six pixels apart at any distance, any angle and any resolution: a wall seen edge-on, or a low-resolution
+// nine pixels apart at any distance, any angle and any resolution: a wall seen edge-on, or a low-resolution
 // screen, would otherwise squeeze them below the pixel grid and they would alias into stripes.
 float lines(vec2 uv, vec2 dir, float z, float base, float cover){
   float t = dot(uv, dir), mpp = min(fwidth(t), 4.0);              // capped: across a silhouette the step is the depth jump
-  float o = log2(max(mpp * 6.0 / base, 1.0)), lo = floor(o), k = o - lo, s = base * exp2(lo);
+  float o = log2(max(mpp * 9.0 / base, 1.0)), lo = floor(o), k = o - lo, s = base * exp2(lo);
   return mix(lineAt(t / s, cover), lineAt(t / (s * 2.0), cover), k);
 }
+// an ordered 4x4 dither threshold in [0, 1)
+float bayer2(vec2 a){ a = floor(a); return fract(dot(a, vec2(.5, a.y * .75))); }
+float bayer4(vec2 a){ return bayer2(.5 * a) * .25 + bayer2(a); }
 float paperTooth(vec2 sp){ return mn(sp * .5) * .55 + mn(sp * 1.4 + 9.0) * .45; }
 
 // ------------------------------------------------------------------ The Engraved Note (FiDi)
@@ -62,7 +65,7 @@ vec3 sEngraved(Px p){
   // stock-certificate inks: the green carries the greys, saturated colour prints vermilion, gold or chart blue
   vec3 ink = mix(M0_I0, byHue(p.hue, M0_S0, M0_S1, M0_I0, M0_S2), smoothstep(.42, .62, p.sat) * (1.0 - p.quiet) * (1.0 - p.sky));
   ink = mix(ink, M0_I1, p.night);                                  // night: gold lines on green-black paper
-  float cover = mix(1.0 - p.L, p.Ln, p.night);
+  float cover = mix(1.0 - p.L, p.Ln * .78 + .24, p.night);         // night keeps a floor of faint rules: shape, not black
   cover = clamp((cover - .12) / .82, 0.0, 1.0);
   float m;
   if (p.sky > .5) {
@@ -71,8 +74,8 @@ vec3 sEngraved(Px p){
     vec2 uv = surfUV(p.wp, p.n);
     // a die-cutter's gentle wave on the ground; walls are ruled straight, as a note's architecture is
     float wave = abs(p.n.y) > .65 ? .22 * sin(uv.x * .55 + uv.y * .08) : 0.0;
-    float l1 = lines(uv + vec2(0.0, wave), vec2(0.0, 1.0), p.z, .1, cover);
-    float l2 = lines(uv, vec2(.8, .6), p.z, .1, clamp(cover * 1.8 - .95, 0.0, 1.0));   // crossed in the deepest shade
+    float l1 = lines(uv + vec2(0.0, wave), vec2(0.0, 1.0), p.z, .14, cover);
+    float l2 = lines(uv, vec2(.8, .6), p.z, .14, clamp(cover * 2.2 - 1.35, 0.0, 1.0));   // crossed only in the deepest shade
     m = max(l1, l2);
   }
   vec3 col = mix(paper, ink, m);
@@ -89,10 +92,14 @@ vec3 sPhotocopy(Px p){
   // a copier's contrast is hard: most tones go to toner or to paper, only a narrow middle breaks into grain;
   // a bright sky blows out to paper, a dark one prints as a grey of clumped toner
   float t = mix(smoothstep(.34, .84, 1.0 - p.L), smoothstep(.3, .8, p.Ln), p.night);
-  if (p.sky > .5) t = mix(smoothstep(.55, 1.0, 1.0 - p.L) * .55, smoothstep(.4, .9, p.Ln) * .5, p.night);
+  if (p.sky > .5) t = mix(smoothstep(.55, 1.0, 1.0 - p.L) * .3, smoothstep(.4, .9, p.Ln) * .5, p.night);
+  // the road is copied lighter: a dark street would otherwise print as one slab of toner with no kerb or marking
+  float gnd = step(.65, p.n.y) * (1.0 - p.sky) * (1.0 - p.night);
+  t *= 1.0 - gnd * .3;
   // toner grain: a coarse threshold dither (specks and clumps), redrawn on threes
   float b = p.boil * 7.31;
   float dz = mh(floor(p.sp / 2.0) + b) * .5 + mn(p.sp / 6.0 + b * 3.0) * .5;
+  dz = mix(dz, bayer4(floor(p.sp / 2.0)) + .03, gnd);             // the road copies as an even screen of grey, not salt or clumps
   float mark = step(dz, t);
   mark = t > .93 ? 1.0 : t < .07 ? step(.994, mh(floor(p.sp / 2.0) + 7.0 + b)) : mark;
   mark = max(mark, p.edge);                                        // generation loss: every edge thickens into toner
@@ -115,7 +122,10 @@ vec3 sSilkscreen(Px p, float Lk){
   vec2 q = p.sp / 4.5; q = vec2(q.x + q.y, q.x - q.y) * .7071;
   float cov = 1.0 - smoothstep(.62, .9, p.L);
   float dots = 1.0 - smoothstep(-.06, .06, length(fract(q) - .5) - .7 * sqrt(cov));
-  float cc = cov > .97 ? 1.0 : dots;
+  float flatSurf = step(.65, p.n.y) * (1.0 - p.sky);
+  cov *= 1.0 - .32 * flatSurf;
+  dots = 1.0 - smoothstep(-.06, .06, length(fract(q) - .5) - .7 * sqrt(cov));
+  float cc = cov > .97 ? 1.0 : dots;                                // a roof filling the frame is a screen tint, not a slab
   // the black key plate, printed a little off register (Lk is the brightness a few pixels away)
   float key = 1.0 - smoothstep(.2, .26, Lk);
   vec3 day = mix(mix(paper, plate, cc), M2_K0, key);
@@ -196,15 +206,15 @@ vec3 sRelief(Px p){
   vec2 uv = p.sky > .5 ? p.sp * .05 : surfUV(p.wp, p.n);
   float k, s = octave(p.sky > .5 ? 600.0 : p.z, .16, k);
   float chew = (mn(uv / (s * 6.0)) - .5) * .16;                    // the block's edge is chewed by the gouge
-  float t = 1.0 - p.L + chew;
+  float t = (1.0 - p.L) * (1.0 - step(.65, p.n.y) * (1.0 - p.sky) * .18) + chew;   // a dark road keeps some linen
   float cut = mix(gougeAt(uv, s), gougeAt(uv + 13.0, s * 2.0), k);
   vec3 col = mix(paper, blk, smoothstep(.4, .43, t));
   float keyM = smoothstep(.66, .69, t);
-  keyM *= 1.0 - cut * (1.0 - smoothstep(.72, .95, t));             // white cuts carry the light into the dark
+  keyM *= 1.0 - cut * (1.0 - smoothstep(.8, 1.05, t));             // white cuts carry the light into the dark
   col = mix(col, key, max(keyM, p.edge));
   // night: violet stock, the lights printed in brass
   float tn = 1.0 - p.Ln + chew;
-  vec3 night = mix(paper, key, smoothstep(.62, .66, tn) * (1.0 - cut * .8));
+  vec3 night = mix(paper, key, smoothstep(.8, .84, tn) * (1.0 - cut * .8));      // only deep shade is key: the violet stock reads
   night = mix(night, M5_I1, smoothstep(.72, .9, p.Ln) * (1.0 - cut * .6));
   night = mix(night, key, p.edge);
   col = mix(col, night, p.night);

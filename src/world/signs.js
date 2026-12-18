@@ -8,48 +8,102 @@ import * as THREE from 'three';
 
 /** [Traditional Chinese, English] for each board.  Plain words for the shops on the street. */
 export const SHOP_SIGNS = [
-  ['餐廳', 'RESTAURANT'], ['麵包店', 'BAKERY'], ['茶行', 'TEA'], ['藥材行', 'HERBS'], ['書店', 'BOOKS'],
-  ['理髮店', 'BARBER'], ['珠寶行', 'JEWELRY'], ['海鮮', 'SEAFOOD'], ['點心', 'DIM SUM'], ['銀行', 'BANK'],
-  ['律師', 'ATTORNEY'], ['牙醫', 'DENTIST'], ['旅行社', 'TRAVEL'], ['中醫', 'CLINIC'], ['雜貨店', 'GROCERY'],
-  ['燒臘', 'ROAST MEATS'], ['粥麵', 'CONGEE · NOODLES'], ['花店', 'FLORIST'], ['電器', 'ELECTRONICS'], ['麵家', 'NOODLES'],
+  ['餐廳', 'RESTAURANT'],
+  ['麵包店', 'BAKERY'],
+  ['茶行', 'TEA'],
+  ['藥材行', 'HERBS'],
+  ['書店', 'BOOKS'],
+  ['理髮店', 'BARBER'],
+  ['珠寶行', 'JEWELRY'],
+  ['海鮮', 'SEAFOOD'],
+  ['點心', 'DIM SUM'],
+  ['銀行', 'BANK'],
+  ['律師', 'ATTORNEY'],
+  ['牙醫', 'DENTIST'],
+  ['旅行社', 'TRAVEL'],
+  ['中醫', 'CLINIC'],
+  ['雜貨店', 'GROCERY'],
+  ['燒臘', 'ROAST MEATS'],
+  ['粥麵', 'CONGEE · NOODLES'],
+  ['花店', 'FLORIST'],
+  ['電器', 'ELECTRONICS'],
+  ['麵家', 'NOODLES'],
 ];
 // board and lettering colours: red and gold, green and white, cream and red, black and gold, white and blue
-const BOARDS = [['#a8231c', '#f2c94c'], ['#1f5b3a', '#f6f1e3'], ['#efe3c4', '#a8231c'], ['#151515', '#e8b923'], ['#f6f1e3', '#1d3f8f']];
-export const SIGN_COLS = 4, SIGN_ROWS = 5;
+const BOARDS = [
+  ['#a8231c', '#f2c94c'],
+  ['#1f5b3a', '#f6f1e3'],
+  ['#efe3c4', '#a8231c'],
+  ['#151515', '#e8b923'],
+  ['#f6f1e3', '#1d3f8f'],
+];
+export const SIGN_COLS = 4,
+  SIGN_ROWS = 5;
 const CJK = '"PingFang TC", "Noto Sans CJK TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", "Source Han Sans TC", "Noto Sans CJK SC", sans-serif';
 
 /** Can this device draw the characters?  Without a CJK face they come out as empty boxes, and then the boards are English only. */
 function hasCJK() {
-  const c = document.createElement('canvas'); c.width = 40; c.height = 40;
+  const c = document.createElement('canvas');
+  c.width = 40;
+  c.height = 40;
   const g = c.getContext('2d');
-  const draw = (ch) => { g.clearRect(0, 0, 40, 40); g.font = '32px ' + CJK; g.fillStyle = '#000'; g.fillText(ch, 2, 32); return g.getImageData(0, 0, 40, 40).data.join(','); };
-  const a = draw('餐'), b = draw('廳'), tofu = draw('\uE000');
+  const draw = (ch) => {
+    g.clearRect(0, 0, 40, 40);
+    g.font = '32px ' + CJK;
+    g.fillStyle = '#000';
+    g.fillText(ch, 2, 32);
+    return g.getImageData(0, 0, 40, 40).data.join(',');
+  };
+  const a = draw('餐'),
+    b = draw('廳'),
+    tofu = draw('\uE000');
   return a !== b && a !== tofu;
 }
 
 /** The atlas: one board per sign, four across and five down. */
 export function signAtlas() {
-  const CW = 256, CH = 56, c = document.createElement('canvas'); c.width = CW * SIGN_COLS; c.height = CH * SIGN_ROWS;
-  const g = c.getContext('2d'), cjk = hasCJK();
+  const CW = 256,
+    CH = 56,
+    c = document.createElement('canvas');
+  c.width = CW * SIGN_COLS;
+  c.height = CH * SIGN_ROWS;
+  const g = c.getContext('2d'),
+    cjk = hasCJK();
   SHOP_SIGNS.forEach(([zh, en], i) => {
-    const x = (i % SIGN_COLS) * CW, y = Math.floor(i / SIGN_COLS) * CH, [bg, fg] = BOARDS[i % BOARDS.length];
-    g.fillStyle = bg; g.fillRect(x, y, CW, CH);
-    g.strokeStyle = fg; g.lineWidth = 2; g.strokeRect(x + 4, y + 4, CW - 8, CH - 8);
-    g.fillStyle = fg; g.textBaseline = 'middle';
+    const x = (i % SIGN_COLS) * CW,
+      y = Math.floor(i / SIGN_COLS) * CH,
+      [bg, fg] = BOARDS[i % BOARDS.length];
+    g.fillStyle = bg;
+    g.fillRect(x, y, CW, CH);
+    g.strokeStyle = fg;
+    g.lineWidth = 2;
+    g.strokeRect(x + 4, y + 4, CW - 8, CH - 8);
+    g.fillStyle = fg;
+    g.textBaseline = 'middle';
     if (cjk) {
-      g.font = `700 34px ${CJK}`; g.textAlign = 'left';
+      g.font = `700 34px ${CJK}`;
+      g.textAlign = 'left';
       g.fillText(zh, x + 14, y + CH / 2 + 1);
       const zw = g.measureText(zh).width;
-      let s = 17; g.font = `700 ${s}px "Helvetica Neue", Arial, sans-serif`;
-      while (g.measureText(en).width > CW - zw - 40 && s > 9) { s--; g.font = `700 ${s}px "Helvetica Neue", Arial, sans-serif`; }
-      g.textAlign = 'right'; g.fillText(en, x + CW - 14, y + CH / 2 + 1);
+      let s = 17;
+      g.font = `700 ${s}px "Helvetica Neue", Arial, sans-serif`;
+      while (g.measureText(en).width > CW - zw - 40 && s > 9) {
+        s--;
+        g.font = `700 ${s}px "Helvetica Neue", Arial, sans-serif`;
+      }
+      g.textAlign = 'right';
+      g.fillText(en, x + CW - 14, y + CH / 2 + 1);
     } else {
-      g.font = '700 24px "Helvetica Neue", Arial, sans-serif'; g.textAlign = 'center';
+      g.font = '700 24px "Helvetica Neue", Arial, sans-serif';
+      g.textAlign = 'center';
       g.fillText(en, x + CW / 2, y + CH / 2 + 1);
     }
   });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
   t.userData = { cjk };
   return t;
 }

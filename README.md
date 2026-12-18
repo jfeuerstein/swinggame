@@ -2,7 +2,7 @@
 
 A one-thumb, portrait, 3D tether-swinging open-world game set in a **real, to-scale Manhattan**. Installable as a PWA, built with three.js, no build step.
 
-You are a rooftop courier with a pair of tether reels. Hold to fire a line at a real building and swing; let go on the upswing; run up skyscrapers; dive off them. The whole island is open from the first minute: 38 real neighbourhoods to discover, 125 street jobs to medal, 273 lost parcels, 60 skyscraper summits, 121 subway stations to find and ride between, 74 landmark postcards, and people on every pavement who now and then need a hand. No crime, no combat grind: it is a city to get to know.
+You are a rooftop courier with a pair of tether reels. Hold to fire a line at a real building and swing; let go on the upswing; run up skyscrapers; dive off them. The whole island is open from the first minute: 38 real neighbourhoods to discover, 132 street jobs, 267 lost parcels, 60 skyscraper summits, 119 subway stations to find and ride between, 76 landmark postcards, and people on every pavement who now and then need a hand. No crime, no combat grind: it is a city to get to know.
 
 For a tighter session there are also **dispatch shifts**: roguelite runs through one district, a chain of randomly drawn calls with a mod draft after every success and a boss at the end.
 
@@ -18,7 +18,7 @@ Skyhook is drawn as an animated comic book: every frame should read as a still f
 - **Lettering.** Original sound words (TWANG!, FWOOSH!, KRAK!, THOOM!) stamp beside the hero on big moments, neighbourhoods get their name lettered across the skyline, and narration arrives in yellow caption boxes.
 - **The interface is the comic.** The hub is a cover with an issue number, shifts are issues, cuts are panel wipes, a shift opens on three panels and ends on a comic page made from snapshots of its best moments, the album is a page of panels and the map is a riso-printed zine.
 - **Print texture.** The colour plates slip out of register with distance from the hero, mid-tones carry Ben-Day dots, shade is hand-ruled hatching, and ink lines "boil" at 12 drawings a second.
-- **A medium per district.** The hero stays a comic, but the city around them is printed in the medium of the place:
+- **A medium per district** (an optional look, off by default). The hero stays a comic, but the city around them is printed in the medium of the place:
   - the Financial District is a line engraving in stock-certificate inks;
   - SoHo to the East Village is a photocopied zine;
   - Chelsea is a silkscreen;
@@ -37,7 +37,7 @@ Skyhook is drawn as an animated comic book: every frame should read as a still f
   - Chinatown's shop signs in Traditional Chinese and English.
 - **Across the six.** The Album's Portfolio has a page per district in its medium. Every quarter of a set pays a milestone, and each finished main set grants a small perk for that district's way of moving. Beaten rivals train for faster rematches. **The Broadway Line** is a 21.7 km delivery up the real Broadway, from the Battery to Inwood, through all six media in one run.
 
-More → Graphics → Look switches between *Comic print* (all of the above) and *Clean*, and *Districts* between *A medium each* and *All comic*. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-a-comic-book-you-can-swing-through) so new content stays on-style.
+More → Graphics → Look switches between *Comic print* and *Clean*, and *Districts* between *All comic* (the default) and *A medium each*, which turns on the district media along with their Portfolio pages, rival plates and the boss's disguise. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-a-comic-book-you-can-swing-through) so new content stays on-style.
 
 ![The hub as a comic cover, a neighbourhood title card and a sound word over Hell's Kitchen, Midtown at night, and the album as a page of panels](docs/img/look.jpg)
 
@@ -96,8 +96,8 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap, `Q`/
 - **Tricks.** Swipe in the air for corkscrews (doubles, triples), switch flips and each crew member's own signature move; perfect releases, dashes and drops join the chain, and catching anything banks it, multiplied by its length.
 - **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
 - **Builds.** 30 mods in four families drafted during a run; 16 gear items in 4 slots with 10 upgrade levels each.
-- **Collection.** 74 real landmarks to find as postcards, in six sets that grant permanent perks; 7 designed suits, each with its own pattern and modelled headgear.
-- **The open city.** One continuous Manhattan with a persistent position, wallet and clock. 38 neighbourhoods (the city's own Neighborhood Tabulation Areas), 121 subway station complexes with their real names and lines, 125 repeatable jobs with medals, 273 parcels, 60 summits, street requests, hot dog carts, walking crowds that react to you, cabs you can ride, a day and night cycle, and a full map with waypoints and fast travel. Everything is placed deterministically from the real map, so every player's city is the same.
+- **Collection.** 76 real landmarks to find as postcards, in six sets that grant permanent perks; 7 designed suits, each with its own pattern and modelled headgear.
+- **The open city.** One continuous Manhattan with a persistent position, wallet and clock. 38 neighbourhoods (the city's own Neighborhood Tabulation Areas), 119 subway station complexes with their real names and lines, 132 repeatable jobs with medals, 267 parcels, 60 summits, street requests, hot dog carts, walking crowds that react to you, cabs you can ride, a day and night cycle, and a full map with waypoints and fast travel. Everything is placed deterministically from the real map, so every player's city is the same.
 - **Modes.** The open city, district shifts, a seeded Daily Shift.
 - **PWA.** Manifest, icons, safe-area aware portrait UI, adaptive resolution. Each build is cached as one consistent, hash-checked set, so it plays offline and a bad deploy can never replace a working one; new builds are offered in the hub, never forced mid-shift.
 - **Comfort.** Reduced camera motion (follows the device setting), steering sensitivity, a left-handed layout, a 30 fps battery mode, replayable training, 44 px touch targets, and a backup code to move progress between devices.
@@ -131,7 +131,7 @@ src/world/                  the city
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
   media.js                  a medium per district: the six media, the district map built from the neighbourhood outlines, quiet ground, each medium's wardrobe
   signs.js                  Chinatown's shop signs: the bilingual signboard atlas and the facade shader's lookup
-src/player/                 player.js (movement model), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
+src/player/                 player.js (the movement state machine), physics.js (its constants), move_swing / move_ground / move_wall / move_tricks / move_reach.js (each mode's update, mixed into Player), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
   motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass, colour grade, impact frames and misprint flash
   mediumpass.js             the district media, drawn in the print pass: each pixel put back in the world and reprinted in its district's medium
 src/game/
@@ -231,6 +231,10 @@ Tripo's own exports are meshopt-compressed; decode them first (for example with 
 
 `tools/pack_models.mjs` trims the itch.io source packs into the small GLBs in `assets/models` (needs `@gltf-transform/core|functions|extensions` and `ffmpeg`). It rebuilds `hero.glb` as the plain rig (with its clips but without the swing set), so run the Blender step above afterwards.
 
+### Testing on a phone
+
+Add `?stats` to the address (for example `https://jfeuerstein.github.io/swinggame/?stats`) for a corner readout of the frame rate and the slowest frame, the canvas size and the resolution scale auto quality has settled on, and the scene's draw calls and triangles. `?noquality` holds the resolution fixed. The budget these are read against is in [`docs/DESIGN.md`](docs/DESIGN.md) under World; nothing has been measured on a phone yet, so a reading from a mid-range Android phone and an older iPhone is the most useful thing to send back.
+
 ### Tests
 
 Headless checks that drive the real game at phone size (they need `playwright` with Chromium; no web server):
@@ -238,14 +242,16 @@ Headless checks that drive the real game at phone size (they need `playwright` w
 ```bash
 node tools/test/feel.js                 # a steering bot swings up 6th Ave: speeds, peak g, perfect releases, wall hits
 node tools/test/feel.js 40.7265 -73.9815 "Ave.A$" 12    # same on a low-rise avenue
-node tools/test/shift.js 0              # an autopilot plays a whole shift in district 1
+node tools/test/shift.js 0              # an autopilot plays a whole shift in district 1 (blunt: it cannot thread rings)
+node tools/test/shiftflow.js            # a scripted shift and a daily reach every draft, the boss and the summary
+node tools/test/unit.mjs                # no browser: the gesture classifier and the economy (gear costs and caps, mod pool, drafts, XP)
 node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 34 camera set-ups every run (every district by day and night too) (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
-node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap
+node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap, the scene budget over Bryant Park
 node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, decoded-track eviction, suspended contexts
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
@@ -254,7 +260,11 @@ node tools/test/media.js                # the district map covers every neighbou
 node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 
-`.github/workflows/test.yml` runs world, moves, control, facing, perf, audio, platform, offline, art, media on every pull request. The bots are blunt (the shift autopilot cannot thread rings), so read them as regression checks, not balance verdicts.
+`.github/workflows/test.yml` runs unit, world, moves, control, facing, perf, audio, platform, offline, art, media, shiftflow, clutter and a11y on every pull request. The bots are blunt (the shift autopilot cannot thread rings, so `shiftflow.js` scripts the calls instead), so read them as regression checks, not balance verdicts.
+
+### Formatting
+
+Code in `src/` and `tools/test/` is formatted with Prettier 3.3.3 (`.prettierrc.json`: single quotes, 160 columns), and CI checks it. Run `npx prettier@3.3.3 --write "src/**/*.js" "tools/test/*.js" "tools/test/*.mjs"` before committing. The commit that first formatted everything is listed in `.git-blame-ignore-revs`; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` look past it.
 
 ### After any change
 

@@ -5,76 +5,124 @@ import { clamp, damp, angDiff, spring } from '../core/util.js';
 const _hit = {};
 export class ChaseCamera {
   constructor(camera, player, world) {
-    this.camera = camera; this.player = player; this.city = world.city;
-    this.yaw = player.heading; this.pitch = -0.12; this.dist = 8; this.fov = 74; this.roll = 0;
-    this.shake = 0; this.kick = 0;
+    this.camera = camera;
+    this.player = player;
+    this.city = world.city;
+    this.yaw = player.heading;
+    this.pitch = -0.12;
+    this.dist = 8;
+    this.fov = 74;
+    this.roll = 0;
+    this.shake = 0;
+    this.kick = 0;
     this.focus = new THREE.Vector3().copy(player.pos);
-    this.orbit = null;       // {t, speed, radius, height} for menu / intro shots
+    this.orbit = null; // {t, speed, radius, height} for menu / intro shots
     this.lookAhead = 0;
     // physical follow: the camera has mass.  It is left behind by acceleration and catches up after.
-    this.prevVel = new THREE.Vector3(); this.acc = new THREE.Vector3(); this.accS = new THREE.Vector3(); this.bump = 0; this.bumpV = 0;
+    this.prevVel = new THREE.Vector3();
+    this.acc = new THREE.Vector3();
+    this.accS = new THREE.Vector3();
+    this.bump = 0;
+    this.bumpV = 0;
     // yaw, pitch, distance, field of view and roll each ride a critically damped spring (see spring() in util.js)
-    this.yawV = 0; this.pitchV = 0; this.distV = 0; this.fovV = 0; this.rollV = 0; this.frameAdj = 0; this.frameAdjV = 0;
-    player.on('land', (impact) => { this.bumpV -= Math.min(impact, 60) * 0.075; });
-    player.on('taut', (load) => { this.bumpV -= load * 2.2; this.kick += load * 5; });
+    this.yawV = 0;
+    this.pitchV = 0;
+    this.distV = 0;
+    this.fovV = 0;
+    this.rollV = 0;
+    this.frameAdj = 0;
+    this.frameAdjV = 0;
+    player.on('land', (impact) => {
+      this.bumpV -= Math.min(impact, 60) * 0.075;
+    });
+    player.on('taut', (load) => {
+      this.bumpV -= load * 2.2;
+      this.kick += load * 5;
+    });
   }
 
   snap() {
     const p = this.player;
-    this.yaw = p.heading; this.focus.copy(p.pos); this.pitch = -0.12; this.roll = 0;
-    this.prevVel.copy(p.vel); this.acc.set(0, 0, 0); this.accS.set(0, 0, 0); this.bump = 0; this.bumpV = 0;
+    this.yaw = p.heading;
+    this.focus.copy(p.pos);
+    this.pitch = -0.12;
+    this.roll = 0;
+    this.prevVel.copy(p.vel);
+    this.acc.set(0, 0, 0);
+    this.accS.set(0, 0, 0);
+    this.bump = 0;
+    this.bumpV = 0;
     this.yawV = this.pitchV = this.distV = this.fovV = this.rollV = this.frameAdjV = 0;
   }
 
   /** A flourish: a punch of the lens and a lean of the frame (a trick, a launch).  Scaled by the reduce-motion setting. */
   punch(fov = 2.5, roll = 0) {
     const m = this.motionScale === undefined ? 1 : this.motionScale;
-    this.kick += fov; this.rollV += roll * m;
+    this.kick += fov;
+    this.rollV += roll * m;
   }
 
-  addShake(a) { this.shake = Math.min(1.2, this.shake + a); }
+  addShake(a) {
+    this.shake = Math.min(1.2, this.shake + a);
+  }
 
   update(dt) {
-    const p = this.player, cam = this.camera, v = p.vel;
+    const p = this.player,
+      cam = this.camera,
+      v = p.vel;
     const portrait = cam.aspect < 1;
     const sp = p.speed;
     if (this.postcard) {
       // hub postcard: a composed shot past the hero toward a landmark, the horizon raised into the top of the
       // screen (lens shift) so the skyline sits behind the title and above the menus
-      const o = this.postcard; o.clock = (o.clock || 0) + dt;
+      const o = this.postcard;
+      o.clock = (o.clock || 0) + dt;
       cam.position.copy(o.from).addScaledVector(o.side, Math.sin(o.clock * 0.22) * 0.18);
       cam.position.y += Math.sin(o.clock * 0.31) * 0.08;
       cam.lookAt(o.to);
       cam.fov = portrait ? 74 : 42;
       if (portrait) cam.setViewOffset(innerWidth, innerHeight * 1.44, 0, innerHeight * 0.44, innerWidth, innerHeight);
-      else if (cam.view && cam.view.enabled) { cam.aspect = cam.view.width / cam.view.height; cam.clearViewOffset(); }
+      else if (cam.view && cam.view.enabled) {
+        cam.aspect = cam.view.width / cam.view.height;
+        cam.clearViewOffset();
+      }
       cam.updateProjectionMatrix();
       return;
     }
     // the postcard's lens shift sets the camera's aspect to the taller virtual frame; put the real one back
-    if (cam.view && cam.view.enabled) { cam.aspect = cam.view.width / cam.view.height; cam.clearViewOffset(); }
+    if (cam.view && cam.view.enabled) {
+      cam.aspect = cam.view.width / cam.view.height;
+      cam.clearViewOffset();
+    }
     if (this.orbit) {
       // menu / showcase shot: sway (or spin) around the hero, never clipping into a neighbouring building
-      const o = this.orbit; o.clock = (o.clock || 0) + dt;
+      const o = this.orbit;
+      o.clock = (o.clock || 0) + dt;
       const t = o.sweep ? o.base + Math.sin(o.clock * o.speed) * o.sweep : (o.t += dt * o.speed);
-      const cx = p.pos.x, cy = p.pos.y, cz = p.pos.z;
-      const dx = Math.sin(t), dz = Math.cos(t), dl = Math.hypot(o.radius, o.height);
+      const cx = p.pos.x,
+        cy = p.pos.y,
+        cz = p.pos.z;
+      const dx = Math.sin(t),
+        dz = Math.cos(t),
+        dl = Math.hypot(o.radius, o.height);
       let k = 1;
-      if (this.city.raycast(cx, cy + 0.6, cz, (dx * o.radius) / dl, o.height / dl, (dz * o.radius) / dl, dl + 0.8, _hit, true)) k = Math.max(0.25, (_hit.t - 0.6) / dl);
+      if (this.city.raycast(cx, cy + 0.6, cz, (dx * o.radius) / dl, o.height / dl, (dz * o.radius) / dl, dl + 0.8, _hit, true))
+        k = Math.max(0.25, (_hit.t - 0.6) / dl);
       o.k = o.k === undefined ? k : k < o.k ? k : damp(o.k, k, 2, dt);
       cam.position.set(cx + dx * o.radius * o.k, cy + 0.6 + (o.height - 0.6) * o.k + 0.0, cz + dz * o.radius * o.k);
       cam.lookAt(cx, cy + (o.lookUp || 0) * o.k, cz);
-      cam.fov = portrait ? 70 : 50; cam.updateProjectionMatrix();
+      cam.fov = portrait ? 70 : 50;
+      cam.updateProjectionMatrix();
       return;
     }
     // yaw trails the heading; faster when grounded so turning feels direct
     // (on foot it follows more lazily, so a turn reads as the hero turning rather than the street swinging round)
     spring(this, 'yaw', 'yawV', this.yaw + angDiff(this.yaw, p.heading), p.mode === 'wall' ? 7.5 : p.mode === 'ground' ? 9 : 13, dt);
     // pitch looks along the flight path a little
-    let tp = -0.10;
-    if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.10 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
+    let tp = -0.1;
+    if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.1 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
     if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62;
-    if (p.diving) tp = -1.0;          // look down the drop so the landing marker is in view
+    if (p.diving) tp = -1.0; // look down the drop so the landing marker is in view
     spring(this, 'pitch', 'pitchV', tp, p.mode === 'wall' ? 10 : 5.5, dt);
     const g = p.gForce;
     // on foot the camera comes down and in, so the street is a place and not a flat field under the hero
@@ -83,44 +131,70 @@ export class ChaseCamera {
     const td = (portrait ? 8.2 : 7) - 1.3 * this.footK + clamp(sp * 0.06, 0, 3) + (p.mode === 'wall' ? 2 : 0) + clamp((g - 1) * 0.6, -0.5, 1.5);
     spring(this, 'dist', 'distV', td, 6, dt);
     this.kick = damp(this.kick, 0, 5, dt);
-    const motion = this.motionScale === undefined ? 1 : this.motionScale;     // the reduce-motion setting scales every kick
-    const tf = (portrait ? 74 : 56) + (clamp((sp - 12) * 0.4, 0, 14) + (onFoot ? clamp((sp - 8) * 0.9, 0, 6) : 0) + (p.sliding ? 3 : 0) + this.kick + clamp((g - 1) * 2.6, -2.5, 6)) * motion;
+    const motion = this.motionScale === undefined ? 1 : this.motionScale; // the reduce-motion setting scales every kick
+    const tf =
+      (portrait ? 74 : 56) +
+      (clamp((sp - 12) * 0.4, 0, 14) + (onFoot ? clamp((sp - 8) * 0.9, 0, 6) : 0) + (p.sliding ? 3 : 0) + this.kick + clamp((g - 1) * 2.6, -2.5, 6)) * motion;
     spring(this, 'fov', 'fovV', tf, 11, dt);
     // the frame leans with the turn the hero is actually making (the steering eases in, so the lean does too)
     spring(this, 'roll', 'rollV', clamp((p.turnRate || 0) * (p.mode === 'swing' ? 0.1 : p.mode === 'ground' ? 0.014 : 0.05), -0.2, 0.2), 7, dt);
 
     // focus point leads the player slightly
     const fl = 1 - Math.exp(-14 * dt);
-    this.focus.x += (p.pos.x - this.focus.x) * fl; this.focus.z += (p.pos.z - this.focus.z) * fl;
+    this.focus.x += (p.pos.x - this.focus.x) * fl;
+    this.focus.z += (p.pos.z - this.focus.z) * fl;
     this.focus.y += (p.pos.y - this.focus.y) * (1 - Math.exp(-11 * dt));
-    const cp = Math.cos(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    const cp = Math.cos(this.pitch),
+      sy = Math.sin(this.yaw),
+      cy = Math.cos(this.yaw);
     // forward vector of camera
-    const fx = -sy * cp, fy = Math.sin(this.pitch), fz = -cy * cp;
+    const fx = -sy * cp,
+      fy = Math.sin(this.pitch),
+      fz = -cy * cp;
     // acceleration pushes the hero around in the frame: he sinks as he drops into an arc, rises as the line hauls him up
     if (dt > 0) {
-      const k = 1 - Math.exp(-7 * dt), inv = 1 / dt;
-      let axx = (v.x - this.prevVel.x) * inv, ayy = (v.y - this.prevVel.y) * inv, azz = (v.z - this.prevVel.z) * inv;
+      const k = 1 - Math.exp(-7 * dt),
+        inv = 1 / dt;
+      let axx = (v.x - this.prevVel.x) * inv,
+        ayy = (v.y - this.prevVel.y) * inv,
+        azz = (v.z - this.prevVel.z) * inv;
       const al = Math.hypot(axx, ayy, azz);
-      if (al > 140) { axx *= 140 / al; ayy *= 140 / al; azz *= 140 / al; }      // ignore teleports and hard stops
-      this.acc.x += (axx - this.acc.x) * k; this.acc.y += (ayy - this.acc.y) * k; this.acc.z += (azz - this.acc.z) * k;
+      if (al > 140) {
+        axx *= 140 / al;
+        ayy *= 140 / al;
+        azz *= 140 / al;
+      } // ignore teleports and hard stops
+      this.acc.x += (axx - this.acc.x) * k;
+      this.acc.y += (ayy - this.acc.y) * k;
+      this.acc.z += (azz - this.acc.z) * k;
       // a second stage, so a sudden pull (the line biting) eases the frame over instead of jolting it
       const k2 = 1 - Math.exp(-9 * dt);
-      this.accS.x += (this.acc.x - this.accS.x) * k2; this.accS.y += (this.acc.y - this.accS.y) * k2; this.accS.z += (this.acc.z - this.accS.z) * k2;
+      this.accS.x += (this.acc.x - this.accS.x) * k2;
+      this.accS.y += (this.acc.y - this.accS.y) * k2;
+      this.accS.z += (this.acc.z - this.accS.z) * k2;
       this.prevVel.copy(v);
       // landing / catch bump: a damped spring on camera height
-      this.bumpV += (-150 * this.bump - 17 * this.bumpV) * dt; this.bump += this.bumpV * dt;
+      this.bumpV += (-150 * this.bump - 17 * this.bumpV) * dt;
+      this.bump += this.bumpV * dt;
     }
     const lagK = 0.028;
     // the aim point rides above the hero; when the camera is squeezed in close it drops toward the hero so they stay in frame
     const squeeze = this.dcur === undefined ? 1 : clamp((this.dcur - 1.2) / 5, 0, 1);
     const lift = (portrait ? 2.5 - 0.45 * this.footK : 1.7) * (0.35 + 0.65 * squeeze) - (p.sliding ? 0.35 : 0);
-    let tx = this.focus.x - clamp(this.accS.x * lagK, -2, 2), ty = this.focus.y + lift - clamp(this.accS.y * lagK, -2.2, 2.2) + this.bump, tz = this.focus.z - clamp(this.accS.z * lagK, -2, 2);
+    let tx = this.focus.x - clamp(this.accS.x * lagK, -2, 2),
+      ty = this.focus.y + lift - clamp(this.accS.y * lagK, -2.2, 2.2) + this.bump,
+      tz = this.focus.z - clamp(this.accS.z * lagK, -2, 2);
     // the acceleration lag must never push the aim point inside a building
-    if (this.city.solidAt(tx, ty, tz)) { tx = this.focus.x; ty = this.focus.y + lift; tz = this.focus.z; }
-    if (sp > 40 && motion > 0.5) this.shake = Math.max(this.shake, (sp - 40) * 0.006);        // wind buffet at speed
+    if (this.city.solidAt(tx, ty, tz)) {
+      tx = this.focus.x;
+      ty = this.focus.y + lift;
+      tz = this.focus.z;
+    }
+    if (sp > 40 && motion > 0.5) this.shake = Math.max(this.shake, (sp - 40) * 0.006); // wind buffet at speed
     let d = this.dist;
     // keep the camera out of buildings: three rays (centre and either side) so corners ease the camera in instead of popping it
-    const rx = cy, rz = -sy;
+    const rx = cy,
+      rz = -sy;
     for (const o of [0, -0.7, 0.7]) {
       if (this.city.raycast(tx + rx * o, ty, tz + rz * o, -fx, -fy, -fz, d + 0.6, _hit, true)) d = Math.max(1.2, Math.min(d, _hit.t - 0.5));
     }
@@ -129,16 +203,25 @@ export class ChaseCamera {
     cam.position.set(tx - fx * d, ty - fy * d, tz - fz * d);
     // ...and the hero must be visible from there: a ray from the hero's chest catches roof edges the aim-point ray misses
     {
-      const hx = p.pos.x, hy = p.pos.y + 0.6, hz = p.pos.z;
-      const vx = cam.position.x - hx, vy = cam.position.y - hy, vz = cam.position.z - hz, vl = Math.hypot(vx, vy, vz) || 1;
+      const hx = p.pos.x,
+        hy = p.pos.y + 0.6,
+        hz = p.pos.z;
+      const vx = cam.position.x - hx,
+        vy = cam.position.y - hy,
+        vz = cam.position.z - hz,
+        vl = Math.hypot(vx, vy, vz) || 1;
       if (this.city.raycast(hx, hy, hz, vx / vl, vy / vl, vz / vl, vl, _hit, true) && _hit.t > 0.8) {
-        const k = (_hit.t - 0.4) / vl; cam.position.set(hx + vx * k, hy + vy * k, hz + vz * k);
+        const k = (_hit.t - 0.4) / vl;
+        cam.position.set(hx + vx * k, hy + vy * k, hz + vz * k);
       }
     }
     if (this.shake > 0.001) {
       // a buffet at a steady frequency, whatever the frame rate
-      const s = this.shake * 0.35 * motion, t = (this._st = (this._st || 0) + dt);
-      cam.position.x += Math.sin(t * 37.1) * Math.sin(t * 13.3) * s * 0.5; cam.position.y += Math.sin(t * 41.7 + 1.3) * s * 0.5; cam.position.z += Math.sin(t * 29.9 + 2.1) * s * 0.5;
+      const s = this.shake * 0.35 * motion,
+        t = (this._st = (this._st || 0) + dt);
+      cam.position.x += Math.sin(t * 37.1) * Math.sin(t * 13.3) * s * 0.5;
+      cam.position.y += Math.sin(t * 41.7 + 1.3) * s * 0.5;
+      cam.position.z += Math.sin(t * 29.9 + 2.1) * s * 0.5;
       this.shake = damp(this.shake, 0, 7, dt);
     }
     cam.rotation.order = 'YXZ';
@@ -146,16 +229,21 @@ export class ChaseCamera {
     // last guard: if the hero would sit below the lower part of the frame, tilt down just enough to bring them back
     {
       const v = (this._hv ||= new THREE.Vector3()).set(p.pos.x, p.pos.y, p.pos.z);
-      cam.updateMatrixWorld(); v.applyMatrix4(cam.matrixWorldInverse);
-      const halfV = (cam.fov * Math.PI) / 360, ang = Math.atan2(v.y, -v.z), floor = -halfV * 0.62;
+      cam.updateMatrixWorld();
+      v.applyMatrix4(cam.matrixWorldInverse);
+      const halfV = (cam.fov * Math.PI) / 360,
+        ang = Math.atan2(v.y, -v.z),
+        floor = -halfV * 0.62;
       const need = v.z < 0 && ang < floor ? Math.min(0.9, floor - ang) : 0;
       spring(this, 'frameAdj', 'frameAdjV', need, need > (this.frameAdj || 0) ? 16 : 6, dt);
       if (this.frameAdj > 0.001) cam.rotation.set(this.pitch + (portrait ? 0.07 : 0) - this.frameAdj, this.yaw, this.roll);
     }
     if (this.intro) {
       // the first second of play swoops down from high above the hero into the chase position
-      const it = this.intro; it.t += dt;
-      const k = Math.min(1, it.t / it.dur), e = 1 - Math.pow(1 - k, 3);
+      const it = this.intro;
+      it.t += dt;
+      const k = Math.min(1, it.t / it.dur),
+        e = 1 - Math.pow(1 - k, 3);
       const q = (this._iq ||= new THREE.Quaternion()).copy(cam.quaternion);
       const from = (this._if ||= new THREE.Vector3()).set(p.pos.x + sy * 26, p.pos.y + 34, p.pos.z + cy * 26);
       cam.position.lerpVectors(from, cam.position, e);
@@ -163,6 +251,9 @@ export class ChaseCamera {
       cam.quaternion.slerp(q, e);
       if (k >= 1) this.intro = null;
     }
-    if (Math.abs(cam.fov - this.fov) > 0.05) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
+    if (Math.abs(cam.fov - this.fov) > 0.05) {
+      cam.fov = this.fov;
+      cam.updateProjectionMatrix();
+    }
   }
 }

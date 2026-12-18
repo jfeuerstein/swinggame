@@ -5,22 +5,45 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.bin': 'application/octet-stream',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.bin': 'application/octet-stream',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary',
+  '.mp3': 'audio/mpeg',
+  '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
+};
 
 async function open(query = 'autostart&noquality', opts = {}) {
   const browser = await chromium.launch(opts.launch || {});
-  const ctx = await browser.newContext({ viewport: { width: opts.w || 390, height: opts.h || 844 }, deviceScaleFactor: opts.dsf || +process.env.DSF || 1, hasTouch: true, isMobile: true });
+  const ctx = await browser.newContext({
+    viewport: { width: opts.w || 390, height: opts.h || 844 },
+    deviceScaleFactor: opts.dsf || +process.env.DSF || 1,
+    hasTouch: true,
+    isMobile: true,
+  });
   const page = await ctx.newPage();
   const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
   page.on('pageerror', (e) => errors.push(e.message));
   // opts.origin: serve from another origin (https makes it a secure context, so the service worker runs);
   // opts.net: { offline, overlay: Map(path -> Buffer | null for a 404), log: [] } to fake deploys and outages
-  const origin = opts.origin || 'http://game.local', net = opts.net || null;
+  const origin = opts.origin || 'http://game.local',
+    net = opts.net || null;
   await ctx.route(origin + '/**', (route) => {
     let p = decodeURIComponent(new URL(route.request().url()).pathname);
-    if (net) { net.log && net.log.push(p); if (net.offline) return route.abort('internetdisconnected'); }
+    if (net) {
+      net.log && net.log.push(p);
+      if (net.offline) return route.abort('internetdisconnected');
+    }
     if (p.endsWith('/')) p += 'index.html';
     const type = { 'content-type': TYPES[path.extname(p)] || 'application/octet-stream' };
     if (net && net.overlay && net.overlay.has(p)) {
