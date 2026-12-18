@@ -387,17 +387,19 @@ reliefLetters.byNight = true;
 
 export const LETTERING = { photocopy: photocopyLetters, engraved: engravedLetters, neon: neonLetters, silkscreen: silkscreenLetters, picture: pictureLetters, relief: reliefLetters };
 
-// each moment has its own word and colours (all original onomatopoeia)
+// each moment has its own word and colours (all original onomatopoeia).  Words are punctuation, not a running
+// commentary: cd is how long (s) before the same word can be lettered again, and no two words land within GAP.
 export const SFX = {
-  catch: { text: 'TWANG!', fill: '#ffe14a', shade: '#e8452c' },
-  release: { text: 'FWOOSH!', fill: '#7fe8ff', shade: '#ff3d7f' },
-  dash: { text: 'VWOOM!', fill: '#ff8fc8', shade: '#3fd0c9' },
-  strike: { text: 'KRAK!', fill: '#ffe14a', shade: '#ff3d7f' },
-  slam: { text: 'THOOM!', fill: '#f6ead0', shade: '#e8452c' },
-  boss: { text: 'KA-BLAM!', fill: '#ffb02e', shade: '#e8452c' },
-  bail: { text: 'OOF!', fill: '#f6ead0', shade: '#7a8aa8' },
-  chain: { text: 'SNAP!', fill: '#7fdca4', shade: '#2f6be0' },
+  catch: { text: 'TWANG!', fill: '#ffe14a', shade: '#e8452c', cd: 7 },
+  release: { text: 'FWOOSH!', fill: '#7fe8ff', shade: '#ff3d7f', cd: 5 },
+  dash: { text: 'VWOOM!', fill: '#ff8fc8', shade: '#3fd0c9', cd: 4 },
+  strike: { text: 'KRAK!', fill: '#ffe14a', shade: '#ff3d7f', cd: 0.8 },
+  slam: { text: 'THOOM!', fill: '#f6ead0', shade: '#e8452c', cd: 3 },
+  boss: { text: 'KA-BLAM!', fill: '#ffb02e', shade: '#e8452c', cd: 0 },
+  bail: { text: 'OOF!', fill: '#f6ead0', shade: '#7a8aa8', cd: 2 },
+  chain: { text: 'SNAP!', fill: '#7fdca4', shade: '#2f6be0', cd: 2.5 },
 };
+const GAP = 0.9;
 
 export class Letters {
   constructor(scene, camera) {
@@ -423,7 +425,7 @@ export class Letters {
     const d = SFX[kind];
     if (!d || !this.on || this.cd > 0 || (this.wordCd[kind] || 0) > 0) return;
     if (this.quietAt?.(pos.x, pos.z)) return;                    // no sound words lettered over a memorial or a burial ground
-    this.cd = 0.3; this.wordCd[kind] = 1.1;
+    this.cd = GAP; this.wordCd[kind] = d.cd;
     const medium = this.mediumAt?.(pos.x, pos.z), style = LETTERING[medium], night = !!(style?.byNight && this.nightAt?.());
     const { tex, aspect } = this._tex('sfx:' + kind + (style ? ':' + medium : '') + (night ? ':n' : ''), () => style ? style(d.text, { w: 512, h: 192, size: 150, night }) : letterTexture(d.text, d));
     const sp = this._sprite(tex, false);
@@ -433,7 +435,7 @@ export class Letters {
     sp.material.rotation = (Math.random() - 0.5) * 0.35;
     this.live.push({ sp, t: 0, life: 0.85, anchor: pos, at: pos.clone(), side, size: Math.min(scale, 1.3), aspect, title: false });
     this._frame(this.live[this.live.length - 1], 1);
-    while (this.live.filter((l) => !l.title).length > 4) this._kill(this.live.find((l) => !l.title));
+    while (this.live.filter((l) => !l.title).length > 2) this._kill(this.live.find((l) => !l.title));
   }
 
   /** A neighbourhood's name lettered across the skyline ahead of the camera. */

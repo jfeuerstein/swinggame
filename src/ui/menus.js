@@ -90,7 +90,7 @@ export class Menus {
           h('div', { class: 'rar', style: '--rc:var(--red)' }, 'Issue #' + (this.chapter + 1) + ' of ' + CHAPTERS.length + ' · ' + TIMES[ch.time].label),
           h('h3', {}, ch.name), h('div', { class: 's' }, ch.sub)),
         h('button', { class: 'ibtn', 'aria-label': 'Next district', onclick: step(1) }, icon('right'))),
-      h('div', { class: 'row', style: 'margin-top:8px;justify-content:center' }, stars(rec.stars), h('span', { class: 'note' }, rec.best ? 'Best ' + fmtNum(rec.best) : ch.calls + ' calls + boss ' + ch.boss.name)),
+      h('div', { class: 'row', style: 'margin-top:8px;justify-content:center' }, stars(rec.stars), h('span', { class: 'note' }, rec.best ? 'Best ' + fmtNum(rec.best) : ch.calls + ' calls, then ' + ch.boss.name)),
       ...this._coverPick());
     const unlocked = this.save.chapterUnlocked(this.chapter);
     body.append(picker,
@@ -284,30 +284,30 @@ export class Menus {
     body.append(
       h('div', { class: 'sec', style: 'margin-top:2px' }, 'How to play'),
       h('div', { class: 'card' }, ...[
-        ['hold', 'Hold', 'In the air: fire your tether and swing. On the ground: walk, building to a sprint (it never fires a line by itself). On a wall: climb.'],
+        ['hold', 'Hold', 'In the air, fire your line and swing. On the ground, run. On a wall, climb.'],
         ['drag', 'Drag sideways', 'Steer. The thumb-stick appears wherever you touch.'],
         ['release', 'Let go on the upswing', 'A well-timed release is a PERFECT: more speed and more Flow.'],
         ['up', 'Flick up', 'Boost in the air, jump on the ground or off a wall.'],
-        ['down', 'Flick down', 'Drop straight down onto the gold marker. Hold on the way down to catch a line for a burst of speed.'],
-        ['tap', 'Tap', 'Strike the marked drone, or zip to a ledge when nothing is marked. On the ground it jumps: tap, then hold, to swing from the street.'],
+        ['down', 'Flick down', 'Dive straight down onto the gold marker. Hold on the way down to catch a line out of the fall.'],
+        ['tap', 'Tap', 'Strike the marked drone, or zip to a ledge when nothing is marked. On the street, tap to jump, then hold to swing.'],
       ].map(([gph, a, b]) => h('div', { class: 'how' }, h('div', { class: 'g' }, icon(gph)), h('div', {}, h('b', {}, a), h('span', {}, b)))),
         h('div', { class: 'note' }, 'Keyboard: Space = hold, A/D = steer, W = boost, S = dive, E = tap.')),
       h('div', { class: 'sec' }, 'Settings'),
       h('div', { class: 'card' }, slider('Sound effects', 'sfx'), slider('Music', 'music'),
-        h('div', { style: 'margin:6px 0 5px' }, 'Graphics'), seg('quality', [['auto', 'Auto'], ['low', 'Battery'], ['high', 'Sharp']]),
-        h('div', { style: 'margin:11px 0 5px' }, 'Look'), seg('print', [[true, 'Comic print'], [false, 'Clean']]),
-        h('div', { style: 'margin:11px 0 5px' }, 'Hero animation'), seg('anim', [['smooth', 'Smooth'], ['twos', 'On twos']]),
-        h('div', { style: 'margin:11px 0 5px' }, 'Districts'), seg('media', [[true, 'A medium each'], [false, 'All comic']]),
+        h('div', { class: 'setl' }, 'Graphics'), seg('quality', [['auto', 'Auto'], ['low', 'Battery'], ['high', 'Sharp']]),
+        h('div', { class: 'setl' }, 'Look'), seg('print', [[true, 'Comic print'], [false, 'Clean']]),
+        h('div', { class: 'setl' }, 'Hero animation'), seg('anim', [['smooth', 'Smooth'], ['twos', 'On twos']]),
+        h('div', { class: 'setl' }, 'Districts'), seg('media', [[true, 'A medium each'], [false, 'All comic']]),
         h('div', { class: 'note', style: 'margin:5px 0 0' }, 'With the comic print on, each part of the city is printed in its own medium: engraving, photocopy, silkscreen, neon, watercolour, linocut. You stay in the comic unless you pick a plate in the Crew screen.'),
-        h('div', { style: 'margin:11px 0 5px' }, 'Frame rate'), seg('fpsCap', [[0, 'Smooth'], [30, '30 · saves battery']]),
-        h('div', { style: 'margin:11px 0 5px' }, 'Haptics (where supported)'), seg('haptics', [[true, 'On'], [false, 'Off']])),
+        h('div', { class: 'setl' }, 'Frame rate'), seg('fpsCap', [[0, 'Smooth'], [30, '30 · saves battery']]),
+        h('div', { class: 'setl' }, 'Haptics (where supported)'), seg('haptics', [[true, 'On'], [false, 'Off']])),
       h('div', { class: 'sec' }, 'Comfort'),
       h('div', { class: 'card' },
-        h('div', { style: 'margin:0 0 5px' }, 'Camera motion'), seg('motion', [['auto', 'Auto'], ['full', 'Full'], ['reduced', 'Reduced']]),
+        h('div', { class: 'setl' }, 'Camera motion'), seg('motion', [['auto', 'Auto'], ['full', 'Full'], ['reduced', 'Reduced']]),
         h('div', { class: 'note', style: 'margin:5px 0 0' }, 'Reduced calms the camera kick, shake, speed lines and screen flashes. Auto follows your device setting.'),
-        h('div', { style: 'margin:11px 0 5px' }, 'Steering sensitivity'), seg('sensitivity', [[0.75, 'Low'], [1, 'Normal'], [1.35, 'High']]),
-        h('div', { style: 'margin:11px 0 5px' }, 'Playing thumb'), seg('lefty', [[false, 'Right'], [true, 'Left']]),
-        h('div', { class: 'note', style: 'margin:5px 0 0' }, 'Left moves the speed readout to the other corner, out from under your thumb.'),
+        h('div', { class: 'setl' }, 'Steering sensitivity'), seg('sensitivity', [[0.75, 'Low'], [1, 'Normal'], [1.35, 'High']]),
+        h('div', { class: 'setl' }, 'Playing thumb'), seg('lefty', [[false, 'Right'], [true, 'Left']]),
+        h('div', { class: 'note', style: 'margin:5px 0 0' }, 'Left moves the speed readout and the trick chain out from under your thumb.'),
         h('button', { class: 'btn sm g', style: 'margin-top:12px', onclick: this.click(() => { s.tutorialDone = false; s.tutorialStep = 0; this.save.commit(); g.transition(() => g.startRoam(), g.roamMedium()); }, 'start') }, 'Replay the training')),
       h('div', { class: 'sec' }, 'Your progress'),
       h('div', { class: 'card' },
@@ -331,9 +331,9 @@ export class Menus {
       h('div', { class: 'card note', html: `City: NYC Open Data — Building Footprints, Street Centerline (OTI), Borough Boundaries (DCP), Parks Properties (NYC Parks).<br><br>
         Hero &amp; animations: Quaternius, Universal Animation Library 1 &amp; 2 (CC0).<br>Drones &amp; boss: Quaternius, Sci-Fi Essentials Kit (CC0).<br>Traffic: Kenney, Car Kit (CC0).<br>
         Music: Abstraction, Music Loop Bundle (CC0).<br>Sound: Chequered Ink, Kronbits (CC0); <b>Whoosh Sound Effects by Tagirijus (CC BY 4.0)</b>.<br>
-        Fonts: Zerove, Operation Napalm and Jupiteroid by GGBotNet (CC0); Bangers and Comic Neue (SIL OFL 1.1); Permanent Marker by Font Diner (Apache 2.0).<br>Engine: three.js (MIT).<br><br>Sources and links for every asset are in CREDITS.md.` }),
+        Fonts: Bangers, Comic Neue, Cinzel, Poiret One, Caveat Brush and Alfa Slab One (SIL OFL 1.1); Jupiteroid by GGBotNet (CC0); Permanent Marker by Font Diner (Apache 2.0).<br>Engine: three.js (MIT).<br><br>Sources and links for every asset are in CREDITS.md.` }),
       h('button', { class: 'btn sm r', style: 'margin:6px 0 10px', onclick: () => { if (confirm('Erase all progress? This cannot be undone.')) { this.save.reset(); location.reload(); } } }, 'Reset progress'),
-      h('div', { class: 'note lab', style: 'margin:0 2px 20px' }, 'Build ' + BUILD),
+      h('div', { class: 'note lab', style: 'margin:0 2px 20px;opacity:.7' }, 'Skyhook NYC · build ' + BUILD),
     );
   }
 

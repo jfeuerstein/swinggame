@@ -327,14 +327,14 @@ export class OpenWorld {
       if (!d.hoods[hood.id]) {
         d.hoods[hood.id] = 1;
         this._pay(15, 40);
-        // the name goes up on the skyline like a film's title card; the count is a narration caption
-        if (g.letters.on) {
-          g.letters.titleCard(hood.name, TITLE_INKS[[...hood.name].reduce((a, c) => a + c.charCodeAt(0), 0) % TITLE_INKS.length], false, { x, z });
-          g.hud.toast('Neighbourhood discovered', Object.keys(d.hoods).length + ' of ' + this.hoods.length);
-        } else g.hud.banner(hood.name.toUpperCase(), 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
+        // the name goes up on the skyline like a film's title card, and the location plate carries the count
+        const count = 'New · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length + ' neighbourhoods';
+        if (g.letters.on) g.letters.titleCard(hood.name, TITLE_INKS[[...hood.name].reduce((a, c) => a + c.charCodeAt(0), 0) % TITLE_INKS.length], false, { x, z });
+        else g.hud.banner(hood.name.toUpperCase(), 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
+        g.hud.discovered(count);
         this._milestones();
         g.audio.play('landmark', 0.5, 1.2);
-      } else if (!busy) g.hud.toast(hood.name, '');
+      }
     }
     g.districtName = hood ? hood.name.toUpperCase() : this.world.isLand(x, z) ? 'MANHATTAN' : 'ON THE WATER';
 
