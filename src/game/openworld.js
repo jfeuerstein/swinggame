@@ -21,16 +21,19 @@ import { Crowd, buildCarts } from '../world/crowd.js';
 import { streetPath } from './calls.js';
 import { INK } from '../core/toon.js';
 import { placePages, registerPieces, liveSets } from './portfolio.js';
-import { RIVALS, RivalFigure } from './rival.js';
+import { RIVALS, RivalFigure, REMATCH_TIERS } from './rival.js';
+import { broadwayRoute } from './broadway.js';
 import { CREW } from '../player/crew.js';
 import { MEDIA } from '../world/media.js';
+import { PERKS, mainSet } from './perks.js';
 
 export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' }, rings: { name: 'Ring Rush', verb: 'Race' }, signals: { name: 'Signal Sweep', verb: 'Collect' },
   hunt: { name: 'Drone Sweep', verb: 'Fight' }, chase: { name: 'Hot Pursuit', verb: 'Chase' }, climb: { name: 'High Ground', verb: 'Climb' },
-  rival: { name: 'Rival race', verb: 'Race' },
+  rival: { name: 'Rival race', verb: 'Race' }, broadway: { name: 'The Broadway Line', verb: 'Deliver' },
 };
 export const MEDALS = ['', 'Bronze', 'Silver', 'Gold'];
+const QUARTERS = ['A quarter', 'Half', 'Three quarters'];
 const MEDAL_PAY = [0, 60, 100, 150];
 export const fmtSecs = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 /** Pay grows with the job's level (1 near the start, 4 far uptown). */
@@ -176,8 +179,13 @@ export class OpenWorld {
         break;
       }
     }
+    // --- the Broadway Line: the signature job, waiting at the foot of Broadway by the Battery
+    this.broadway = broadwayRoute(streets, w.unproject);
+    const foot = this.broadway && this.broadway.pts.find((q) => city.heightAt(q.x, q.z) === 0 && onLand(q.x, q.z) && !quiet(q.x, q.z) && !this.jobs.some((j) => Math.hypot(j.x - q.x, j.z - q.z) < 90));
+    if (foot) this.jobs.push({ id: 'broadway', seed: 'broadway', type: 'broadway', x: foot.x, y: 0, z: foot.z, hood: this.hoodAt(foot.x, foot.z) || this.hoods[0], level: 4, where: 'Broadway, by the Battery' });
     this.hood = null;
     this._migrate();
+    this._syncSets();
   }
 
   /**
@@ -367,7 +375,7 @@ export class OpenWorld {
         const lvl = 'Level ' + best.level, targets = rec && rec.par ? 'Gold ' + fmtSecs(rec.par.gold) + (rec.best ? ' · best ' + fmtSecs(rec.best) : '') : 'Bronze, silver and gold by time';
         const medalTxt = rec && rec.medal ? ' · ' + MEDALS[rec.medal] : '';
         prompt = { title: rival ? rival.rival + ' · ' + info.name + (rec && rec.medal ? ' · beaten' : '') : info.name + ' · ' + lvl + medalTxt,
-          sub: on ? 'Hold still to start' : this.jobLock ? 'Step off the marker to go again' : rival ? (rec && rec.medal ? 'Rematch: best ' + fmtSecs(rec.best || 0) : 'Win the ' + rival.tool + ' and the ' + rival.plate + ' plate') : targets,
+          sub: on ? 'Hold still to start' : this.jobLock ? 'Step off the marker to go again' : best.type === 'broadway' ? (this.broadway.length / 1000).toFixed(1) + ' km up Broadway to Inwood · ' + (rec && rec.best ? 'best ' + fmtSecs(rec.best) : 'all six districts') : rival ? (rec && rec.medal ? this._rematchLine(rival, rec) : 'Win the ' + rival.tool + ' and the ' + rival.plate + ' plate') : targets,
           k: on ? this.standT / 0.8 : 0, icon: rival ? 'rings' : best.type };
         if (on && this.standT >= 0.8) { this.standT = 0; this.standJob = null; this._startJob(best); prompt = null; }
       } else { this.standT = 0; this.standJob = null; }
@@ -406,6 +414,12 @@ export class OpenWorld {
     }
   }
 
+  /** The marker's second line for a rival you have beaten: which rematch is next, and your best time. */
+  _rematchLine(m, rec) {
+    const r = this.save.data.rivals[m.id] || {}, t = Math.min(r.wins || 0, REMATCH_TIERS);
+    return (r.top ? 'Full pace beaten' : 'Rematch ' + t + ' of ' + REMATCH_TIERS) + ' · best ' + fmtSecs(rec.best || r.best || 0);
+  }
+
   /** The race against a district's rival is over. */
   _rivalDone(site, won, time) {
     const g = this.game, m = MEDIA[site.medium], sd = this.save.data, rec = (sd.rivals[m.id] ||= { wins: 0, runs: 0 });
@@ -414,7 +428,7 @@ export class OpenWorld {
       g.hud.banner(m.rival + ' WINS', 'Rematch any time: their marker is still there', 'bad'); g.audio.play('fail');
       this.save.commit(); return;
     }
-    const first = !rec.wins, faster = !rec.best || time < rec.best;
+    const first = !rec.wins, tier = Math.min(rec.wins, REMATCH_TIERS), faster = !rec.best || time < rec.best;
     rec.wins++; if (faster) rec.best = Math.round(time * 10) / 10;
     sd.world.jobs[site.id] = { medal: 3, runs: rec.runs, best: rec.best };       // a beaten rival counts as a gold job
     if (first) {
@@ -424,9 +438,16 @@ export class OpenWorld {
       g.hud.banner('YOU BEAT ' + m.rival, spec.won ? spec.won(name) : 'Won: the ' + m.tool + '. The ' + m.plate + ' plate is in the Crew screen', 'good');
       if (spec.won) g.letters.titleCard(name, '#FFB547', false, { x: site.x, z: site.z });      // your name in the district's lettering, once the banner is read
       g.audio.play('levelup', 0.8); g.misprint.hit(0.8);
+    } else if (tier >= REMATCH_TIERS && !rec.top) {
+      // the last rematch: the rival at full pace
+      rec.top = 1;
+      this._pay(450, 350);
+      g.hud.banner(m.rival + ' AT FULL PACE: BEATEN', fmtSecs(time) + ' · ' + m.rival + ' takes a bow · +450 tips', 'good');
+      g.audio.play('levelup', 0.8); g.misprint.hit(0.6);
     } else {
-      this._pay(80, 60);
-      g.hud.banner('BEAT ' + m.rival + ' AGAIN', fmtSecs(time) + (faster ? ' · best time' : ''), 'good'); g.audio.play('success');
+      // each rematch pays a little more, and the next one will be faster
+      this._pay(80 + 40 * tier, 60 + 20 * tier);
+      g.hud.banner('BEAT ' + m.rival + ' AGAIN', fmtSecs(time) + (faster ? ' · best time' : '') + (tier < REMATCH_TIERS ? ' · they will train harder' : ''), 'good'); g.audio.play('success');
     }
     g.haptic(30);
     this._milestones();
@@ -494,22 +515,53 @@ export class OpenWorld {
     this._pay(set.pay[0], set.pay[1]);
     g.hud.toast(set.name + ' · ' + have + ' of ' + all.length, it.title);
     g.audio.play('signal', 0.8, 1.1 + (hashStr(it.set) % 5) * 0.06); g.haptic(16);
+    // every quarter of a set pays a milestone bonus, as the city's other collections do; the whole set pays most
+    const ms = (d.setMs ||= {}), step = Math.min(4, Math.floor((have / all.length) * 4 + 1e-9));
+    if (step > (ms[it.set] || 0)) {
+      ms[it.set] = step;
+      if (step < 4) {
+        const tips = 50 * step, xp = 40 * step;
+        this._pay(tips, xp);
+        g.hud.toast(QUARTERS[step - 1] + ' of the ' + set.name.toLowerCase(), have + ' of ' + all.length + ' · +' + tips + ' tips');
+        g.audio.play('levelup', 0.4);
+      }
+    }
     if (have === all.length) {
-      const tips = 400, xp = 300;
+      (d.sets ||= {})[it.set] = 1;
+      const m = MEDIA[set.mi], perk = mainSet(m) === it.set ? PERKS[m.id] : null, tips = perk ? 600 : 400, xp = perk ? 450 : 300;
       this._pay(tips, xp);
-      g.hud.banner(set.phrase || set.name.toUpperCase() + ' COMPLETE', (set.phrase ? 'Your sign is lit in the Portfolio. ' : '') + 'The ' + set.mediumName + ' cover is yours: pick it in the hub · +' + tips + ' tips', 'good');
+      // a main set assembles into its district's object: readable in the Portfolio, with a perk and a cover
+      if (perk) {
+        g.hud.banner(set.phrase || perk.object.toUpperCase() + ' IS COMPLETE', perk.perk + '. The ' + set.mediumName + ' cover is yours · +' + tips + ' tips', 'good');
+        g.applyLoadout(); if (g.run) g.run.rebuild();
+      } else g.hud.banner(set.name.toUpperCase() + ' COMPLETE', 'Every one found · +' + tips + ' tips', 'good');
       g.audio.play('levelup', 0.6); g.misprint.hit(0.5);
     }
     this.save.commit();
   }
 
-  /** How much of each live set has been found, and which media have a whole set done (their covers are unlocked). */
+  /**
+   * Which sets are whole (world.sets, read by the district perks in src/game/perks.js).  Covers come from a
+   * district's main set; any cover a save had already won from a side set, before that rule, is kept.
+   */
+  _syncSets() {
+    const d = this.save.data.world, { sets } = this.portfolio();
+    d.sets = {};
+    for (const s of sets) if (s.all.length && s.have === s.all.length) d.sets[s.id] = 1;
+    if (!d.coverKeep) { d.coverKeep = {}; for (const s of sets) if (d.sets[s.id]) d.coverKeep[MEDIA[s.mi].id] = 1; }
+  }
+
+  /**
+   * How much of each live set has been found (with whether it is its district's main set, and how many of its
+   * quarter milestones are paid), and which media's variant covers are unlocked.
+   */
   portfolio() {
-    const d = this.save.data.world, sets = liveSets().map((s) => {
+    const d = this.save.data.world, ms = d.setMs || {}, keep = d.coverKeep || {}, sets = liveSets().map((s) => {
       const all = this.pages.filter((q) => q.set === s.id).sort((a, b) => a.n - b.n);
-      return { ...s, all, have: all.filter((q) => d.pages[q.id]).length };
+      return { ...s, all, have: all.filter((q) => d.pages[q.id]).length, main: mainSet(MEDIA[s.mi]) === s.id, ms: ms[s.id] || 0 };
     });
-    const covers = new Set(sets.filter((s) => s.all.length && s.have === s.all.length).map((s) => MEDIA[s.mi].id));
+    const whole = (s) => s.all.length && s.have === s.all.length;
+    const covers = new Set(MEDIA.filter((m, mi) => keep[m.id] || sets.some((s) => s.mi === mi && s.main && whole(s))).map((m) => m.id));
     return { sets, covers };
   }
 
@@ -532,11 +584,13 @@ export class OpenWorld {
     if (!medal) { d.jobs[site.id] = rec.runs || rec.par ? rec : d.jobs[site.id]; g.hud.banner((label || 'JOB FAILED').toUpperCase(), info.name + ' · the marker is still there', 'bad'); g.audio.play('fail'); this.save.commit(); return; }
     const better = medal > rec.medal, faster = !rec.best || time < rec.best;
     // a better medal pays the difference; a replay pays a little, and less again once the job is gold
-    const k = levelPay(site.level);
-    const pay = Math.round((better ? MEDAL_PAY[medal] - MEDAL_PAY[rec.medal] + 30 : rec.medal >= 3 ? 15 : 30) * k);
+    const k = site.type === 'broadway' ? 6 : levelPay(site.level);          // the Broadway Line is twenty-odd jobs long
+    const tip = site.type === 'delivery' || site.type === 'broadway' ? g.run.mods.deliveryTip : 1;         // FiDi's perk
+    const pay = Math.round((better ? MEDAL_PAY[medal] - MEDAL_PAY[rec.medal] + 30 : rec.medal >= 3 ? 15 : 30) * k * tip);
     const xp = Math.round((better ? 40 + medal * 30 : rec.medal >= 3 ? 12 : 25) * k);
     rec.medal = Math.max(rec.medal, medal); rec.runs++;
     if (faster) rec.best = Math.round(time * 10) / 10;
+    if (faster && call && call.splits) rec.splits = call.splits;            // the Broadway Line's time in each district
     d.jobs[site.id] = rec;
     this._pay(pay, xp);
     const sub = info.name + ' · ' + fmtSecs(time) + (faster && rec.runs > 1 ? ' · best time' : '');

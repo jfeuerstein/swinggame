@@ -14,6 +14,8 @@ import { todayStr } from '../game/run.js';
 import { BUILD } from '../version.js';
 import { MEDIA } from '../world/media.js';
 import { wonPlates, applyPlate } from '../game/plates.js';
+import { PERKS } from '../game/perks.js';
+import { RIVALS, REMATCH_TIERS } from '../game/rival.js';
 
 const stars = (n) => h('span', { class: 'stars' }, ...[0, 1, 2].map((i) => icon('star', i < n ? '' : 'off')));
 const coins = (n) => [icon('coin'), ' ' + fmtNum(Math.floor(n))];
@@ -21,6 +23,9 @@ const coins = (n) => [icon('coin'), ' ' + fmtNum(Math.floor(n))];
 const emblem = (glyph, rarity, locked = false) => h('div', { class: 'emb r-' + rarity }, icon(locked ? 'lock' : glyph));
 // a crew member's badge: a face in their hood (or under their hair) on their hoodie colour
 // a crew member's badge: their painted portrait in a ring of their second colour
+const DISTRICT = { fidi: 'FiDi', downtown: 'Downtown', chelsea: 'Chelsea', midtown: 'Midtown', uptown: 'Uptown', harlem: 'Harlem' };
+const DISTRICT_NAME = { fidi: 'Financial District', downtown: 'Downtown Loop', chelsea: 'Chelsea & Flatiron', midtown: 'Midtown', uptown: 'Uptown', harlem: 'Harlem & The Heights' };
+const fmtTime = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 const crewBadge = (id, c) => `background:url(assets/icons/crew/${id}.webp) center/cover,${c.hoodie};border-color:${c.second}`;
 
 export class Menus {
@@ -119,13 +124,19 @@ export class Menus {
   }
 
   _cards(body) {
-    const d = this.save.data, n = this.save.landmarkCount();
-    const pr = this.game.open.progress();
+    const pr = this.game.open.progress(), pf = this.game.open.portfolio();
     body.append(h('div', { class: 'sec', style: 'margin-top:2px' }, 'The city · ' + Math.round(pr.pct * 100) + '% explored'),
-      h('div', { class: 'card' }, ...pr.rows.map((r) => h('div', { class: 'kv' }, h('span', {}, r.label), h('b', {}, r.have + ' / ' + r.total))), h('div', { class: 'kv' }, h('span', {}, 'Good deeds'), h('b', {}, pr.deeds))),
-      ...this._portfolio(),
-      h('div', { class: 'sec' }, 'Postcards'));
-    body.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'emb', style: '--rc:var(--red)' }, icon('cards')), h('div', { class: 'grow' }, h('h3', {}, n + ' / ' + LANDMARKS.length + ' postcards'),
+      h('div', { class: 'card' }, ...pr.rows.map((r) => h('div', { class: 'kv' }, h('span', {}, r.label), h('b', {}, r.have + ' / ' + r.total))), h('div', { class: 'kv' }, h('span', {}, 'Good deeds'), h('b', {}, pr.deeds))));
+    // the Album holds the Portfolio (each district's own sets) and the postcards
+    const views = pf.sets.length ? [['portfolio', 'Portfolio'], ['postcards', 'Postcards']] : [['postcards', 'Postcards']];
+    if (!views.some(([v]) => v === this.album)) this.album = views[0][0];
+    body.append(h('div', { class: 'seg', style: 'margin:12px 0 4px' }, ...views.map(([v, label]) => h('button', { class: this.album === v ? 'on' : '', onclick: this.click(() => { this.album = v; this.showHub(); }, 'tab') }, label))));
+    if (this.album === 'portfolio') this._portfolio(body, pf); else this._postcards(body);
+  }
+
+  _postcards(body) {
+    const d = this.save.data, n = this.save.landmarkCount();
+    body.append(h('div', { class: 'card', style: 'margin-top:9px' }, h('div', { class: 'row' }, h('div', { class: 'emb', style: '--rc:var(--red)' }, icon('cards')), h('div', { class: 'grow' }, h('h3', {}, n + ' / ' + LANDMARKS.length + ' postcards'),
       h('div', { class: 's' }, 'Swing right up to a real landmark in any mode to collect its postcard. Complete a set for a permanent perk.')))));
     for (const [key, set] of Object.entries(SETS)) {
       const list = LANDMARKS.filter((l) => l.set === key), got = list.filter((l) => d.landmarks[l.id]).length, done = got === list.length;
@@ -137,7 +148,7 @@ export class Menus {
     }
   }
 
-  /** Variant covers: once a district's set is complete, the hub's cover can be printed in that district's medium. */
+  /** Variant covers: once a district's main set is complete, the hub's cover can be printed in that district's medium. */
   _coverPick() {
     const covers = this.game.open.portfolio().covers, d = this.save.data;
     if (!covers.size || d.settings.media === false) return [];
@@ -145,26 +156,71 @@ export class Menus {
     return [h('div', { class: 'seg', style: 'margin-top:9px' }, ...opts.map(([v, label]) => h('button', { class: (d.cover || '') === v ? 'on' : '', onclick: this.click(() => { d.cover = v; this.save.commit(); this.showHub(); }, 'tab') }, label)))];
   }
 
-  /** Each district's own sets of things to find (src/game/portfolio.js), drawn in its medium. */
-  _portfolio() {
-    const pf = this.game.open.portfolio(), got = this.save.data.world.pages || {}, out = [];
-    if (!pf.sets.length) return out;
-    out.push(h('div', { class: 'sec' }, 'Portfolio'),
-      h('div', { class: 'note', style: 'margin:-3px 2px 9px' }, "Each district hides its own things, drawn in its own medium. Find a whole set for that district's variant cover."));
-    for (const s of pf.sets) {
-      const tag = (q) => s.tag ? s.tag(q) : (s.kind === 'zine' ? 'p. ' : 'no. ') + q.n;
-      out.push(h('div', { class: 'sec' }, s.name + ' · ' + s.mediumName + ' · ' + s.have + '/' + s.all.length));
-      // the neon letters are one sign: each letter found is lit
-      if (s.phrase) {
-        let i = 0;
-        out.push(h('div', { class: 'pf-sign' + (s.have === s.all.length ? ' lit' : '') }, ...s.phrase.split(' ').map((w) => h('span', { class: 'w' }, ...[...w].map(() => { const q = s.all[i++]; return h('b', { class: q && got[q.id] ? 'on' : '' }, q ? q.ch : '·'); })))));
-      }
-      out.push(
-        h('div', { class: 'grid pf' }, ...s.all.map((q) => got[q.id]
-          ? h('div', { class: 'pc pf-' + s.kind }, h('div', { class: 'n' }, tag(q)), h('div', { class: 'f' }, q.title))
-          : h('div', { class: 'pc no' }, h('div', { class: 'n' }, tag(q)), h('div', { class: 'f' }, 'Somewhere in ' + q.hood.name)))));
+  /**
+   * The Portfolio: one page per district, laid out in that district's medium (the folio, the zine, the portfolio
+   * box, the sign, the picture book and the print portfolio).  Each page holds the district's sets with their
+   * quarter milestones, the perk and variant cover its main set earns, and its rival: the record, the rematch
+   * that comes next, and the plate to wear.  A finished main set becomes readable, a piece at a time.
+   */
+  _portfolio(body, pf) {
+    const d = this.save.data, got = d.world.pages || {};
+    const here = this.game.mediumIdAt ? MEDIA.findIndex((m) => m.id === this.game.roamMedium()) : -1;
+    if (this.folio == null) this.folio = here >= 0 ? here : 0;
+    const count = (mi) => pf.sets.filter((s) => s.mi === mi).reduce((a, s) => [a[0] + s.have, a[1] + s.all.length], [0, 0]);
+    body.append(h('div', { class: 'pf-tabs' }, ...MEDIA.map((m, mi) => { const [a, b] = count(mi); return h('button', { class: 'pf-chip m-' + m.id + (this.folio === mi ? ' on' : ''), onclick: this.click(() => { this.folio = mi; this.showHub(); }, 'tab') }, DISTRICT[m.district] || m.district, h('small', {}, a + '/' + b)); })));
+    const m = MEDIA[this.folio], mi = this.folio, perk = PERKS[m.id], sets = pf.sets.filter((s) => s.mi === mi);
+    const main = sets.find((s) => s.main), whole = (s) => s.all.length && s.have === s.all.length, [have, all] = count(mi);
+    const page = h('div', { class: 'folio m-' + m.id },
+      h('div', { class: 'fh' }, h('div', { class: 'k' }, m.name + ' · ' + (DISTRICT_NAME[m.district] || m.district)), h('h3', {}, perk ? perk.object : m.name), h('div', { class: 'c' }, have + ' of ' + all + ' found')));
+    for (const s of sets) page.append(...this._folioSet(s, got, s.main && whole(s)));
+    // what the main set earns
+    if (main && perk) {
+      const done = whole(main), cover = pf.covers.has(m.id);
+      page.append(h('div', { class: 'fx' + (done ? ' on' : '') }, h('b', {}, done ? 'Perk, active' : 'Perk'), h('span', {}, perk.perk + (done ? '' : ' · finish the ' + main.name.toLowerCase()))),
+        h('div', { class: 'fx' + (cover ? ' on' : '') }, h('b', {}, 'Variant cover'), cover
+          ? h('button', { class: 'btn sm' + ((d.cover || '') === m.id ? ' g' : ' y'), disabled: d.settings.media === false, onclick: this.click(() => { d.cover = d.cover === m.id ? '' : m.id; this.save.commit(); this.showHub(); }, 'tab') }, (d.cover || '') === m.id ? 'On the hub' : 'Use on the hub')
+          : h('span', {}, 'The ' + m.plate + ' cover, for the whole ' + main.name.toLowerCase())));
     }
+    // the district's rival: the record, the next rematch, and the plate their tool unlocks
+    if (RIVALS[m.id]) {
+      const r = d.rivals[m.id] || {}, t = Math.min(r.wins || 0, REMATCH_TIERS), won = !!d.plates[m.id];
+      const line = !r.wins ? (r.runs ? 'Lost ' + r.runs + (r.runs > 1 ? ' races' : ' race') + ' so far · ' : 'Not raced yet · ') + RIVALS[m.id].blurb
+        : 'Beaten ' + (r.wins > 1 ? r.wins + ' times' : 'once') + ' · best ' + fmtTime(r.best || 0) + ' · ' + (r.top ? 'beaten at full pace' : 'next: rematch ' + t + ' of ' + REMATCH_TIERS + ', faster');
+      page.append(h('div', { class: 'fr' }, h('div', { class: 'grow' }, h('b', {}, m.rival), h('div', { class: 's' }, line)),
+        won ? h('button', { class: 'btn sm' + (d.plate === m.id ? ' g' : ' y'), onclick: this.click(() => { d.plate = d.plate === m.id ? '' : m.id; this.save.commit(); applyPlate(this.game); this.showHub(); }, 'tab') }, d.plate === m.id ? 'Wearing the plate' : 'Wear the ' + m.plate + ' plate')
+          : h('span', { class: 'note' }, 'Wins the ' + m.tool)));
+    }
+    body.append(page);
+  }
+
+  /** One set on a Portfolio page: its name, the quarter milestones, the pieces, and a way to read it once whole. */
+  _folioSet(s, got, readable) {
+    const tag = (q) => s.tag ? s.tag(q) : (s.kind === 'zine' ? 'p. ' : 'no. ') + q.n;
+    const pips = h('span', { class: 'pips', 'aria-label': s.ms + ' of 4 milestones' }, ...[1, 2, 3, 4].map((k) => h('i', { class: s.ms >= k ? 'on' : '' })));
+    const out = [h('div', { class: 'fs' }, h('span', { class: 'grow' }, s.name + (s.main ? '' : ' · side set')), pips, h('b', {}, s.have + '/' + s.all.length))];
+    // the neon letters are one sign: each letter found is lit
+    if (s.phrase) {
+      let i = 0;
+      out.push(h('div', { class: 'pf-sign' + (s.have === s.all.length ? ' lit' : '') }, ...s.phrase.split(' ').map((w) => h('span', { class: 'w' }, ...[...w].map(() => { const q = s.all[i++]; return h('b', { class: q && got[q.id] ? 'on' : '' }, q ? q.ch : '·'); })))));
+    }
+    if (readable) out.push(h('button', { class: 'btn sm y read', onclick: this.click(() => this._reader(s, 0), 'tab') }, icon('cards'), ' Read ' + (PERKS[MEDIA[s.mi].id] || {}).object.toLowerCase()));
+    out.push(h('div', { class: 'grid pf' }, ...s.all.map((q) => got[q.id]
+      ? h('div', { class: 'pc pf-' + s.kind }, h('div', { class: 'n' }, tag(q)), h('div', { class: 'f' }, q.title))
+      : h('div', { class: 'pc no' }, h('div', { class: 'n' }, tag(q)), h('div', { class: 'f' }, 'Somewhere in ' + q.hood.name)))));
     return out;
+  }
+
+  /** A finished main set, read a piece at a time: each piece as it is printed in the city, with its title. */
+  _reader(s, i) {
+    const q = s.all[i], m = MEDIA[s.mi], kind = this.game.entities.pickupKinds[q.kind];
+    const art = h('canvas', { class: 'art', width: 10, height: 10 });
+    const src = kind && kind[1].map && kind[1].map.image;
+    if (src) { art.width = src.width; art.height = src.height; art.getContext('2d').drawImage(src, 0, 0); }
+    const go = (k) => this.click(() => this._reader(s, (k + s.all.length) % s.all.length), 'tab');
+    this._overlay('inkbg', h('div', { class: 'center reader m-' + m.id },
+      h('div', { class: 'k' }, (PERKS[m.id] || {}).object + ' · ' + (i + 1) + ' of ' + s.all.length),
+      art, h('h3', {}, q.title), h('div', { class: 's' }, (s.tag ? s.tag(q) : 'no. ' + q.n) + ' · found in ' + q.hood.name),
+      h('div', { class: 'btnrow' }, h('button', { class: 'btn g', 'aria-label': 'Previous', onclick: go(i - 1) }, icon('left')), h('button', { class: 'btn g', onclick: this.click(() => this.closeOverlay(), 'back') }, 'Close'), h('button', { class: 'btn g', 'aria-label': 'Next', onclick: go(i + 1) }, icon('right')))));
   }
 
   _suits(body) {
@@ -315,6 +371,7 @@ export class Menus {
       h('div', { class: 'sub' }, run.roam ? (this.game.districtName || 'New York') : ch.name + ' · call ' + Math.min(run.callIndex + 1, ch.calls + 1) + ' of ' + (ch.calls + 1)),
       run.roam ? h('div', { class: 'sub', style: 'margin-top:6px;opacity:.8' }, Math.round(this.game.open.progress().pct * 100) + '% of the city explored') : this.heldRow(run.held), h('div', { style: 'height:18px' }),
       h('button', { class: 'btn', onclick: this.click(() => { this.closeOverlay(); onResume(); }) }, 'Resume'),
+      run.roam && run.state === 'call' ? h('button', { class: 'btn g', style: 'margin-top:9px', onclick: this.click(() => { this.closeOverlay(); run.finishCall(false, 0, 'Job dropped'); onResume(); }, 'back') }, 'Drop this job') : null,
       h('div', { class: 'btnrow' }, run.roam ? h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onMap(); }) }, 'City map') : h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onRestart(); }) }, 'Restart'), h('button', { class: 'btn g', onclick: this.click(() => { this.closeOverlay(); onQuit(); }, 'back') }, run.roam ? 'To hub' : 'End shift'))));
   }
 

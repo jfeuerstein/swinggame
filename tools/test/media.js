@@ -3,7 +3,8 @@
 // four hours of the day, nothing flashes more than three times a second, quiet ground stays quiet, and what
 // belongs to the comic (the hero, markers, lettering) is left in the comic print.  Then each finished district end
 // to end: Downtown's Photocopy, the Financial District's Engraved Note and Midtown's Neon & Deco, with their
-// lettering, wipes, wardrobes, drifts, portfolio sets, rivals and boss disguises.
+// lettering, wipes, wardrobes, drifts, portfolio sets, rivals and boss disguises; then the systems over all six:
+// quarter milestones, the main sets' perks and covers, rematches, the Broadway Line and the Portfolio pages.
 //   node tools/test/media.js
 const { open } = require('./harness');
 (async () => {
@@ -309,6 +310,77 @@ const { open } = require('./harness');
     const ct = world.project(40.7155, -73.9985);
     ok("Chinatown's shop signs are lettered in Traditional Chinese and English, and only there", map.signsAt(ct.x, ct.z) && !map.signsAt(MT.x, MT.z) && !map.signsAt(DT.x, DT.z) && SHOP_SIGNS.length <= SIGN_COLS * SIGN_ROWS && SHOP_SIGNS.every(([zh, en]) => /^[\u4e00-\u9fff]+$/.test(zh) && en.length > 1),
       { signs: SHOP_SIGNS.length, cjkFace: env.uniforms.uSigns.value.userData.cjk });
+    // ---- systems: the quarter milestones, the main sets' perks and covers, rematches, the Broadway Line, the Portfolio
+    const { PERKS, mainSet } = await import('./src/game/perks.js');
+    const { rematchPace, REMATCH_TIERS } = await import('./src/game/rival.js');
+    const { broadwayGates, BROADWAY_SPEED } = await import('./src/game/broadway.js');
+    const W0 = game.save.data.world;
+    // every quarter of a set pays once; a side set done unlocks no cover, the main set does, with its perk
+    W0.pages = {}; W0.setMs = {}; W0.sets = {}; W0.coverKeep = {}; game.applyLoadout(); game.run.rebuild();
+    const flyers = bySet.flyers, steps = [];
+    for (const q of flyers) { o.onPickup({ type: 'flyer', page: q }); steps.push(W0.setMs.flyers || 0); }
+    const sideCover = o.portfolio().covers.has('photocopy'), sideDone = !!W0.sets.flyers;
+    const slide0 = game.player.stats.slideTime;
+    for (const q of bySet.zine) o.onPickup({ type: 'zine', page: q });
+    const mainCover = o.portfolio().covers.has('photocopy'), slide1 = game.player.stats.slideTime;
+    ok('every quarter of a set pays a milestone once; a side set done unlocks nothing more, the main set unlocks the cover and its perk (Downtown: longer power slides)',
+      steps.join('') === '001112223334' && sideDone && !sideCover && mainCover && W0.sets.zine && slide1 > slide0 * 1.3, { steps: steps.join(''), sideCover, mainCover, slide: [slide0, slide1] });
+    // all six perks, from a save with every main set done
+    W0.sets = Object.fromEntries(MEDIA.map((m) => [mainSet(m), 1]));
+    const built = game.save.build({});
+    W0.sets = {}; const bare = game.save.build({});
+    const P = built.stats, M = built.mods;
+    ok('each finished main set grants its district perk (FiDi tips, Downtown slides, Chelsea chain Flow, Midtown night window, Uptown dive catches, Harlem banked chains)',
+      Object.keys(PERKS).length === 6 && M.deliveryTip > 1.1 && P.slideTime > bare.stats.slideTime && M.chainDrain < 1 && P.nightSweet > 0 && P.diveKeep > bare.stats.diveKeep && P.catchCap > bare.stats.catchCap && M.bankMult > 1
+      && bare.mods.deliveryTip === 1 && bare.mods.chainDrain === 1 && bare.stats.nightSweet === 0 && bare.mods.bankMult === 1,
+      { tip: M.deliveryTip, slide: P.slideTime, chain: M.chainDrain, night: P.nightSweet, dive: [P.diveKeep, P.catchCap], bank: M.bankMult });
+    // the night window really is wider at night only
+    const pl = game.player, st0p = pl.stats; pl.stats = P; pl.swingTime = 1;
+    pl.night = false; const dayW = pl._inSweet(0.26, 20); pl.night = true; const nightW = pl._inSweet(0.26, 20); pl.stats = bare.stats; const nightBare = pl._inSweet(0.26, 20);
+    pl.stats = st0p; pl.night = false;
+    ok("Midtown's perk widens the perfect-release window at night, and only at night", !dayW && nightW && !nightBare);
+    W0.pages = {}; W0.setMs = {}; W0.sets = {}; game.applyLoadout(); game.run.rebuild();
+    // rematches: each win makes the rival faster (up to the last tier), and the marker says which rematch is next
+    const pace = [0, 1, 2, 4, 9].map((w) => rematchPace(w).k);
+    const rsite = o.jobs.find((j) => j.id === 'rrelief');
+    sd.rivals.relief = { wins: 0, runs: 0 }; o.jobLock = null; o._startJob(rsite); const first = game.run.call, p0 = first.pace, t0 = first.title; first.i = first.total; first.update(game.run, 1 / 60);
+    o.jobLock = null; o._startJob(rsite); const second = game.run.call, p1 = second.pace, t1 = second.title; second.i = second.total; second.update(game.run, 1 / 60);
+    const line = o._rematchLine(MEDIA.find((m) => m.id === 'relief'), sd.world.jobs.rrelief);
+    ok('a beaten rival trains: each rematch is faster, up to a last rematch at full pace, and the marker says which is next',
+      pace[0] === 1 && pace[1] > pace[0] && pace[2] > pace[1] && pace[3] === pace[4] && p1 > p0 && /race/.test(t0) && /rematch/.test(t1) && sd.rivals.relief.wins === 2 && /Rematch 2 of /.test(line),
+      { pace, p0, p1, t1, line });
+    sd.rivals.relief = { wins: 0, runs: 0 }; delete sd.plates.relief; delete sd.world.jobs.rrelief;
+    // the Broadway Line: the real Broadway, the Battery to Inwood, all six media in order, no beacon on quiet ground
+    const R = o.broadway, bj = o.jobs.find((j) => j.id === 'broadway');
+    let north = true; for (let i = 1; i < R.pts.length; i++) if (world.unproject(R.pts[i].x, R.pts[i].z).lat < world.unproject(R.pts[i - 1].x, R.pts[i - 1].z).lat) north = false;
+    const BG = broadwayGates(R, (x, z) => map.mediumAt(x, z), (x, z) => !map.isQuiet(x, z, 15));
+    const foot = world.unproject(R.pts[0].x, R.pts[0].z), top = world.unproject(R.pts[R.pts.length - 1].x, R.pts[R.pts.length - 1].z);
+    const quietGates = BG.gates.filter((q) => map.isQuiet(q.x, q.z, 0)).length;
+    ok('the Broadway Line runs up the real Broadway from the Battery to Inwood, through all six media in order, with no beacon on quiet ground',
+      R.length > 20000 && R.length < 23500 && north && foot.lat < 40.706 && top.lat > 40.87 && BG.legs.map((l) => MEDIA[l.mi].id).join() === 'engraved,photocopy,silkscreen,neon,picture,relief' && quietGates === 0 && !!bj,
+      { km: +(R.length / 1000).toFixed(1), gates: BG.gates.length, legs: BG.legs.map((l) => MEDIA[l.mi].id + ':' + (l.to - l.from + 1)), quietGates });
+    // a run: every beacon passed in order, a split for each district, a medal by time; dropping a job ends it cleanly
+    pl.reset(bj.x, 0.56, bj.z, 0); pl.mode = 'ground'; o.jobLock = null; o._startJob(bj);
+    const bc = game.run.call, I0 = { hold: false, steer: 0, lift: 0, events: [] };
+    for (let i = 0; i < bc.gates.length && game.run.call === bc; i++) { const q = bc.gates[i]; pl.reset(q.x, 40, q.z, 0); pl.mode = 'air'; for (let k = 0; k < 30 && game.run.call === bc && bc.i <= i; k++) game.run.update(1 / 60, I0); }
+    const brec = sd.world.jobs.broadway || {};
+    o.jobLock = null; pl.reset(bj.x, 0.56, bj.z, 0); o._startJob(bj); const dropped = game.run.call; game.run.finishCall(false, 0, 'Job dropped');
+    ok('the Broadway Line is one run: each beacon in turn, a split for each of the six districts, a medal by the time it took; a job can be dropped from the pause menu',
+      bc.type === 'broadway' && brec.medal === 3 && (brec.splits || []).length === 6 && Math.abs(bc.par.gold - R.length / BROADWAY_SPEED.gold) < 1 && dropped && !game.run.call && sd.world.jobs.broadway.medal === 3,
+      { medal: brec.medal, splits: brec.splits, gold: Math.round(bc.par.gold) });
+    delete sd.world.jobs.broadway;
+    // the Portfolio: a page per district in its own medium, readable once the main set is whole
+    W0.pages = {}; for (const q of bySet.bonds) W0.pages[q.id] = 1; o._syncSets();
+    const menus = game.menus, pages = [];
+    game.toHub(); menus.album = 'portfolio';
+    for (let i = 0; i < MEDIA.length; i++) { menus.folio = i; menus.showHub('cards'); const f = document.querySelector('.folio'); pages.push({ m: MEDIA[i].id, cls: f && f.classList.contains('m-' + MEDIA[i].id), sets: f ? f.querySelectorAll('.fs').length : 0, read: !!(f && f.querySelector('.read')), rival: !!(f && f.querySelector('.fr')) }); }
+    menus.folio = 0; menus.showHub('cards'); document.querySelector('.folio .read').click();
+    const reader = document.querySelector('.reader'), art = reader && reader.querySelector('canvas.art');
+    const readOk = !!(art && art.width > 100 && reader.querySelector('h3').textContent.length > 4);
+    menus.closeOverlay();
+    ok('the Album has a Portfolio: a page per district in its own medium with its sets, perk, cover and rival; a whole main set can be read a piece at a time',
+      pages.length === 6 && pages.every((q) => q.cls && q.sets >= 2 && q.rival) && pages[0].read && pages.slice(1).every((q) => !q.read) && readOk, { pages, readOk });
+    W0.pages = {}; o._syncSets(); W0.coverKeep = {};
     for (let i = 0; i < 40; i++) { game.step(1 / 60, HOLD); game.render(1 / 60); }
     return out;
   });

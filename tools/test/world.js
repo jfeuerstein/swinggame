@@ -17,7 +17,7 @@ const { open } = require('./harness');
     ok('content generated', o.hoods.length === 38 && o.stations.length > 100 && o.parcels.length > 150 && o.summits.length >= 40 && o.jobs.length > 60 && o.cartSpots.length > 40,
       { hoods: o.hoods.length, stations: o.stations.length, parcels: o.parcels.length, summits: o.summits.length, jobs: o.jobs.length, carts: o.cartSpots.length });
     const types = {}; for (const j of o.jobs) types[j.type] = (types[j.type] || 0) + 1;
-    ok('all six job types are placed, and one rival per district medium that has one', ['delivery', 'climb', 'signals', 'rings', 'chase', 'hunt'].every((t) => types[t] > 5) && types.rival === 6 && Object.keys(types).length === 7, { types });
+    ok('all six job types are placed, one rival per district medium that has one, and the Broadway Line', ['delivery', 'climb', 'signals', 'rings', 'chase', 'hunt'].every((t) => types[t] > 5) && types.rival === 6 && types.broadway === 1 && Object.keys(types).length === 8, { types });
     ok('parcels sit on a surface, on land, outside walls', o.parcels.every((q) => world.isLand(q.x, q.z) && Math.abs(q.y - 1.3 - city.heightAt(q.x, q.z)) < 0.01));
     ok('jobs start on a street', o.jobs.every((j) => city.heightAt(j.x, j.z) === 0 && world.isLand(j.x, j.z)));
     ok('every parcel and job belongs to a neighbourhood', o.parcels.every((q) => q.hood) && o.jobs.every((j) => j.hood));

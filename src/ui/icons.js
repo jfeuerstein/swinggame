@@ -20,6 +20,7 @@ const G = {
   // calls
   delivery: '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
   rings: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2"/>',
+  broadway: '<path d="M7 21L10.5 3M17 21L13.5 3M9.7 7h4.6M8.8 12h6.4M7.9 17h8.2"/>',
   signals: '<path d="M12 21V11.5M8 21h8"/><circle cx="12" cy="9" r="2" class="f"/><path d="M7.3 4.8a6.5 6.5 0 0 0 0 8.4M16.7 4.8a6.5 6.5 0 0 1 0 8.4"/>',
   hunt: '<circle cx="12" cy="13" r="4.5"/><circle cx="12" cy="13" r="1.4" class="f"/><path d="M3 6h6M15 6h6M6 6l3.2 3.6M18 6l-3.2 3.6"/>',
   chase: '<path d="M2.5 12h10M8.5 7l5 5-5 5M17 6v12M21 6v12"/>',

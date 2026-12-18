@@ -645,6 +645,7 @@ export class Game {
     this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
     this.audio.strain(playing && p.mode === 'swing' ? p.gForce : 0);
     const run = this.run;
+    p.night = this.world.env.uniforms.uNight.value > 0.5;              // Midtown's perk widens the release window at night
     this.audio.tick(rawDt, { alt: this.camera.position.y, night: this.world.env.uniforms.uNight.value, job: !!(run && run.roam && run.state === 'call'), active: this.state !== 'boot' });
     setOutlineViewport(innerWidth, innerHeight);
     setLineViewport(innerWidth, innerHeight, this.renderer.getPixelRatio());
