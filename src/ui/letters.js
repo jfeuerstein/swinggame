@@ -390,16 +390,16 @@ export const LETTERING = { photocopy: photocopyLetters, engraved: engravedLetter
 // each moment has its own word and colours (all original onomatopoeia).  Words are punctuation, not a running
 // commentary: cd is how long (s) before the same word can be lettered again, and no two words land within GAP.
 export const SFX = {
-  catch: { text: 'TWANG!', fill: '#ffe14a', shade: '#e8452c', cd: 7 },
-  release: { text: 'FWOOSH!', fill: '#7fe8ff', shade: '#ff3d7f', cd: 5 },
-  dash: { text: 'VWOOM!', fill: '#ff8fc8', shade: '#3fd0c9', cd: 4 },
+  catch: { text: 'TWANG!', fill: '#ffe14a', shade: '#e8452c', cd: 9 },
+  release: { text: 'FWOOSH!', fill: '#7fe8ff', shade: '#ff3d7f', cd: 8 },
+  dash: { text: 'VWOOM!', fill: '#ff8fc8', shade: '#3fd0c9', cd: 6 },
   strike: { text: 'KRAK!', fill: '#ffe14a', shade: '#ff3d7f', cd: 0.8 },
   slam: { text: 'THOOM!', fill: '#f6ead0', shade: '#e8452c', cd: 3 },
   boss: { text: 'KA-BLAM!', fill: '#ffb02e', shade: '#e8452c', cd: 0 },
   bail: { text: 'OOF!', fill: '#f6ead0', shade: '#7a8aa8', cd: 2 },
   chain: { text: 'SNAP!', fill: '#7fdca4', shade: '#2f6be0', cd: 2.5 },
 };
-const GAP = 0.9;
+const GAP = 2;
 
 export class Letters {
   constructor(scene, camera) {

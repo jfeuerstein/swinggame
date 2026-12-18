@@ -5,7 +5,7 @@ import { h } from './hud.js';
 import { icon } from './icons.js';
 import { fmtNum } from '../core/util.js';
 import { CHAPTERS, xpForLevel } from '../game/chapters.js';
-import { GEAR, GEAR_BY_ID, SLOTS, MAX_GEAR_LEVEL, upgradeCost } from '../game/gear.js';
+import { GEAR, GEAR_BY_ID, SLOTS, MAX_GEAR_LEVEL, upgradeCost, gearDesc } from '../game/gear.js';
 import { MODS, RARITY, TAGS, MOD_UNLOCK_LEVEL, MOD_BY_ID } from '../game/mods.js';
 import { LANDMARKS, SETS } from '../game/landmarks.js';
 import { CREW, CREW_HINT, CREW_PRICE } from '../player/crew.js';
@@ -115,7 +115,7 @@ export class Menus {
       body.append(h('div', { class: 'card r-' + it.rarity + (on ? ' sel' : '') + (lvl ? '' : ' lock') },
         h('div', { class: 'row' }, emblem(it.slot, it.rarity, !lvl),
           h('div', { class: 'grow' }, h('div', { class: 'rar' }, RARITY[it.rarity].name + (lvl ? ' · Level ' + lvl + (lvl >= MAX_GEAR_LEVEL ? ' max' : '') : '')), h('h3', { style: 'font-size:17px' }, it.name),
-            h('div', { class: 's', style: 'color:var(--ink)' }, it.desc(Math.max(1, lvl))))),
+            h('div', { class: 's', style: 'color:var(--ink)' }, gearDesc(it, Math.max(1, lvl))))),
         lvl ? h('div', { class: 'btnrow' },
           h('button', { class: 'btn sm g', disabled: on, onclick: this.click(() => { this.save.equip(it.id); this.game.applyLoadout(); this.showHub(); }, 'equip') }, on ? 'Equipped' : 'Equip'),
           lvl < MAX_GEAR_LEVEL ? h('button', { class: 'btn sm y', disabled: d.coins < cost, onclick: () => { if (this.save.upgrade(it.id)) { this.game.audio.play('upgrade'); this.game.applyLoadout(); this.showHub(); } } }, 'Upgrade ', ...coins(cost)) : null)
@@ -128,7 +128,7 @@ export class Menus {
     body.append(h('div', { class: 'sec', style: 'margin-top:2px' }, 'The city · ' + Math.round(pr.pct * 100) + '% explored'),
       h('div', { class: 'card' }, ...pr.rows.map((r) => h('div', { class: 'kv' }, h('span', {}, r.label), h('b', {}, r.have + ' / ' + r.total))), h('div', { class: 'kv' }, h('span', {}, 'Good deeds'), h('b', {}, pr.deeds))));
     // the Album holds the Portfolio (each district's own sets) and the postcards
-    const views = pf.sets.length ? [['portfolio', 'Portfolio'], ['postcards', 'Postcards']] : [['postcards', 'Postcards']];
+    const views = pf.sets.length && this.game.open.mediaOn ? [['portfolio', 'Portfolio'], ['postcards', 'Postcards']] : [['postcards', 'Postcards']];      // the Portfolio comes with the district looks
     if (!views.some(([v]) => v === this.album)) this.album = views[0][0];
     body.append(h('div', { class: 'seg', style: 'margin:12px 0 4px' }, ...views.map(([v, label]) => h('button', { class: this.album === v ? 'on' : '', onclick: this.click(() => { this.album = v; this.showHub(); }, 'tab') }, label))));
     if (this.album === 'portfolio') this._portfolio(body, pf); else this._postcards(body);
@@ -228,7 +228,7 @@ export class Menus {
     body.append(h('div', { style: 'height:36vh' }));
     // plates: won from the district rivals, the courier printed in that district's medium wherever they swing
     const won = wonPlates(this.save);
-    if (won.length) {
+    if (won.length && d.settings.media !== false) {          // plates are part of the district looks
       body.append(h('div', { class: 'card' }, h('h3', { style: 'margin-bottom:7px' }, 'Plate'),
         h('div', { class: 'seg' }, ...[{ id: '', plate: 'Comic' }, ...won].map((m) => h('button', { class: (d.plate || '') === m.id ? 'on' : '', onclick: this.click(() => { d.plate = m.id; this.save.commit(); applyPlate(this.game); this.showHub(); }, 'tab') }, m.plate))),
         h('div', { class: 'note', style: 'margin:6px 0 0' }, 'Your courier is printed in the plate you pick, in every district. Beat a district\'s rival to win its plate.')));
@@ -297,8 +297,8 @@ export class Menus {
         h('div', { class: 'setl' }, 'Graphics'), seg('quality', [['auto', 'Auto'], ['low', 'Battery'], ['high', 'Sharp']]),
         h('div', { class: 'setl' }, 'Look'), seg('print', [[true, 'Comic print'], [false, 'Clean']]),
         h('div', { class: 'setl' }, 'Hero animation'), seg('anim', [['smooth', 'Smooth'], ['twos', 'On twos']]),
-        h('div', { class: 'setl' }, 'Districts'), seg('media', [[true, 'A medium each'], [false, 'All comic']]),
-        h('div', { class: 'note', style: 'margin:5px 0 0' }, 'With the comic print on, each part of the city is printed in its own medium: engraving, photocopy, silkscreen, neon, watercolour, linocut. You stay in the comic unless you pick a plate in the Crew screen.'),
+        h('div', { class: 'setl' }, 'Districts'), seg('media', [[false, 'All comic'], [true, 'A medium each']]),
+        h('div', { class: 'note', style: 'margin:5px 0 0' }, 'An extra look: each part of the city printed in its own medium (engraving, photocopy, silkscreen, neon, watercolour, linocut), with its own pieces to collect for the Portfolio, rival plates and boss disguises.'),
         h('div', { class: 'setl' }, 'Frame rate'), seg('fpsCap', [[0, 'Smooth'], [30, '30 · saves battery']]),
         h('div', { class: 'setl' }, 'Haptics (where supported)'), seg('haptics', [[true, 'On'], [false, 'Off']])),
       h('div', { class: 'sec' }, 'Comfort'),

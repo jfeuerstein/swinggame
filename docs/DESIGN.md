@@ -22,7 +22,7 @@ What that genre gets right, and how it is answered here:
 | Open-world need | In Skyhook |
 | --- | --- |
 | The map itself is the reward | 38 real neighbourhoods fog-of-war'd on the map until you enter them; names appear as you go |
-| Something to do every 30 seconds of travel | 125 job markers on street corners, 273 parcels, 60 summits, 121 stations, 67 carts, 74 postcards: roughly one point of interest per block and a half |
+| Something to do every 30 seconds of travel | 132 job markers on street corners, 267 parcels, 60 summits, 119 stations, 67 carts, 76 postcards (the counts the map legend shows): roughly one point of interest per block and a half |
 | Activities with replay value | Jobs reuse the six call types at a fixed site with a fixed seed, so a route can be learned; bronze / silver / gold against target times shown on the marker, with your best time kept |
 | A living street | Up to 110 pedestrians streaming around you who hop and turn when you land beside them, cabs you can ride on, a clock that takes the city from morning to midnight |
 | Things that happen *to* you | Street requests appear a block ahead while you travel: balloon, hat, cat, lunch orders |
@@ -32,6 +32,8 @@ What that genre gets right, and how it is answered here:
 Rules that keep it honest:
 
 - **Placed from data, not by dice at runtime.** Parcels, jobs and carts are generated once from the street graph and building heights with a fixed seed, so the city is identical for everyone and guides are possible. Neighbourhood borders and station names are the city's own.
+- **A first minute that works.** A new save starts on a roof at Sixth Avenue and 41st Street, facing Bryant Park, with clear avenues and towers in reach on every side (`ROAM_START` in `src/game/chapters.js`); the old start in the Financial District had narrow streets and the harbour on three sides. Falling in the water sets you down on a roof inland, facing the island; fall in again within 15 seconds and you are set down further in (`_inland` in `src/game/run.js`).
+- **Messages are rationed.** One toast per moment: a level-up and everything it unlocks is a single toast (`announceAll` in `src/game/game.js`). A score label repeated within a second stacks (`VAULT ×3 +150`), with at most three on screen. A hint is shown at most three times a session, 45 seconds apart (`hintOnce` in `src/ui/hud.js`). Sound words have per-word cooldowns. Free roam has no random drone fights: fights belong to jobs and shifts.
 - **Nothing starts by accident.** A job needs you to stand still on its marker; a finished job will not restart until you step off. Requests need you to stop next to the person.
 - **No fail states while roaming.** Running out of integrity ends the job you were on and nothing else: you are patched up on the spot. Tips are banked the moment you earn them. A missed job or request costs nothing but the attempt.
 - **Money is one wallet.** Tips earned anywhere buy gear in the hub and hot dogs on the street.
@@ -69,22 +71,24 @@ A 0–100 meter in five tiers (x1…x5). It multiplies all score. It rises from 
 
 The first call of a shift is always a gentle one, the same type never repeats back to back, and difficulty scales with district level (distances, counts, drone fire rate, boss health).
 
-### Mods (30)
+### Mods (20)
 
 Four families so drafts read at a glance:
 
-- **Traversal** — reach, pump, perfect-release power, extra boosts, air jumps, wingsuit, wall speed, dive power.
+- **Traversal** — pumping a swing chain, boosts refilled by perfect releases, extra boosts, air jumps, wingsuit, dive bursts.
 - **Combat** — damage, lock-on range, chain lightning, shockwave landings, static field, wingman drone.
 - **Survival** — plating, healing on perfects, one revive, invulnerable boosts.
-- **Flow** — Flow gain/decay, tips, timers, magnet, high-roller scoring, hot streaks, adrenaline.
+- **Flow** — high-roller scoring, hot streaks, adrenaline, tailwind, jackpots.
 
-Rarity (common / rare / epic) weights the roll; holding a mod slightly raises the odds of seeing it again so builds can deepen; clean calls raise the odds of rarer offers. The pool grows with courier level (12 mods at level 1, all 30 by level 13).
+Rarity (common / rare / epic) weights the roll; holding a mod slightly raises the odds of seeing it again so builds can deepen; clean calls raise the odds of rarer offers. The pool grows with courier level (8 mods at level 1, all 20 by level 13).
+
+A mod changes what you do, not how big a number is. The flat percentages there used to be (+reach, +tips, +Flow gain, +pickup radius) made a draft a spreadsheet and, stacked, pushed the movement past what it was tuned for, so they were cut (`src/game/mods.js`). Gear is the only place a stat grows.
 
 ### Meta-progression
 
 - **Courier level** (XP from score and calls): unlocks mods into the pool, four gear items and three suits.
-- **Gear**: 4 slots × 4 items, each with a distinct identity and 10 levels bought with tips. Sources are spread over district clears, levels and postcards so every system feeds another.
-- **Postcards**: 74 landmarks in 6 sets. Each set grants a permanent perk; totals unlock gear and suits.
+- **Gear**: 4 slots × 4 items, each with a distinct identity and 3 levels bought with tips. Three steps you can feel beat ten you cannot; the top level of a movement item is capped at +25% (checked in `tools/test/unit.mjs`). Older saves are moved onto the three levels once (`migrateGearLevel` in `src/game/gear.js`). Sources are spread over district clears, levels and postcards so every system feeds another.
+- **Postcards**: 76 landmarks in 6 sets. Each set grants a permanent perk; totals unlock gear and suits.
 - **Stars**: up to 3 per district from score thresholds; the third also requires zero strikes.
 
 ## Movement model (the part that had to be right)
@@ -130,7 +134,7 @@ Numbers live at the top of `src/player/player.js` (`BASE_STATS`, gravity) and ar
 
 Pipeline (`tools/build_city.py`): NYC Open Data → local metric projection → rotate 29° → simplify → quantise → 256 m tiles in one 1.8 MB binary. Towers over 60 m live in an always-loaded skyline mesh; everything else streams around the player. Buildings are drawn with one procedural shader (stepped light, window patterns per building era, storefronts, lit windows) so there are no building textures to download. Six palettes re-ink the whole scene, one per district.
 
-Budget measured with `tools/test/visual.js` while swinging over Bryant Park: about 180 draw calls and 450k triangles (the open world's markers, linework, street furniture and trees included). Park and street trees are four-triangle cards, so the parks no longer dominate the count; far linework and far tree and prop batches are skipped each frame.
+Budget while swinging over Bryant Park with every nearby tile streamed in: about 230 to 250 draw calls and 550k triangles (the open world's markers, linework, street furniture and trees included; `tools/test/perf.js` fails above 270 calls or 700k triangles). The fast, high `speed` view of `tools/test/visual.js` is the heaviest at about 320 calls and 700k triangles. The streets of each tile are drawn in several layers (asphalt buckets, pavements, park paths), and those layers are the next place to merge if a phone needs fewer calls; nothing has yet been measured on a phone. Park and street trees are four-triangle cards, so the parks no longer dominate the count; far linework and far tree and prop batches are skipped each frame.
 
 ## Art direction: a comic book you can swing through
 
@@ -223,7 +227,7 @@ How it works:
 - **Comfort and choice:**
   - Reduced motion holds the grain still.
   - Nothing flashes more than three times a second (tested on neon and photocopy grain).
-  - *Districts: A medium each / All comic* in Settings turns the media off.
+  - The media are an optional look, off by default: *Districts: All comic / A medium each* in Settings. A review of every look found the city most legible with the comic print and no media, so that is the default, and every save was moved to it once (`looksV` in `src/game/save.js`). The Portfolio, the rival plates and the boss's disguise belong to the media and appear only with them on.
   - The clean look has no print pass, so there a district arrives as inks alone: the hour's inks are re-mixed from the medium's paper, ink and key by where the hero is.
   - `?media=debug` paints each medium one flat colour, to check the map.
 

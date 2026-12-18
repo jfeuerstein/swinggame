@@ -5,6 +5,7 @@ import { Game } from './game/game.js';
 import { Save } from './game/save.js';
 import { BUILD } from './version.js';
 import { notice, closeNotice, hasNotice } from './ui/notice.js';
+import { statsOverlay } from './ui/stats.js';
 
 const $ = (s) => document.querySelector(s);
 const loading = $('#loading'), bar = $('#loading .bar i'), msg = $('#loading .msg');
@@ -53,9 +54,10 @@ async function boot() {
   await game.init(progress);
   Object.assign(window, { game, world, THREE });        // handy in the console
 
-  // debug / test switches: ?noquality (fixed resolution), ?time=night
+  // debug / test switches: ?noquality (fixed resolution), ?time=night, ?stats (frame rate, resolution and draw calls in a corner)
   const q = new URLSearchParams(location.search);
   if (q.has('noquality')) game.noAutoQuality = true;
+  const stats = q.has('stats') ? statsOverlay(game, renderer) : null;
 
   // presses in the system home-indicator strip belong to the OS gesture, not the game
   const probe = document.createElement('div');
@@ -90,6 +92,7 @@ async function boot() {
     const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
     if (!document.hidden) {
       try { game.update(dt); game.render(dt); errRun = 0; } catch (e) { errRun++; reportError(e, errRun > 20); }
+      if (stats) stats();
     }
     window.__frames = (window.__frames || 0) + 1;
   }

@@ -368,7 +368,7 @@ export class BossCall extends Call {
     const y = clamp(city.maxHeightNear(s.x, s.z, 45) + 22, 55, 190);
     this.boss = run.ents.spawnBoss(run.chapter.boss, s.x, y, s.z, run.level);
     // a boss in a district with a medium of its own goes about in that medium's disguise (src/game/disguise.js)
-    const medium = MEDIA.find((m) => m.district === run.chapter.id);
+    const medium = run.game.save.data.settings.media !== false && MEDIA.find((m) => m.district === run.chapter.id);     // only with the district looks on
     if (medium && DISGUISES[medium.id]) this.disguise = new Disguise(this.boss, medium.id, !!run.game.reducedMotion);
     run.game.hud.showBoss(this.boss);
     run.game.audio.music('boss');

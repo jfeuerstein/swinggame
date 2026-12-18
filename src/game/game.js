@@ -10,7 +10,7 @@ import { Input } from '../player/input.js';
 import { Entities } from './entities.js';
 import { Traffic } from '../world/traffic.js';
 import { Run, dailySeed } from './run.js';
-import { CHAPTERS } from './chapters.js';
+import { CHAPTERS, ROAM_START } from './chapters.js';
 import { LANDMARKS, placeLandmarks } from './landmarks.js';
 import { Hud } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
@@ -276,8 +276,10 @@ export class Game {
 
   // ------------------------------------------------------------------ placement
   /** A sensible rooftop near a lat/lon to stand the hero on. */
-  spawnPoint(lat, lon) {
-    const c = this.world.project(lat, lon), city = this.world.city;
+  spawnPoint(lat, lon) { const c = this.world.project(lat, lon); return this.spawnAt(c.x, c.z); }
+  /** The same, from a point in world metres. */
+  spawnAt(cx, cz) {
+    const c = { x: cx, z: cz }, city = this.world.city;
     // prefer a tall-ish flat roof (a good view and a good first dive), then settle for any roof
     for (const [lo, hi] of [[42, 125], [18, 80]]) {
       for (let r = 0; r <= 170; r += 14) for (let a = 0; a < 8; a++) {
@@ -334,7 +336,7 @@ export class Game {
   /** The id of the medium a point is printed in, or null with the district media switched off. */
   mediumIdAt(x, z) { return this.save.data.settings.media !== false ? MEDIA[this.world.media.mediumAt(x, z)]?.id || null : null; }
   /** The medium of the place the open city resumes at. */
-  roamMedium() { const q = this.save.data.world.pos, s = q ? null : this.world.project(40.7074, -74.0113); return q ? this.mediumIdAt(q[0], q[2]) : this.mediumIdAt(s.x, s.z); }
+  roamMedium() { const q = this.save.data.world.pos, s = q ? null : this.world.project(ROAM_START[0], ROAM_START[1]); return q ? this.mediumIdAt(q[0], q[2]) : this.mediumIdAt(s.x, s.z); }
   /** The medium a chapter's district is printed in (for its wipe and its cover). */
   chapterMedium(ch) { return this.save.data.settings.media !== false && ch ? MEDIA.find((m) => m.district === ch.id)?.id || null : null; }
 
@@ -452,8 +454,8 @@ export class Game {
   }
   /** The open city: pick up where you left off. */
   startRoam(index) {
-    const first = !this.save.data.world.pos;
-    this._begin(CHAPTERS[index] || CHAPTERS[0], { roam: true });
+    const first = !this.save.data.world.pos, ch = CHAPTERS[index] || CHAPTERS[0];
+    this._begin(first && index === undefined ? { ...ch, start: ROAM_START } : ch, { roam: true });
     const pos = this.save.data.world.pos, p = this.player;
     if (pos && index === undefined) {
       p.reset(pos[0], pos[1] + 0.3, pos[2], pos[3] || 0); p.mode = 'air';
@@ -478,6 +480,22 @@ export class Game {
   }
   closeMap() { this.map.close(); if (this.state === 'map') { this.state = 'play'; this.input.enabled = true; } }
 
+  /**
+   * Everything one moment unlocked, in as few toasts as it takes: a level-up and the mods and tips that came
+   * with it share one card, rather than four queuing up behind each other.
+   */
+  announceAll(list) {
+    if (!list || !list.length) return;
+    const of = (t) => list.filter((u) => u.type === t), lv = of('level'), mods = of('mod'), tips = of('tips').reduce((a, u) => a + u.n, 0);
+    const bits = [];
+    if (mods.length === 1) bits.push('New mod: ' + mods[0].mod.name);
+    else if (mods.length) bits.push(mods.length + ' new mods in the pool');
+    if (tips) bits.push('+' + tips + ' tips');
+    if (lv.length) { this.hud.toast('Courier level ' + lv[lv.length - 1].level, bits.join(' · ')); this.audio.play('levelup', 0.6); }
+    else if (mods.length === 1 && !tips) this.announce(mods[0]);
+    else if (bits.length) this.hud.toast(bits[0], bits.slice(1).join(' · '));
+    for (const u of list) if (!['level', 'mod', 'tips'].includes(u.type)) this.announce(u);
+  }
   /** One line of feedback for something newly unlocked. */
   announce(u) {
     if (u.type === 'set') this.hud.toast('Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
@@ -555,13 +573,13 @@ export class Game {
       this.audio.play('landmark', 0.8);
       const b = this.lmBeacons.get(l.id);
       if (b) { this.entities.removeBeacon(b); this.lmBeacons.delete(l.id); }
-      for (const u of [...unlocked, ...xpUnl]) this.announce(u);
+      this.announceAll([...unlocked, ...xpUnl]);
       if (this.run) this.run.rebuild();
     }
   }
   _clearLandmarkBeacons() { for (const b of this.lmBeacons.values()) this.entities.removeBeacon(b); this.lmBeacons.clear(); }
 
-  /** Free roam keeps the sky busy: coin lines to chase and the odd patrol to fight. */
+  /** Free roam keeps the sky busy with coin lines to chase.  Fights belong to jobs and shifts: no patrols drift in uninvited. */
   _roam(dt) {
     this.roamT -= dt;
     if (this.roamT > 0) return;
@@ -577,11 +595,6 @@ export class Game {
       }
     }
     e.pickups = e.pickups.filter((k) => { if (!k.taken && k.type === 'coin' && k.pos.distanceTo(p.pos) > 420) { e.removePickup(k); return false; } return true; });
-    if (!e.enemies.length && this.run.state === 'roam' && Math.random() < 0.03) {
-      const a = p.heading + (Math.random() - 0.5), d = 120;
-      const x = p.pos.x - Math.sin(a) * d, z = p.pos.z - Math.cos(a) * d, h = city.heightAt(x, z);
-      if (h < 80) for (let i = 0; i < 2; i++) e.spawnDrone(x + i * 12, Math.max(h + 8, 24), z + i * 5, { hp: 1, coins: 4 });
-    }
     if (this.run.state === 'roam') for (const en of e.enemies) if (!en.dead && en.pos.distanceTo(p.pos) > 500) e.removeEnemy(en);
   }
 

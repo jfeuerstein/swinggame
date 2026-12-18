@@ -82,13 +82,26 @@ export class Hud {
     const b = this.bannerEl.getBoundingClientRect(); this.banTop = b.top; this.banBottom = b.bottom;
   }
   toast(a, b = '') { this.toastQ.push([a, b]); if (this.toastQ.length > 3) this.toastQ.shift(); }
-  pop(text, color) {
+  /**
+   * A score pop.  Given a value, a repeat of the same label while the last one is still rising folds into
+   * it ("PERFECT ×3 +330") instead of stacking another line: a run of perfect swings is one beat, not five.
+   */
+  pop(text, color, value) {
+    const now = performance.now(), last = this.lastPop;
+    if (value !== undefined && last && last.key === text && now - last.at < 900 && last.el.isConnected) {
+      last.n++; last.sum += value; last.at = now;
+      last.el.textContent = text + ' ×' + last.n + ' +' + last.sum;
+      last.el.classList.remove('again'); void last.el.offsetWidth; last.el.classList.add('again');
+      clearTimeout(last.timer); last.timer = setTimeout(() => last.el.remove(), 1100);
+      return;
+    }
     // while a banner is up, pops rise from just under it instead of printing over it
     this.pops.style.top = this.bannerT > 0 && this.banBottom ? Math.max(innerHeight * 0.44, this.banBottom + 14) + 'px' : '';
-    const el = h('div', { class: 'pop', style: `color:${color};top:${(this.popN++ % 4) * 22}px` }, text);
+    const el = h('div', { class: 'pop', style: `color:${color};top:${(this.popN++ % 3) * 22}px` }, value !== undefined ? text + ' +' + value : text);
     this.pops.append(el);
-    setTimeout(() => el.remove(), 1100);
-    while (this.pops.children.length > 6) this.pops.firstChild.remove();
+    const timer = setTimeout(() => el.remove(), 1100);
+    this.lastPop = value !== undefined ? { key: text, el, n: 1, sum: value, at: now, timer } : null;
+    while (this.pops.children.length > 3) this.pops.firstChild.remove();
   }
   /** A short line of guidance in the middle of the screen (used for 'no anchor' and 'line blocked'). */
   /**
@@ -126,7 +139,17 @@ export class Hud {
 
   /** A neighbourhood seen for the first time: the location plate turns yellow and carries the count for a while. */
   discovered(text, secs = 4.5) { this.locNew = text; this.locNewT = secs; this.slow = 0; }
-  hintOnce(text, secs = 1.5) { this.hint.textContent = text; this.hintT = secs; }
+  /**
+   * A one-line coaching hint.  It really is once in a while: the same words wait `gap` seconds before they
+   * can show again, and stop after `max` showings in a session (a player who has read it three times knows).
+   */
+  hintOnce(text, secs = 1.5, gap = 45, max = 3) {
+    const seen = (this.hintSeen ||= {}), s = seen[text] || (seen[text] = { n: 0, at: -1e9 }), now = performance.now() / 1000;
+    if (s.n >= max || now - s.at < gap) return false;
+    s.n++; s.at = now;
+    this.hint.textContent = text; this.hintT = secs;
+    return true;
+  }
   pulseFlow() { this.mult.classList.add('pulse'); setTimeout(() => this.mult.classList.remove('pulse'), 180); }
   flashDamage() { this.dmg.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => this.dmg.classList.remove('on'))); }
   showBoss(b) { this.boss = b; this.bossbar.classList.toggle('hide', !b); if (b) this.bossName.textContent = b.spec.name; }

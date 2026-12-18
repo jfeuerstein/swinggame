@@ -1,9 +1,12 @@
 // A "shift": one roguelite run through a district.  Sequences calls, keeps the
 // Flow meter and score, hands out mod drafts and resolves into a summary.
+import * as THREE from 'three';
 import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
 import { CALLS } from './calls.js';
 import { rollDraft, MOD_BY_ID } from './mods.js';
 import { xpForLevel, CHAPTERS } from './chapters.js';
+
+const _UP = new THREE.Vector3(0, 1, 0);
 
 export const FLOW_TIERS = [0, 20, 40, 60, 80];
 export const MAX_STRIKES = 3;
@@ -57,10 +60,12 @@ export class Run {
         this.stat.perfects++;
         this.addFlow(9); this.addScore(110, 'PERFECT', '#39c9bd');
         if (this.mods.perfectHeal) this.heal(this.mods.perfectHeal);
+        if (this.mods.whiplash && p.dash < p.stats.dashCharges) { p.dash++; g.audio.play('tab', 0.3, 1.5); }
         g.audio.play('perfect', 0.7); g.cam.kick = 5; g.haptic(12);
       } else this.addFlow(auto ? 1 : 2);
     });
     on(p, 'attach', (diveTime) => {
+      if (this.mods.pump) this.pumpN = Math.min(5 * this.mods.pump, (this.pumpN || 0) + 1);       // Pump Action: speed for swings in a row
       if (diveTime > 0.7) {
         this.addFlow(4 + Math.min(8, diveTime * 3)); this.addScore(60 + Math.round(diveTime * 70), 'DIVE CATCH', '#f5b83d');
         if (this.mods.meteor) { const v = p.vel, s = 1 + 0.12 * this.mods.meteor; v.x *= s; v.z *= s; }
@@ -68,7 +73,7 @@ export class Run {
     });
     on(p, 'wallrun', () => { this.addFlow(3); this.addScore(40, null); });
     on(p, 'nearmiss', () => { this.addFlow(3); this.addScore(35, 'CLOSE', '#f6ead0'); });
-    on(p, 'vault', () => { this.addFlow(3); this.addScore(50, 'VAULT', '#f6ead0'); });
+    on(p, 'vault', () => { this.addFlow(3); this.addScore(50, null); });          // a vault is part of a run: it counts, quietly
     on(p, 'launch', () => { this.addFlow(5); this.addScore(80, 'POINT LAUNCH', '#f6ead0'); });
     on(p, 'mantle', () => { this.addFlow(1.5); this.addScore(20, null); });
     // tricks: the chain is shown as it builds and paid out when the hero catches something
@@ -139,6 +144,24 @@ export class Run {
     on(e, 'blocked', () => { this.pop('SHIELDED', '#39c9bd'); g.audio.play('deny'); });
   }
 
+  /** True when there is land all round (x, z) at radius r: well away from the water's edge. */
+  _dry(x, z, r) {
+    const w = this.game.world;
+    for (let k = 0; k < 8; k++) if (!w.isLand(x + Math.cos(k * 0.785) * r, z + Math.sin(k * 0.785) * r)) return false;
+    return true;
+  }
+  /** The unit direction from (x, z) with the most land ahead of it: the way back into the city. */
+  _inland(x, z) {
+    const w = this.game.world; let best = { x: 0, z: -1 }, bs = -1;
+    for (let k = 0; k < 16; k++) {
+      const a = k * Math.PI / 8, dx = Math.cos(a), dz = Math.sin(a);
+      let n = 0;
+      for (let r = 15; r <= 150; r += 15) if (w.isLand(x + dx * r, z + dz * r)) n++; else if (r <= 45) n -= 2;
+      if (n > bs) { bs = n; best = { x: dx, z: dz }; }
+    }
+    return best;
+  }
+
   dispose() { for (const off of this._hooks) off(); this._hooks = []; if (this.call) this.call.cleanup(this); this.ents.clear(); }
 
   // ------------------------------------------------------------------ helpers
@@ -161,7 +184,7 @@ export class Run {
     if (this.mods.hotStreak) k *= 1 + 0.1 * this.cleanCalls;
     const v = Math.round(n * k);
     this.score += v;
-    if (label) this.pop(label + ' +' + v, color);
+    if (label) this.game.hud.pop(label, color, v);
     return v;
   }
   addCoins(n) { const v = n * this.mods.coinMult; if (this.roam) this.save.addCoins(v); else this.coins += v; return v; }      // in the open city tips go straight to the wallet
@@ -359,7 +382,8 @@ export class Run {
     this.addFlow(-decay * this.mods.flowDecay * (p.chain.length ? this.mods.chainDrain : 1) * dt, true);
     if (moving) this.score += p.speed * dt * 0.35 * this.tier;
     if (this.mods.regen && this.tier >= 3) this.heal(this.mods.regen * dt);
-    p.stats.swingSpeed = this.baseSwingSpeed * (this.mods.adrenaline && p.hp < p.stats.maxHp * 0.35 ? 1.2 : 1) + (this.tier - 1) * 1.2;
+    if (p.mode === 'ground' || p.mode === 'wall') this.pumpN = 0;
+    p.stats.swingSpeed = this.baseSwingSpeed * (this.mods.adrenaline && p.hp < p.stats.maxHp * 0.35 ? 1.2 : 1) + (this.tier - 1) * 1.2 + (this.pumpN || 0);
 
     // --- wingman drone
     if (this.mods.wingman) {
@@ -378,12 +402,26 @@ export class Run {
     }
 
     // --- safety net: water and falling out of the world
-    this.safeT += dt;
-    if (p.mode === 'ground' && this.safeT > 0.5 && w.isLand(p.pos.x, p.pos.z)) { this.safeT = 0; this.lastSafe.copy(p.pos); }
+    // A safe spot is ground with land all round it, not the last step before the river: rescued to the
+    // edge of the quay, a player still holding would swing straight back in.
+    this.safeT += dt; this.splashT = Math.max(0, (this.splashT || 0) - dt);
+    if (p.mode === 'ground' && this.safeT > 0.5 && w.isLand(p.pos.x, p.pos.z) && this._dry(p.pos.x, p.pos.z, 22)) { this.safeT = 0; this.lastSafe.copy(p.pos); }
     if ((p.mode === 'ground' && p.pos.y < 1.5 && !w.isLand(p.pos.x, p.pos.z)) || p.pos.y < -5) {
       g.audio.play('splash'); this.ents.fx.burst(p.pos.x, 0.5, p.pos.z, 0xf6ead0, 40, 12, 0.7, 0.8, 14);
-      p.pos.copy(this.lastSafe); p.pos.y += 1.5; p.vel.set(0, 0, 0); p.mode = 'air'; p.invuln = 0;
-      p.hurt(12); this.toast('Splash!', 'Fished out — stay over the island');
+      const again = this.splashT > 0; this.splashT = 15;
+      const s = this.lastSafe, dir = this._inland(s.x, s.z);
+      let x = s.x, y = s.y + 1.5, z = s.z;
+      if (again) {
+        // twice in a row: set down on a roof well inland instead of on the same quay
+        const q = g.spawnAt(s.x + dir.x * 140, s.z + dir.z * 140);
+        if (w.isLand(q.x, q.z)) { x = q.x; y = q.y + 0.3; z = q.z; }
+      }
+      const heading = Math.atan2(-dir.x, -dir.z);           // facing the city, so a held thumb swings inland
+      p.pos.set(x, y, z); p.vel.set(0, 0, 0); p.mode = 'air'; p.airTime = 0; p.heading = heading;
+      g.avatar.quat.setFromAxisAngle(_UP, heading);
+      if (!again) p.hurt(12);
+      p.invuln = 1.5;
+      this.toast('Splash!', again ? 'Set down inland' : 'Fished out — stay over the island');
       g.cam.snap();
     }
 

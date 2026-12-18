@@ -75,7 +75,7 @@ export const MEDIA = [
     id: 'relief', name: 'The Relief Print', district: 'harlem', rate: 12,
     hoods: ['MN0901', 'MN0902', 'MN0903', 'MN1001', 'MN1002', 'MN1101', 'MN1102', 'MN1191', 'MN1201', 'MN1202', 'MN1203', 'MN1291', 'MN1292'],
     // linen and umber; colour blocks: poster red, teal, brass; mural green.  Night: dusk violet stock, brass lines
-    day: { paper: '#EFE4CF', ink: '#2A1D17', key: '#2A1D17' }, night: { paper: '#3B2A5A', ink: '#E0B04A', key: '#160E1C' },
+    day: { paper: '#EFE4CF', ink: '#2A1D17', key: '#2A1D17' }, night: { paper: '#4E3A78', ink: '#E0B04A', key: '#160E1C' },
     spots: ['#D1342F', '#4FA3A5', '#E0B04A'], extra: '#3E8E5E', debug: '#d1342f',
     rival: 'SUGAR', boss: 'HALCYON PRIME', tool: 'gouge', plate: 'Relief', wipe: 'press roller', line: 'carved gouge', lettering: 'wood type',
     sets: [{ id: 'blocks', name: 'Linocut blocks', n: 20 }, { id: 'labels', name: 'Record labels', n: 12 }, { id: 'birdplates', name: 'Bird plates', n: 15 }],

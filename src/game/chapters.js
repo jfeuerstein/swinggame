@@ -1,6 +1,13 @@
 // Districts ("chapters").  Each one is a real slice of Manhattan with its own
 // time of day, call mix and boss.  Add a district by appending an entry; the
 // centre is a real lat/lon and the radius bounds where calls can spawn.
+/**
+ * Where a new courier first stands in the open city: a roof on 6th Avenue by Bryant Park.  A wide, straight
+ * avenue lined with tall anchors forgives a first swing; the old start in the Financial District's narrow
+ * canyons put new players into a wall in seconds and into the river within a minute.
+ */
+export const ROAM_START = [40.7540, -73.9845];
+
 export const CHAPTERS = [
   { id: 'fidi', name: 'Financial District', sub: 'Wall St · Battery · WTC', lat: 40.7085, lon: -74.0095, radius: 650, time: 'golden',
     calls: 4, level: 1, pool: ['delivery', 'rings', 'signals', 'hunt', 'climb'],

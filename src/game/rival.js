@@ -31,7 +31,7 @@ export const RIVALS = {
     blurb: 'tags the bank roofs with an engraver\'s burin and leaves the lines hanging in the air' },
   neon: { hood: 'MN0502', tape: '#3CF2FF', trail: '#FF2E4C', ring: 0x3cf2ff, ringWord: 'cyan', taunt: 'Your name in lights? Not tonight.', again: 'Encore. Try to keep up.', draw: drawHeadliner,
     blurb: 'changes the marquee letters along the theatre blocks, faster than anyone has ever read them',
-    won: (name) => 'The marquees spell ' + name.toUpperCase() + '. The Neon plate is in the Crew screen' },
+    won: (name, plates) => 'The marquees spell ' + name.toUpperCase() + (plates ? '. The Neon plate is in the Crew screen' : '') },
   silkscreen: { hood: 'MN0401', tape: '#E6007E', trail: '#FFE600', ring: 0xe6007e, ringWord: 'magenta', taunt: "You're out of register.", again: "The second pull's always cleaner.", draw: drawProof,
     blurb: 'pulls proofs in a Chelsea print studio and numbers every roof they land on' },
   picture: { hood: 'MN0702', tape: '#8DB6D9', trail: '#7FA36B', ring: 0xe98a6d, ringWord: 'coral', taunt: "Shh. You'll scare the warblers.", again: 'Same route. Faster wings.', draw: drawFieldNotes,

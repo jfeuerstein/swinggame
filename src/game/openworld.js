@@ -26,6 +26,7 @@ import { broadwayRoute } from './broadway.js';
 import { CREW } from '../player/crew.js';
 import { MEDIA } from '../world/media.js';
 import { PERKS, mainSet } from './perks.js';
+import { ROAM_START } from './chapters.js';
 
 export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' }, rings: { name: 'Ring Rush', verb: 'Race' }, signals: { name: 'Signal Sweep', verb: 'Collect' },
@@ -95,7 +96,7 @@ export class OpenWorld {
     const flat = (x, z, h) => city.heightAt(x + 2, z + 2) === h && city.heightAt(x - 2, z - 2) === h && city.heightAt(x + 2, z - 2) === h && city.heightAt(x - 2, z + 2) === h;
     const out = { parcels: [], jobs: [], cartSpots: [], summits: [] };
     const types = ['delivery', 'rings', 'signals', 'hunt', 'chase', 'climb'];
-    const startPt = w.project(40.7074, -74.0113);           // where a new courier starts: jobs get harder further from here
+    const startPt = w.project(ROAM_START[0], ROAM_START[1]);   // where a new courier starts: jobs get harder further from here
     this.hoods.forEach((h, hi) => {
       const rnd = mulberry32(hashStr(h.id));
       const inHood = () => { for (let i = 0; i < 40; i++) { const x = h.minx + rnd() * (h.maxx - h.minx), z = h.minz + rnd() * (h.maxz - h.minz); if (h.rings.some((r) => pointInPoly(x, z, r, r.length / 2)) && onLand(x, z)) return { x, z }; } return null; };
@@ -236,16 +237,16 @@ export class OpenWorld {
   /** Counts for the collection screen and the map legend. */
   progress() {
     const d = this.save.data.world, n = (o) => Object.keys(o).length;
-    const medals = Object.values(d.jobs).reduce((a, j) => a + (j.medal || 0), 0);
+    const done = Object.values(d.jobs).filter((j) => (j.medal || 0) > 0).length;     // a job counts once done; its medal is a personal best, not three more boxes
     const rows = [
       { key: 'hoods', label: 'Neighbourhoods', have: n(d.hoods), total: this.hoods.length },
       { key: 'stations', label: 'Subway stations', have: n(d.stations), total: this.stations.length },
       { key: 'parcels', label: 'Lost parcels', have: n(d.parcels), total: this.parcels.length },
       { key: 'summits', label: 'Summits', have: n(d.summits), total: this.summits.length },
-      { key: 'jobs', label: 'Job medals', have: medals, total: this.jobs.length * 3 },
+      { key: 'jobs', label: 'Jobs', have: done, total: this.jobs.length },
       { key: 'cards', label: 'Postcards', have: this.save.landmarkCount(), total: this.game.landmarkTotal },
     ];
-    if (this.pages.length) rows.push({ key: 'pages', label: 'Portfolio', have: n(d.pages), total: this.pages.length });
+    if (this.pages.length && this.mediaOn) rows.push({ key: 'pages', label: 'Portfolio', have: n(d.pages), total: this.pages.length });
     const pct = rows.reduce((a, r) => a + r.have / r.total, 0) / rows.length;
     return { rows, pct, deeds: d.deeds };
   }
@@ -435,7 +436,7 @@ export class OpenWorld {
       sd.plates[m.id] = 1;
       this._pay(500, 400);
       const spec = RIVALS[m.id], name = (CREW[sd.suit] || {}).name || 'Courier';
-      g.hud.banner('YOU BEAT ' + m.rival, spec.won ? spec.won(name) : 'Won: the ' + m.tool + '. The ' + m.plate + ' plate is in the Crew screen', 'good');
+      g.hud.banner('YOU BEAT ' + m.rival, spec.won ? spec.won(name, this.mediaOn) : 'Won: the ' + m.tool + (this.mediaOn ? '. The ' + m.plate + ' plate is in the Crew screen' : ''), 'good');
       if (spec.won) g.letters.titleCard(name, '#FFB547', false, { x: site.x, z: site.z });      // your name in the district's lettering, once the banner is read
       g.audio.play('levelup', 0.8); g.misprint.hit(0.8);
     } else if (tier >= REMATCH_TIERS && !rec.top) {
@@ -457,7 +458,7 @@ export class OpenWorld {
   _pay(coins, xp) {
     const g = this.game;
     if (coins) { this.save.addCoins(coins * g.run.mods.coinMult); g.hud.pop('+' + Math.round(coins * g.run.mods.coinMult) + ' TIPS', INK.gold); }
-    if (xp) for (const u of this.save.addXp(xp)) g.announce(u);
+    if (xp) g.announceAll(this.save.addXp(xp));
   }
 
   /** Show what is close, forget what is far. */
@@ -476,7 +477,7 @@ export class OpenWorld {
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 3.2, 46, 2) }), (s) => e.removeBeacon(s.beacon));
     sync(this.stations, sh.stations, (it) => d.stations[it.id], 250, 320,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, 0x7fdca4, 2.6, 22, 4) }), (s) => e.removeBeacon(s.beacon));
-    sync(this.pages, sh.pages, (it) => d.pages[it.id], 200, 260,
+    sync(this.pages, sh.pages, (it) => !this.mediaOn || d.pages[it.id], 200, 260,          // the portfolio belongs to the district looks
       (it) => { const k = e.spawnPickup(it.kind, it.x, it.y, it.z); k.page = it; return { ref: it, pickup: k }; }, (s) => { if (!s.pickup.taken) e.removePickup(s.pickup); });
     sync(this.jobs, sh.jobs, () => busy, 430, 520,
       (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, 0, it.z, it.type === 'rival' ? RIVALS[MEDIA[it.medium].id].ring : (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd, 4.6, 80) }), (s) => e.removeBeacon(s.beacon));
@@ -555,6 +556,12 @@ export class OpenWorld {
    * How much of each live set has been found (with whether it is its district's main set, and how many of its
    * quarter milestones are paid), and which media's variant covers are unlocked.
    */
+  /**
+   * The district looks (Settings, Districts) carry their own layer of extras: the portfolio pieces, the variant
+   * covers, the plates and the bosses' disguises.  With the all-comic look, which is the default, none of it is
+   * placed or counted, and nothing earned is lost: it is all there again when the looks are turned back on.
+   */
+  get mediaOn() { return this.save.data.settings.media !== false; }
   portfolio() {
     const d = this.save.data.world, ms = d.setMs || {}, keep = d.coverKeep || {}, sets = liveSets().map((s) => {
       const all = this.pages.filter((q) => q.set === s.id).sort((a, b) => a.n - b.n);

@@ -57,6 +57,18 @@ const { open } = require('./harness');
     game.state = 'draft'; game.noAutoQuality = true; game.applySettings();
     ok('a 30 Hz display cap keeps full resolution', capped.scale === 1 && capped.capped > 0, capped);
     ok('a struggling GPU drops resolution first', slow.scale <= 0.61, slow);
+    // the scene budget (docs/DESIGN.md, World): swinging over Bryant Park with every nearby tile streamed in
+    {
+      const p = game.player, s = game.world.project(40.7535, -73.9845);
+      game.startRoam(); game.state = 'draft';
+      p.reset(s.x, 45, s.z, 0); p.mode = 'air'; p.vel.set(0, 0, -22); game.cam.snap();
+      game.world.render.warm(s.x, s.z);
+      const H = { hold: true, steer: 0, lift: 0, events: [] };
+      for (let t = 0; t < 1.4; t += 1 / 60) { game.step(1 / 60, H); game.open.update(1 / 60); game.avatar.update(1 / 60); game.cam.update(1 / 60); }
+      game.world.render.warm(p.pos.x, p.pos.z); game.render(1 / 60); game.render(1 / 60);
+      const i = game.misprint.sceneInfo;
+      ok('swinging over Bryant Park stays inside the scene budget (270 draw calls, 700k triangles)', i.calls <= 270 && i.triangles <= 700000, { calls: i.calls, tris: i.triangles });
+    }
     return out;
   });
   let ok = errors.length === 0;

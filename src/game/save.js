@@ -1,7 +1,7 @@
 // Player profile, persisted in localStorage.  Also derives the stat block
 // from gear + landmark sets + in-run mods.
 import { BASE_STATS } from '../player/player.js';
-import { GEAR_BY_ID, STARTER_GEAR, LEVEL_GEAR, LANDMARK_GEAR, MAX_GEAR_LEVEL, upgradeCost } from './gear.js';
+import { GEAR_BY_ID, STARTER_GEAR, LEVEL_GEAR, LANDMARK_GEAR, MAX_GEAR_LEVEL, upgradeCost, applyGear, migrateGearLevel } from './gear.js';
 import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL } from './mods.js';
 import { LANDMARKS, SETS } from './landmarks.js';
 import { PERKS, perkMedia } from './perks.js';
@@ -15,7 +15,7 @@ function fresh() {
   const gear = {};
   for (const id of STARTER_GEAR) gear[id] = 1;
   return {
-    v: 2, coins: 0, xp: 0, level: 1,
+    v: 2, gearV: 2, coins: 0, xp: 0, level: 1,
     gear, equip: { gauntlet: 'g_standard', boots: 'b_runner', core: 'c_mesh', gadget: 'x_magnet' },
     chapters: {},                 // id -> { stars, best, clears }
     landmarks: {},                // id -> 1
@@ -27,7 +27,7 @@ function fresh() {
     cover: '',                    // the hub's variant cover: '' for each chapter's own medium, or a medium id
     // open world: everything found or finished in the city
     world: { v: 2, parcels: {}, summits: {}, stations: {}, hoods: {}, jobs: {}, pages: {}, deeds: 0, pos: null, clock: 0.12, milestones: {} },
-    settings: { sfx: 0.8, music: 0.6, quality: 'auto', haptics: true, lefty: false, tutorialDone: false, tutorialStep: 0, motion: 'auto', sensitivity: 1, fpsCap: 0, print: true, media: true, anim: 'smooth' },
+    settings: { sfx: 0.8, music: 0.6, quality: 'auto', haptics: true, lefty: false, tutorialDone: false, tutorialStep: 0, motion: 'auto', sensitivity: 1, fpsCap: 0, print: true, media: false, looksV: 2, anim: 'smooth' },
     seenIntro: false,
   };
 }
@@ -66,6 +66,11 @@ export class Save extends Emitter {
     out.suits[CREW_START] = 1;
     out.suit = OLD_SUIT[out.suit] || out.suit;
     if (!out.suits[out.suit]) out.suit = CREW_START;
+    // the district media were the default until they proved harder to read than the comic: every save moves to
+    // the all-comic look once, and anyone who wants a medium each turns it back on in Settings
+    if (out.settings.looksV !== 2) { out.settings.media = false; out.settings.looksV = 2; }
+    // gear went from ten levels to three
+    if (d.gearV !== 2) { for (const id of Object.keys(out.gear)) out.gear[id] = migrateGearLevel(out.gear[id]); out.gearV = 2; }
     out.v = 2;
     return out;
   }
@@ -171,7 +176,7 @@ export class Save extends Emitter {
     const stats = { ...BASE_STATS }, mods = baseRunMods();
     for (const slot of Object.keys(this.data.equip)) {
       const id = this.data.equip[slot], g = GEAR_BY_ID[id];
-      if (g && this.data.gear[id]) g.apply(stats, mods, this.data.gear[id]);
+      if (g && this.data.gear[id]) applyGear(g, stats, mods, this.data.gear[id]);
     }
     for (const [key, set] of Object.entries(SETS)) if (this.setComplete(key)) set.apply(stats, mods);
     for (const m of perkMedia(this)) PERKS[m.id].apply(stats, mods);           // a finished main set: its district's perk
