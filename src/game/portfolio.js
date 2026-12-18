@@ -281,7 +281,9 @@ function pieceTexture(kind) {
     g.font = '15px Banknote, Cinzel, serif'; g.fillText('ONE SHARE', 220, 106); g.fillText('OF THE COMPANY', 220, 124);
     g.fillStyle = '#B5372C'; g.beginPath(); for (let i = 0; i < 28; i++) { const a = (i / 28) * 6.283, r = i % 2 ? 26 : 31; g.lineTo(272 + Math.cos(a) * r, 176 + Math.sin(a) * r); } g.closePath(); g.fill();
     g.strokeStyle = '#F2EAD3'; g.lineWidth = 1.5; g.beginPath(); g.arc(272, 176, 18, 0, 6.283); g.stroke();
-    g.fillStyle = '#B5372C'; g.font = 'bold 14px Banknote, Cinzel, serif'; g.textAlign = 'left'; g.fillText('No. ' + (1000 + (hashStr(kind) % 9000)), 150, 214);
+    // the serial is left as a ruled blank: every bond shares this sheet, and each one's own number is in the Portfolio
+    g.fillStyle = '#B5372C'; g.font = 'bold 14px Banknote, Cinzel, serif'; g.textAlign = 'left'; g.fillText('No.', 150, 214);
+    g.strokeStyle = '#B5372C'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(180, 216); g.lineTo(236, 216); g.stroke();
   } else if (kind === 'rubbing') {
     // graphite rubbed over a granite strip: the cut letters stay paper-white
     g.fillStyle = '#F3F1EC'; g.fillRect(0, 0, W, H);

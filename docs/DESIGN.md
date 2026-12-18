@@ -233,10 +233,10 @@ Downtown was the first district with everything the plan gives one; the others f
   - *LOW TONER*, an invented zine: 24 pages on the low flat roofs;
   - 12 gig flyers for invented bands, pasted at street level.
 
-  The same layout for everyone. Each piece has a title and is listed under Portfolio in the Album. A full set pays out and unlocks the **variant cover**: the hub's page printed in the Photocopy (picked from the chapter card).
+  The same layout for everyone. Each piece has a title and is listed on Downtown's page of the Portfolio in the Album. Every quarter of a set pays a milestone. The whole zine (the district's main set) becomes readable, earns Downtown's perk and unlocks the **variant cover**: the hub's page printed in the Photocopy (picked on the Portfolio page or the chapter card).
 - **The rival** (`src/game/rival.js`). PASTE, a paper cut-out of a paste-up artist, waits by a pink marker at Mercer St & Waverly Pl. Their race is about 700 m through 15 pink rings along the streets. They run on a rubber band (a little faster when you lead, slower when you trail), so it stays a race either way.
   - Beat them once for the **Photocopy plate**.
-  - Rematches pay a little.
+  - Each win sets up a faster rematch (see "Across the six" below).
   - Rivals only race. They never fight, and nothing happens to them.
 - **The plate** (`src/game/plates.js`, the Crew screen). A won plate prints the hero in that medium instead of the comic. It is only ever put on by choice; the hero never changes medium by walking into a district. In the print target a plated hero leaves alpha ½ instead of 0, and the pass prints those pixels in the plate's medium, lifted so the figure keeps its detail.
 - **The boss's disguise** (`src/game/disguise.js`). GRIDLOCK goes about under pasted street notices (DETOUR, TOW ZONE, NO STANDING…), one layer for each shield drone up. The layers slap on with a pop as the shields come up at the start of the fight, so it is put on in front of you; a layer tears off and tumbles as its drone falls and goes back on when the shields return.
@@ -317,12 +317,28 @@ Every piece above keeps to one rule for placement: a piece is only put where its
 
 The faces: Permanent Marker for the Photocopy (Apache 2.0), Cinzel (a bold instance) for the Engraved Note, Poiret One for Deco and Caveat Brush for the Picture Book (all three under the SIL Open Font License), subset to Latin, and Alfa Slab One for the Relief Print's wood type (SIL OFL with a Reserved Font Name, so it ships unmodified, only repacked as WOFF2), all in `assets/fonts/` with their licences (see `CREDITS.md`). The Silkscreen letters in the comic's own face.
 
+#### Across the six: the Portfolio, perks, rematches and the Broadway Line
+
+- **The Portfolio** (the Album's first view, `_portfolio` in `src/ui/menus.js`). One page per district, laid out in its medium: the folio (a banknote border), the zine (taped photocopy), the portfolio box (plates off register), the sign (navy and gold, glowing), the picture book (washes) and the print portfolio (a carved umber head). A row of district chips picks the page; it first opens on the district you are in. Each page lists the district's sets with their quarter milestones, the perk and the variant cover its main set earns, and its rival: the record, the next rematch and a button to wear their plate. A whole main set gets a **Read** button that pages through its pieces as they are printed in the city.
+- **Milestones** (`_found` in `src/game/openworld.js`). Every quarter of any set pays a bonus once (50, 100, 150 tips); the whole set pays 400, a main set 600.
+- **Perks** (`src/game/perks.js`). A finished main set (the first set its medium lists) grants one small permanent perk, applied in `save.build()` like a postcard set's:
+  - FiDi, the folio: +15% tips from delivery jobs;
+  - Downtown, the zine: power slides last a third longer;
+  - Chelsea, the portfolio box: Flow drains 40% slower while a trick chain is open;
+  - Midtown, the sign: the perfect-release window is a little wider at night;
+  - Uptown, the picture book: a dive caught on a line keeps more of its speed;
+  - Harlem, the print portfolio: banked trick chains pay 15% more.
+- **Covers** come from the main set only. A save that had already won a cover from a side set keeps it (`world.coverKeep`).
+- **Rematches** (`rematchPace` in `src/game/rival.js`). Each course is seeded by its rival, so it is the same every time. Each win makes the rival train: a little more pace and less easing off when ahead, over four rematches, the last at full pace (a bigger payout and a banner of its own). The marker says which rematch is next and your best time.
+- **The Broadway Line** (`src/game/broadway.js`). The signature job, at the foot of Broadway by the Battery: a parcel to Inwood, 21.7 km up the real Broadway through all six media, in order. The route is traced at load from the street centrelines named Broadway, binned by latitude, so the dual carriageways uptown collapse onto their median. There are 50 gold beacons, 420 m apart; pass close to each at any height, or cut a corner past it to one of the next two. No beacon stands on quiet ground: Broadway passes Trinity's churchyard and runs through Trinity's cemetery uptown. There is no clock. Medals go by the whole run's time (gold at an average of 20.5 m/s), and each district's leg is timed as a split, kept with your best. It pays like a long job, and FiDi's perk adds to it.
+- **Dropping a job.** Any street job can be dropped from the pause menu, which matters for a run this long. The marker stays where it was.
+
 Still to come (the plan in the district mediums pitch):
 - for Harlem & The Heights: the community review, then the commissioned wall art, El Barrio's posters and murals, the Heights' murals, PLUMAGE (the muralist who paints a bird wherever you finish a street request) and the district's locals, led by artists from there;
 - sub-zones that need their own shading: the gum-print haze over Flatiron in the morning, the painted diorama horizon at the park's edges, and the bands of light round Harlem's lamps;
 - three sets that need things the map does not have yet: the High Line's seed packets (there is no High Line geometry), the crew's picture-book pages and Midtown's constellation tiles;
-- more covers;
-- the Broadway Line job through all six.
+- more covers, and the side sets' changes to the world (the High Line in bloom, the Times Square sign lit, the reversed star map over Midtown);
+- the stories a whole main set should tell when read (the zine's three issues, the picture book's tale of the crew, the record crate's set lists): for now a finished set reads a piece at a time.
 
 ## What is deliberately left for later
 

@@ -19,6 +19,9 @@ export const BASE_STATS = {
   zipRange: 95,
   diveGravity: 1.9,
   doubleJump: 0, glide: 0,
+  slideTime: 0.75,       // length of a flicked power slide (s)
+  nightSweet: 0,         // how much wider the release window is at night
+  diveKeep: 0.86, catchCap: 46,   // a line caught out of a dive keeps at least this share of its speed, up to this cap (m/s)
 };
 
 const G = 27;
@@ -35,7 +38,6 @@ const R = 0.55;
 // Ground feel
 const WALK = 3.6, JOG = 7.2;       // a careful step, and where a fresh press starts running from
 const MANTLE = 2.7;                // a wall no taller than this (above the feet) is mantled at a run, not climbed
-const SLIDE_POWER = 0.75;          // length of a flicked power slide (s)
 // Tricks.  A swipe in the air (thumb up, no line) starts one; the avatar supplies the body turn.
 // axis: the body axis the hero turns about; turns: full turns (sign flips the sense); pose: clip held during it.
 export const TRICKS = {
@@ -175,7 +177,7 @@ export class Player extends Emitter {
     const sp = Math.max(hs, Math.min(18, Math.max(hs + 5, 9)));
     const dx = hs > 1 ? v.x / hs : this.fx, dz = hs > 1 ? v.z / hs : this.fz;
     v.x = dx * sp; v.z = dz * sp;
-    this.slideT = SLIDE_POWER; this.sliding = true;
+    this.slideT = this.stats.slideTime; this.sliding = true;
     this.emit('slide', 'power');
   }
 
@@ -339,6 +341,7 @@ export class Player extends Emitter {
     }
     this.mode = 'swing'; this.swingTime = 0; this.modeTime = 0; this.gliding = false; this.taut = false; this.arcSide = -1; this.tucking = false;
     const wasDive = this.diving; this.diving = false;
+    this.catchDive = wasDive && this.diveTime > 0.3;          // the catch that follows keeps more of a dive's speed (stats.diveKeep)
     this._bank('line');
     this.emit('attach', wasDive ? this.diveTime : 0);
     return true;
@@ -346,7 +349,7 @@ export class Player extends Emitter {
 
   _release(auto, silent = false) {
     if (this.mode !== 'swing') return;
-    this.mode = 'air'; this.airTime = 0; this.modeTime = 0;
+    this.mode = 'air'; this.airTime = 0; this.modeTime = 0; this.catchDive = false;
     const v = this.vel, sp = v.length();
     const up = sp > 1 ? v.y / sp : 0;
     const st = this.stats;
@@ -354,7 +357,7 @@ export class Player extends Emitter {
     if (!silent) {
       perfect = !auto && this._inSweet(up, sp);
       // the closer to the middle of the window, the bigger the kick
-      const q = perfect ? 0.6 + 0.4 * (1 - Math.abs(up - SWEET_MID) / (SWEET_HI - SWEET_MID)) : 0;
+      const q = perfect ? 0.6 + 0.4 * Math.max(0, 1 - Math.abs(up - SWEET_MID) / (SWEET_HI - SWEET_MID)) : 0;
       const k = st.releaseBoost + st.perfectBoost * q;
       const hs = Math.hypot(v.x, v.z) || 1;
       v.x += (v.x / hs) * k; v.z += (v.z / hs) * k;
@@ -368,7 +371,7 @@ export class Player extends Emitter {
   }
 
   /** Inside the release timing window (the gold rope and the PERFECT test share this). */
-  _inSweet(up, sp) { return up > SWEET_LO && up < SWEET_HI && this.swingTime > 0.35 && sp > 14; }
+  _inSweet(up, sp) { const w = this.night ? this.stats.nightSweet : 0; return up > SWEET_LO - w && up < SWEET_HI + w && this.swingTime > 0.35 && sp > 14; }
 
   /** Ground pace picks up from the speed you arrive with, so landing mid-run keeps you running. */
   _seedPace() {
@@ -655,7 +658,8 @@ export class Player extends Emitter {
           const dot = this.fx * dx + this.fz * dz;
           tx = this.fx - dx * dot; ty = -dy * dot; tz = this.fz - dz * dot; tl = Math.hypot(tx, ty, tz) || 1;
         }
-        const keep = Math.min(Math.max(Math.min(s0, tl), s0 * 0.86), Math.max(CATCH_CAP, Math.min(s0, tl)));
+        const dive = this.catchDive; this.catchDive = false;
+        const keep = Math.min(Math.max(Math.min(s0, tl), s0 * (dive ? this.stats.diveKeep : 0.86)), Math.max(dive ? this.stats.catchCap : CATCH_CAP, Math.min(s0, tl)));
         const give = clamp(vr * 0.3, 0, 7);
         v.x = (tx / tl) * keep + dx * give; v.y = (ty / tl) * keep + dy * give; v.z = (tz / tl) * keep + dz * give;
         vr = give;

@@ -4,6 +4,7 @@ import { BASE_STATS } from '../player/player.js';
 import { GEAR_BY_ID, STARTER_GEAR, LEVEL_GEAR, LANDMARK_GEAR, MAX_GEAR_LEVEL, upgradeCost } from './gear.js';
 import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL } from './mods.js';
 import { LANDMARKS, SETS } from './landmarks.js';
+import { PERKS, perkMedia } from './perks.js';
 import { CHAPTERS, xpForLevel } from './chapters.js';
 import { Emitter } from '../core/util.js';
 import { CREW, CREW_START, OLD_SUIT } from '../player/crew.js';
@@ -173,6 +174,7 @@ export class Save extends Emitter {
       if (g && this.data.gear[id]) g.apply(stats, mods, this.data.gear[id]);
     }
     for (const [key, set] of Object.entries(SETS)) if (this.setComplete(key)) set.apply(stats, mods);
+    for (const m of perkMedia(this)) PERKS[m.id].apply(stats, mods);           // a finished main set: its district's perk
     for (const [id, n] of Object.entries(held)) { const m = MOD_BY_ID[id]; if (m && n > 0) m.apply(stats, mods, n); }
     return { stats, mods };
   }

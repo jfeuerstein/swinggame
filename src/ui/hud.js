@@ -231,12 +231,15 @@ export class Hud {
     if (wp) {
       const front = this.project(wp.x, wp.y, wp.z, o);
       const m = 34, W = innerWidth, H = innerHeight;
+      // keep below the stacked panels (the call card, a notice): measured a few times a second, not every frame
+      if ((this._stackT = (this._stackT || 0) - 1) <= 0) { this._stackT = 15; this._stackB = this.stack.childElementCount ? this.stack.getBoundingClientRect().bottom : 0; }
+      const top = Math.min(H * 0.42, Math.max(m + 150, (this._stackB || 0) + 30));
       let x = o.x, y = o.y, edge = false;
       if (!front) { x = W - x; y = H * 2; }
-      if (x < m || x > W - m || y < m + 150 || y > H - m - 70) {
+      if (x < m || x > W - m || y < top || y > H - m - 70) {
         edge = true;
         const cx = W / 2, cy = H / 2, dx = x - cx, dy = y - cy;
-        const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (dy < 0 ? H / 2 - m - 150 : H / 2 - m - 70) / Math.abs(dy || 1e-3));
+        const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (dy < 0 ? H / 2 - top : H / 2 - m - 70) / Math.abs(dy || 1e-3));
         x = cx + dx * k; y = cy + dy * k;
       }
       this.way.classList.remove('hide');

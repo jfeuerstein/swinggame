@@ -20,6 +20,7 @@ export function baseRunMods() {
     perfectHeal: 0, pickupHeal: 0, revive: 0, dashInvuln: 0, regen: 0,
     chain: 0, shockwave: 0, staticField: 0, wingman: 0, wingmanRate: 4.5,
     highRoller: 0, hotStreak: 0, dropMult: 1, adrenaline: 0, tailwind: 0, meteor: 0,
+    deliveryTip: 1, chainDrain: 1, bankMult: 1,          // district perks (src/game/perks.js)
   };
 }
 

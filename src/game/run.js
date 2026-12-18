@@ -81,8 +81,9 @@ export class Run {
     on(p, 'trickBank', (b) => {
       this.stat.tricks += b.names.length; this.stat.bestChain = Math.max(this.stat.bestChain, b.links);
       this.addFlow(Math.min(18, 2 + b.links * 3));
-      const v = this.addScore(b.pts, null);
-      if (b.pts >= 150) this.addCoins(Math.floor(b.pts / 150));
+      const pts = Math.round(b.pts * this.mods.bankMult);
+      const v = this.addScore(pts, null);
+      if (pts >= 150) this.addCoins(Math.floor(pts / 150));
       g.hud.trickChain(b.names, v, 'bank');
       g.audio.play(b.links >= 3 ? 'perfect' : 'tierUp', 0.45, 1 + Math.min(0.4, b.links * 0.06)); g.haptic(10);
       if (b.links >= 3) { g.impact(1); g.hitStop(0.06); g.letters.sfx('chain', p.pos); }
@@ -355,7 +356,7 @@ export class Run {
     let decay = 1.0;
     if (p.mode === 'ground') { this.groundT += dt; if (this.groundT > (p.onRoof ? 1.6 : 0.8)) decay += p.onRoof ? 4 : 9; } else this.groundT = 0;
     if (this.state === 'draft' || this.state === 'outro') decay = 0;
-    this.addFlow(-decay * this.mods.flowDecay * dt, true);
+    this.addFlow(-decay * this.mods.flowDecay * (p.chain.length ? this.mods.chainDrain : 1) * dt, true);
     if (moving) this.score += p.speed * dt * 0.35 * this.tier;
     if (this.mods.regen && this.tier >= 3) this.heal(this.mods.regen * dt);
     p.stats.swingSpeed = this.baseSwingSpeed * (this.mods.adrenaline && p.hp < p.stats.maxHp * 0.35 ? 1.2 : 1) + (this.tier - 1) * 1.2;

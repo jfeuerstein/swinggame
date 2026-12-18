@@ -21,21 +21,22 @@ import { mulberry32, hashStr, clamp, TAU } from '../core/util.js';
  * Who each medium's rival is and how they look, by medium id.  A medium without an entry has no race yet.
  *   hood    the neighbourhood they wait in     tape   their swing line's colour     trail  a trail they leave, or none
  *   ring    their course's ring colour (and the word for it in the brief)        taunt  what they say at the start
+ *   again   what they say at the start of a rematch
  *   won     the second line of the banner when you first beat them (gets the crew member's name)
  */
 export const RIVALS = {
-  photocopy: { hood: 'MN0202', tape: '#C8B48A', ring: 0xff3ea5, ringWord: 'pink', taunt: 'Keep up.', draw: drawPaste,
+  photocopy: { hood: 'MN0202', tape: '#C8B48A', ring: 0xff3ea5, ringWord: 'pink', taunt: 'Keep up.', again: 'Back for more? Bring paste.', draw: drawPaste,
     blurb: 'pastes up the Village overnight, and does not like company on the roofs' },
-  engraved: { hood: 'MN0101', tape: '#E9DFC4', trail: '#C9A44C', ring: 0xd8402e, ringWord: 'vermilion', taunt: 'Time is money. Yours is up.', draw: drawBurin,
+  engraved: { hood: 'MN0101', tape: '#E9DFC4', trail: '#C9A44C', ring: 0xd8402e, ringWord: 'vermilion', taunt: 'Time is money. Yours is up.', again: 'Double or nothing.', draw: drawBurin,
     blurb: 'tags the bank roofs with an engraver\'s burin and leaves the lines hanging in the air' },
-  neon: { hood: 'MN0502', tape: '#3CF2FF', trail: '#FF2E4C', ring: 0x3cf2ff, ringWord: 'cyan', taunt: 'Your name in lights? Not tonight.', draw: drawHeadliner,
+  neon: { hood: 'MN0502', tape: '#3CF2FF', trail: '#FF2E4C', ring: 0x3cf2ff, ringWord: 'cyan', taunt: 'Your name in lights? Not tonight.', again: 'Encore. Try to keep up.', draw: drawHeadliner,
     blurb: 'changes the marquee letters along the theatre blocks, faster than anyone has ever read them',
     won: (name) => 'The marquees spell ' + name.toUpperCase() + '. The Neon plate is in the Crew screen' },
-  silkscreen: { hood: 'MN0401', tape: '#E6007E', trail: '#FFE600', ring: 0xe6007e, ringWord: 'magenta', taunt: "You're out of register.", draw: drawProof,
+  silkscreen: { hood: 'MN0401', tape: '#E6007E', trail: '#FFE600', ring: 0xe6007e, ringWord: 'magenta', taunt: "You're out of register.", again: "The second pull's always cleaner.", draw: drawProof,
     blurb: 'pulls proofs in a Chelsea print studio and numbers every roof they land on' },
-  picture: { hood: 'MN0702', tape: '#8DB6D9', trail: '#7FA36B', ring: 0xe98a6d, ringWord: 'coral', taunt: "Shh. You'll scare the warblers.", draw: drawFieldNotes,
+  picture: { hood: 'MN0702', tape: '#8DB6D9', trail: '#7FA36B', ring: 0xe98a6d, ringWord: 'coral', taunt: "Shh. You'll scare the warblers.", again: 'Same route. Faster wings.', draw: drawFieldNotes,
     blurb: 'sketches every bird in the park from the roofs round it, and swings to the next sighting before it flies' },
-  relief: { hood: 'MN0903', tape: '#E0B04A', trail: '#4FA3A5', ring: 0xe0b04a, ringWord: 'brass', taunt: "It's all downhill from Edgecombe.", draw: drawSugar,
+  relief: { hood: 'MN0903', tape: '#E0B04A', trail: '#4FA3A5', ring: 0xe0b04a, ringWord: 'brass', taunt: "It's all downhill from Edgecombe.", again: "I've been practising.", draw: drawSugar,
     blurb: 'skates Sugar Hill\'s avenues every evening, and swings down off the bluff faster than anyone rolls' },
 };
 
@@ -345,12 +346,21 @@ export class RivalFigure {
  * A race against the district's rival through a ring course on the real streets.  The rival takes the same line,
  * dipping between the rings as they swing, at a pace set by the job's level and kept close: they ease off when far
  * ahead and push when far behind, so the race is decided at the end.  Thread every ring before they finish.
+ * The course is seeded by the rival, so it is the same every time.  Each win sets up a faster rematch: the rival
+ * trains (a little more pace per win, up to REMATCH_TIERS) and eases off less when ahead.
  */
+export const REMATCH_TIERS = 4;
+/** The rival's pace factor and the least they ease off to, for a race after `wins` wins. */
+export function rematchPace(wins) { const t = Math.min(wins || 0, REMATCH_TIERS); return { k: 1 + 0.045 * t, ease: 0.78 + 0.04 * t }; }
+
 export class RivalCall extends Call {
   constructor() { super(); this.type = 'rival'; this.title = 'Rival race'; this.brief = ''; }
   prepare(run, site) {
     const m = MEDIA[site.medium];
-    this.m = m; this.spec = RIVALS[m.id]; this.title = m.rival + ' wants a race'; this.brief = 'Thread every ring before ' + m.rival + ' does.';
+    const rec = (run.save.data.rivals || {})[m.id] || {};
+    this.m = m; this.spec = RIVALS[m.id]; this.wins = rec.wins || 0;
+    this.title = m.rival + (this.wins ? ' wants a rematch' : ' wants a race');
+    this.brief = this.wins ? 'Rematch ' + Math.min(this.wins, REMATCH_TIERS) + ' of ' + REMATCH_TIERS + ': they have been training' + (rec.best ? '. Your best: ' + fmtTime(rec.best) : '') : 'Thread every ring before ' + m.rival + ' does.';
     for (let i = 0; i < 14; i++) {
       const a = run.rnd() * TAU;
       const path = streetPath(run.game.world.streets, site.x, site.z, 760, run.rnd, Math.cos(a), Math.sin(a));
@@ -374,7 +384,8 @@ export class RivalCall extends Call {
     for (const r of this.rings) { const p = this.route[this.route.length - 1]; this.route.push({ x: r.pos.x, y: r.pos.y, z: r.pos.z, s: p.s + Math.hypot(r.pos.x - p.x, r.pos.y - p.y, r.pos.z - p.z) }); }
     this.len = this.route[this.route.length - 1].s;
     this.par = { gold: this.len / 23, silver: this.len / 17.5 };
-    this.pace = 17 + (this.site.level || 2) * 1.1;
+    this.rm = rematchPace(this.wins);
+    this.pace = (17 + (this.site.level || 2) * 1.1) * this.rm.k;
     this.rs = 0; this.wait = 1.6; this.gap = 0;
     this.fig = new RivalFigure(run.game.scene, this.m.id);
     this.pos = new THREE.Vector3(s.x, 0, s.z); this.anchor = new THREE.Vector3();
@@ -387,7 +398,7 @@ export class RivalCall extends Call {
       run.game.audio.play('ring', 1, 1 + this.i * 0.04);
       if (this.rings[this.i]) this.rings[this.i].active = true;
     });
-    run.toast(this.m.rival + ': "' + this.spec.taunt + '"', 'Thread the ' + this.spec.ringWord + ' rings. First through the last one wins');
+    run.toast(this.m.rival + ': "' + (this.wins && this.spec.again ? this.spec.again : this.spec.taunt) + '"', 'Thread the ' + this.spec.ringWord + ' rings. First through the last one wins');
   }
 
   /** Where the rival is at distance `s` along the route, with their swing's dip and the point the line is caught. */
@@ -409,7 +420,7 @@ export class RivalCall extends Call {
     const p = run.player.pos, nx = this.route[this.i + 1];
     const ps = this.route[this.i].s + Math.max(0, (this.route[this.i + 1].s - this.route[this.i].s) - Math.hypot(nx.x - p.x, nx.y - p.y, nx.z - p.z));
     this.gap = ps - this.rs;
-    if ((this.wait -= dt) <= 0) this.rs += this.pace * clamp(1 + this.gap * 0.0014, 0.78, 1.16) * dt;
+    if ((this.wait -= dt) <= 0) this.rs += this.pace * clamp(1 + this.gap * 0.0014, this.rm.ease, 1.16) * dt;
     if (this.rs >= this.len) { this.rs = this.len; this._place(run, dt); return run.finishCall(false, 0, this.m.rival + ' got there first'); }
     this._place(run, dt);
     const r = this.rings[this.i];
@@ -419,3 +430,4 @@ export class RivalCall extends Call {
   progress() { const g = Math.round(this.gap); return `Rings ${this.i}/${this.total} · ` + (g >= 0 ? 'ahead by ' + g + ' m' : this.m.rival + ' ahead by ' + -g + ' m'); }
 }
 CALLS.rival = RivalCall;
+const fmtTime = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
