@@ -32,7 +32,6 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 | Sound effects | 400 Sounds Pack | Chequered Ink | CC0 | <https://ci.itch.io/400-sounds-pack> |
 | Sound effects | 200 Free SFX | Kronbits | CC0 | <https://kronbits.itch.io/freesfx> |
 | Whooshes | Whoosh Sound Effects | Tagirijus | **CC BY 4.0** | <https://tagirijus.itch.io/whoosh-sound-effects> |
-| Display fonts | Zerove, Operation Napalm (GGBotNet Fonts CC0) | GGBotNet | CC0 | <https://ggbot.itch.io/ggbotnet-fonts-cc0> |
 | Body font | Jupiteroid (GGBotNet Fonts CC0) | GGBotNet | CC0 | <https://ggbot.itch.io/ggbotnet-fonts-cc0> |
 | Comic lettering font ("Letter") | Bangers | Vernon Adams / The Bangers Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-Bangers.txt`) | <https://github.com/googlefonts/bangers> |
 | Caption font ("Caption") | Comic Neue Bold | Craig Rozynski / The Comic Neue Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-ComicNeue.txt`) | <https://github.com/crozynski/comicneue> |

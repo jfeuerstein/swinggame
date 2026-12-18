@@ -7,7 +7,7 @@ import { JOB_INFO, MEDALS } from '../game/openworld.js';
 import { LANDMARKS } from '../game/landmarks.js';
 
 const SCALE = 0.17;          // base sheet: pixels per metre (about 4 Mpx for the island; it is scaled up smoothly when zoomed in)
-const C = { water: '#9fd0d8', land: '#f6ead0', park: '#b9d7a2', street: '#d9c39a', ave: '#c9ae7e', ink: '#161c36', red: '#e8452c', gold: '#f5b83d', teal: '#1f9c96', mint: '#3fae78' };
+const C = { water: '#9fd0d8', land: '#f6ead0', park: '#b9d7a2', street: '#e2cfa6', ave: '#cfb487', ink: '#161c36', red: '#e8452c', gold: '#f5b83d', teal: '#1f9c96', mint: '#3fae78' };
 
 export class CityMap {
   constructor(root, game) {
@@ -64,7 +64,8 @@ export class CityMap {
   open() {
     const g = this.game, p = g.player;
     this._base();
-    this.cx = p.pos.x; this.cz = p.pos.z; this.zoom = 0.55; this.sel = null;
+    // opens wide enough to see the neighbourhoods around you (about a mile and a half across a phone)
+    this.cx = p.pos.x; this.cz = p.pos.z; this.zoom = 0.26; this.sel = null;
     const cv = h('canvas');
     this.stats = h('div', { class: 'mapstats' });
     this.card = h('div', { class: 'mapcard hide' });
@@ -72,7 +73,7 @@ export class CityMap {
       h('div', { class: 'mapwrap' }, cv,
         h('div', { class: 'maptop' }, this.stats, h('button', { class: 'ibtn', 'aria-label': 'Close map', onclick: () => g.closeMap() }, icon('cross'))),
         h('div', { class: 'mapzoom' }, h('button', { class: 'ibtn', 'aria-label': 'Zoom in', onclick: () => { this.zoom = Math.min(2.5, this.zoom * 1.5); this.draw(); } }, icon('plus')),
-          h('button', { class: 'ibtn', 'aria-label': 'Zoom out', onclick: () => { this.zoom = Math.max(0.045, this.zoom / 1.5); this.draw(); } }, h('span', { style: 'font:400 26px Zerove;line-height:.6' }, '–')),
+          h('button', { class: 'ibtn', 'aria-label': 'Zoom out', onclick: () => { this.zoom = Math.max(0.045, this.zoom / 1.5); this.draw(); } }, h('span', { style: 'font:400 30px Letter,sans-serif;line-height:.6' }, '–')),
           h('button', { class: 'ibtn', 'aria-label': 'Centre on me', onclick: () => { this.cx = p.pos.x; this.cz = p.pos.z; this.draw(); } }, icon('hold'))),
         this.card));
     this.root.append(this.el);
@@ -125,21 +126,24 @@ export class CityMap {
     const z = this.zoom, b = this.base;
     c.imageSmoothingEnabled = true;
     c.drawImage(b, 0, 0, b.width, b.height, this._sx(this.x0), this._sy(this.z0), (b.width / SCALE) * z, (b.height / SCALE) * z);
-    // undiscovered neighbourhoods are greyed out; names appear once visited
+    // the city you have seen is clean paper; the rest is under a cross-hatched grey screen.  Names appear once visited.
     c.textAlign = 'center'; c.textBaseline = 'middle';
-    const WASH = ['rgba(255,61,127,.20)', 'rgba(255,225,74,.34)', 'rgba(57,201,189,.26)', 'rgba(240,138,60,.26)', 'rgba(47,107,224,.16)'];
-    for (const [hi, hd] of o.hoods.entries()) {
-      const seen = !!d.hoods[hd.id];
-      // discovered neighbourhoods take a wash of one of the poster inks; the rest stay under a grey screen
-      c.fillStyle = seen ? WASH[hi % WASH.length] : this.pats.unseen;
+    const p = g.player, px = this._sx(p.pos.x), py = this._sy(p.pos.z);
+    for (const hd of o.hoods) {
+      if (d.hoods[hd.id]) continue;
+      c.fillStyle = this.pats.unseen;
       for (const r of hd.rings) { c.beginPath(); c.moveTo(this._sx(r[0]), this._sy(r[1])); for (let i = 2; i < r.length; i += 2) c.lineTo(this._sx(r[i]), this._sy(r[i + 1])); c.closePath(); c.fill(); }
-      if (z > 0.09) {
-        c.font = `400 ${Math.max(12, Math.min(19, 11 + z * 17))}px Letter, Napalm, sans-serif`;
-        const lx = this._sx(hd.cx), ly = this._sy(hd.cz), txt = seen ? hd.name.toUpperCase() : '?';
-        c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = seen ? C.land : C.ink; c.strokeText(txt, lx, ly);
-        c.fillStyle = seen ? C.ink : C.land;
-        c.fillText(txt, lx, ly);
-      }
+    }
+    if (z > 0.09) for (const hd of o.hoods) {
+      const seen = !!d.hoods[hd.id];
+      c.font = `400 ${Math.round(Math.max(13, Math.min(21, 12 + z * 17)))}px Letter, Impact, sans-serif`;
+      let lx = this._sx(hd.cx), ly = this._sy(hd.cz);
+      const txt = seen ? hd.name.toUpperCase() : '?', tw = c.measureText(txt).width;
+      // a name never prints over your own arrow: it steps down out of the way
+      if (Math.abs(lx - px) < tw / 2 + 16 && Math.abs(ly - py) < 22) ly = py + 28;
+      c.lineJoin = 'round'; c.lineWidth = 4.5; c.strokeStyle = seen ? C.land : C.ink; c.strokeText(txt, lx, ly);
+      c.fillStyle = seen ? C.ink : C.land;
+      c.fillText(txt, lx, ly);
     }
     // symbols
     this.hit = [];
@@ -171,14 +175,16 @@ export class CityMap {
     c.fillStyle = C.land; c.strokeStyle = C.ink; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, 20, 0, 7); c.fill(); c.stroke();
     c.fillStyle = C.red; c.beginPath(); c.moveTo(0, -17); c.lineTo(6, 0); c.lineTo(-6, 0); c.closePath(); c.fill();
     c.fillStyle = C.ink; c.beginPath(); c.moveTo(0, 17); c.lineTo(6, 0); c.lineTo(-6, 0); c.closePath(); c.fill();
-    c.font = '400 11px Napalm, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', 0, -27);
+    c.font = '400 14px Letter, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', 0, -28);
     c.restore();
     // pinned waypoint and the hero
     if (o.waypoint) { const x = this._sx(o.waypoint.x), y = this._sy(o.waypoint.z); c.strokeStyle = C.ink; c.lineWidth = 3; c.fillStyle = C.land; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill(); c.stroke(); c.beginPath(); c.arc(x, y, 3, 0, 7); c.fillStyle = C.ink; c.fill(); }
-    const p = g.player, px = this._sx(p.pos.x), py = this._sy(p.pos.z);
-    c.save(); c.translate(px, py); c.rotate(-p.heading);
-    c.fillStyle = C.red; c.strokeStyle = C.land; c.lineWidth = 2.5;
-    c.beginPath(); c.moveTo(0, -13); c.lineTo(9, 9); c.lineTo(0, 4); c.lineTo(-9, 9); c.closePath(); c.fill(); c.stroke();
+    // you: a red arrow on a paper disc with an ink ring, so it reads on any part of the sheet
+    c.save(); c.translate(px, py);
+    c.fillStyle = C.land; c.strokeStyle = C.ink; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, 17, 0, 7); c.fill(); c.stroke();
+    c.rotate(-p.heading);
+    c.fillStyle = C.red; c.strokeStyle = C.ink; c.lineWidth = 2; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(0, -12); c.lineTo(8.5, 9); c.lineTo(0, 4); c.lineTo(-8.5, 9); c.closePath(); c.fill(); c.stroke();
     c.restore();
   }
 

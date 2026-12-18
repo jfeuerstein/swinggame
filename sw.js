@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = '8671cc99';
+const VERSION = 'd38fed27';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -63,10 +63,8 @@ const PRECACHE = {
   './assets/fonts/ComicNeue-Bold.woff2': '5013bb58895b',
   './assets/fonts/Jupiteroid-Bold.woff2': '5c8650cd5f97',
   './assets/fonts/Jupiteroid-Regular.woff2': '226c12e66cd6',
-  './assets/fonts/OperationNapalm-Regular.woff2': '3358a2529c0a',
   './assets/fonts/PermanentMarker-Regular.woff2': 'f5617a0f0876',
   './assets/fonts/PoiretOne-Regular.woff2': '3b403d272f88',
-  './assets/fonts/Zerove-Regular.woff2': 'f73b868743f5',
   './assets/icons/apple-touch-icon.png': '601849282f4d',
   './assets/icons/crew/ari.webp': '4194277a9ab0',
   './assets/icons/crew/imani.webp': '0defe20ded4a',
@@ -98,8 +96,8 @@ const PRECACHE = {
   './assets/models/crew/tobi.glb': 'a76527463bdd',
   './assets/models/drone.glb': '28d1e2e2df20',
   './assets/models/hero.glb': '67b21d164974',
-  './css/style.css': '0abb85ae83b8',
-  './index.html': 'd0d6ea4b2ee1',
+  './css/style.css': '98c20e2bd20e',
+  './index.html': 'c18f00ca8f02',
   './manifest.webmanifest': '3ec6270f1cfa',
   './src/audio/audio.js': '42defbf86811',
   './src/core/haptics.js': 'a6201235a933',
@@ -114,7 +112,7 @@ const PRECACHE = {
   './src/game/gear.js': '752dbc90216e',
   './src/game/landmarks.js': '1a0f563fd028',
   './src/game/mods.js': 'e4ed16f61ca5',
-  './src/game/openworld.js': '789fe4e00f5d',
+  './src/game/openworld.js': '465f9a823a97',
   './src/game/perks.js': '272649ab75be',
   './src/game/plates.js': 'd793409340fa',
   './src/game/portfolio.js': '19ee8eebf17c',
@@ -130,13 +128,13 @@ const PRECACHE = {
   './src/player/mediumpass.js': 'f13418272dae',
   './src/player/motionfx.js': '0ad62ac52c05',
   './src/player/player.js': '2f3ba69a7ce6',
-  './src/ui/hud.js': '9f71e6428e40',
+  './src/ui/hud.js': '2dc4ec5c2be0',
   './src/ui/icons.js': '0c7151e35abd',
-  './src/ui/letters.js': 'cce52858e62c',
-  './src/ui/map.js': '1c209f81b2bc',
-  './src/ui/menus.js': 'dc7bf22ee3aa',
+  './src/ui/letters.js': '4e902be10f1a',
+  './src/ui/map.js': '51ce8c7474a9',
+  './src/ui/menus.js': 'fa967fbfeaf3',
   './src/ui/notice.js': 'e7969c94d3c4',
-  './src/version.js': 'c5205bb6b070',
+  './src/version.js': '166007dddf2f',
   './src/world/boats.js': 'b4b4bd6f67df',
   './src/world/buildinglook.js': '9707120455ff',
   './src/world/citydata.js': '071daa6d4b5b',
