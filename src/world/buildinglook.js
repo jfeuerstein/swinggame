@@ -40,6 +40,10 @@ const TRIM = {
 export const WIN = { PUNCHED: 0, PAIRED: 1, LOFT: 2, RIBBON: 3, CURTAIN: 4, SQUARE: 5, ROWHOUSE: 6, FINS: 7 };
 // feature flags
 export const F = { SHOP: 1, BASE: 2, ESCAPE: 4, AC: 8, ARCH: 16, AWNING: 32, SIGNS: 64, CORN: 128 };
+// what the lot data says about a building (city.bin v2 feature bits, tools/lots.py)
+export const D = { ESCAPE: 1, TANK: 2, AC: 4, LOFT: 8, ROW: 16, OFFICE: 32, HIST: 64, RES: 128 };
+// storefront kinds (tools/lots.py CATS): everything but the doors (lobby 28, office 29, stoop 30, worship 31)
+export const STORE = (c) => c > 0 && (c < 28 || c > 31);
 // what the wall is made of, which decides the texture the facade shader draws on it
 export const MAT = { BRICK: 0, STONE: 1, STUCCO: 2, GLASS: 3, IRON: 4, WOOD: 5 };
 
@@ -135,7 +139,7 @@ export function lookFor(p, zone) {
         cornH: 1.2,
         flags: F.SHOP | (r() < 0.5 ? F.ARCH : 0) | (r() < 0.45 ? F.ESCAPE : 0) | (r() < 0.6 ? F.SIGNS : 0) | (r() < 0.4 ? F.AWNING : 0),
       });
-    } else if (z === 'rowhouse' && h < 22 && areaOf(p) < 340) {
+    } else if ((z === 'rowhouse' || p.feat & D.ROW) && h < 22 && areaOf(p) < 400) {
       const kind = weighted(r, [
         ['brownstone', 55],
         ['red', 28],
@@ -304,6 +308,22 @@ export function lookFor(p, zone) {
   else if (st === 6)
     Object.assign(L, { mat: MAT.WOOD, wall: '#8a5b3c', trim: '#3a2a22' }); // cedar water tank
   else Object.assign(L, { mat: MAT.STUCCO, wall: pick(r, ['#a9a49b', '#b45f45', '#9c9a93', '#c9c3b6']), trim: TRIM.dark }); // bulkheads and plant
+  // what the lot data says (tools/lots.py) settles what the dice above only guessed: storefronts only where the
+  // real ones are, fire escapes on the walk-ups, tenements and lofts built before the war, window units in the older
+  // flats, loft windows on the loft buildings, and the window grid at the building's real floor height
+  if (p.spans) {
+    let shop = false;
+    for (let j = 0; j < p.spans.length; j += 6) if (STORE(p.spans[j + 1])) shop = true;
+    L.flags &= ~(F.SHOP | F.ESCAPE | F.AC | F.AWNING | F.SIGNS);
+    if (shop) L.flags |= F.SHOP;
+    if (p.feat & D.ESCAPE) L.flags |= F.ESCAPE;
+    if (p.feat & D.AC) L.flags |= F.AC;
+    if (p.feat & D.LOFT && L.mat !== MAT.GLASS && L.win !== WIN.CURTAIN) {
+      L.win = WIN.LOFT;
+      if (!(L.flags & F.ESCAPE) && p.year && p.year < 1915) L.flags |= F.ARCH;
+    }
+    if (p.floorH > 0) L.floor = p.floorH;
+  }
   // the setback tiers of a tower (and anything that does not stand on the ground) carry no shopfronts
   if (p.y0 > 0.5) {
     L.flags &= ~(F.SHOP | F.AWNING | F.SIGNS | F.BASE);

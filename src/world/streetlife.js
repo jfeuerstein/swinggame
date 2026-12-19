@@ -53,6 +53,45 @@ function bucketed(group, geo, material, list, stride, far, write) {
   return out;
 }
 
+// the kinds of business that hang a blade sign out over the pavement (categories in assets/data/shops.json): bars,
+// pharmacies, laundromats, liquor stores, medical offices and garages carry a small one, hotels and theatres a tall
+// one; restaurants, delis and the rest sign their awnings and fascias, which the facade shader paints
+const BLADE = new Set([6, 9, 11, 14, 26, 33]),
+  MARQUEE = new Set([23, 24]);
+
+/** Blade signs where the lot data puts a storefront that would hang one: at one end of its own frontage. */
+function bladesAt(p, out) {
+  const s = p.spans,
+    pts = p.pts,
+    n = p.n;
+  for (let j = 0; j < s.length; j += 6) {
+    const cat = s[j + 1],
+      tall = MARQUEE.has(cat);
+    if (!tall && !BLADE.has(cat)) continue;
+    const a = s[j],
+      b = (a + 1) % n,
+      u0 = s[j + 4],
+      u1 = s[j + 5];
+    if (u1 - u0 < 3) continue;
+    const ax = pts[a * 2],
+      az = pts[a * 2 + 1],
+      ex = pts[b * 2] - ax,
+      ez = pts[b * 2 + 1] - az,
+      len = Math.hypot(ex, ez);
+    if (len < 3) continue;
+    const word = s[j + 2],
+      v = s[j + 3];
+    // by the party wall at one end of the shop, the end set by the shop's variant so a row of them does not line up
+    const u = v & 1 ? u0 + 0.6 : u1 - 0.6,
+      t = u / len,
+      nx = ez / len,
+      nz = -ex / len;
+    const h = tall ? 4.2 + (word % 3) * 0.8 : 1.8 + (word % 4) * 0.35,
+      y = tall ? 4.4 : 4.2 + (v % 3) * 0.25; // the bottom of the sign, over the shop's own sign band
+    out.push(ax + ex * t + nx * 0.75, az + ez * t + nz * 0.75, y, Math.atan2(nx, nz) + Math.PI / 2, tall ? 1.1 : 0.8, h, word * 7.3 + v * 1.9 + cat);
+  }
+}
+
 export class StreetLife {
   constructor(scene, world) {
     this.world = world;
@@ -77,8 +116,12 @@ export class StreetLife {
       if (p.y0 > 0.5 || p.style > 3) continue;
       const z = zone(p.cx, p.cz);
       const L = lookFor(p, zone);
-      const times = z === 'times',
-        shops = L.flags & F.SHOP && L.flags & F.SIGNS;
+      const times = z === 'times';
+      if (p.spans && !times) {
+        bladesAt(p, blades);
+        continue;
+      }
+      const shops = L.flags & F.SHOP && L.flags & F.SIGNS;
       if (!times && !shops) continue;
       const n = p.n,
         pts = p.pts;

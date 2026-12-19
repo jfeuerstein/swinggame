@@ -18,7 +18,7 @@ import { AudioEngine } from '../audio/audio.js';
 import { clamp, hashStr } from '../core/util.js';
 import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
 import { setLineViewport, lineUniforms } from '../world/inklines.js';
-import { StreetProps } from '../world/streetprops.js';
+import { Fixtures } from '../world/fixtures.js';
 import { StreetLife } from '../world/streetlife.js';
 import { Boats } from '../world/boats.js';
 import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
@@ -141,7 +141,7 @@ export class Game {
     // the open city: everything there is to find and do while roaming
     this.open = new OpenWorld(this, world.places);
     await this.open.crowd.load();
-    this.props = new StreetProps(this.scene, this.world, this.open.stations);
+    this.props = new Fixtures(this.scene, this.world, { multiDraw: this.renderer.extensions.has('WEBGL_multi_draw') });
     await this.props.load();
     this.life = new StreetLife(this.scene, this.world);
     this.boats = new Boats(this.scene, this.world);

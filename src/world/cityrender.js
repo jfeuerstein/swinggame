@@ -8,18 +8,18 @@
 import * as THREE from 'three';
 import { TALL } from './citydata.js';
 import { INK_GLSL } from './sky.js';
-import { SIGNS_GLSL } from './signs.js';
+import { SIGNS_GLSL, WORDS_GLSL, WORD_W, WORD_H } from './signs.js';
 import { makeLineMaterial, buildLineGeometry } from './inklines.js';
-import { lookFor } from './buildinglook.js';
+import { lookFor, D } from './buildinglook.js';
 import { CASTER_LAYER } from './shadows.js';
 
 const VERT = /* glsl */ `
-attribute vec4 aInfo; attribute vec3 aCenter; attribute vec4 aLook; attribute vec4 aCol; attribute vec3 aTrim;
+attribute vec4 aInfo; attribute vec3 aCenter; attribute vec4 aLook; attribute vec4 aCol; attribute vec3 aTrim; attribute vec4 aShop;
 uniform float uFogDensity;
 varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vHaze;
-varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop;
+varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop;
 void main(){
-  vUv = uv; vN = normal; vInfo = aInfo; vLook = aLook;
+  vUv = uv; vN = normal; vInfo = aInfo; vLook = aLook; vShop = aShop;
   // materials arrive as sRGB bytes; the print works in linear
   vCol = pow(aCol.rgb, vec3(2.2)); vTrim = pow(aTrim, vec3(2.2)); vCell = aCol.a * 255.0 / 20.0; vTop = aCenter.z;
   vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -33,9 +33,10 @@ void main(){
 const FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vHaze;
-varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop;
+varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop;
 ${INK_GLSL}
 ${SIGNS_GLSL}
+${WORDS_GLSL}
 float bit(float v, float b){ return mod(floor(v / b + .001), 2.0); }
 // a real material, graded into the print: the light band sets the value, the print's inks set the mood
 vec3 grade(vec3 alb, float band){
@@ -111,9 +112,11 @@ vec3 roomAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 paintC, vec3 lam
   vec3 dark = mix(c, shadeC, .7) * .16;
   return mix(mix(day, dark, uNight), night, lit);
 }
-// A shop seen through its window: a box a few metres deep (the same ray trick as roomAt), its back and side walls
-// lined with shelves of stock in bright packets, a tiled or boarded floor, strip lights overhead.  Lit, it glows warm.
-vec3 shopAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 lamp, vec3 shadeC){
+// A shop seen through its window: a box a few metres deep (the same ray trick as roomAt), fitted out for the kind of
+// shop it is (tools/lots.py): 0 shelves of stock in bright packets, 1 tables under pendant lamps, 2 a dark bar with
+// its bottles lit, 3 bright white counters and shelving, 4 rails of clothes, 5 a row of round-doored machines, 6 chairs
+// at mirrors, 7 crates of produce, 9 an empty unit.  Lit, it glows warm.
+vec3 shopAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 lamp, vec3 shadeC, float kind){
   float D = 3.5 + 3.0 * fract(rh * 7.3);
   float tx = (d.x > 0.0 ? cs.x - cp.x : -cp.x) / (abs(d.x) < 1e-4 ? 1e-4 : d.x);
   float ty = (d.y > 0.0 ? 3.2 - cp.y : -cp.y) / (abs(d.y) < 1e-4 ? 1e-4 : d.y);
@@ -123,31 +126,107 @@ vec3 shopAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 lamp, vec3 shade
   float deep = clamp(h.z / D, 0.0, 1.0);
   float k = fract(rh * 5.9);
   vec3 wallC = k < .25 ? vec3(.86, .9, .8) : k < .5 ? vec3(.95, .86, .74) : k < .75 ? vec3(.9, .78, .8) : vec3(.78, .84, .9);
+  if (kind > 1.5 && kind < 2.5) wallC = vec3(.22, .13, .09);
+  else if (kind > 2.5 && kind < 3.5) wallC = vec3(.95, .95, .93);
+  else if (kind > .5 && kind < 1.5) wallC = k < .5 ? vec3(.78, .52, .36) : vec3(.62, .3, .22);
+  else if (kind > 8.5) wallC = vec3(.7, .68, .64);
   vec3 c;
   if (t == tz || t == tx) {
-    // shelving: boards every half metre up to two metres, packets of stock in the bright inks between them
     float along = t == tz ? h.x : h.z;
     c = wallC * (t == tx ? .85 : 1.0);
-    float shelfY = fract(h.y / .5);
-    float onShelf = step(.3, h.y) * step(h.y, 2.15);
-    vec2 cell = floor(vec2(along / .22, h.y / .5));
-    float ph = hash(cell + rh * 17.0);
-    vec3 stock = ph < .2 ? vec3(.85, .25, .17) : ph < .4 ? vec3(.95, .72, .2) : ph < .55 ? vec3(.2, .55, .5) : ph < .7 ? vec3(.25, .3, .55) : ph < .85 ? vec3(.92, .9, .84) : vec3(.5, .7, .3);
-    float packet = step(.12, shelfY) * step(shelfY, .1 + .75 * (.5 + .5 * ph)) * step(.15, fract(along / .22)) * step(.25, hash(cell + 3.1 + rh));
-    c = mix(c, stock, packet * onShelf);
-    c = mix(c, vec3(.32, .24, .18), step(shelfY, .08) * onShelf);
-    // a counter across the back of some shops
-    c = mix(c, vec3(.36, .26, .2), step(.6, k) * step(h.y, 1.0) * step(.15, h.x / cs.x) * step(h.x / cs.x, .7) * step(.5, float(t == tz)));
-  } else if (d.y < 0.0) {
+    if (kind < .5 || (kind > 6.5 && kind < 8.5) || (kind > 2.5 && kind < 3.5)) {
+      // shelving: boards every half metre up to two metres, packets of stock between them (paler in a pharmacy)
+      float shelfY = fract(h.y / .5);
+      float onShelf = step(.3, h.y) * step(h.y, 2.15);
+      vec2 cell = floor(vec2(along / .22, h.y / .5));
+      float ph = hash(cell + rh * 17.0);
+      vec3 stock = ph < .2 ? vec3(.85, .25, .17) : ph < .4 ? vec3(.95, .72, .2) : ph < .55 ? vec3(.2, .55, .5) : ph < .7 ? vec3(.25, .3, .55) : ph < .85 ? vec3(.92, .9, .84) : vec3(.5, .7, .3);
+      if (kind > 2.5 && kind < 3.5) stock = mix(stock, vec3(.92), .55);
+      float packet = step(.12, shelfY) * step(shelfY, .1 + .75 * (.5 + .5 * ph)) * step(.15, fract(along / .22)) * step(.25, hash(cell + 3.1 + rh));
+      c = mix(c, stock, packet * onShelf);
+      c = mix(c, kind > 2.5 && kind < 3.5 ? vec3(.8, .8, .82) : vec3(.32, .24, .18), step(shelfY, .08) * onShelf);
+      c = mix(c, vec3(.36, .26, .2), step(.6, k) * step(h.y, 1.0) * step(.15, h.x / cs.x) * step(h.x / cs.x, .7) * step(.5, float(t == tz)));
+    } else if (kind < 1.5) {
+      // a dining room: dark wainscot, framed pictures, a banquette along the wall
+      c = mix(c, vec3(.3, .18, .12), step(h.y, .95));
+      float fr = step(abs(fract(along / 1.6) - .5), .2) * step(abs(h.y - 1.75), .28);
+      c = mix(c, mix(vec3(.9, .8, .55), vec3(.25, .35, .45), step(.5, hash(floor(vec2(along / 1.6, rh * 9.0))))), fr);
+      c = mix(c, vec3(.55, .16, .14), step(abs(h.y - .62), .2) * float(t == tz));
+    } else if (kind < 2.5) {
+      // the back bar: shelves of bottles lit from beneath
+      float row = step(1.05, h.y) * step(h.y, 2.3);
+      float bott = step(.55, fract(along / .11)) * step(fract(h.y / .42), .7) * row;
+      vec3 glow = mix(vec3(.95, .6, .2), vec3(.5, .85, .7), step(.6, hash(floor(vec2(along / .11, h.y / .42)) + rh)));
+      c = mix(c, glow, bott * .85);
+      c = mix(c, vec3(.12, .07, .05), step(h.y, 1.05));
+    } else if (kind < 4.5) {
+      // rails of clothes along the walls
+      float hang = step(.85, h.y) * step(h.y, 1.75);
+      float g = hash(floor(vec2(along / .16, 0.0)) + rh * 5.0);
+      vec3 cloth = g < .3 ? vec3(.15, .15, .2) : g < .5 ? vec3(.85, .82, .76) : g < .7 ? vec3(.6, .2, .25) : g < .85 ? vec3(.3, .45, .6) : vec3(.75, .6, .4);
+      c = mix(c, cloth, hang * step(.12, fract(along / .16)));
+      c = mix(c, vec3(.25), step(abs(h.y - 1.8), .02));
+    } else if (kind < 5.5) {
+      // machines: two rows of round doors
+      vec2 q = vec2(fract(along / .72) - .5, mod(h.y, .8) - .42);
+      float m = step(h.y, 1.6);
+      c = mix(c, vec3(.92, .93, .95), m * step(abs(q.x), .46));
+      c = mix(c, mix(vec3(.25, .3, .38), vec3(.55, .75, .85), step(length(q * vec2(.72, .8)), .16)), m * step(length(q * vec2(.72, .8)), .2));
+    } else if (kind < 6.5) {
+      // mirrors over a row of chairs
+      float mir = step(abs(fract(along / 1.5) - .5), .32) * step(.95, h.y) * step(h.y, 1.95);
+      c = mix(c, vec3(.85, .9, .92), mir);
+      c = mix(c, vec3(.12, .12, .14), step(abs(fract(along / 1.5) - .5), .14) * step(.4, h.y) * step(h.y, 1.05));
+    }
+  } else if (t == ty && d.y < 0.0) {
     vec2 tl = floor(h.xz / .45);
     c = k < .5 ? mix(vec3(.9, .88, .82), vec3(.25, .26, .3), mod(tl.x + tl.y, 2.0)) : vec3(.5, .36, .24) * (.9 + .1 * step(.5, fract(h.x / .18)));
+    if (kind > 1.5 && kind < 2.5) c = vec3(.16, .1, .07);
+    if (kind > 2.5 && kind < 3.5) c = vec3(.9, .9, .88) * (.92 + .08 * mod(tl.x + tl.y, 2.0));
+    // tables and chairs in a dining room, seen as dark tops on the floor
+    if (kind > .5 && kind < 1.5) c = mix(c, vec3(.2, .12, .08), step(length(fract(h.xz / 1.4) - .5), .22));
   } else {
     c = mix(vec3(.94, .93, .9), vec3(1.0, .98, .9), step(.8, fract(h.z / 1.2)));                // strip lights
+    if (kind > .5 && kind < 2.5) c = mix(vec3(.3, .2, .15), vec3(1.0, .85, .55), step(length(fract(h.xz / 1.4) - .5), .08));  // pendants
   }
+  if (kind > 8.5) return mix(mix(c, shadeC, .5) * .55, mix(c, shadeC, .8) * .12, uNight);
   vec3 day = mix(c, shadeC, .38) * mix(.78, .42, deep);
-  vec3 night = c * mix(lamp, vec3(1.0, .95, .85), .5) * (1.3 - .45 * deep);
+  vec3 night = c * mix(lamp, vec3(1.0, .95, .85), .5) * (1.3 - .45 * deep) * (kind > 1.5 && kind < 2.5 ? 1.25 : 1.0);
   vec3 dark = mix(c, shadeC, .75) * .14;
   return mix(mix(day, dark, uNight), night, lit);
+}
+// What a shop of each kind looks like (tools/lots.py CATS): its fit-out (shopAt), how often it has an awning, the
+// face its sign is lettered in (signs.js WORDS_GLSL: grotesque, slab, deco, engraved) and whether it stays open late.
+vec4 shopKind(float c){
+  if (c < 1.5) return vec4(0., .3, 0., 0.);     // a shop
+  if (c < 2.5) return vec4(0., .85, 0., 1.);    // deli, grocery
+  if (c < 3.5) return vec4(7., .7, 0., 1.);     // market
+  if (c < 4.5) return vec4(1., .55, 1., 1.);    // restaurant
+  if (c < 5.5) return vec4(1., .5, 2., 1.);     // cafe
+  if (c < 6.5) return vec4(2., .25, 2., 1.);    // bar
+  if (c < 7.5) return vec4(3., .45, 0., 1.);    // counter food: pizza, burgers, ice cream
+  if (c < 8.5) return vec4(0., .65, 1., 0.);    // bakery
+  if (c < 9.5) return vec4(3., .0, 0., 1.);     // pharmacy
+  if (c < 10.5) return vec4(3., .0, 3., 0.);    // bank
+  if (c < 11.5) return vec4(5., .55, 0., 1.);   // laundromat, cleaners
+  if (c < 12.5) return vec4(6., .35, 2., 0.);   // salon, barber, nails
+  if (c < 13.5) return vec4(4., .3, 3., 0.);    // clothes, shoes
+  if (c < 14.5) return vec4(0., .35, 1., 1.);   // wine and liquor
+  if (c < 15.5) return vec4(0., .5, 1., 0.);    // hardware
+  if (c < 16.5) return vec4(7., .7, 2., 0.);    // florist
+  if (c < 17.5) return vec4(0., .35, 3., 0.);   // books, news, records
+  if (c < 18.5) return vec4(3., .1, 0., 0.);    // phones, electronics
+  if (c < 19.5) return vec4(4., .2, 3., 0.);    // furniture, home
+  if (c < 20.5) return vec4(3., .2, 3., 0.);    // jewelry
+  if (c < 21.5) return vec4(3., .1, 0., 0.);    // optical
+  if (c < 22.5) return vec4(6., .0, 0., 1.);    // gym
+  if (c < 23.5) return vec4(1., 1.0, 3., 1.);   // hotel: a canopy over the door
+  if (c < 24.5) return vec4(2., .0, 2., 1.);    // theater: a lit marquee
+  if (c < 25.5) return vec4(3., .0, 3., 0.);    // gallery
+  if (c < 26.5) return vec4(3., .2, 0., 0.);    // dentist, clinic
+  if (c < 27.5) return vec4(9., .0, 0., 0.);    // vacant
+  if (c < 32.5) return vec4(0., .2, 0., 0.);    // services
+  return vec4(0., .0, 1., 0.);                   // garage, storage
 }
 void main(){
   // which way the facade's u runs as seen from outside (lettering on a face where it runs right to left is flipped,
@@ -351,102 +430,193 @@ void main(){
       col = mix(col, mix(col, uDeep, .4), bit(flags, 128.0) * step(vTop - 1.9, y) * step(y, vTop - .7) * detail * .8);
       // a belt course of trim at the top of the base
       col = mix(col, trim, step(abs(y - baseTop), .18) * step(.5, baseTop) * detail);
-      // ---- shopfronts: a row of 4.8 m bays, each with its piers, a lettered fascia, a framed display window over a
-      // panelled bulkhead, a door to one side, and the shop itself seen through the glass
-      if (y < shopH && detail > 0.0) {
-        float bayW = 4.8;
-        vec2 sg = vec2(u / bayW, y / shopH); vec2 sf = fract(sg); float sh = hash(floor(sg) + seed * 13.0);
-        float slod = smoothstep(.15, .5, fwidth(sg.x));
-        float bx = sf.x * bayW, by = y;
-        vec2 e = fwidth(vec2(u, y)) * .8 + .004;
-        float pier = .34, fasB = shopH - 1.12, fasT = shopH - .16, glB = .52, glT = fasB - .2;
-        float doorLeft = step(.5, fract(sh * 3.7));
-        float d0 = mix(bayW - pier - 1.12, pier + .14, doorLeft), d1 = d0 + .98;
-        // the shop's paint: deep green, black, oxblood, navy or cream framing
+      // ---- the ground floor, as the data has it (tools/lots.py): each street face is cut into spans, and a span is a
+      // storefront of the kind really there (its sign lettered with what it is, its window fitted out to match, an
+      // awning where that kind of shop has one, the shutter down on the vacant ones), the building's own door (a
+      // lobby, a stoop, an office entrance), or plain base wall where nothing opens onto the street
+      float cat = floor(vShop.z + .5), sW = max(vShop.y * .25, .5), bx = clamp(vShop.x * .25, 0.0, sW), by = y;
+      float isDoor = step(27.5, cat) * step(cat, 31.5);
+      float doorH = cat > 28.5 && cat < 29.5 ? max(4.2, floorH * 1.3) : max(3.0, floorH * .98);
+      float bandH = isDoor > .5 ? (shopH > 0.0 ? shopH : doorH) : shopH;
+      vec2 e = fwidth(vec2(u, y)) * .8 + .004;
+      float slod = smoothstep(.15, .5, fwidth(u / 4.8));
+      float sh = hash(vec2(floor((u - bx) * 4.0 + .5), seed * 13.0));       // this shop's own constant
+      // the shop glass reflects the street (T, V and vt are the wall's, from the windows above)
+      vec3 sRefl = mix(mix(uStreet, uHaze, .3), sky, smoothstep(-.15, .2, V.y));
+      sRefl = mix(sRefl, mix(uDeep, under, .3), uNight * .75);
+      if (cat > .5 && isDoor < .5 && y < shopH && detail > 0.0) {
+        vec4 K = shopKind(cat);
+        float vacant = step(26.5, cat) * step(cat, 27.5);
+        float pier = .3, fasB = shopH - 1.12, fasT = shopH - .16, glB = .52, glT = fasB - .2;
+        // a door at one end of the shop, the display window across the rest, mullions about every 1.8 m
+        float doorLeft = step(.5, fract(sh * 3.7)), dw = step(3.0, sW);
+        float d0 = mix(sW - pier - .1 - 1.0, pier + .1, doorLeft), d1 = d0 + 1.0;
+        float winX0 = dw > .5 && doorLeft > .5 ? d1 + .1 : pier + .1, winX1 = dw > .5 && doorLeft < .5 ? d0 - .1 : sW - pier - .1;
         float pk = fract(sh * 11.3);
         vec3 frame = pk < .25 ? vec3(.1, .28, .2) : pk < .45 ? vec3(.08, .08, .1) : pk < .65 ? vec3(.42, .08, .07) : pk < .85 ? vec3(.08, .14, .3) : vec3(.86, .82, .7);
+        if (K.x > 2.5 && K.x < 3.5) frame = mix(vec3(.75, .76, .78), vec3(.12), step(.6, pk));       // bright shops: steel or black
         frame = grade(frame, band);
-        float inBay = step(pier, bx) * step(bx, bayW - pier);
-        float inDoor = step(d0, bx) * step(bx, d1) * step(by, glT);
-        float doorGlass = step(d0 + .1, bx) * step(bx, d1 - .1) * step(.12, by) * step(by, glT - .5);
-        float winX0 = doorLeft > .5 ? d1 + .1 : pier + .1, winX1 = doorLeft > .5 ? bayW - pier - .1 : d0 - .1;
+        float inBay = step(pier, bx) * step(bx, sW - pier);
+        float inDoor = dw * step(d0, bx) * step(bx, d1) * step(by, glT);
+        float doorGlass = inDoor * step(d0 + .1, bx) * step(bx, d1 - .1) * step(.12, by) * step(by, glT - .5);
         float winGlass = step(winX0, bx) * step(bx, winX1) * step(glB + .08, by) * step(by, glT - .06);
-        // mullion down the middle of the display window and a transom bar across its head
-        float mid = (winX0 + winX1) * .5;
-        float bars = (1.0 - smoothstep(e.x, e.x * 2.0, abs(bx - mid) - .04)) + (1.0 - smoothstep(e.y, e.y * 2.0, abs(by - (glT - .5)) - .035));
+        float nm = max(1.0, floor((winX1 - winX0) / 1.8 + .5)), mw = (winX1 - winX0) / nm, mx = fract((bx - winX0) / mw);
+        float bars = (1.0 - smoothstep(e.x, e.x * 2.0, min(mx, 1.0 - mx) * mw - .035)) + (1.0 - smoothstep(e.y, e.y * 2.0, abs(by - (glT - .5)) - .035));
         bars = min(1.0, bars) * winGlass;
         float glass = max(winGlass * (1.0 - bars), doorGlass);
-        // the shop through the glass, with the street reflected over it and a couple of quick glints
-        vec3 T = vec3(-N.z, 0.0, N.x);
-        vec3 V = normalize(vW - cameraPosition);
-        vec3 vt = vec3(dot(V, T), V.y, max(-dot(V, N), .04));
-        float litS = step(.22, fract(sh * 5.3)) * smoothstep(.25, .6, uNight) + step(.6, fract(sh * 5.3)) * (1.0 - uNight) * .35;
-        vec3 inside = shopAt(vec2(bx - pier, by), vec2(bayW - 2.0 * pier, shopH), vt, sh, litS * (1.0 - slod), uAccent, under);
-        vec3 sky = mix(mix(uMid, uLow, .35), uZen, smoothstep(.05, .7, V.y));
-        vec3 refl = mix(mix(uStreet, uHaze, .3), sky, smoothstep(-.15, .2, V.y));
-        refl = mix(refl, mix(uDeep, under, .3), uNight * .75);
+        // open late or not: after dark the day shops pull their shutters down, the bars and delis glow
+        float openNow = mix(1.0, K.w, smoothstep(.55, .9, uNight)) * (1.0 - vacant);
+        float litS = openNow * (step(.15, fract(sh * 5.3)) * smoothstep(.25, .6, uNight) + step(.6, fract(sh * 5.3)) * (1.0 - uNight) * .35);
+        vec3 inside = shopAt(vec2(bx - pier, by), vec2(sW - 2.0 * pier, shopH), vt, sh, litS * (1.0 - slod), K.x > 1.5 && K.x < 2.5 ? mix(uAccent, vec3(1.0, .5, .2), .5) : uAccent, under, K.x);
         float fres = (.16 + .62 * pow(1.0 - vt.z, 3.0)) * (1.0 - .6 * litS);
-        vec3 glassC = mix(inside, refl, fres);
+        vec3 glassC = mix(inside, sRefl, fres);
         float glint = step(abs(fract((bx * .55 + by * .42) / 2.4 + sh) - .5), .035) + step(abs(fract((bx * .55 + by * .42) / 2.4 + sh + .09) - .5), .012);
         glassC = mix(glassC, mix(uLow, vec3(1.0), .5), min(1.0, glint) * .5 * (1.0 - uNight) * (1.0 - slod));
-        // piers in the building's trim with a capital under the fascia; the bay itself in the shop's paint
+        // a vacant shop: whitewashed or papered glass, a bill in the window
+        if (vacant > .5) {
+          glassC = mix(glassC, fract(sh * 3.1) < .5 ? mix(uLow, vec3(.92, .9, .84), .6) : vec3(.62, .5, .36), .7 * step(.5, fract(sh * 9.7)));
+          glassC = mix(glassC, vec3(.95), step(abs(bx - (winX0 + winX1) * .5), .3) * step(abs(by - 1.5), .22));
+        }
         vec3 sc = trim;
-        sc = mix(sc, mix(trim, uDeep, .28), 1.0 - smoothstep(e.x, e.x * 2.0, min(abs(bx - pier + .05), abs(bx - bayW + pier - .05)) - .02));
+        sc = mix(sc, mix(trim, uDeep, .28), 1.0 - smoothstep(e.x, e.x * 2.0, min(abs(bx - pier + .05), abs(bx - sW + pier - .05)) - .02));
         sc = mix(sc, mix(trim, vec3(1.0), .18), step(fasB - .22, by) * step(by, fasB) * (1.0 - inBay));
         sc = mix(sc, frame, inBay * step(by, fasB));
-        // the bulkhead under the window: a raised panel
         float panel = step(winX0 + .1, bx) * step(bx, winX1 - .1) * step(.12, by) * step(by, glB - .08);
         sc = mix(sc, mix(frame, vec3(1.0), .12), panel * step(by, glB));
         sc = mix(sc, mix(frame, uDeep, .4), (1.0 - smoothstep(e.y, e.y * 2.0, abs(by - glB + .08) - .015)) * panel);
+        // produce out front: crates of fruit and flowers stacked against the bulkhead of a market or florist
+        if (K.x > 6.5 && K.x < 7.5 && openNow > .5) {
+          float crate = step(.0, by) * step(by, .95) * step(winX0, bx) * step(bx, winX1);
+          vec2 fc = vec2(bx / .5, by / .32);
+          float fh = hash(floor(fc) + sh * 31.0);
+          vec3 fruit = fh < .25 ? vec3(.85, .2, .12) : fh < .45 ? vec3(.95, .7, .15) : fh < .65 ? vec3(.35, .6, .2) : fh < .8 ? vec3(.9, .45, .55) : vec3(.55, .25, .5);
+          float dots = step(length(fract(fc * vec2(2.0, 1.4)) - .5), .38);
+          sc = mix(sc, mix(vec3(.45, .32, .2), fruit, dots), crate * (1.0 - slod * .5));
+        }
         sc = mix(sc, glassC, glass * (1.0 - slod));
         sc = mix(sc, mix(glassC, frame, .5), glass * slod);
-        // the door: its handle, and a transom light over it
         sc = mix(sc, mix(uDisc, trim, .3), step(abs(bx - mix(d0 + .22, d1 - .22, doorLeft)), .025) * step(abs(by - 1.05), .14) * inDoor * (1.0 - slod));
-        float doorTr = step(d0 + .1, bx) * step(bx, d1 - .1) * step(glT - .42, by) * step(by, glT - .08);
+        float doorTr = step(d0 + .1, bx) * step(bx, d1 - .1) * step(glT - .42, by) * step(by, glT - .08) * dw;
         sc = mix(sc, glassC * .9, doorTr * (1.0 - slod));
-        // some shops have the roller shutter down: always after hours, now and then by day
-        float shut = step(.86, fract(sh * 7.7)) + step(.65, fract(sh * 7.7)) * smoothstep(.55, .9, uNight);
+        // roller shutters: down on the vacant shops, and on the day shops after hours
+        float shut = max(vacant * step(.35, fract(sh * 7.7)), 1.0 - mix(1.0, K.w, smoothstep(.6, .9, uNight)));
+        shut = max(shut, step(.9, fract(sh * 7.7)) * (1.0 - K.w));
         if (shut > .5) {
           float rib = step(.5, fract(by / .09));
           vec3 steel = mix(mix(under, uLow, .45), uDeep, .12 + .12 * rib);
-          float tag_ = step(.55, fract(sh * 13.1)) * step(.25, by) * step(by, 1.7) * step(.15, sf.x) * step(sf.x, .85);
+          // the shop's name painted across its own shutter, as the shops here do (a closed shop, not a vacant one)
+          float pw = min(sW * .78, 6.0), ph = pw / ${(WORD_W / WORD_H).toFixed(2)}, pc = min(fasB * .62, 1.9);
+          vec2 pst = vec2(mix((bx - sW * .5) / pw + .5, .5 - (bx - sW * .5) / pw, uMirror), (by - pc) / ph + .5);
+          float paint = wordInk(floor(vShop.w + .5), K.z, pst) * (1.0 - vacant) * step(.4, fract(sh * 5.9)) * (1.0 - slod);
+          steel = mix(steel, fract(sh * 6.7) < .5 ? vec3(.62, .09, .07) : vec3(.06, .3, .3), paint * .9);
+          // or someone's tag: one looping stroke of spray paint with a dark outline
+          float tx = bx - sW * .5, tagOn = step(.62, fract(sh * 13.1)) * step(abs(tx), min(sW * .32, 1.3)) * (1.0 - step(.05, paint));
+          float yc = 1.2 + .2 * sin(tx * 4.7 + sh * 31.0) + .1 * sin(tx * 12.3 + sh * 7.0);
+          float up = abs(fract((tx + (by - 1.2) * .4) / .42 + sh) - .5) * .42;
+          float dist = min(abs(by - yc), mix(1.0, up, step(abs(by - 1.2 - .05 * sin(tx * 7.0)), .3)));
           vec3 spray = fract(sh * 3.3) < .5 ? vec3(.85, .3, .55) : vec3(.25, .75, .65);
-          steel = mix(steel, spray, tag_ * step(.55, noise(vec2(bx * 2.6, by * 3.1) + sh * 20.0)) * .85);
+          steel = mix(steel, uDeep, (1.0 - smoothstep(.07, .07 + e.y * 1.5, dist)) * tagOn * .8);
+          steel = mix(steel, spray, (1.0 - smoothstep(.035, .035 + e.y * 1.5, dist)) * tagOn);
           sc = mix(sc, steel, inBay * step(by, fasB));
         }
-        // the fascia: a sign board in bright inks with a stroke of lettering, under a dark cornice
-        vec3 signC = sh < .18 ? uAccent : sh < .34 ? vec3(.06, .38, .35) : sh < .5 ? vec3(.62, .09, .07) : sh < .64 ? vec3(.88, .62, .14) : sh < .78 ? mix(uLow, uLit, .3) : sh < .9 ? uDeep : vec3(.1, .2, .45);
+        // the sign: a board across the whole shop in bright inks, lettered with what the shop is
+        float word = floor(vShop.w + .5);
+        float sp = fract(sh * 17.9);
+        vec3 signC = sp < .18 ? uAccent : sp < .34 ? vec3(.06, .38, .35) : sp < .5 ? vec3(.62, .09, .07) : sp < .64 ? vec3(.88, .62, .14) : sp < .78 ? mix(uLow, uLit, .3) : sp < .9 ? uDeep : vec3(.1, .2, .45);
+        if (cat > 9.5 && cat < 10.5) signC = vec3(.08, .12, .2);                       // banks: dark with gilt letters
+        if (cat > 8.5 && cat < 9.5) signC = fract(sh * 4.1) < .5 ? vec3(.75, .1, .12) : vec3(.12, .3, .6);
         float signBand = step(fasB, by) * step(by, fasT);
-        float sy = (by - fasB) / (fasT - fasB);
-        float letters = step(.32, sy) * step(sy, .7) * step(.16, sf.x) * step(sf.x, .84) * step(.4, hash(floor(vec2(u * 2.2, sh * 9.0))));
-        float hasSign = bit(flags, 64.0) > .5 ? 1.0 : step(.3, sh);
-        vec3 lettersC = sh < .5 ? uLow : uDeep;
-        vec3 signLit = mix(signC, signC + uAccent * .25, uNight);
-        vec3 signFace = mix(signLit, lettersC, letters);
+        vec2 st = vec2(mix(bx / sW, 1.0 - bx / sW, uMirror), (by - fasB) / (fasT - fasB));
+        // the word sits in the middle of the board, as tall as the board allows, squeezed to fit a narrow shop
+        float tw = min(sW * .86, (fasT - fasB) * .72 * ${(WORD_W / WORD_H).toFixed(2)}) / sW;
+        vec2 wst = vec2((st.x - .5) / tw + .5, (st.y - .14) / .72);
+        float ink = wordInk(word, K.z, wst) * (1.0 - slod);
+        // a name we do not know: a stroke of lettering
+        float strokes = (1.0 - step(.5, word)) * step(.32, st.y) * step(st.y, .7) * step(.16, st.x) * step(st.x, .84) * step(.4, hash(floor(vec2(u * 2.2, sh * 9.0))));
+        vec3 lettersC = sp < .5 ? uLow : uDeep;
+        if (cat > 9.5 && cat < 10.5) lettersC = uDisc;
+        vec3 signLit = mix(signC, signC + uAccent * .25, uNight * openNow);
+        vec3 signFace = mix(signLit, lettersC, max(strokes, ink));
+        // bars and theaters light their lettering
+        if (K.z > 1.5 && K.z < 2.5) signFace = mix(signFace, mix(lettersC, uAccent + .4, uNight * openNow), ink);
         signFace = mix(signFace, mix(signLit, uDeep, .35), 1.0 - smoothstep(e.y, e.y * 2.0, min(abs(by - fasB), abs(by - fasT)) - .03));
-        // where the signs are lettered in two scripts (Chinatown, src/world/signs.js) every shop has a real board
+        float hasSign = 1.0 - vacant * step(.3, fract(sh * 2.3));
+        // where the signs are lettered in two scripts (Chinatown, src/world/signs.js) the boards carry both
         if (signScript(vW.xz) > .5 && slod < .9) {
           hasSign = 1.0;
-          vec3 board = signBoard(sh, vec2(mix(sf.x, 1.0 - sf.x, uMirror), sy));
+          vec3 board = signBoard(sh, st);
           signFace = mix(board, board + uAccent * .2, uNight * .6);
+        }
+        // a theater's marquee: the board ringed with bulbs that light up at night
+        if (cat > 23.5 && cat < 24.5) {
+          float bulb = step(length(vec2(fract(bx / .3) - .5, (fract((by - fasB) / .25) - .5) * 1.2)), .22) * (1.0 - step(.12, st.y) * step(st.y, .88) * step(.04, st.x) * step(st.x, .96));
+          signFace = mix(signFace, mix(vec3(.95, .85, .5), vec3(1.0, .95, .7) + uAccent * .3, uNight), bulb);
         }
         sc = mix(sc, mix(frame, trim, .3), signBand * (1.0 - hasSign));
         sc = mix(sc, signFace, signBand * hasSign);
         sc = mix(sc, mix(trim, uDeep, .45), step(fasT, by));
-        // awnings: striped canvas over some of the shops, a scalloped valance, and their shade on the glass below
-        if (bit(flags, 32.0) > .5 && sh > .4 && shut < .5) {
+        // awnings over the kinds of shop that put them up, some lettered on the valance; a hotel's canopy is dark
+        if (sp < K.y && shut < .5 && slod < .9) {
           float aB = fasB - .95, ay = (by - aB) / .95;
+          float ax0 = cat > 22.5 && cat < 23.5 ? d0 - .3 : pier, ax1 = cat > 22.5 && cat < 23.5 ? d1 + .3 : sW - pier;
           float scal = .12 * (1.0 - abs(fract(bx / .4) - .5) * 2.0);
-          float aw = step(-scal, ay) * step(ay, 1.0) * inBay;
-          vec3 awc = sh < .55 ? vec3(.12, .35, .22) : sh < .7 ? vec3(.62, .09, .07) : sh < .85 ? vec3(.1, .2, .45) : uAccent;
-          awc = mix(awc, uLow, step(.5, fract(bx / .45)) * step(.62, sh) * .8);
+          float aw = step(-scal, ay) * step(ay, 1.0) * step(ax0, bx) * step(bx, ax1);
+          float ak = fract(sh * 23.3);
+          vec3 awc = ak < .35 ? vec3(.12, .35, .22) : ak < .55 ? vec3(.62, .09, .07) : ak < .75 ? vec3(.1, .2, .45) : ak < .88 ? vec3(.05, .05, .06) : uAccent;
+          if (cat > 22.5 && cat < 23.5) awc = vec3(.08, .08, .1);
+          awc = mix(awc, uLow, step(.5, fract(bx / .45)) * step(.8, ak) * .8);
           awc = mix(awc, awc * .72, smoothstep(.5, 0.0, ay));
+          // the shop's word on the valance
+          vec2 vst = vec2((st.x - .5) / (tw * .8) + .5, (ay - .06) / .3);
+          awc = mix(awc, mix(uLow, vec3(1.0), .4), wordInk(word, 0.0, vst) * step(.5, fract(sh * 6.1)) * (1.0 - slod));
           sc = mix(sc, mix(sc, uDeep, .3), step(by, aB) * step(aB - .7, by) * inBay * (1.0 - uNight) * .6);
           sc = mix(sc, awc, aw);
         }
-        // a dark plinth line where the shopfront meets the pavement
         sc = mix(sc, mix(trim, uDeep, .5), step(by, .06));
         col = mix(col, sc, mix(1.0, .55, slod));
+      } else if (isDoor > .5 && y < bandH && detail > 0.0) {
+        // the building's own door: a lobby in a stone surround, a stoop up to a parlour floor, or an office entrance
+        float c0 = sW * .5, hw = cat > 28.5 && cat < 29.5 ? min(sW * .45, 3.6) : min(sW * .45, .78);
+        float dx = abs(bx - c0);
+        float stoop = step(29.5, cat) * step(cat, 30.5), church = step(30.5, cat);
+        float sill = stoop * 1.35;
+        float top = min(bandH - .35, sill + 2.55 + church * .9);
+        float surround = step(dx, hw + .32) * step(by, top + .32);
+        float opening = step(dx, hw) * step(sill, by) * step(by, top);
+        vec3 sc = col;
+        sc = mix(sc, mix(trim, vec3(1.0), .15), surround * (1.0 - opening));
+        vec3 leaf = cat > 28.5 && cat < 29.5 ? mix(uDeep, under, .4) : stoop > .5 || church > .5 ? vec3(.24, .14, .09) : vec3(.12, .12, .13);
+        leaf = grade(leaf, band);
+        float lit = step(.35, fract(sh * 5.1)) * smoothstep(.3, .6, uNight);
+        vec3 hall = mix(mix(uLow, vec3(1.0, .93, .8), .4) * .7, mix(uAccent, vec3(1.0, .9, .7), .6), lit);
+        float pane = step(abs(fract((bx - c0 + hw) / (hw * .5)) - .5), .38) * step(sill + .25, by) * step(by, top - .55);
+        float transom = step(top - .45, by) * step(by, top - .08) * step(dx, hw - .08);
+        if (cat > 28.5 && cat < 29.5) {
+          // an office lobby: tall glass between thin mullions, lit within
+          pane = step(.06, fract((bx - c0 + hw) / 1.5)) * step(.12, by) * step(by, top - .1);
+          sc = mix(sc, leaf, opening);
+          sc = mix(sc, mix(hall, sRefl, .35 + .3 * (1.0 - vt.z)), opening * pane * (1.0 - slod));
+        } else {
+          sc = mix(sc, leaf, opening);
+          sc = mix(sc, mix(hall, sRefl, .3), opening * max(pane * (1.0 - church), transom) * (1.0 - slod));
+          sc = mix(sc, mix(leaf, uDeep, .5), opening * (1.0 - smoothstep(e.x, e.x * 2.0, dx - .02)));
+        }
+        // a stoop: the steps climbing to the door and their iron rail
+        if (stoop > .5) {
+          float stepN = floor(by / .19);
+          float stair = step(by, sill) * step(dx, hw + .55 + (sill - by) * .5);
+          sc = mix(sc, mix(trim, uDeep, .12 + .18 * mod(stepN, 2.0)), stair);
+          sc = mix(sc, uDeep, step(abs(dx - hw - .55 - (sill + .9 - by) * .5), .035) * step(by, sill + .9) * step(.1, by));
+        }
+        // the lamps either side of a lobby door
+        float lampD = length(vec2(dx - hw - .5, by - (top - .3)));
+        sc = mix(sc, mix(uDeep, vec3(1.0, .9, .6) + uAccent * .3, uNight), step(lampD, .13) * (1.0 - stoop) * (1.0 - church));
+        col = mix(col, sc, mix(1.0, .55, slod) * step(dx, hw + .7));
+      } else if (cat < .5 && y < shopH && detail > 0.0) {
+        // a face of a shop building with nothing on it: a plain base course
+        col = mix(trim, tone, .35);
+        col = mix(col, mix(col, uDeep, .3), (1.0 - smoothstep(.0, fwidth(y) * 1.5 + .01, abs(fract(y / .7) - .5) - .45)) * detail);
+        col = mix(col, mix(trim, uDeep, .5), step(y, .06));
       }
     }
     // weather: rain streaks washed down the wall, soot that darkens toward the street, and a top that catches the sky
@@ -503,6 +673,49 @@ function v2(i) {
 // window cell width by style (metres), varied a little per building
 const CELL = [2.6, 5.4, 2.8, 1.6, 1.5, 3.1, 2.15, 1.7];
 
+/** A prism's faces cut at its storefront spans (city.bin v2): per edge null or [t0, t1, category, word, ...] in metres
+ * along the edge, gaps between the spans as category 0.  Cached on the prism with the total quad count. */
+function edgeSegments(p) {
+  if (p._segs) return p._segs;
+  const per = [],
+    sp = p.spans,
+    pts = p.pts;
+  let total = 0;
+  for (let a = 0; a < p.n; a++) {
+    const b = (a + 1) % p.n,
+      len = Math.hypot(pts[b * 2] - pts[a * 2], pts[b * 2 + 1] - pts[a * 2 + 1]) || 1;
+    let list = null;
+    if (sp && sp.length)
+      for (let j = 0; j < sp.length; j += 6)
+        if (sp[j] === a) {
+          if (!list) list = [];
+          list.push(j);
+        }
+    if (!list) {
+      per.push(null);
+      total++;
+      continue;
+    }
+    list.sort((i, j) => sp[i + 4] - sp[j + 4]);
+    const out = [];
+    let t = 0;
+    for (const j of list) {
+      const u0 = Math.max(t, Math.min(len, sp[j + 4])),
+        u1 = Math.max(u0, Math.min(len, sp[j + 5]));
+      if (u1 - u0 < 0.5) continue;
+      if (u0 > t + 0.01) out.push(t, u0, 0, 0);
+      out.push(u0, u1, sp[j + 1], sp[j + 2]);
+      t = u1;
+    }
+    if (t < len - 0.01) out.push(t, len, 0, 0);
+    per.push(out.length ? out : null);
+    total += out.length ? out.length / 4 : 1;
+  }
+  p._segs = per;
+  p._nseg = total;
+  return per;
+}
+
 /** Build one merged geometry for a list of prisms.  `zone(x, z)` names the neighbourhood (optional). */
 export function buildPrismGeometry(prisms, zone = null) {
   let nv = 0,
@@ -510,8 +723,9 @@ export function buildPrismGeometry(prisms, zone = null) {
   for (const p of prisms) {
     const L = lookFor(p, zone),
       c = L.corn > 0 ? 1 : 0;
-    nv += p.n * 4 + p.n + c * p.n * 8;
-    ni += p.n * 6 + (p.n - 2) * 3 + c * p.n * 12;
+    edgeSegments(p);
+    nv += p._nseg * 4 + p.n + c * p.n * 8;
+    ni += p._nseg * 6 + (p.n - 2) * 3 + c * p.n * 12;
   }
   const pos = new Float32Array(nv * 3),
     uv = new Float32Array(nv * 2);
@@ -520,7 +734,8 @@ export function buildPrismGeometry(prisms, zone = null) {
     ctr = new Float32Array(nv * 3);
   const look = new Uint8Array(nv * 4),
     colA = new Uint8Array(nv * 4),
-    trimA = new Uint8Array(nv * 3);
+    trimA = new Uint8Array(nv * 3),
+    shopA = new Uint8Array(nv * 4);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let v = 0,
     ii = 0;
@@ -573,44 +788,67 @@ export function buildPrismGeometry(prisms, zone = null) {
         nz = Math.round((-ex / len) * 127);
       // each facade's window grid is centred on it, so windows never straddle a corner; jogs too short for a window stay blank
       const margin = (len % cell) / 2,
-        u0 = len < cell * 0.85 ? -500 - len : cell * (4 + 40 * a) - margin,
-        u1 = u0 + len;
-      const o = v * 3,
-        t = v * 2,
-        m = v * 3;
-      pos[o] = ax;
-      pos[o + 1] = y0;
-      pos[o + 2] = az;
-      pos[o + 3] = bx;
-      pos[o + 4] = y0;
-      pos[o + 5] = bz;
-      pos[o + 6] = bx;
-      pos[o + 7] = y1;
-      pos[o + 8] = bz;
-      pos[o + 9] = ax;
-      pos[o + 10] = y1;
-      pos[o + 11] = az;
-      uv[t] = u0;
-      uv[t + 1] = y0;
-      uv[t + 2] = u1;
-      uv[t + 3] = y0;
-      uv[t + 4] = u1;
-      uv[t + 5] = y1;
-      uv[t + 6] = u0;
-      uv[t + 7] = y1;
-      for (let k = 0; k < 4; k++) {
-        nrm[m + k * 3] = nx;
-        nrm[m + k * 3 + 1] = 0;
-        nrm[m + k * 3 + 2] = nz;
-        setV(v + k, 0);
+        u0 = len < cell * 0.85 ? -500 - len : cell * (4 + 40 * a) - margin;
+      // the face, cut where its storefronts begin and end (one quad when it has none)
+      const segs = p._segs[a] || [0, len, 0, 0];
+      for (let k = 0; k < segs.length; k += 4) {
+        const t0 = segs[k],
+          t1 = segs[k + 1],
+          f0 = t0 / len,
+          f1 = t1 / len;
+        const sx = ax + ex * f0,
+          sz = az + ez * f0,
+          qx = ax + ex * f1,
+          qz = az + ez * f1;
+        const o = v * 3,
+          t = v * 2,
+          m = v * 3;
+        pos[o] = sx;
+        pos[o + 1] = y0;
+        pos[o + 2] = sz;
+        pos[o + 3] = qx;
+        pos[o + 4] = y0;
+        pos[o + 5] = qz;
+        pos[o + 6] = qx;
+        pos[o + 7] = y1;
+        pos[o + 8] = qz;
+        pos[o + 9] = sx;
+        pos[o + 10] = y1;
+        pos[o + 11] = sz;
+        uv[t] = u0 + t0;
+        uv[t + 1] = y0;
+        uv[t + 2] = u0 + t1;
+        uv[t + 3] = y0;
+        uv[t + 4] = u0 + t1;
+        uv[t + 5] = y1;
+        uv[t + 6] = u0 + t0;
+        uv[t + 7] = y1;
+        for (let q = 0; q < 4; q++) {
+          nrm[m + q * 3] = nx;
+          nrm[m + q * 3 + 1] = 0;
+          nrm[m + q * 3 + 2] = nz;
+          setV(v + q, 0);
+        }
+        // the span: how far along it each corner is (quarter metres), its width, its kind and its sign's word
+        const cat = segs[k + 2];
+        if (cat > 0) {
+          const w4 = Math.min(255, Math.round((t1 - t0) * 4));
+          for (let q = 0; q < 4; q++) {
+            const sv = v + q;
+            shopA[sv * 4] = q === 1 || q === 2 ? w4 : 0;
+            shopA[sv * 4 + 1] = w4;
+            shopA[sv * 4 + 2] = cat;
+            shopA[sv * 4 + 3] = segs[k + 3];
+          }
+        }
+        idx[ii++] = v;
+        idx[ii++] = v + 2;
+        idx[ii++] = v + 1;
+        idx[ii++] = v;
+        idx[ii++] = v + 3;
+        idx[ii++] = v + 2;
+        v += 4;
       }
-      idx[ii++] = v;
-      idx[ii++] = v + 2;
-      idx[ii++] = v + 1;
-      idx[ii++] = v;
-      idx[ii++] = v + 3;
-      idx[ii++] = v + 2;
-      v += 4;
     }
     // roof
     const contour = [];
@@ -727,6 +965,7 @@ export function buildPrismGeometry(prisms, zone = null) {
   g.setAttribute('aLook', new THREE.BufferAttribute(look, 4, false));
   g.setAttribute('aCol', new THREE.BufferAttribute(colA, 4, true));
   g.setAttribute('aTrim', new THREE.BufferAttribute(trimA, 3, true));
+  g.setAttribute('aShop', new THREE.BufferAttribute(shopA, 4, false));
   g.setIndex(new THREE.BufferAttribute(ii === ni ? idx : idx.subarray(0, ii), 1));
   const cx = (minx + maxx) / 2,
     cz = (minz + maxz) / 2;
@@ -785,9 +1024,11 @@ export function roofClutter(prisms, city, tanks = null) {
     const bh = spot(2.6);
     if (bh) out.push(_rect(bh.x, bh.z, 1.9, 2.3, y, y + 2.9, 7, s));
     // cedar water tank on a steel stand: pre-war and mid-century roofs
-    if (p.style <= 1 && y > 17 && y < 90 && s % 5 < 3) {
+    // (where the lot data is known: on every building of six storeys or more from before 1990, two on a big roof)
+    const tankN = p.spans ? (p.feat & D.TANK && y < 130 ? (w * d > 1400 ? 2 : 1) : 0) : p.style <= 1 && y > 17 && y < 90 && s % 5 < 3 ? 1 : 0;
+    for (let k = 0; k < tankN; k++) {
       const t = spot(2.0);
-      if (t && tanks) tanks.push(t.x, t.z, y, s);
+      if (t && tanks) tanks.push(t.x, t.z, y, s + k);
       else if (t) {
         out.push(_rect(t.x, t.z, 1.25, 1.25, y, y + 3.0, 4, s));
         out.push(_oct(t.x, t.z, 1.75, y + 3.0, y + 6.4, 6, s));

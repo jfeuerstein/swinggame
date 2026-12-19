@@ -237,6 +237,101 @@ ok(gear.gearDesc(gear.GEAR[0], 1) === gear.GEAR[0].desc(1), 'level 1 gear reads 
   ok(rising, 'each courier level needs more XP than the last', [1, 2, 5, 10, 20].map(xpForLevel));
 }
 
+// ------------------------------------------------------------------ the buildings' lot data (assets/data/city.bin v2, shops.json)
+{
+  const fs = await import('node:fs');
+  const { CityData } = await import('../../src/world/citydata.js');
+  const { STORE, D } = await import('../../src/world/buildinglook.js').catch(() => ({}));
+  const buf = fs.readFileSync(new URL('../../assets/data/city.bin', import.meta.url));
+  const city = new CityData(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  const shops = JSON.parse(fs.readFileSync(new URL('../../assets/data/shops.json', import.meta.url), 'utf8'));
+  const lots = fs.readFileSync(new URL('../lots.py', import.meta.url), 'utf8');
+  const cats = JSON.parse(
+    lots
+      .match(/^CATS = (\[[^\]]*\])/m)[1]
+      .replace(/'/g, '"')
+      .replace(/\s+/g, ' '),
+  );
+  ok(JSON.stringify(cats) === JSON.stringify(shops.cats), 'the game reads the same storefront kinds the builder writes');
+  ok(
+    ['vacant', 'lobby', 'office', 'stoop', 'worship'].every((k, i) => shops.cats[27 + i] === k),
+    'the shader knows the vacant shops and the doors by number',
+    shops.cats.slice(27, 32),
+  );
+  const n = { prisms: city.prisms.length, known: 0, spans: 0, stores: 0, escapes: 0, tanks: 0, floors: 0 };
+  let badSpan = 0,
+    badWord = 0;
+  for (const p of city.prisms) {
+    if (p.cls) n.known++;
+    if (p.feat & 1) n.escapes++;
+    if (p.feat & 2) n.tanks++;
+    if (p.floorH > 0) n.floors++;
+    if (!p.spans) continue;
+    for (let j = 0; j < p.spans.length; j += 6) {
+      n.spans++;
+      const [e, cat, word, , u0, u1] = p.spans.slice(j, j + 6);
+      if (STORE && STORE(cat)) n.stores++;
+      if (e >= p.n || cat >= shops.cats.length || !(u1 > u0)) badSpan++;
+      if (word >= shops.words.length) badWord++;
+    }
+  }
+  ok(
+    n.known > 40000 && n.spans > 50000 && n.stores > 30000 && n.escapes > 5000 && n.tanks > 3000 && n.floors > 30000,
+    'the buildings carry their lot data and storefronts',
+    n,
+  );
+  ok(badSpan === 0 && badWord === 0, 'every storefront span lies on its building and names a known kind and word', { badSpan, badWord });
+  ok(!D || (D.ESCAPE === 1 && D.TANK === 2 && D.AC === 4 && D.LOFT === 8 && D.ROW === 16), 'the look reads the same feature bits the builder writes');
+}
+
+// ------------------------------------------------------------------ the street furniture and activity (assets/data/street.bin)
+{
+  const fs = await import('node:fs');
+  const { parseStreet } = await import('../../src/world/streetdata.js');
+  const py = fs.readFileSync(new URL('../build_street.py', import.meta.url), 'utf8');
+  const kinds = JSON.parse(
+    py
+      .match(/^KINDS = (\[[^\]]*\])/m)[1]
+      .replace(/'/g, '"')
+      .replace(/\s+/g, ' '),
+  );
+  const buf = fs.readFileSync(new URL('../../assets/data/street.bin', import.meta.url));
+  const D = parseStreet(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  ok(JSON.stringify(kinds) === JSON.stringify(D.kinds), 'the game reads the same fixture kinds the builder writes');
+  const c = D.counts;
+  ok(
+    c.lamp > 15000 &&
+      c.signal > 4000 &&
+      c.hydrant > 10000 &&
+      c.subway > 400 &&
+      c.bussign > 1500 &&
+      c.shelter > 500 &&
+      c.dock > 2000 &&
+      c.shed > 5000 &&
+      c.cafe > 1000,
+    'the fixtures cover the island',
+    c,
+  );
+  let far = 0;
+  for (let i = 0; i < D.n; i++) if (Math.abs(D.x[i]) > 9000 || Math.abs(D.z[i]) > 20000 || D.kind[i] >= D.kinds.length) far++;
+  ok(far === 0, 'every fixture is on the island and of a known kind', far);
+  // Times Square is busier than Stuyvesant Town
+  const at = (lat, lon) => {
+    const e = (lon + 73.985664) * 84334.11122789941,
+      nn = (lat - 40.748441) * 110574,
+      r = (29 * Math.PI) / 180;
+    const x = e * Math.cos(r) - nn * Math.sin(r),
+      z = -(e * Math.sin(r) + nn * Math.cos(r));
+    let a = 0;
+    for (let k = 0; k < 16; k++) a += D.activityAt(x + Math.cos(k * 0.39) * 80, z + Math.sin(k * 0.39) * 80);
+    return a / 16;
+  };
+  const busy = at(40.758, -73.9855),
+    quiet = at(40.732, -73.9775);
+  ok(busy > quiet * 2.5 && busy <= 1, 'the crowds follow the busy blocks', { busy: +busy.toFixed(2), quiet: +quiet.toFixed(2) });
+  ok(D.bus.size > 1000, 'the buses have their streets', D.bus.size);
+}
+
 // ------------------------------------------------------------------ the ground plan (assets/data/ground.bin)
 {
   const fs = await import('node:fs');

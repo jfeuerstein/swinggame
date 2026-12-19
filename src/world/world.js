@@ -6,12 +6,13 @@ import { Environment } from './sky.js';
 import { Ground } from './ground.js';
 import { Streets } from './streets.js';
 import { MediaMap } from './media.js';
-import { signAtlas } from './signs.js';
+import { signAtlas, wordAtlas } from './signs.js';
 import { parseGround } from './groundplan.js';
 import { LandUse } from './landuse.js';
 import { Furniture } from './furniture.js';
 import { NearTrees } from './trees.js';
 import { RoofTanks } from './roofs.js';
+import { parseStreet } from './streetdata.js';
 
 async function fetchProgress(url, onProgress) {
   const res = await fetch(url);
@@ -42,13 +43,22 @@ export class World {
   static async load(scene, onProgress = () => {}) {
     const w = new World();
     onProgress(0.02, 'Surveying Manhattan');
-    const [buf, worldJson, streetsJson, places, groundBuf] = await Promise.all([
+    const [buf, worldJson, streetsJson, places, groundBuf, shops, streetBuf] = await Promise.all([
       fetchProgress('assets/data/city.bin', (p) => onProgress(0.02 + p * 0.4, 'Surveying Manhattan')),
       fetch('assets/data/world.json').then((r) => r.json()),
       fetch('assets/data/streets.json').then((r) => r.json()),
       fetch('assets/data/places.json').then((r) => r.json()),
       fetch('assets/data/ground.bin').then((r) => (r.ok ? r.arrayBuffer() : null)),
+      fetch('assets/data/shops.json')
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch('assets/data/street.bin')
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .catch(() => null),
     ]);
+    // the street furniture where the city's inventories put it, and how busy each block is (tools/build_street.py)
+    w.street = streetBuf ? parseStreet(streetBuf) : null;
+    w.shops = shops;
     w.places = places;
     await tick();
     onProgress(0.45, 'Raising 45,000 buildings');
@@ -82,6 +92,12 @@ export class World {
     w.media = new MediaMap(places.hoods, w.project);
     w.env.useMedia(w.media);
     w.env.uniforms.uSigns.value = signAtlas();
+    // the generic words on the storefront signs (tools/lots.py)
+    if (shops) {
+      const atlas = await wordAtlas(shops.words);
+      w.env.uniforms.uWords.value = atlas;
+      w.env.uniforms.uWordRows.value = atlas.userData.rows;
+    }
     // neighbourhood character for the buildings: cast iron, brownstone rows, limestone cores
     w.zone = makeZones(w.project);
     w.render = new CityRenderer(w.city, scene, w.env, w.zone);

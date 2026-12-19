@@ -13,7 +13,8 @@ export class CityData {
   constructor(buffer) {
     const dv = new DataView(buffer);
     const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
-    if (magic !== 'NYC1') throw new Error('bad city.bin');
+    if (magic !== 'NYC1' && magic !== 'NYC2') throw new Error('bad city.bin');
+    const v2 = magic === 'NYC2'; // v2 carries what each building is and its storefronts (tools/lots.py)
     this.tileSize = dv.getFloat32(4, true);
     const q = dv.getFloat32(8, true);
     const nTiles = dv.getUint32(12, true);
@@ -39,6 +40,17 @@ export class CityData {
           y1 = dv.getUint16(p + 4, true) / 10;
         const seed = dv.getUint16(p + 6, true);
         p += 8;
+        let cls = 0,
+          floorH = 0,
+          year = 0,
+          feat = 0;
+        if (v2) {
+          cls = dv.getUint8(p);
+          floorH = dv.getUint8(p + 1) * 0.025;
+          year = dv.getUint8(p + 2);
+          feat = dv.getUint8(p + 3);
+          p += 4;
+        }
         const pts = new Float32Array(n * 2);
         let minx = 1e9,
           maxx = -1e9,
@@ -59,7 +71,41 @@ export class CityData {
           cx += x;
           cz += z;
         }
-        const pr = { pts, n, y0, y1, style, seed, minx, maxx, minz, maxz, cx: cx / n, cz: cz / n, stamp: 0, id: this.prisms.length };
+        // storefront spans along the street faces: edge, category, sign word, variant, u0 and u1 (m along the edge)
+        let spans = null;
+        if (v2) {
+          const ns = dv.getUint8(p++);
+          if (ns || feat || cls) spans = new Float32Array(ns * 6);
+          for (let j = 0; j < ns; j++, p += 8) {
+            spans[j * 6] = dv.getUint8(p);
+            spans[j * 6 + 1] = dv.getUint8(p + 1);
+            spans[j * 6 + 2] = dv.getUint8(p + 2);
+            spans[j * 6 + 3] = dv.getUint8(p + 3);
+            spans[j * 6 + 4] = dv.getUint16(p + 4, true) / 10;
+            spans[j * 6 + 5] = dv.getUint16(p + 6, true) / 10;
+          }
+        }
+        const pr = {
+          pts,
+          n,
+          y0,
+          y1,
+          style,
+          seed,
+          cls,
+          floorH,
+          year: year ? 1800 + year : 0,
+          feat,
+          spans,
+          minx,
+          maxx,
+          minz,
+          maxz,
+          cx: cx / n,
+          cz: cz / n,
+          stamp: 0,
+          id: this.prisms.length,
+        };
         list.push(pr);
         this.prisms.push(pr);
         const c0x = Math.floor(minx / CELL),
