@@ -10,6 +10,7 @@ import { signAtlas } from './signs.js';
 import { parseGround } from './groundplan.js';
 import { LandUse } from './landuse.js';
 import { Furniture } from './furniture.js';
+import { NearTrees } from './trees.js';
 
 async function fetchProgress(url, onProgress) {
   const res = await fetch(url);
@@ -85,6 +86,9 @@ export class World {
     w.render = new CityRenderer(w.city, scene, w.env, w.zone);
     w.ground.attachFarSkyline(w.render.material);
     w.furniture = await Furniture.load(scene, w.env, w.plan, w.city);
+    // the trees near the camera, modelled; the cards hand over to them through a halftone
+    w.trees = new NearTrees(scene, w.env, w.ground.treeList, w.ground.treeNear);
+    await w.trees.load();
     w.unproject = (x, z) => {
       const u = x,
         v = -z;
@@ -105,6 +109,7 @@ export class World {
     this.ground.update(cam);
     this.landuse.update(cam, budgetMs);
     this.furniture.update(cam, budgetMs);
+    this.trees.update(cam);
   }
   isMainland(x, z) {
     return this.ground.isMainland(x, z);

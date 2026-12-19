@@ -1,50 +1,40 @@
-// Ambient traffic on the real street grid: instanced Kenney Car Kit models
-// (CC0) that follow street centrelines and respect one-way directions.
+// Ambient traffic on the real street grid: the fleet modelled for the game (tools/blender/vehicles_kit.py), one
+// instanced mesh per vehicle type, following street centrelines and keeping to one-way directions.
+// Every face of a vehicle carries a role in its material name (role_<n>), and the print inks each role here:
+//   0 tyre   1 glass   2 lamp, plate, sign   3 trim   4 paint (each car's own)   5 printed shadow (added here)
+//   6 tail light   7 livery (each type's stripe)   8 bright metal   9 white panel
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/util.js';
 import { outlineMaterial, INK } from '../core/toon.js';
 import { INK_GLSL } from './sky.js';
 
+// name, spawn weight, wide streets only
 const TYPES = [
-  ['taxi', 4.7, 5],
-  ['sedan', 4.6, 2],
-  ['suv', 4.8, 2],
-  ['van', 5.2, 1],
-  ['police', 4.8, 0.5],
-  ['truck', 6.2, 0.7],
-  ['delivery', 6.0, 0.8],
+  ['taxi', 5],
+  ['sedan', 2],
+  ['suv', 2],
+  ['van', 1],
+  ['police', 0.5],
+  ['truck', 0.7, true],
+  ['delivery', 0.8],
+  ['bus', 0.5, true],
 ];
 const PER_TYPE = 22;
-// body inks: cabs are always the gold spot ink, police cars paper, everything else from a small poster set
-const BODY = { taxi: [INK.gold], police: [INK.paper], van: [INK.paper, '#9aa3b5'], delivery: [INK.paper, INK.orange], truck: ['#9aa3b5', INK.paper] };
+// body inks: cabs are always the gold spot ink, police cars and buses paper, everything else from a small poster set
+const BODY = {
+  taxi: [INK.gold],
+  police: [INK.paper],
+  bus: [INK.paper],
+  van: [INK.paper, '#9aa3b5'],
+  delivery: [INK.paper, '#c94f3a', '#3a4470'],
+  truck: [INK.paper, '#9aa3b5', INK.red],
+};
+// each type's livery ink: the police band, the bus stripe, the trade band on a van or a box
+const LIVERY = { police: '#2e5fa3', bus: INK.teal, delivery: INK.gold, truck: INK.red };
 const CAR_INKS = [INK.red, INK.teal, INK.paper, '#3a4470', INK.orange, '#9aa3b5', '#2f3a5e'];
 
-/** Sorts each vertex of a Kenney car into a role by the swatch its UV lands on: 0 tyre, 1 glass, 2 white, 3 trim, 4 paint. */
-function carRoles(geo, img) {
-  const cv = document.createElement('canvas');
-  cv.width = img.width;
-  cv.height = img.height;
-  const cx = cv.getContext('2d', { willReadFrequently: true });
-  cx.drawImage(img, 0, 0);
-  const px = cx.getImageData(0, 0, img.width, img.height).data,
-    uv = geo.attributes.uv,
-    n = uv.count,
-    role = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = Math.min(img.width - 1, Math.max(0, Math.floor(uv.getX(i) * img.width))),
-      y = Math.min(img.height - 1, Math.max(0, Math.floor(uv.getY(i) * img.height)));
-    const o = (y * img.width + x) * 4,
-      r = px[o],
-      g = px[o + 1],
-      b = px[o + 2];
-    const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255,
-      sat = Math.max(r, g, b) - Math.min(r, g, b);
-    role[i] = lum < 0.2 ? 0 : b > r + 25 && b > g + 10 ? 1 : lum > 0.88 && sat < 30 ? 2 : sat < 25 ? 3 : 4;
-  }
-  geo.setAttribute('aRole', new THREE.BufferAttribute(role, 1));
-}
 const _m = new THREE.Matrix4(),
   _q = new THREE.Quaternion(),
   _p = new THREE.Vector3(),
@@ -68,12 +58,17 @@ export class Traffic {
   }
 
   async load() {
-    const loader = new GLTFLoader();
-    const all = await Promise.all(TYPES.map(([n]) => loader.loadAsync('assets/models/car-' + n + '.glb').catch(() => null)));
+    const gltf = await new GLTFLoader().loadAsync('assets/models/vehicles.glb').catch(() => null);
     this.weights = [];
     this.outlines = [];
+    if (!gltf) return;
     const material = new THREE.ShaderMaterial({
-      uniforms: { ...this.world.env.uniforms, uInk: { value: new THREE.Color(INK.ink) }, uPaper: { value: new THREE.Color(INK.paper) } },
+      uniforms: {
+        ...this.world.env.uniforms,
+        uInk: { value: new THREE.Color(INK.ink) },
+        uPaper: { value: new THREE.Color(INK.paper) },
+        uLivery: { value: new THREE.Color(INK.teal) },
+      },
       vertexShader: `attribute float aRole; varying vec3 vN; varying float vDepth; varying float vRole; varying vec3 vBody;
         void main(){ vec4 wp = instanceMatrix * vec4(position, 1.0); vN = normalize(mat3(instanceMatrix) * normal); vRole = aRole;
           #ifdef USE_INSTANCING_COLOR
@@ -82,45 +77,54 @@ export class Traffic {
           vBody = vec3(.9, .3, .2);
           #endif
           vec4 mv = viewMatrix * modelMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `precision highp float; uniform vec3 uInk, uPaper; varying vec3 vN; varying float vDepth; varying float vRole; varying vec3 vBody;
+      fragmentShader: `precision highp float; uniform vec3 uInk, uPaper, uLivery; varying vec3 vN; varying float vDepth; varying float vRole; varying vec3 vBody;
         ${INK_GLSL}
         void main(){
           vec3 n = normalize(vN); float l = dot(n, uSunDir);
           float shade = l > .4 ? 1.0 : l > -.1 ? .84 : .66;
-          vec3 body = mix(vBody, uShade, uNight * .45);
-          if (vRole > 4.5) { gl_FragColor = vec4(printGrain(mix(mix(uStreet, uDeep, .55), uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          float night = uNight;
+          vec3 body = mix(vBody, uShade, night * .45);
+          float r = floor(vRole + .5);
+          if (r == 5.0) { gl_FragColor = vec4(printGrain(mix(mix(uStreet, uDeep, .55), uHaze, hazeAmount(vDepth) * .94)), 1.0);
             #include <colorspace_fragment>
             return; }
-          vec3 c = vRole < .5 ? uInk : vRole < 1.5 ? mix(mix(uZen, uDeep, .45), uLow, step(.6, n.y) * .25) : vRole < 2.5 ? uPaper : vRole < 3.5 ? mix(uInk, body, .25) : body;
-          c *= vRole < .5 ? 1.0 : shade;
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          // glass takes the sky on the bonnet-facing panes and the street on the upright ones
+          vec3 glass = mix(mix(uZen, uDeep, .45), uLow, step(.6, n.y) * .25);
+          vec3 c = r == 0.0 ? uInk
+            : r == 1.0 ? glass
+            : r == 2.0 ? uPaper
+            : r == 3.0 ? mix(uInk, body, .22)
+            : r == 6.0 ? mix(vec3(.85, .2, .16), vec3(1., .3, .22), night)
+            : r == 7.0 ? mix(uLivery, uShade, night * .4)
+            : r == 8.0 ? mix(mix(uPaper, uInk, .3), uZen, .2)
+            : r == 9.0 ? mix(uPaper, uShade, night * .45)
+            : body;
+          // lamps and tail lights are lit at night and take no shade
+          bool lit = (r == 2.0 || r == 6.0) && night > .5;
+          c *= (r == 0.0 || lit) ? 1.0 : shade;
+          if (r == 2.0) c = mix(c, vec3(1., .94, .72), night);
+          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * (lit ? .5 : .94))), 1.0);
           #include <colorspace_fragment>
         }`,
     });
     const outline = outlineMaterial(INK.ink);
     outline.uniforms.uScale.value = 0.8;
-    all.forEach((gltf, i) => {
-      if (!gltf) return;
+    gltf.scene.updateMatrixWorld(true);
+    TYPES.forEach(([name], i) => {
+      const node = gltf.scene.getObjectByName('veh_' + name);
+      if (!node) return;
       const geos = [];
-      gltf.scene.updateMatrixWorld(true);
-      gltf.scene.traverse((o) => {
+      node.traverse((o) => {
         if (!o.isMesh) return;
-        const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
-        for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
-        geos.push(g.index ? g.toNonIndexed() : g);
-        if (!this.atlas && o.material.map) this.atlas = o.material.map.image;
+        // the models are to scale, front along +z and wheels on y = 0, placed at their own origin
+        const g = o.geometry.clone().applyMatrix4(new THREE.Matrix4().copy(node.matrixWorld).invert().multiply(o.matrixWorld));
+        for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k);
+        const flat = g.index ? g.toNonIndexed() : g;
+        const role = parseInt((o.material.name || '').split('_')[1], 10);
+        flat.setAttribute('aRole', new THREE.BufferAttribute(new Float32Array(flat.attributes.position.count).fill(isNaN(role) ? 4 : role), 1));
+        geos.push(flat);
       });
       const geo = mergeGeometries(geos);
-      if (this.atlas) carRoles(geo, this.atlas);
-      geo.computeBoundingBox();
-      const b = geo.boundingBox,
-        len = Math.max(b.max.z - b.min.z, b.max.x - b.min.x),
-        s = TYPES[i][1] / len;
-      // normalise: length along +z, wheels on y = 0
-      if (b.max.x - b.min.x > b.max.z - b.min.z) geo.rotateY(Math.PI / 2);
-      geo.scale(s, s, s);
-      geo.computeBoundingBox();
-      geo.translate(0, -geo.boundingBox.min.y, 0);
       // a printed shadow under the car, drawn in the same pass (role 5); the outline uses the car alone
       geo.computeBoundingBox();
       const bb = geo.boundingBox,
@@ -142,11 +146,16 @@ export class Traffic {
           3,
         ),
       );
-      shadowQ.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(12).fill(0), 2));
       shadowQ.setAttribute('aRole', new THREE.Float32BufferAttribute(new Array(6).fill(5), 1));
-      const carGeo = geo;
+      // the outline hull grows along welded, averaged normals, so it stays closed round the hard creases
+      const hull = new THREE.BufferGeometry();
+      hull.setAttribute('position', geo.attributes.position.clone());
+      const carGeo = mergeVertices(hull, 1e-3);
+      carGeo.computeVertexNormals();
       const full = mergeGeometries([shadowQ, geo]);
-      const mesh = new THREE.InstancedMesh(full, material, PER_TYPE);
+      const mat = material.clone();
+      mat.uniforms = { ...material.uniforms, uLivery: { value: new THREE.Color(LIVERY[name] || INK.teal) } };
+      const mesh = new THREE.InstancedMesh(full, mat, PER_TYPE);
       mesh.count = 0;
       mesh.frustumCulled = false;
       mesh.setColorAt(0, new THREE.Color());
@@ -158,7 +167,8 @@ export class Traffic {
       this.group.add(ol);
       this.outlines.push(ol);
       this.meshes.push(mesh);
-      this.weights.push(TYPES[i][2]);
+      mesh.userData.wide = !!TYPES[i][2];
+      this.weights.push(TYPES[i][1]);
     });
     this.wTotal = this.weights.reduce((a, b) => a + b, 0);
   }
@@ -172,6 +182,7 @@ export class Traffic {
       type = 0;
     while (type < this.weights.length - 1 && (r -= this.weights[type]) > 0) type++;
     if (this.cars.filter((c) => c.type === type).length >= PER_TYPE) return;
+    if (TYPES[type][2] && seg.w < 14) type = 0; // buses and box trucks keep to the avenues and wide streets
     const fwd = seg.dir === 1 ? true : seg.dir === 2 ? false : this.rnd() < 0.5;
     const set = BODY[TYPES[type][0]] || CAR_INKS;
     const col = new THREE.Color(set[Math.floor(this.rnd() * set.length)]);

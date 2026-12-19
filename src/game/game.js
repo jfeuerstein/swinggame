@@ -141,6 +141,7 @@ export class Game {
     // the open city: everything there is to find and do while roaming
     this.open = new OpenWorld(this, world.places);
     this.props = new StreetProps(this.scene, this.world, this.open.stations);
+    await this.props.load();
     this.life = new StreetLife(this.scene, this.world);
     this.boats = new Boats(this.scene, this.world);
     this.map = new CityMap(ui, this);

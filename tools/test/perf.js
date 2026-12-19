@@ -132,6 +132,7 @@ const { open } = require('./harness');
       }
       game.world.render.warm(p.pos.x, p.pos.z);
       game.world.update(game.camera.position, 1e9); // the whole ground plan around the camera: lawns, paths, trees, furniture
+      game.props.update(game.camera.position); // and the street fixtures in reach
       game.render(1 / 60);
       game.render(1 / 60);
       const i = game.misprint.sceneInfo;
