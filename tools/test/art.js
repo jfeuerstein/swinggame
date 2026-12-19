@@ -59,13 +59,21 @@ const { open } = require('./harness');
     let onRoad = 0,
       checked = 0;
     for (const c of cr.people) {
-      if (c.fixed || c.x === 0) continue;
+      if (c.fixed || c.anchored || c.x === 0) continue; // people waiting at a stop stand still, checked below
       const along = c.fwd ? c.s : c.seg.len - c.s;
       if (along < 20 || along > c.seg.len - 20) continue; // crossing at a corner is allowed
       checked++;
       if (cr._onRoad(c.x, c.z)) onRoad++;
     }
     ok('pedestrians walk on the pavement, not in the road', checked > 20 && onRoad <= checked * 0.05, { onRoad, checked });
+    const waiting = cr.people.filter((c) => c.anchored);
+    ok(
+      'people waiting by a stop, a stair or a newsstand stand on the pavement',
+      waiting.every((c) => !cr._onRoad(c.x, c.z)),
+      {
+        waiting: waiting.length,
+      },
+    );
     const far = cr.people.find((c) => !c.fixed);
     far.x += 1000;
     cr.t = 0;

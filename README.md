@@ -90,9 +90,10 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap, `Q`/
 ## What is in it
 
 - **Manhattan from open data.** 45,171 real building footprints extruded to their surveyed roof heights, 12,779 named street segments, 277 parks and the real shoreline, all from NYC Open Data. Street names in the HUD are the real ones under you. The grid is rotated 29° so avenues run straight up a portrait screen.
-- **A city with character.** Every building takes a material from its era, height and neighbourhood: painted cast iron and arched lofts in SoHo, brownstone rows in Harlem and the Village, limestone and buff brick towers in Midtown, white glazed brick and glass from later decades. Prewar blocks get projecting cornices, fire escapes and window units; shopfronts have sign boards and awnings; roofs are tar, silver, gravel or green. Only streets at street level are drawn (no bridges or ramps lying on the ground), with sidewalks, junction-aware markings and crossings.
+- **A city with character.** Every building takes a material from its era, height and neighbourhood: painted cast iron and arched lofts in SoHo, brownstone rows in Harlem and the Village, limestone and buff brick towers in Midtown, white glazed brick and glass from later decades. What each building is comes from its tax lot: fire escapes on the walk-ups and tenements that have them, water tanks on the older mid-rises, window units in the older flats, the real floor height; the ground floors carry the storefronts the city's registry lists, each the kind of shop really there, with its sign, window and awning; roofs are tar, silver, gravel or green. Only streets at street level are drawn (no bridges or ramps lying on the ground), with sidewalks, junction-aware markings and crossings.
+- **The street as the city lists it.** About 90,000 pieces of street furniture stand where the city's own inventories put them: 12,000 hydrants, 6,000 signal poles on the junctions that really have signals, 540 subway stairs, 2,000 bus stops and 730 shelters, newsstands, kiosks, litter baskets, pay stations, benches, 10,000 bike racks, the bike-share docks in the parking lane, café tables outside the restaurants licensed for them, dining sheds, and 2,100 buildings wrapped in the sidewalk sheds of their real permits. Crowds gather where the blocks are busy (Midtown, SoHo, the hubs) and thin out on the quiet ones, and wait at the bus stops, subway stairs and newsstands; the buses keep to the real bus streets and pull in at the real stops.
 - **A planned ground.** Everything between the buildings is surveyed and laid out on purpose rather than scattered: 32 kinds of ground (lawns, woods, gardens, courts, ball fields, tracks, plazas, piers, paths, back gardens, courtyards and more), each drawn with its own markings in the place's own frame; 147,000 trees (the census street trees by species, plus allées, groves and woods in the parks); and about 59,000 modelled pieces of furniture placed by rule: lamps and benches along the paths, railings and lamps on the waterfront, fences round courts and playgrounds, planters round plazas, headstones in rows. See "The ground plan" in [`docs/DESIGN.md`](docs/DESIGN.md).
-- **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the shops, painted wall ads, graffiti and wheat-pasted bills, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
+- **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the bars, pharmacies, laundromats, hotels and theatres the city lists, painted wall ads, graffiti and wheat-pasted bills, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
 - **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line. On the ground: a walk that builds to a sprint and carves its turns, power slides, long jumps, step-ups and mantles.
 - **Tricks.** Swipe in the air for corkscrews (doubles, triples), switch flips and each crew member's own signature move; perfect releases, dashes and drops join the chain, and catching anything banks it, multiplied by its length.
 - **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
@@ -130,7 +131,8 @@ src/world/                  the city
   ticker.js                 things drifting down: ticker tape in the Financial District's canyons, leaves uptown
   wallart.js                the wall-art atlas painted at load: ads for invented brands, graffiti pieces, wheat-pasted bills
   inklines.js               the ink linework: roof edges, building corners, shoreline and park edges
-  streetprops.js            lamp posts, signals, hydrants and subway entrances placed from the street map and stations
+  fixtures.js               the street furniture from street.bin: every kind, both levels of detail, in two batched draw calls
+  streetdata.js             reads street.bin: the fixtures tile by tile, the activity grid, the bus streets
   boats.js                  the Staten Island ferry, tour boats and tugs on the rivers
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
   media.js                  a medium per district: the six media, the district map built from the neighbourhood outlines, quiet ground, each medium's wardrobe
@@ -179,10 +181,14 @@ Everything content-like is a data table, so most expansions are one entry:
 
 ```bash
 tools/fetch_nyc_data.sh raw            # ~35 MB of raw NYC Open Data into ./raw (git-ignored)
-python3 tools/build_city.py raw assets/data
+tools/fetch_street_data.sh raw_street  # ~50 MB: PLUTO, the storefront registry, the street inventories, OSM shops (git-ignored)
+python3 -I tools/build_city.py raw assets/data raw_street   # buildings + their lot data and storefronts → city.bin, shops.json
+python3 -I tools/build_street.py raw_street assets/data     # the street furniture and the activity grid → street.bin
 python3 tools/build_places.py raw assets/data    # neighbourhoods + subway stations → places.json
 python3 tools/gen_sw.py                # refresh the offline precache list
 ```
+
+`build_city.py` joins every footprint to its tax lot (PLUTO) and decides what the building is from that, not by chance: fire escapes on the pre-war walk-ups and tenements, a water tank on the older buildings of six storeys or more, window units in the older flats, loft windows on the lofts, the window grid at the real floor height. `tools/lots.py` then cuts each street face of the ground floor into spans: the storefronts the city's registry counts on that lot (vacant ones shuttered), each taking the kind of the OpenStreetMap shop or restaurant standing there, lettered with a generic word for that kind (DELI, PHARMACY, NOODLES, never a business's name), and the building's own door (a lobby, an office entrance, a stoop). `build_street.py` stands every hydrant, subway stair, bus stop, shelter, newsstand, kiosk, litter basket, pay station, bench, bike rack, bike-share dock, café licence, dining shed, sidewalk shed and post box the city lists on the kerb of its street, with a signal on the corners of every signalised junction, and writes how busy each 32 m of the island is (storefronts, offices, stations, stops) for the crowds and the traffic. The kind lists must match the game (`tools/test/unit.mjs` checks this).
 
 The ground plan (land use, trees and furniture) is built separately, from the city's planimetric layers, the street tree census and OpenStreetMap:
 
@@ -199,13 +205,14 @@ The rest of the world's models are built the same way, one script each, all from
 blender -b -P tools/blender/vehicles_kit.py -- assets/models/vehicles.glb   # the traffic: taxi to bus
 blender -b -P tools/blender/trees_kit.py -- assets/models/trees.glb         # near trees, four crown shapes
 blender -b -P tools/blender/street_kit.py -- assets/models/street.glb       # lamp posts, signals, hydrants, subway stairs
+blender -b -P tools/blender/furniture_kit.py -- assets/models/furniture.glb # bins, pay stations, bus stops, shelters, newsstands, docks, sheds…
 blender -b -P tools/blender/people_kit.py -- assets/models/people.glb       # the four pedestrian builds
 blender -b -P tools/blender/roof_kit.py -- assets/models/roof.glb           # the cedar water tower
 ```
 
 Each kit names its materials `role_<n>`, `tone_<n>` or `ped_<part>_<tone>`, and the game re-inks them by that number, so the colours in Blender are only previews.
 
-`ground.bin` contains data from OpenStreetMap, so it is a derived database under the Open Database Licence: keep the attribution in [`CREDITS.md`](CREDITS.md) and the credits screen if you redistribute it. The builder's rules (what becomes a yard or a courtyard, where lamps and benches go, how far apart) are at the top of each step in `build_ground.py`; the kind, prop and fence lists must match `src/world/groundplan.js` (`tools/test/unit.mjs` checks this).
+`ground.bin`, `city.bin`, `shops.json` and `street.bin` contain data from OpenStreetMap, so they are derived databases under the Open Database Licence: keep the attribution in [`CREDITS.md`](CREDITS.md) and the credits screen if you redistribute it. The builder's rules (what becomes a yard or a courtyard, where lamps and benches go, how far apart) are at the top of each step in `build_ground.py`; the kind, prop and fence lists must match `src/world/groundplan.js` (`tools/test/unit.mjs` checks this).
 
 `build_city.py` is where to add other boroughs (change the `bin` filter and bounds), terrain, or hand-authored massing for more landmark towers (`LANDMARK_TIERS`).
 

@@ -10,7 +10,7 @@ OUT="${1:-raw}"; mkdir -p "$OUT"; cd "$OUT"
 B=https://data.cityofnewyork.us/resource
 for off in 0 12000 24000 36000 48000; do
   curl -sS -m 600 -G "$B/5zhs-2jue.json" \
-    --data-urlencode '$select=the_geom,bin,name,height_roof,ground_elevation,construction_year,feature_code' \
+    --data-urlencode '$select=the_geom,bin,name,height_roof,ground_elevation,construction_year,feature_code,base_bbl,mappluto_bbl' \
     --data-urlencode '$where=bin >= 1000000 AND bin < 2000000' \
     --data-urlencode '$order=objectid' --data-urlencode '$limit=12000' \
     --data-urlencode "\$offset=$off" -o "bld_$off.json"

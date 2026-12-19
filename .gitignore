@@ -5,3 +5,4 @@ node_modules/
 tools/test/out/
 raw_ground/
 __pycache__/
+raw_street/

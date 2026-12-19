@@ -118,6 +118,27 @@ export class Crowd {
     this.rnd = mulberry32(90210);
     this.people = [];
     this.max = 130;
+    // where the city's inventories say people gather (tools/build_street.py): the activity grid sets how many people
+    // are about and where they turn up, and the bus stops, shelters, subway stairs, newsstands and café tables are
+    // where some of them stand and wait
+    this.street = world.street || null;
+    if (this.street) {
+      const K = this.street.kinds;
+      this.spots = new Map(
+        [
+          ['bussign', 4],
+          ['shelter', 3],
+          ['subway', 2],
+          ['newsstand', 2],
+          ['cafe', 2],
+          ['kiosk', 1],
+        ]
+          .filter(([k]) => K.includes(k))
+          .map(([k, n]) => [K.indexOf(k), { kind: k, n }]),
+      );
+      this.spotIds = new Set(this.spots.keys());
+      this._near = [];
+    }
     this.t = 0;
     this.enabled = false;
     this.camera = null;
@@ -278,13 +299,16 @@ export class Crowd {
     let x = 0,
       z = 0,
       ok = false;
-    const cam = this.camera;
+    const cam = this.camera,
+      act = this.street;
     if (cam) cam.getWorldDirection(this._fwd);
-    for (let k = 0; k < 6 && !ok; k++) {
+    for (let k = 0; k < 8 && !ok; k++) {
       const a = this.rnd() * Math.PI * 2,
         d = minD + this.rnd() * (maxD - minD);
       x = px + Math.cos(a) * d;
       z = pz + Math.sin(a) * d;
+      // people turn up where the blocks are busy: shops, stations, stops (a quiet block still gets the odd walker)
+      if (act && k < 7 && this.rnd() > 0.12 + 0.88 * act.activityAt(x, z)) continue;
       if (!cam || d > 120) {
         ok = true;
         break;
@@ -294,6 +318,7 @@ export class Crowd {
         L = Math.hypot(vx, vz) || 1;
       ok = (vx * this._fwd.x + vz * this._fwd.z) / L < 0.25; // behind or beside the camera
     }
+    if (act && this.rnd() < 0.3 && this._wait(x, z)) return;
     const seg = this.streets.randomNear(x, z, 60, this.rnd, 30);
     if (!seg) return;
     const standing = this.rnd() < 0.14,
@@ -323,6 +348,54 @@ export class Crowd {
     this.people.push(c);
   }
 
+  /** Someone waiting at a bus stop, by a subway stair, at a newsstand or a café table near (x, z).  True if placed. */
+  _wait(x, z) {
+    const D = this.street,
+      near = D.near(x, z, 45, this.spotIds, this._near);
+    if (!near.length) return false;
+    const i = near[Math.floor(this.rnd() * near.length)],
+      spot = this.spots.get(D.kind[i]);
+    let n = 0;
+    for (const c of this.people) if (c.spot === i && !c.leaving) n++;
+    if (n >= spot.n) return false;
+    // the fixture faces the road; people wait on its pavement side, spread along it, and face the road (the bus,
+    // the traffic) or the thing they came for
+    const fx = Math.sin(D.yaw[i]),
+      fz = Math.cos(D.yaw[i]),
+      ax = fz,
+      az = -fx;
+    const r = this.rnd() - 0.5;
+    const P = {
+      bussign: [-0.9, r * 3.0, 0],
+      shelter: [-0.2, r * 3.2, 0],
+      subway: [0.2, 3.4 + r * 1.5, 0],
+      newsstand: [-1.6, r * 2.2, Math.PI],
+      cafe: [0.3, r * 1.6, Math.PI * 0.5 * Math.sign(r)],
+      kiosk: [-0.7, r * 1.2, Math.PI * 0.5],
+    }[spot.kind];
+    const cx = D.x[i] + fx * P[0] + ax * P[1],
+      cz = D.z[i] + fz * P[0] + az * P[1];
+    if (this._onRoad(cx, cz)) return false;
+    const c = {
+      anchored: true,
+      spot: i,
+      x: cx,
+      z: cz,
+      yaw: D.yaw[i] + P[2] + (this.rnd() - 0.5) * 0.7,
+      speed: 0,
+      phase: this.rnd() * 6.28,
+      hop: 0,
+      look: 0,
+      scale: 0.9 + this.rnd() * 0.18,
+      fade: 0,
+      leaving: false,
+      standing: true,
+    };
+    this._look(c, cx, cz);
+    this.people.push(c);
+    return true;
+  }
+
   /** Someone to stand still and wait for the hero (street requests).  Returns a handle with x/z. */
   place(x, z, yaw = 0) {
     const p = { fixed: true, x, z, yaw, speed: 0, phase: 0, hop: 0, look: 0, scale: 1.05, wave: true, fade: 0, build: 0 };
@@ -349,6 +422,13 @@ export class Crowd {
       // far away people dissolve out rather than vanishing; they are dropped once they have gone
       for (const c of this.people) if (!c.fixed && c.x !== 0 && Math.hypot(c.x - px, c.z - pz) > 190) c.leaving = true;
       this.people = this.people.filter((c) => !(c.leaving && c.fade <= 0));
+      // how many people are about follows how busy the blocks around are: a crowd in Midtown, a few walkers uptown
+      if (this.street) {
+        let a = this.street.activityAt(px, pz);
+        for (let k = 0; k < 8; k++) a += this.street.activityAt(px + Math.cos(k * 0.785) * 90, pz + Math.sin(k * 0.785) * 90);
+        const t = Math.min(1, Math.max(0, (a / 9 - 0.12) / 0.46));
+        this.max = Math.round(30 + 170 * t * t * (3 - 2 * t));
+      }
       // arriving somewhere new (start of play, fast travel) fills the pavements at once; after that people drift in out of sight
       const live = this.people.filter((c) => !c.leaving).length;
       const thin = live < this.max * 0.5;
@@ -361,7 +441,7 @@ export class Crowd {
         const c = this.people[k];
         if (pass === 0) {
           c.fade = Math.max(0, Math.min(1, c.fade + (c.leaving ? -dt : dt) / 0.7));
-          if (!c.fixed) {
+          if (!c.fixed && !c.anchored) {
             c.s += c.speed * dt;
             if (c.s >= c.seg.len) {
               // carry on along a connected street, or turn back

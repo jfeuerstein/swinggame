@@ -51,6 +51,9 @@ export class Traffic {
     this.rnd = mulberry32(4242);
     this.max = 46;
     this.t = 0;
+    // the streets the buses really run along and the stops they pull in at (tools/build_street.py)
+    this.street = world.street || null;
+    this._stops = null;
     this.enabled = true;
     this.group = new THREE.Group();
     this.group.name = 'traffic';
@@ -173,20 +176,109 @@ export class Traffic {
     this.wTotal = this.weights.reduce((a, b) => a + b, 0);
   }
 
+  /** The bus stops on each street segment, as distances along it and the side of the street they stand on. */
+  _stopsOn(seg) {
+    if (!this._stops) {
+      this._stops = new Map();
+      const D = this.street,
+        id = D ? D.kinds.indexOf('bussign') : -1;
+      for (let i = 0; id >= 0 && i < D.n; i++) {
+        if (D.kind[i] !== id) continue;
+        const n = this.streets.nearest(D.x[i], D.z[i], 30);
+        if (!n || !D.bus.has(n.seg.id)) continue;
+        // how far along the segment, and which side of it
+        const p = n.seg.pts;
+        let along = 0;
+        for (let j = 0; j + 3 < p.length; j += 2) {
+          const L = Math.hypot(p[j + 2] - p[j], p[j + 3] - p[j + 1]);
+          const t = ((n.x - p[j]) * (p[j + 2] - p[j]) + (n.z - p[j + 1]) * (p[j + 3] - p[j + 1])) / (L * L || 1);
+          if (t >= -1e-3 && t <= 1 + 1e-3 && Math.abs(p[j] + (p[j + 2] - p[j]) * t - n.x) + Math.abs(p[j + 1] + (p[j + 3] - p[j + 1]) * t - n.z) < 0.01) {
+            along += L * Math.max(0, Math.min(1, t));
+            break;
+          }
+          along += L;
+        }
+        const side = (D.x[i] - n.x) * -n.dz + (D.z[i] - n.z) * n.dx > 0 ? 1 : -1;
+        let l = this._stops.get(n.seg.id);
+        if (!l) this._stops.set(n.seg.id, (l = []));
+        l.push({ s: along, side });
+      }
+    }
+    return this._stops.get(seg.id) || null;
+  }
+
   _spawn(px, pz, minD) {
     const a = this.rnd() * Math.PI * 2,
       d = minD + this.rnd() * (300 - minD);
-    const seg = this.streets.randomNear(px + Math.cos(a) * d, pz + Math.sin(a) * d, 90, this.rnd, 40);
+    const cx = px + Math.cos(a) * d,
+      cz = pz + Math.sin(a) * d;
+    let seg = this.streets.randomNear(cx, cz, 90, this.rnd, 40);
     if (!seg) return;
     let r = this.rnd() * this.wTotal,
       type = 0;
     while (type < this.weights.length - 1 && (r -= this.weights[type]) > 0) type++;
+    const bus = TYPES[type][0] === 'bus';
+    if (bus && this.street) {
+      // buses run only on the streets that have a bus route
+      for (let k = 0; k < 8 && !this.street.bus.has(seg.id); k++) seg = this.streets.randomNear(cx, cz, 160, this.rnd, 40) || seg;
+      if (!this.street.bus.has(seg.id)) type = 0;
+    } else if (TYPES[type][2] && seg.w < 14) type = 0; // box trucks keep to the avenues and wide streets
     if (this.cars.filter((c) => c.type === type).length >= PER_TYPE) return;
-    if (TYPES[type][2] && seg.w < 14) type = 0; // buses and box trucks keep to the avenues and wide streets
     const fwd = seg.dir === 1 ? true : seg.dir === 2 ? false : this.rnd() < 0.5;
     const set = BODY[TYPES[type][0]] || CAR_INKS;
     const col = new THREE.Color(set[Math.floor(this.rnd() * set.length)]);
-    this.cars.push({ seg, fwd, s: this.rnd() * seg.len, speed: 7 + this.rnd() * 6, type, lane: this.rnd(), x: 0, z: 0, yaw: 0, y: 0, col });
+    const speed = 7 + this.rnd() * 6;
+    this.cars.push({
+      seg,
+      fwd,
+      s: this.rnd() * seg.len,
+      speed,
+      v: speed,
+      type,
+      lane: this.rnd(),
+      x: 0,
+      z: 0,
+      yaw: 0,
+      y: 0,
+      col,
+      bus: TYPES[type][0] === 'bus',
+      pull: 0,
+      dwell: 0,
+    });
+  }
+
+  /** A bus: it slows for the next stop on its side of the street, pulls in to the kerb, waits, and goes on. */
+  _busStep(c, dt) {
+    const stops = this.street ? this._stopsOn(c.seg) : null;
+    if (c.dwell > 0) {
+      c.dwell -= dt;
+      c.pull = Math.min(1, c.pull + dt / 1.2);
+      if (c.dwell <= 0) c.done = c.target;
+      c.v = 0;
+      return;
+    }
+    let next = null;
+    if (stops)
+      for (const st of stops) {
+        if (st === c.done) continue;
+        const along = c.fwd ? st.s : c.seg.len - st.s,
+          right = c.fwd ? st.side > 0 : st.side < 0;
+        if (!right && c.seg.dir === 3) continue; // on a two-way street, only the stops on its own side
+        if (along > c.s - 0.5 && (!next || along < next.along)) next = { st, along, side: right ? 1 : -1 };
+      }
+    let want = c.speed;
+    if (next) {
+      const gap = next.along - c.s;
+      want = Math.min(want, Math.max(1.2, gap * 0.45));
+      c.pullSide = next.side;
+      c.pull = Math.max(c.pull, Math.min(1, 1 - gap / 30));
+      if (gap < 0.8) {
+        c.dwell = 6 + this.rnd() * 6;
+        c.target = next.st;
+      }
+    } else c.pull = Math.max(0, c.pull - dt / 2);
+    c.v += Math.max(-4 * dt, Math.min(2 * dt, want - c.v));
+    c.s += c.v * dt;
   }
 
   _advance(c) {
@@ -199,6 +291,7 @@ export class Traffic {
       hz = c.fwd ? p[n - 1] - p[n - 3] : p[1] - p[3];
     const hl = Math.hypot(hx, hz) || 1;
     const opts = [];
+    const busNet = c.bus && this.street ? this.street.bus : null;
     for (const o of this.streets.nodeAt(ex, ez)) {
       if (o.seg === c.seg || o.seg.type !== 1 || !o.seg.atGrade || o.seg.dir === 0) continue;
       const fwd = o.end === 0;
@@ -209,7 +302,8 @@ export class Traffic {
         oz = fwd ? q[3] - q[1] : q[m - 3] - q[m - 1];
       const dot = (ox * hx + oz * hz) / ((Math.hypot(ox, oz) || 1) * hl);
       if (dot < -0.3) continue;
-      opts.push({ o, fwd, w: dot > 0.8 ? 4 : 1 });
+      // a bus keeps to its route: the streets with bus stops
+      opts.push({ o, fwd, w: (dot > 0.8 ? 4 : 1) * (busNet ? (busNet.has(o.seg.id) ? 8 : 0.1) : 1) });
     }
     if (!opts.length) return false;
     let tot = 0;
@@ -220,6 +314,7 @@ export class Traffic {
     c.seg = opts[i].o.seg;
     c.fwd = opts[i].fwd;
     c.s = 0;
+    c.done = null;
     return true;
   }
 
@@ -243,12 +338,20 @@ export class Traffic {
     if (this.t <= 0) {
       this.t = 0.25;
       this.cars = this.cars.filter((c) => Math.hypot(c.x - px, c.z - pz) < 430 || c.x === 0);
+      // busier blocks, busier streets
+      if (this.street) {
+        let a = 0;
+        for (let k = 0; k < 8; k++) a += this.street.activityAt(px + Math.cos(k * 0.785) * 150, pz + Math.sin(k * 0.785) * 150);
+        const t = Math.min(1, Math.max(0, (a / 8 - 0.1) / 0.45));
+        this.max = Math.round(28 + 34 * t * t * (3 - 2 * t));
+      }
       for (let i = 0; i < 4 && this.cars.length < this.max; i++) this._spawn(px, pz, this.cars.length < this.max * 0.5 ? 40 : 170);
     }
     const counts = this.meshes.map(() => 0);
     for (let k = this.cars.length - 1; k >= 0; k--) {
       const c = this.cars[k];
-      c.s += c.speed * dt;
+      if (c.bus) this._busStep(c, dt);
+      else c.s += c.speed * dt;
       if (c.s >= c.seg.len && !this._advance(c)) {
         this.cars.splice(k, 1);
         continue;
@@ -281,7 +384,9 @@ export class Traffic {
       }
       // keep right; spread across lanes on wide one-way avenues
       const half = c.seg.w / 2;
-      const off = c.seg.dir === 3 ? Math.min(half * 0.5, 3.2) : (c.lane - 0.5) * Math.max(0, half * 2 - 7);
+      let off = c.seg.dir === 3 ? Math.min(half * 0.5, 3.2) : (c.lane - 0.5) * Math.max(0, half * 2 - 7);
+      // a bus pulling in at a stop eases over to the kerb
+      if (c.pull > 0) off += (c.pullSide * Math.max(0, half - 1.7) - off) * c.pull * c.pull * (3 - 2 * c.pull);
       const x = ax + (bx - ax) * t - dz * off,
         z = az + (bz - az) * t + dx * off;
       c.x = x;

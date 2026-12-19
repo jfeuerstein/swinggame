@@ -13,14 +13,30 @@ NYC Open Data (<https://opendata.cityofnewyork.us>), used under the NYC Open Dat
 | 2020 Neighborhood Tabulation Areas (neighbourhood borders and names) | `9nt8-h7nd` | Department of City Planning |
 | NYC Planimetric Database: Hydrography, Open Space (Parks), Open Space (Other), Plazas, Parking Lots, Medians, Hydro Structures, Boardwalks, Cooling Towers (the ground plan: lakes, courts, fields, plazas, car parks, medians, piers, roof cooling towers) | `pjs3-c3z5`, `y6ja-fw4f`, `b7j8-z8a7`, `ue2e-9jm2`, `7cgt-uhhz`, `ees7-4ufv`, `6hbv-tek4`, `p9cw-7gsv`, `x748-37q7` | Office of Technology and Innovation |
 | 2015 Street Tree Census (every street tree, where it stands, sized by its trunk) | `uvpi-gqnh` | Department of Parks and Recreation |
+| Primary Land Use Tax Lot Output, PLUTO (what each building is: class, floors, year built) | `64uk-42ks` | Department of City Planning |
+| Storefronts Reported to DOF (which ground floors are shops, and which stand vacant) | `92iy-9c3n` | Department of Finance |
+| Hydrants | `5bgh-vtsn` | Department of Environmental Protection |
+| Bus Stop Shelters | `t4f2-8md7` | Department of Transportation |
+| Newsstands | `w9zq-xm8b` | Department of Consumer and Worker Protection |
+| LinkNYC Kiosk Locations (sidewalk Wi-Fi kiosks, drawn as plain kiosks) | `s4kf-3yrf` | Office of Technology and Innovation |
+| DSNY Litter Basket Inventory | `8znf-7b2c` | Department of Sanitation |
+| Parking Meters Locations and Status (the pay stations) | `693u-uax6` | Department of Transportation |
+| Street Seating (CityBench) | `esmy-s8q5` | Department of Transportation |
+| Bicycle Parking | `592z-n7dk` | Department of Transportation |
+| Dining Out NYC: sidewalk and roadway licences | `fpeh-f7ci` | Department of Transportation |
+| DOB NOW: Build – Approved Permits (sidewalk sheds in effect) | `rbx6-tga4` | Department of Buildings |
 
 New York State Open Data (<https://data.ny.gov>), used under its terms of use:
 
 | Dataset | Id | Publisher |
 | --- | --- | --- |
 | MTA Subway Stations (names, lines, locations) | `39hk-dx4f` | Metropolitan Transportation Authority |
+| MTA Subway Entrances and Exits (where the stairs come up) | `i9wp-a4ja` | Metropolitan Transportation Authority |
+| MTA Bus Stops (the stops, and so the streets the buses run along) | `2ucp-7wg5` | Metropolitan Transportation Authority |
 
-OpenStreetMap (<https://www.openstreetmap.org>): park paths and steps, woods, lawns, gardens, playgrounds, dog runs, rock outcrops, fountains, piers and surface railways in `assets/data/ground.bin` are derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0, <https://opendatacommons.org/licenses/odbl/>). `assets/data/ground.bin` is a derived database and is made available under the ODbL; `tools/build_ground.py` rebuilds it from the sources (`tools/fetch_ground_data.sh` fetches them).
+Bike-share station positions and dock counts come from the system's public GBFS feed (`station_information.json`), used under the operator's data licence agreement; the docks are drawn as plain, unbranded modules.
+
+OpenStreetMap (<https://www.openstreetmap.org>): park paths and steps, woods, lawns, gardens, playgrounds, dog runs, rock outcrops, fountains, piers and surface railways in `assets/data/ground.bin` are derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0, <https://opendatacommons.org/licenses/odbl/>). `assets/data/ground.bin` is a derived database and is made available under the ODbL; `tools/build_ground.py` rebuilds it from the sources (`tools/fetch_ground_data.sh` fetches them). The kinds of shop along the streets (which storefront is a deli, a bar, a pharmacy) in `assets/data/city.bin` and `assets/data/shops.json`, and the signalised junctions and post boxes in `assets/data/street.bin`, are likewise derived from OpenStreetMap data, © OpenStreetMap contributors, ODbL; those files are derived databases made available under the ODbL, and `tools/build_city.py` (with `tools/lots.py`) and `tools/build_street.py` rebuild them from the sources (`tools/fetch_nyc_data.sh` and `tools/fetch_street_data.sh` fetch them). Shop signs carry generic words for the kind of shop, never a business's name.
 
 The New Jersey shoreline and the skylines across the rivers are hand-approximated decoration, not data.
 

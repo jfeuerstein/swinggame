@@ -424,6 +424,8 @@ export function mediaUniforms() {
     uMediaBox: { value: new THREE.Vector4(0, 0, 1, 1) },
     uMedia: { value: 1 },
     uSigns: { value: empty },
+    uWords: { value: empty },
+    uWordRows: { value: 0 },
   };
 }
 

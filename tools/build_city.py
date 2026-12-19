@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the game's city data from raw NYC Open Data (see fetch_nyc_data.sh).
 
-  python3 tools/build_city.py <raw_dir> assets/data
+  python3 tools/build_city.py <raw_dir> assets/data [raw_street_dir]
 
 World frame: metres, origin at the Empire State Building, rotated 29 deg so the
 Manhattan street grid is axis aligned.  +x = crosstown east, -z = uptown, +y = up.
@@ -265,8 +265,12 @@ for r in raw:
             continue
         if a < 0:
             ring.reverse()                   # consistent winding (CCW in x,z)
+        try:
+            bbl = int(float(r.get('mappluto_bbl') or r.get('base_bbl') or 0))
+        except ValueError:
+            bbl = 0
         blds.append({'poly': ring, 'h': h, 'year': year, 'area': abs(a), 'name': r.get('name'),
-                     'bin': int(float(r.get('bin') or 0)), 'c': centroid(ring)})
+                     'bin': int(float(r.get('bin') or 0)), 'bbl': bbl, 'c': centroid(ring)})
 print('  kept', len(blds))
 
 
@@ -313,9 +317,9 @@ for name, lat, lon in EXTRA_NAMES:
         b['name'] = name
 
 # ---------------------------------------------------------------- prisms
-prisms = []      # (poly, y0, y1, style, seed)
+prisms = []      # (poly, y0, y1, style, seed, building index)
 named = []
-for b in blds:
+for bi, b in enumerate(blds):
     seed = (b['bin'] * 2654435761) & 0xFFFF
     st = style_for(b['year'], b['h'])
     c = b['c']
@@ -324,51 +328,21 @@ for b in blds:
         for t in b['tiers']:
             if t[0] == 's':
                 p = b['poly'] if t[3] == 1 and t[4] == 1 else scaled(b['poly'], c, t[3], t[4])
-                prisms.append((p, t[1], t[2], b['lstyle'], seed))
+                prisms.append((p, t[1], t[2], b['lstyle'], seed, bi))
             else:
-                prisms.append((ngon(c, t[3]), t[1], t[2], 4, seed))
+                prisms.append((ngon(c, t[3]), t[1], t[2], 4, seed, bi))
         top = b['top']
     else:
         for p, y0, y1 in generic_tiers(b['poly'], b['h'], b['year'], b['area']):
-            prisms.append((p, y0, y1, st, seed))
+            prisms.append((p, y0, y1, st, seed, bi))
         if b.get('spire'):
             r = max(1.0, min(2.2, math.sqrt(b['area']) * .03))
-            prisms.append((ngon(c, r * 2.2), b['h'], b['h'] + (b['spire'] - b['h']) * .3, 4, seed))
-            prisms.append((ngon(c, r), b['h'] + (b['spire'] - b['h']) * .3, b['spire'], 4, seed))
+            prisms.append((ngon(c, r * 2.2), b['h'], b['h'] + (b['spire'] - b['h']) * .3, 4, seed, bi))
+            prisms.append((ngon(c, r), b['h'] + (b['spire'] - b['h']) * .3, b['spire'], 4, seed, bi))
             top = b['spire']
     if b.get('name'):
         named.append({'n': b['name'].strip(), 'x': round(c[0], 1), 'z': round(c[1], 1), 'h': round(top, 1)})
 print('  prisms', len(prisms), 'named', len(named))
-
-# ---------------------------------------------------------------- city.bin
-# header  : 'NYC1' f32 tile f32 q u32 tileCount
-# index   : tileCount x (i16 tx, i16 tz, u32 byteOffset, u32 prismCount)
-# prism   : u8 nverts, u8 style, u16 y0 (dm), u16 y1 (dm), u16 seed, nverts x (i16 x, i16 z) in q units from tile origin
-tiles = {}
-for p in prisms:
-    c = centroid(p[0])
-    key = (int(math.floor(c[0] / TILE)), int(math.floor(c[1] / TILE)))
-    tiles.setdefault(key, []).append(p)
-body = bytearray()
-index = []
-nverts = 0
-for key in sorted(tiles):
-    off = len(body)
-    ox, oz = key[0] * TILE, key[1] * TILE
-    lst = sorted(tiles[key], key=lambda p: -p[2])        # tallest first (lets the LOD mesh stop early)
-    for poly, y0, y1, st, seed in lst:
-        n = len(poly)
-        body += struct.pack('<BBHHH', n, st, int(round(y0 * 10)), min(65535, int(round(y1 * 10))), seed)
-        for x, z in poly:
-            body += struct.pack('<hh', int(round((x - ox) / Q)), int(round((z - oz) / Q)))
-        nverts += n
-    index.append((key[0], key[1], off, len(lst)))
-head = b'NYC1' + struct.pack('<ffI', TILE, Q, len(index))
-idx = b''.join(struct.pack('<hhII', *i) for i in index)
-os.makedirs(OUT, exist_ok=True)
-blob = head + idx + bytes(body)
-open(os.path.join(OUT, 'city.bin'), 'wb').write(blob)
-print('city.bin %.2f MB (gzip %.2f MB) tiles %d verts %d' % (len(blob) / 1e6, len(zlib.compress(blob, 9)) / 1e6, len(index), nverts))
 
 # ---------------------------------------------------------------- land + parks
 boro = json.load(open(os.path.join(RAW, 'boro.geojson')))
@@ -495,3 +469,93 @@ for r in st:
 s = json.dumps({'names': names, 'unit': 0.5, 'segs': segs}, separators=(',', ':'))
 open(os.path.join(OUT, 'streets.json'), 'w').write(s)
 print('streets.json %.2f MB segs %d names %d' % (len(s) / 1e6, len(segs), len(names)))
+
+
+# ---------------------------------------------------------------- what each building is, and its ground floor
+RAW_STREET = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(RAW)), 'raw_street')
+info = [(0, 0, 0, 0)] * len(blds)
+spans = {}
+if os.path.isdir(RAW_STREET):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from lots import Lots, WORDS, CATS
+    print('lots…')
+    road = [([(seg[k] / 2, seg[k + 1] / 2) for k in range(4, len(seg), 2)], seg[1], seg[3]) for seg in segs if seg[3] == 1]
+    lots = Lots(RAW_STREET, proj, blds, road)
+    info = [lots.info(b) for b in blds]
+    grounds = {}
+    for pi, p in enumerate(prisms):
+        if p[1] < 0.5:
+            grounds.setdefault(p[5], []).append((pi, p[0]))
+    for bi, b in enumerate(blds):
+        lots.layout(b, grounds.get(bi, []))
+    lotF = {}
+    for b in blds:
+        if b.get('bbl'):
+            lotF[b['bbl']] = lotF.get(b['bbl'], 0.0) + b['F']
+    for b in blds:
+        b['lotF'] = lotF.get(b.get('bbl'), 0.0)
+    lots.assign_pois()
+    for b in blds:
+        spans.update(lots.spans(b))
+    # the real number of floors, as the height of one: a tall shop floor at the street, the rest shared evenly
+    STORE = set(range(1, 28)) | {32, 33}
+    for bi, b in enumerate(blds):
+        cls_, floors, yr, ft = info[bi]
+        top = b.get('top', b['h'])
+        fh = 0.0
+        if floors >= 2:
+            shop = any(sp[1] in STORE for pi, _ in grounds.get(bi, []) for sp in spans.get(pi, []))
+            fh = (top - 4.4) / (floors - 1) if shop else top / floors
+        info[bi] = (cls_, int(round(fh / 0.025)) if 2.5 <= fh <= 6.3 else 0, yr, ft)
+    st_ = lots.stats
+    print('  pluto matched %d of %d buildings; shops placed %d, registry storefronts %d, estimated %d; spans %d; '
+          'street frontage %.0f km' % (st_['pluto'], len(blds), st_['poi'], st_['reg'], st_['est'], st_['spans'],
+                                        st_['frontage_m'] / 1000))
+    s_ = json.dumps({'cats': CATS, 'words': WORDS}, separators=(',', ':'))
+    open(os.path.join(OUT, 'shops.json'), 'w').write(s_)
+    print('shops.json %d words' % len(WORDS))
+else:
+    print('  (no %s: buildings carry no lot data)' % RAW_STREET)
+
+# ---------------------------------------------------------------- city.bin
+# header  : 'NYC2' f32 tile f32 q u32 tileCount
+# index   : tileCount x (i16 tx, i16 tz, u32 byteOffset, u32 prismCount)
+# prism   : u8 nverts, u8 style, u16 y0 (dm), u16 y1 (dm), u16 seed,
+#           u8 class letter (1 = A .. 26 = Z, 0 unknown), u8 floor height (2.5 cm, 0 unknown), u8 year - 1800 (0 unknown),
+#           u8 feature bits (lots.py),
+#           nverts x (i16 x, i16 z) in q units from tile origin,
+#           u8 span count, spans x (u8 edge, u8 category, u8 sign word, u8 variant, u16 u0 (dm), u16 u1 (dm))
+tiles = {}
+for pi, p in enumerate(prisms):
+    c = centroid(p[0])
+    key = (int(math.floor(c[0] / TILE)), int(math.floor(c[1] / TILE)))
+    tiles.setdefault(key, []).append(pi)
+body = bytearray()
+index = []
+nverts = 0
+nspans = 0
+for key in sorted(tiles):
+    off = len(body)
+    ox, oz = key[0] * TILE, key[1] * TILE
+    lst = sorted(tiles[key], key=lambda i: -prisms[i][2])        # tallest first (lets the LOD mesh stop early)
+    for pi in lst:
+        poly, y0, y1, st, seed, bi = prisms[pi]
+        n = len(poly)
+        body += struct.pack('<BBHHH', n, st, int(round(y0 * 10)), min(65535, int(round(y1 * 10))), seed)
+        body += struct.pack('<BBBB', *info[bi])
+        for x, z in poly:
+            body += struct.pack('<hh', int(round((x - ox) / Q)), int(round((z - oz) / Q)))
+        sp = spans.get(pi, [])[:255]
+        body += struct.pack('<B', len(sp))
+        for e, cat, word, var, u0, u1 in sp:
+            body += struct.pack('<BBBBHH', e, cat, word, var, int(round(u0 * 10)), int(round(u1 * 10)))
+        nverts += n
+        nspans += len(sp)
+    index.append((key[0], key[1], off, len(lst)))
+head = b'NYC2' + struct.pack('<ffI', TILE, Q, len(index))
+idx = b''.join(struct.pack('<hhII', *i) for i in index)
+os.makedirs(OUT, exist_ok=True)
+blob = head + idx + bytes(body)
+open(os.path.join(OUT, 'city.bin'), 'wb').write(blob)
+print('city.bin %.2f MB (gzip %.2f MB) tiles %d verts %d spans %d' % (len(blob) / 1e6, len(zlib.compress(blob, 9)) / 1e6,
+                                                                        len(index), nverts, nspans))
