@@ -10,16 +10,30 @@ import { TALL } from './citydata.js';
 import { INK_GLSL } from './sky.js';
 import { SIGNS_GLSL, WORDS_GLSL, WORD_W, WORD_H } from './signs.js';
 import { makeLineMaterial, buildLineGeometry } from './inklines.js';
-import { lookFor, D } from './buildinglook.js';
+import { lookFor, D, cellOf, gridOf, escapeFace } from './buildinglook.js';
 import { CASTER_LAYER } from './shadows.js';
 
+export const GRADE_GLSL = /* glsl */ `
+// a real material, graded into the print: the light band sets the value, the print's inks set the mood
+vec3 grade(vec3 alb, float band){
+  vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
+  float lv = band > 1.5 ? 1.0 : band > .5 ? .84 : .68;
+  // neutral materials (concrete, white brick, stone) take more of the print's colour, so the mood survives
+  float sat = max(alb.r, max(alb.g, alb.b)) - min(alb.r, min(alb.g, alb.b));
+  float k = (band > 1.5 ? .40 : band > .5 ? .50 : .60) + .3 * uNight + .16 * (1.0 - smoothstep(.05, .3, sat));
+  return mix(alb * lv, inkc, clamp(k, 0.0, .9));
+}
+`;
+
 const VERT = /* glsl */ `
-attribute vec4 aInfo; attribute vec3 aCenter; attribute vec4 aLook; attribute vec4 aCol; attribute vec3 aTrim; attribute vec4 aShop;
-uniform float uFogDensity;
+attribute vec4 aInfo; attribute vec3 aCenter; attribute vec4 aLook; attribute vec4 aCol; attribute vec3 aTrim; attribute vec4 aShop; attribute vec3 aEsc;
+uniform float uFogDensity, uRoofR;
 varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vHaze;
-varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop;
+varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop; varying vec3 vEsc;
 void main(){
-  vUv = uv; vN = normal; vInfo = aInfo; vLook = aLook; vShop = aShop;
+  // the boxes standing in for rooftop plant fold away where src/world/archparts.js draws the modelled ones
+  if (aInfo.w > 63.5 && distance(cameraPosition.xz, aCenter.xy) < uRoofR) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  vUv = uv; vN = normal; vInfo = aInfo; vLook = aLook; vShop = aShop; vEsc = aEsc;
   // materials arrive as sRGB bytes; the print works in linear
   vCol = pow(aCol.rgb, vec3(2.2)); vTrim = pow(aTrim, vec3(2.2)); vCell = aCol.a * 255.0 / 20.0; vTop = aCenter.z;
   vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -33,20 +47,16 @@ void main(){
 const FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vHaze;
-varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop;
+varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop; varying vec3 vEsc;
+uniform vec4 uArchR;    // how far out src/world/archparts.js models fire escapes, window units, awnings and stoops
 ${INK_GLSL}
 ${SIGNS_GLSL}
 ${WORDS_GLSL}
 float bit(float v, float b){ return mod(floor(v / b + .001), 2.0); }
-// a real material, graded into the print: the light band sets the value, the print's inks set the mood
-vec3 grade(vec3 alb, float band){
-  vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
-  float lv = band > 1.5 ? 1.0 : band > .5 ? .84 : .68;
-  // neutral materials (concrete, white brick, stone) take more of the print's colour, so the mood survives
-  float sat = max(alb.r, max(alb.g, alb.b)) - min(alb.r, min(alb.g, alb.b));
-  float k = (band > 1.5 ? .40 : band > .5 ? .50 : .60) + .3 * uNight + .16 * (1.0 - smoothstep(.05, .3, sat));
-  return mix(alb * lv, inkc, clamp(k, 0.0, .9));
-}
+// the painted version of something src/world/archparts.js models within reach R: painted beyond it, and across the
+// band at its edge exactly where the modelled one dissolves (the same halftone, the other way round)
+float farPart(float R, float band, float d){ return d > R || halftone(1.0 - smoothstep(R - band, R, d)) < .5 ? 1.0 : 0.0; }
+${GRADE_GLSL}
 float rect(vec2 f, vec4 r, vec2 aa){
   return smoothstep(r.x - aa.x, r.x + aa.x, f.x) * smoothstep(r.y + aa.x, r.y - aa.x, f.x) * smoothstep(r.z - aa.y, r.z + aa.y, f.y) * smoothstep(r.w + aa.y, r.w - aa.y, f.y);
 }
@@ -234,7 +244,7 @@ void main(){
   vec3 rightW = vec3(vN.z, 0.0, -vN.x);
   float uMirror = step(dFdx(vUv.x) * dot(dFdx(vW), rightW) + dFdy(vUv.x) * dot(dFdy(vW), rightW), 0.0);
   // per-building constants are rounded so interpolation jitter cannot leak into the hashes
-  float style = floor(vInfo.x + .5), kw = floor(vInfo.w + .5), kind = mod(kw, 4.0), mat = floor(kw / 4.0 + .01);
+  float style = floor(vInfo.x + .5), kw = floor(vInfo.w + .5), kind = mod(kw, 8.0), mat = mod(floor(kw / 8.0 + .01), 8.0);
   float seed = (floor(vInfo.y + .5) + floor(vInfo.z + .5) * 256.0) / 65535.0;
   float s2 = fract(seed * 37.73), s3 = fract(seed * 91.17);
   float ws = floor(vLook.x + .5), floorH = max(2.4, floor(vLook.y + .5) / 10.0), baseH = floor(vLook.z + .5) * .2, flags = floor(vLook.w + .5);
@@ -248,16 +258,27 @@ void main(){
   float castSh = 1.0 - step(.5, sunL);
   if (castSh > .5) band = 0.0;
   vec3 col;
-  if (kind > 2.5) {
+  if (kind > 4.5) {
+    // the inside face of a parapet: the wall's own material, no windows
+    vec3 tone = grade(vCol, band);
+    vec3 mortar = grade(mix(vec3(.7, .68, .64), vCol * .7, step(.75, dot(vCol, vec3(.33)))), band);
+    col = style < 5.5 && detail > 0.0 ? mix(tone, wallMaterial(tone, mortar, vUv, mat, seed), detail) : tone;
+  } else if (kind > 3.5) {
+    // trim: a coping's lip, the storefront cornice, a belt course (its underside drops into the shade by itself)
+    col = N.y > .5 ? mix(grade(vTrim, 2.0), uLow, .12) : grade(vTrim, band);
+  } else if (kind > 2.5) {
     // the top of a cornice: a pale stone cap that crisps the roof edge
     col = mix(grade(vTrim, 2.0), uLow, .18);
   } else if (kind > 1.5) {
-    // the cornice band: a projecting stone or pressed-metal ledge with a cap, a row of dentils and a shadow line under it
+    // the cornice, on its profile: the bed moulding with its row of dentils, the soffit in shadow (its own face), the
+    // corona with a lit cap and a drip line
     col = grade(vTrim, band);
-    float fromTop = vTop - vW.y;
-    float dent = step(.5, fract(vUv.x / .45)) * step(.3, fromTop) * step(fromTop, .55) * detail;
+    float part = floor(vUv.y), lv = fract(vUv.y), side = 1.0 - step(.5, abs(N.y));
+    float dent = side * step(.5, part) * step(part, 1.5) * step(.5, fract(vUv.x / .32)) * step(lv, .78) * detail;
     col = mix(col, mix(col, uDeep, .45), dent * .8);
-    col = mix(col, mix(col, uLow, .35), step(fromTop, .14));
+    float corona = side * step(2.5, part) * step(part, 3.5);
+    col = mix(col, mix(col, uLow, .35), corona * step(.84, lv));
+    col = mix(col, mix(col, uDeep, .4), corona * step(lv, .07) * detail);
   } else if (kind > .5) {
     // roofs: tar, silver coating, gravel, the odd green roof or brick pavers
     float rt = fract(seed * 13.17);
@@ -313,17 +334,38 @@ void main(){
              : ws < 6.5 ? vec4(.27, .73, .16, .84) : vec4(.24, .76, .1, .9);
       vec2 fx = f;
       if (ws > .5 && ws < 1.5) fx.x = f.x < .5 ? f.x : 1.0 - f.x;           // paired windows mirror about the cell centre
-      float win = rect(fx, r, aa);
+      // ---- depth: the glass sits back in the wall.  The view ray is followed into the opening: it meets the glass
+      // (and the sash round it) at the window's depth, or first a jamb, the head or the sill, each lit by the way it
+      // faces.  With distance the depth runs out and the window is a flat dab again.
+      vec3 T = vec3(-N.z, 0.0, N.x);
+      vec3 V = normalize(vW - cameraPosition);
+      vec3 vt = vec3(dot(V, T), V.y, max(-dot(V, N), .04));
+      vec4 rO = r + vec4(-.06, .06, -.05, .04);                                         // the opening, sash and all
+      float punched = 1.0 - step(2.5, ws) * step(ws, 4.5);
+      float deep = punched * (mat < .5 ? .22 : mat < 1.5 ? .3 : mat > 3.5 && mat < 4.5 ? .18 : .15) * (1.0 - lod) * detail;
+      float sgnX = ws > .5 && ws < 1.5 && f.x >= .5 ? -1.0 : 1.0;
+      vec2 dir = vec2(vt.x * sgnX / cw, vt.y / floorH) / vt.z;                            // cell units per metre into the wall
+      vec2 fg = fx + dir * deep;                                                          // where the ray meets the glass
+      float tx = dir.x > 1e-5 ? (rO.y - fx.x) / dir.x : dir.x < -1e-5 ? (rO.x - fx.x) / dir.x : 1e3;
+      float ty = dir.y > 1e-5 ? (rO.w - fx.y) / dir.y : dir.y < -1e-5 ? (rO.z - fx.y) / dir.y : 1e3;
+      float opening = rect(fx, rO, aa) * punched;
+      float reveal = opening * step(min(tx, ty), deep) * step(.001, deep);
+      float win = rect(fg, r, aa) * (1.0 - reveal) * mix(1.0, opening, punched);
       // arched heads on cast-iron lofts
       if (ws > 1.5 && ws < 2.5 && bit(flags, 16.0) > .5) {
         float ah = .18, cx0 = (r.x + r.y) * .5, rw = (r.y - r.x) * .5;
-        vec2 q = vec2((fx.x - cx0) / rw, (fx.y - (r.w - ah)) / (ah * cw / floorH * 1.4));
-        win *= fx.y < r.w - ah ? 1.0 : step(length(vec2(q.x, max(q.y, 0.0) * 1.0)), 1.0);
+        vec2 q = vec2((fg.x - cx0) / rw, (fg.y - (r.w - ah)) / (ah * cw / floorH * 1.4));
+        win *= fg.y < r.w - ah ? 1.0 : step(length(vec2(q.x, max(q.y, 0.0) * 1.0)), 1.0);
       }
-      // window frames and sills in the trim colour
-      float frame = rect(fx, r + vec4(-.06, .06, -.05, .04), aa) - win;
-      float sill = rect(fx, vec4(r.x - .07, r.y + .07, r.z - .07, r.z - .015), aa);
+      // the sash round the glass in the trim colour, and the sill that juts out under the opening
+      float frame = max(0.0, opening * (1.0 - reveal) - win);
+      float sill = rect(fx, vec4(rO.x - .03, rO.y + .03, rO.z - .06, rO.z), aa);
       if (ws > 2.5 && ws < 4.5) { frame = 0.0; sill = 0.0; }
+      // the reveal the ray met: a jamb, the head (in shadow, facing down) or the sill (lit, facing up)
+      vec3 rN = tx < ty ? -sign(vt.x) * T : vec3(0.0, -sign(vt.y), 0.0);
+      float rl = dot(rN, uSunDir);
+      float rBand = castSh > .5 ? 0.0 : rN.y > .5 ? 2.0 : rN.y < -.5 ? 0.0 : rl > .42 ? 2.0 : rl > -.05 ? 1.0 : 0.0;
+      vec3 revealC = mix(grade(vCol, rBand), grade(vTrim, rBand), step(.5, mat) * step(mat, 1.5) * .6) * (1.0 - .22 * clamp(min(tx, ty) / max(deep, .001), 0.0, 1.0));
       // curtain wall and ribbon glazing: mullions and spandrels instead of punched openings
       float mull = 0.0, spand = 0.0;
       if (ws > 2.5 && ws < 4.5) {
@@ -336,7 +378,7 @@ void main(){
       float cover = max(0.0, (r.y - r.x) * (r.w - r.z));
       win = mix(win, ws > 3.5 && ws < 4.5 ? .85 : cover * (ws > .5 && ws < 1.5 ? 2.0 : 1.0), lod);
       float above = step(0.0, gy) * step(y, vTop - .3);
-      win *= above; frame *= above * (1.0 - lod); sill *= above * (1.0 - lod);
+      win *= above; frame *= above * (1.0 - lod); sill *= above * (1.0 - lod); reveal *= above;
       float hsh = hash(id + seed * 71.0), h2 = hash(id * 1.7 + seed * 13.0);
       // after dark: runs of lit rooms along a floor, some buildings mostly awake and some mostly asleep
       float litP = uNight * mix(.13, .24, step(3.5, ws) * step(ws, 4.5));
@@ -348,15 +390,12 @@ void main(){
       // the glass: a room behind every window (one room spans several panes of a curtain wall), with the
       // city reflected over it, more of it the flatter the glass is seen; looking up it holds the sky,
       // looking down the street and the buildings opposite
-      vec3 T = vec3(-N.z, 0.0, N.x);
-      vec3 V = normalize(vW - cameraPosition);
-      vec3 vt = vec3(dot(V, T), V.y, max(-dot(V, N), .04));
       float curtainW = step(2.5, ws) * step(ws, 4.5);
       float roomW = cw * mix(1.0, 3.0, curtainW);
       vec2 rid = vec2(floor(u / roomW), id.y);
       float rh = hash(rid + seed * 41.0);
       float litR = curtainW > .5 ? step(1.0 - litP * awake * 1.35, hash(vec2(floor(rid.x / runW), rid.y) + seed * 13.0)) : lit;
-      vec2 cp = vec2(u - rid.x * roomW, gy - id.y * floorH);
+      vec2 cp = vec2(u - rid.x * roomW, gy - id.y * floorH) + vt.xy * deep / vt.z;
       vec3 inside = roomAt(cp, vec2(roomW, floorH), vt, rh, litR * (1.0 - lod), mix(vCol, tone, .5), lamp, under);
       vec3 sky = mix(mix(uMid, uLow, .35), uZen, smoothstep(.05, .7, V.y));
       vec3 refl = mix(mix(under, uHaze, .35), sky, smoothstep(-.1, .14, V.y));
@@ -376,23 +415,27 @@ void main(){
       if (ws > 3.5 && ws < 4.5) glass = mix(glass, mix(tone, uDeep, .35), spand * .9);
       // curtains drawn to the sides, blinds half down and the odd window unit: a lived-in facade
       float curt = step(h2, .45) * step(ws, 2.5) * step(ws, 6.5) * (1.0 - lod);
-      float side = min(fx.x - r.x, r.y - fx.x) / max(r.y - r.x, .01);
+      float side = min(fg.x - r.x, r.y - fg.x) / max(r.y - r.x, .01);
       vec3 curtC = mix(vec3(.75, .2, .22), mix(vec3(.9, .78, .45), vec3(.25, .45, .5), step(.5, fract(h2 * 7.1))), step(.25, fract(h2 * 3.7)));
       curtC = mix(mix(curtC, under, .35), curtC * lamp * 1.2, lit);
       glass = mix(glass, curtC * (.85 + .15 * step(.5, fract(fx.x * 40.0))), curt * step(side, .17 + .06 * hsh));
-      float blinds = step(h2, .26) * step(r.z + (r.w - r.z) * .55, fx.y) * step(ws, 2.5);
+      float blinds = step(h2, .26) * step(r.z + (r.w - r.z) * .55, fg.y) * step(ws, 2.5);
       glass = mix(glass, mix(uLow, tone, .45) * mix(1.0, 1.6, lit), blinds * .75);
-      // the reveal: the head and the side away from the sun throw a sliver of shadow on the glass
-      float rv = (1.0 - lod) * step(.5, band) * step(ws, 2.5);
-      float headSh = step(r.w - .09 * 3.3 / floorH, fx.y);
-      float sideSh = dot(uSunDir, T) > 0.0 ? step(r.y - .07 * 2.6 / cw, fx.x) : step(fx.x, r.x + .07 * 2.6 / cw);
-      glass = mix(glass, mix(glass, uDeep, .55), max(headSh, sideSh) * rv * (1.0 - lit * .7));
-      float ac = bit(flags, 8.0) * step(hsh, .13) * rect(fx, vec4(r.x + (r.y - r.x) * .18, r.y - (r.y - r.x) * .18, r.z + .01, r.z + (r.w - r.z) * .26), aa);
+      // the sun's shadow in the recess: a point of glass is in the shade when the way back to the sun leaves the
+      // opening through the wall around it
+      float sN = dot(uSunDir, N);
+      vec2 toSun = vec2(dot(uSunDir, T) * sgnX / cw, uSunDir.y / floorH) / max(sN, .05);
+      float inShade = sN > .05 ? 1.0 - rect(fg + toSun * deep, rO, aa) : 0.0;
+      glass = mix(glass, mix(glass, uDeep, .55), inShade * step(.5, band) * step(.001, deep) * (1.0 - lit * .7));
+      // (window units, like the fire escapes below, are modelled near the camera: the painted ones give way to them)
+      float acFar = farPart(uArchR.y, 20.0, length(vW.xz - cameraPosition.xz));
+      float ac = acFar * bit(flags, 8.0) * step(hsh, .13) * rect(fx, vec4(r.x + (r.y - r.x) * .18, r.y - (r.y - r.x) * .18, r.z + .01, r.z + (r.w - r.z) * .26), aa);
       // on glass towers a lit floor is a strip of ceiling light, not a whole pane of glass
       if (ws > 2.5 && ws < 4.5) lit *= mix(step(.62, f.y) * step(f.y, .9), .3, lod);
       col = mix(col, trim, (frame + sill) * detail * .9);
+      col = mix(col, revealC, reveal * detail);
       // the sill throws a short shadow down the wall
-      float sillSh = rect(fx, vec4(r.x - .07, r.y + .07, r.z - .07 - .1 * 3.3 / floorH, r.z - .07), aa) * above * (1.0 - lod) * step(.5, band);
+      float sillSh = rect(fx, vec4(rO.x - .03, rO.y + .03, rO.z - .06 - .1 * 3.3 / floorH, rO.z - .06), aa) * above * (1.0 - lod) * step(.5, band);
       col = mix(col, mix(col, uDeep, .35), sillSh * detail);
       col = mix(col, mix(trim, tone, .3), fin * detail);
       col = mix(col, glass, win * detail);
@@ -402,19 +445,23 @@ void main(){
       col = mix(col, mix(uLow, trim, .4), ac * above * detail * (1.0 - lod));
       col = mix(col, uDeep, ac * above * detail * (1.0 - lod) * step(.5, fract(fx.y * 60.0)) * .35);
       // an inked edge round every frame, the way the window would be drawn
-      float edge = rect(fx, r + vec4(-.062, .062, -.052, .042), aa) - rect(fx, r + vec4(-.05, .05, -.04, .03), aa);
+      float edge = rect(fx, rO + vec4(-.012, .012, -.012, .012), aa) - rect(fx, rO, aa);
       col = mix(col, uDeep * .7, clamp(edge, 0.0, 1.0) * above * detail * (1.0 - lod) * .65 * step(ws, 2.5) * uPrint);
-      // fire escapes: black iron platforms, railings and zig-zag stairs down the brick
-      if (bit(flags, 4.0) > .5) {
-        float k = floor(u / 12.0), lx = (u - k * 12.0 - 3.6) / 4.6;
+      // fire escapes: black iron platforms, railings and zig-zag stairs down the brick, where the stacks hang
+      // (buildinglook.js escapeFace).  Near the camera they are modelled (src/world/archparts.js) and the paint
+      // gives way to them through the print's halftone.
+      if (vEsc.y > .5 && farPart(uArchR.x, 30.0, length(vW.xz - cameraPosition.xz)) > .5) {
+        float en = mod(vEsc.x, 4.0), eo = floor(vEsc.x / 4.0 + .01), eP = 2.0 * en + 1.0;
+        float lc = mod(u / cw - 4.0, 40.0) - eo, kb = floor(lc / eP), lx = (lc - kb * eP) / en;
         float fy = (y - baseTop) / floorH, fl = floor(fy), ff = fract(fy);
-        if (hash(vec2(k, seed * 31.0)) < .6 && lx > 0.0 && lx < 1.0 && fy > 1.0 && y < vTop - floorH * .8) {
+        float j1 = floor((vTop - floorH * .8 - baseTop) / floorH + .001), mir = step(127.5, vEsc.z), j0 = vEsc.z - 128.0 * mir;
+        if (kb > -.5 && kb < 7.5 && lx < 1.0 && bit(vEsc.y, exp2(kb)) > .5 && fl > j0 - .5 && (fl < j1 - .5 || (fl < j1 + .5 && ff * floorH < 1.0))) {
           vec2 e = vec2(fwidth(u), fwidth(y)) * 1.2 + .001;
           float plat = step(ff * floorH, .14);
           float rail = smoothstep(e.y, 0.0, abs(ff * floorH - .95) - .03);
-          float bal = step(ff * floorH, .95) * smoothstep(e.x, 0.0, abs(fract(lx * 4.6 / .32) - .5) * .32 - .015);
-          float sx = mod(fl, 2.0) < .5 ? lx : 1.0 - lx;
-          float stair = smoothstep(e.y * 1.5, 0.0, abs(ff - (.08 + sx * .84)) * floorH - .06) * step(.08, lx) * step(lx, .92);
+          float bal = step(ff * floorH, .95) * smoothstep(e.x, 0.0, abs(fract(lx * en * cw / .32) - .5) * .32 - .015);
+          float sx = mir > .5 ? 1.0 - lx : lx;     // every flight climbs the same way, as the modelled ones do
+          float stair = smoothstep(e.y * 1.5, 0.0, abs(ff - (.08 + sx * .84)) * floorH - .06) * step(.08, lx) * step(lx, .92) * step(fl, j1 - .5);
           float ironc = max(max(plat, rail), max(bal * .8, stair));
           col = mix(col, mix(uDeep, under, .2), ironc * detail * .92);
           // its shadow on the wall, down and to the side
@@ -448,6 +495,18 @@ void main(){
         vec4 K = shopKind(cat);
         float vacant = step(26.5, cat) * step(cat, 27.5);
         float pier = .3, fasB = shopH - 1.12, fasT = shopH - .16, glB = .52, glT = fasB - .2;
+        // the shopfront stands back between its piers, under the fascia: followed into the recess, the view ray meets
+        // the glass and the door there, or first the side of a pier, the soffit or the step (a shutter rolls down at
+        // the front, so a shut shop is flush)
+        float shut0 = max(vacant * step(.35, fract(sh * 7.7)), max(1.0 - mix(1.0, K.w, smoothstep(.6, .9, uNight)), step(.9, fract(sh * 7.7)) * (1.0 - K.w)));
+        float rd = .32 * (1.0 - slod) * (1.0 - step(.5, shut0));
+        float opX0 = pier, opX1 = sW - pier, opY1 = fasB - .22;
+        float inOp = step(opX0, bx) * step(bx, opX1) * step(by, opY1);
+        float tjX = vt.x > 1e-4 ? (opX1 - bx) / vt.x * vt.z : vt.x < -1e-4 ? (opX0 - bx) / vt.x * vt.z : 1e3;
+        float tjY = vt.y > 1e-4 ? (opY1 - by) / vt.y * vt.z : vt.y < -1e-4 ? -by / vt.y * vt.z : 1e3;
+        float ret = inOp * step(min(tjX, tjY), rd) * step(.001, rd);
+        float bxF = bx, byF = by;
+        if (inOp > .5 && ret < .5) { bx += vt.x / vt.z * rd; by += vt.y / vt.z * rd; }
         // a door at one end of the shop, the display window across the rest, mullions about every 1.8 m
         float doorLeft = step(.5, fract(sh * 3.7)), dw = step(3.0, sW);
         float d0 = mix(sW - pier - .1 - 1.0, pier + .1, doorLeft), d1 = d0 + 1.0;
@@ -556,7 +615,17 @@ void main(){
         sc = mix(sc, signFace, signBand * hasSign);
         sc = mix(sc, mix(trim, uDeep, .45), step(fasT, by));
         // awnings over the kinds of shop that put them up, some lettered on the valance; a hotel's canopy is dark
-        if (sp < K.y && shut < .5 && slod < .9) {
+        // the recess's returns: a pier's side (lit as the wall turns), the soffit (in shadow), the step (lit from above)
+        if (ret > .5) {
+          vec3 rN = tjX < tjY ? -sign(vt.x) * T : vec3(0.0, -sign(vt.y), 0.0);
+          float rl = dot(rN, uSunDir);
+          float rb = castSh > .5 ? 0.0 : rN.y > .5 ? 2.0 : rN.y < -.5 ? 0.0 : rl > .42 ? 2.0 : rl > -.05 ? 1.0 : 0.0;
+          sc = mix(grade(vTrim, rb), grade(vCol, rb), .35) * (1.0 - .25 * clamp(min(tjX, tjY) / rd, 0.0, 1.0));
+        }
+        bx = bxF;
+        by = byF;
+        float awFar = cat > 22.5 && cat < 23.5 ? 1.0 : farPart(uArchR.z, 25.0, length(vW.xz - cameraPosition.xz));
+        if (sp < K.y && shut < .5 && slod < .9 && awFar > .5) {
           float aB = fasB - .95, ay = (by - aB) / .95;
           float ax0 = cat > 22.5 && cat < 23.5 ? d0 - .3 : pier, ax1 = cat > 22.5 && cat < 23.5 ? d1 + .3 : sW - pier;
           float scal = .12 * (1.0 - abs(fract(bx / .4) - .5) * 2.0);
@@ -602,7 +671,7 @@ void main(){
           sc = mix(sc, mix(leaf, uDeep, .5), opening * (1.0 - smoothstep(e.x, e.x * 2.0, dx - .02)));
         }
         // a stoop: the steps climbing to the door and their iron rail
-        if (stoop > .5) {
+        if (stoop > .5 && farPart(uArchR.w, 25.0, length(vW.xz - cameraPosition.xz)) > .5) {
           float stepN = floor(by / .19);
           float stair = step(by, sill) * step(dx, hw + .55 + (sill - by) * .5);
           sc = mix(sc, mix(trim, uDeep, .12 + .18 * mod(stepN, 2.0)), stair);
@@ -661,7 +730,12 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+/** How far out src/world/archparts.js models what the facade shader would otherwise paint (fire escapes, window
+ * units, awnings, stoops: x y z w) and the rooftop plant it draws in place of the stand-in boxes; 0 when it is off. */
+export const archUniforms = { uArchR: { value: new THREE.Vector4(0, 0, 0, 0) }, uRoofR: { value: 0 } };
+
 export function makeBuildingMaterial(env) {
+  if (!env.uniforms.uArchR) Object.assign(env.uniforms, archUniforms);
   return new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: env.uniforms });
 }
 
@@ -670,12 +744,9 @@ function v2(i) {
   return _v2pool[i] || (_v2pool[i] = new THREE.Vector2());
 }
 
-// window cell width by style (metres), varied a little per building
-const CELL = [2.6, 5.4, 2.8, 1.6, 1.5, 3.1, 2.15, 1.7];
-
 /** A prism's faces cut at its storefront spans (city.bin v2): per edge null or [t0, t1, category, word, ...] in metres
  * along the edge, gaps between the spans as category 0.  Cached on the prism with the total quad count. */
-function edgeSegments(p) {
+export function edgeSegments(p) {
   if (p._segs) return p._segs;
   const per = [],
     sp = p.spans,
@@ -716,66 +787,325 @@ function edgeSegments(p) {
   return per;
 }
 
-/** Build one merged geometry for a list of prisms.  `zone(x, z)` names the neighbourhood (optional). */
-export function buildPrismGeometry(prisms, zone = null) {
-  let nv = 0,
-    ni = 0;
-  for (const p of prisms) {
-    const L = lookFor(p, zone),
-      c = L.corn > 0 ? 1 : 0;
-    edgeSegments(p);
-    nv += p._nseg * 4 + p.n + c * p.n * 8;
-    ni += p._nseg * 6 + (p.n - 2) * 3 + c * p.n * 12;
+// ---------------------------------------------------------------- massing
+// A footprint pushed up to its roof height is a box.  What makes it a building is where it meets the street and
+// the sky: the walls rise past the roof into a parapet with a coping (or a cornice that juts out over the street
+// on a stepped profile, its soffit in shadow), a storefront cornice runs over the shops, a belt course caps a stone
+// base, and the walls a neighbour stands against are not drawn at all (in a packed block that is most of them,
+// which pays for the rest).  Each face's neighbours are probed in the city's own height field: just outside it (who
+// stands against it), and just inside it (a taller part of the same building rising flush from it).
+
+const ROOFLINE_KIND = { WALL: 0, ROOF: 1, CORNICE: 2, CAP: 3, TRIM: 4, PLAIN: 5 };
+
+/** Per face of a prism (cached): the lowest and highest neighbour against it and the tallest part just inside. */
+export function edgeProbe(p, city) {
+  if (p._probe) return p._probe;
+  const n = p.n,
+    pts = p.pts,
+    out = new Float32Array(n * 3);
+  for (let a = 0; a < n; a++) {
+    const b = (a + 1) % n,
+      ax = pts[a * 2],
+      az = pts[a * 2 + 1],
+      ex = pts[b * 2] - ax,
+      ez = pts[b * 2 + 1] - az,
+      len = Math.hypot(ex, ez) || 1,
+      nx = ez / len,
+      nz = -ex / len;
+    let lo = 1e9,
+      hi = 0,
+      inn = 0;
+    for (const f of [0.12, 0.5, 0.88]) {
+      const mx = ax + ex * f,
+        mz = az + ez * f,
+        h = city.heightAt(mx + nx * 0.6, mz + nz * 0.6);
+      if (h < lo) lo = h;
+      if (h > hi) hi = h;
+      const i = city.heightAt(mx - nx * 0.6, mz - nz * 0.6);
+      if (i > inn) inn = i;
+    }
+    out[a * 3] = lo;
+    out[a * 3 + 1] = hi;
+    out[a * 3 + 2] = inn;
   }
-  const pos = new Float32Array(nv * 3),
-    uv = new Float32Array(nv * 2);
-  const nrm = new Int8Array(nv * 3),
-    info = new Uint8Array(nv * 4),
-    ctr = new Float32Array(nv * 3);
-  const look = new Uint8Array(nv * 4),
-    colA = new Uint8Array(nv * 4),
-    trimA = new Uint8Array(nv * 3),
-    shopA = new Uint8Array(nv * 4);
-  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
-  let v = 0,
-    ii = 0;
+  return (p._probe = out);
+}
+
+/** How high a building's walls rise past its roof: a low wall behind a cornice, a parapet on the rest. */
+export function parapetOf(p, L) {
+  if (p.clutter || (p.style > 3 && p.style !== 5) || p.y1 - p.y0 < 3) return 0;
+  // a hut or a lift housing on a roof stays a plain box
+  if (p._area === undefined) {
+    let a = 0;
+    for (let i = 0, j = p.n - 1; i < p.n; j = i++) a += (p.pts[j * 2] + p.pts[i * 2]) * (p.pts[j * 2 + 1] - p.pts[i * 2 + 1]);
+    p._area = Math.abs(a) / 2;
+  }
+  if (p._area < 45 || p.maxx - p.minx < 5 || p.maxz - p.minz < 5) return 0;
+  if (L.corn > 0) return 0.35;
+  return p.y1 < 24 ? 0.55 : p.y1 < 60 ? 0.8 : 1.1;
+}
+
+/** Growable buffers for one merged building mesh. */
+class MassBuf {
+  constructor(nv) {
+    this.v = 0;
+    this.i = 0;
+    this._grow(Math.max(64, nv), Math.max(96, Math.round(nv * 1.6)));
+  }
+  _grow(nv, ni) {
+    const F = (Ctor, a, k) => {
+      const b = new Ctor(nv * k);
+      if (a) b.set(a.subarray(0, Math.min(a.length, b.length)));
+      return b;
+    };
+    this.pos = F(Float32Array, this.pos, 3);
+    this.uv = F(Float32Array, this.uv, 2);
+    this.nrm = F(Int8Array, this.nrm, 3);
+    this.info = F(Uint8Array, this.info, 4);
+    this.ctr = F(Float32Array, this.ctr, 3);
+    this.look = F(Uint8Array, this.look, 4);
+    this.col = F(Uint8Array, this.col, 4);
+    this.trim = F(Uint8Array, this.trim, 3);
+    this.shop = F(Uint8Array, this.shop, 4);
+    this.esc = F(Uint8Array, this.esc, 3);
+    this.cap = nv;
+    const idx = new Uint32Array(ni);
+    if (this.idx) idx.set(this.idx.subarray(0, Math.min(this.idx.length, ni)));
+    this.idx = idx;
+    this.icap = ni;
+  }
+  need(nv, ni) {
+    if (this.v + nv > this.cap || this.i + ni > this.icap) this._grow(Math.max(this.cap * 2, this.v + nv + 64), Math.max(this.icap * 2, this.i + ni + 96));
+  }
+}
+
+/** Build one merged geometry for a list of prisms.  `zone(x, z)` names the neighbourhood (optional); with the
+ * `city` the faces are probed for their neighbours (hidden ones are left out) and, with `detail`, the roofline and
+ * ledges are modelled.  Prisms in `extras` get only those (their walls and roof are drawn elsewhere, plain: the
+ * towers of the always-loaded skyline, detailed only near the camera). */
+export function buildPrismGeometry(prisms, zone = null, city = null, detail = true, extras = null) {
+  let est = 0;
+  for (const p of prisms) {
+    lookFor(p, zone);
+    edgeSegments(p);
+    est += p._nseg * 4 + p.n * (city && detail ? 30 : 9);
+  }
+  const B = new MassBuf(est);
   let minx = 1e9,
     maxx = -1e9,
     minz = 1e9,
     maxz = -1e9,
     maxy = 0;
+  const K = ROOFLINE_KIND;
   for (const p of prisms) {
     const { pts, n, y0, y1, style, seed } = p;
     const L = p._look;
     const s0 = seed & 255,
-      s1 = seed >> 8,
-      v0 = v;
+      s1 = seed >> 8;
     const ccx = p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2,
       ccz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
     if (p.minx < minx) minx = p.minx;
     if (p.maxx > maxx) maxx = p.maxx;
     if (p.minz < minz) minz = p.minz;
     if (p.maxz > maxz) maxz = p.maxz;
-    if (y1 > maxy) maxy = y1;
-    const cell = CELL[L.win] * (L.win === 1 || L.win === 5 || L.win === 0 ? 0.92 + ((seed >> 3) % 17) / 100 : 1);
-    const setV = (k, kind) => {
-      info[k * 4] = style;
-      info[k * 4 + 1] = s0;
-      info[k * 4 + 2] = s1;
-      info[k * 4 + 3] = kind + 4 * (L.mat || 0);
-      look[k * 4] = L.win;
-      look[k * 4 + 1] = Math.round(L.floor * 10);
-      look[k * 4 + 2] = Math.min(255, Math.round(L.base * 5));
-      look[k * 4 + 3] = L.flags;
-      colA[k * 4] = L.wallRGB[0];
-      colA[k * 4 + 1] = L.wallRGB[1];
-      colA[k * 4 + 2] = L.wallRGB[2];
-      colA[k * 4 + 3] = Math.round(cell * 20);
-      trimA[k * 3] = L.trimRGB[0];
-      trimA[k * 3 + 1] = L.trimRGB[1];
-      trimA[k * 3 + 2] = L.trimRGB[2];
-    };
+    const cell = cellOf(p, L);
+    // what the roofline does on each face
+    const P = city && detail ? parapetOf(p, L) : 0,
+      corn = P > 0 && L.corn > 0,
+      probe = P > 0 || (city && !p.clutter) ? edgeProbe(p, city) : null;
+    const hidden = new Uint8Array(n),
+      open = new Uint8Array(n),
+      bottom = new Float32Array(n);
     for (let a = 0; a < n; a++) {
+      bottom[a] = y0;
+      if (!probe) continue;
+      const lo = probe[a * 3],
+        hi = probe[a * 3 + 1],
+        inn = probe[a * 3 + 2];
+      if (lo >= y1 - 0.3 && !p.clutter) hidden[a] = 1;
+      else if (lo > y0 + 0.5) bottom[a] = Math.min(lo, y1);
+      if (P > 0 && hi < y1 - 0.4 && inn < y1 + 0.3) open[a] = 1;
+    }
+    const top = y1 + P,
+      only = extras !== null && extras.has(p);
+    if (top > maxy) maxy = top;
+    // storefront cornice and belt course heights (as the facade shader works them out)
+    const shopH = L.flags & 1 ? Math.max(4.2, L.floor * 1.25) : 0,
+      baseQ = Math.min(255, Math.round(L.base * 5)) * 0.2,
+      baseTop = Math.max(shopH, L.flags & 2 ? baseQ : 0);
+    const shopEdge = new Uint8Array(n),
+      beltEdge = new Uint8Array(n);
+    if (city && detail && !p.clutter && style <= 5 && style !== 4) {
+      for (let a = 0; a < n; a++) {
+        if (hidden[a]) continue;
+        const b = (a + 1) % n,
+          len = Math.hypot(pts[b * 2] - pts[a * 2], pts[b * 2 + 1] - pts[a * 2 + 1]);
+        if (len < 2.5) continue;
+        if (shopH > 0 && bottom[a] < shopH - 1 && y1 > shopH + 2) {
+          const segs = p._segs[a];
+          let store = !p.spans && len >= 4;
+          if (segs) for (let k = 0; k < segs.length; k += 4) if (segs[k + 2] > 0 && (segs[k + 2] < 28 || segs[k + 2] > 31)) store = true;
+          if (store) shopEdge[a] = 1;
+        }
+        if (baseTop > shopH + 1 && L.flags & 2 && bottom[a] < baseTop - 1 && y1 > baseTop + 2) beltEdge[a] = 1;
+      }
+    }
+    const tm = p.n > 20 ? 0 : 1; // curvy outlines keep a plain parapet (no coping lip)
+    // the vertex constants of this building; vTop (ctr.z) is the roof for the walls, the cornice's own top for it
+    const setV = (k, kind, vtop) => {
+      const I = B.info,
+        Lk = B.look,
+        C = B.col,
+        T = B.trim,
+        Q = B.ctr;
+      I[k * 4] = style;
+      I[k * 4 + 1] = s0;
+      I[k * 4 + 2] = s1;
+      I[k * 4 + 3] = kind + 8 * (L.mat || 0) + (p.fold ? 64 : 0);
+      Lk[k * 4] = L.win;
+      Lk[k * 4 + 1] = Math.round(L.floor * 10);
+      Lk[k * 4 + 2] = Math.min(255, Math.round(L.base * 5));
+      Lk[k * 4 + 3] = L.flags;
+      C[k * 4] = L.wallRGB[0];
+      C[k * 4 + 1] = L.wallRGB[1];
+      C[k * 4 + 2] = L.wallRGB[2];
+      C[k * 4 + 3] = Math.round(cell * 20);
+      T[k * 3] = L.trimRGB[0];
+      T[k * 3 + 1] = L.trimRGB[1];
+      T[k * 3 + 2] = L.trimRGB[2];
+      Q[k * 3] = ccx;
+      Q[k * 3 + 1] = ccz;
+      Q[k * 3 + 2] = vtop;
+    };
+    // a quad from four corners in order round it, wound to face (fx, fy, fz); uv per corner
+    const quad = (c, uvs, fx, fy, fz, kind, vtop) => {
+      B.need(4, 6);
+      const v = B.v,
+        o = v * 3;
+      B.pos.set(c, o);
+      B.uv.set(uvs, v * 2);
+      const nx = Math.round(fx * 127),
+        ny = Math.round(fy * 127),
+        nz = Math.round(fz * 127);
+      for (let q = 0; q < 4; q++) {
+        B.nrm[o + q * 3] = nx;
+        B.nrm[o + q * 3 + 1] = ny;
+        B.nrm[o + q * 3 + 2] = nz;
+        setV(v + q, kind, vtop);
+      }
+      const ux = c[3] - c[0],
+        uy = c[4] - c[1],
+        uz = c[5] - c[2],
+        wx = c[6] - c[0],
+        wy = c[7] - c[1],
+        wz = c[8] - c[2];
+      const flip = (uy * wz - uz * wy) * fx + (uz * wx - ux * wz) * fy + (ux * wy - uy * wx) * fz < 0;
+      const I = B.idx;
+      let i = B.i;
+      if (flip) {
+        I[i++] = v;
+        I[i++] = v + 2;
+        I[i++] = v + 1;
+        I[i++] = v;
+        I[i++] = v + 3;
+        I[i++] = v + 2;
+      } else {
+        I[i++] = v;
+        I[i++] = v + 1;
+        I[i++] = v + 2;
+        I[i++] = v;
+        I[i++] = v + 2;
+        I[i++] = v + 3;
+      }
+      B.i = i;
+      B.v = v + 4;
+    };
+    // the offset of an edge's ends by d along its normal, mitred where the next face carries the same feature
+    const NRM = new Float32Array(n * 2);
+    for (let a = 0; a < n; a++) {
+      const b = (a + 1) % n,
+        ex = pts[b * 2] - pts[a * 2],
+        ez = pts[b * 2 + 1] - pts[a * 2 + 1],
+        l = Math.hypot(ex, ez) || 1;
+      NRM[a * 2] = ez / l;
+      NRM[a * 2 + 1] = -ex / l;
+    }
+    const ends = (a, d, mask) => {
+      const pr = (a + n - 1) % n,
+        b = (a + 1) % n,
+        nx = NRM[a * 2],
+        nz = NRM[a * 2 + 1];
+      const off = (i, j) => {
+        const mx = NRM[i * 2],
+          mz = NRM[i * 2 + 1],
+          kx = NRM[j * 2],
+          kz = NRM[j * 2 + 1],
+          den = Math.max(0.35, 1 + mx * kx + mz * kz);
+        return [(mx + kx) / den, (mz + kz) / den];
+      };
+      const s = mask[pr] ? off(pr, a) : [nx, nz],
+        e = mask[b] ? off(a, b) : [nx, nz];
+      return [pts[a * 2] + s[0] * d, pts[a * 2 + 1] + s[1] * d, pts[b * 2] + e[0] * d, pts[b * 2 + 1] + e[1] * d];
+    };
+    // a horizontal band along an edge: its front at offset d1 from yb to yt, its underside and top from d0 to d1
+    // (part, when given, marks a cornice's front faces for the shader: v runs part..part+1 from bottom to top)
+    const band = (a, mask, d0, d1, yb, yt, kind, vtop, faces, part = -1) => {
+      const r0 = ends(a, d0, mask),
+        r1 = ends(a, d1, mask),
+        nx = NRM[a * 2],
+        nz = NRM[a * 2 + 1],
+        ul = a * 37;
+      const len = Math.hypot(r1[2] - r1[0], r1[3] - r1[1]),
+        vb = part < 0 ? yb : part,
+        vt = part < 0 ? yt : part + 0.999;
+      if (faces & 1)
+        quad([r1[0], yb, r1[1], r1[2], yb, r1[3], r1[2], yt, r1[3], r1[0], yt, r1[1]], [ul, vb, ul + len, vb, ul + len, vt, ul, vt], nx, 0, nz, kind, vtop);
+      if (faces & 2)
+        quad(
+          [r0[0], yb, r0[1], r0[2], yb, r0[3], r1[2], yb, r1[3], r1[0], yb, r1[1]],
+          [r0[0], r0[1], r0[2], r0[3], r1[2], r1[3], r1[0], r1[1]],
+          0,
+          -1,
+          0,
+          kind,
+          vtop,
+        );
+      if (faces & 4)
+        quad(
+          [r0[0], yt, r0[1], r0[2], yt, r0[3], r1[2], yt, r1[3], r1[0], yt, r1[1]],
+          [r0[0], r0[1], r0[2], r0[3], r1[2], r1[3], r1[0], r1[1]],
+          0,
+          1,
+          0,
+          kind,
+          vtop,
+        );
+    };
+    // an end cap where a band stops against a face without it: the band's section, d0..d1 by yb..yt
+    const cap = (a, end, d0, d1, yb, yt, kind, vtop) => {
+      const b = (a + 1) % n,
+        i = end ? b : a,
+        x = pts[i * 2],
+        z = pts[i * 2 + 1],
+        nx = NRM[a * 2],
+        nz = NRM[a * 2 + 1],
+        tx = (pts[b * 2] - pts[a * 2]) * (end ? 1 : -1),
+        tz = (pts[b * 2 + 1] - pts[a * 2 + 1]) * (end ? 1 : -1),
+        tl = Math.hypot(tx, tz) || 1;
+      quad(
+        [x + nx * d0, yb, z + nz * d0, x + nx * d1, yb, z + nz * d1, x + nx * d1, yt, z + nz * d1, x + nx * d0, yt, z + nz * d0],
+        [0, yb, d1 - d0, yb, d1 - d0, yt, 0, yt],
+        tx / tl,
+        0,
+        tz / tl,
+        kind,
+        vtop,
+      );
+    };
+    // ---- the walls: each face cut where its storefronts begin and end (one quad when it has none), from the top of
+    // whatever stands against it to the top of its parapet
+    for (let a = 0; a < n; a++) {
+      if (hidden[a] || (only && !open[a])) continue;
       const b = (a + 1) % n;
       const ax = pts[a * 2],
         az = pts[a * 2 + 1],
@@ -784,13 +1114,19 @@ export function buildPrismGeometry(prisms, zone = null) {
       const ex = bx - ax,
         ez = bz - az,
         len = Math.hypot(ex, ez) || 1;
-      const nx = Math.round((ez / len) * 127),
-        nz = Math.round((-ex / len) * 127);
+      const nx = ez / len,
+        nz = -ex / len;
       // each facade's window grid is centred on it, so windows never straddle a corner; jogs too short for a window stay blank
-      const margin = (len % cell) / 2,
-        u0 = len < cell * 0.85 ? -500 - len : cell * (4 + 40 * a) - margin;
-      // the face, cut where its storefronts begin and end (one quad when it has none)
-      const segs = p._segs[a] || [0, len, 0, 0];
+      const u0 = gridOf(a, len, cell).u0;
+      // where its fire escapes hang (the shader paints them in the distance; archparts.js models them up close)
+      const esc = only ? 0 : escapeFace(p, L, a, len, bottom[a]),
+        e0 = esc ? esc.n + 4 * esc.o : 0,
+        e1 = esc ? esc.mask : 0,
+        e2 = esc ? esc.j0 + (esc.mirror ? 128 : 0) : 0;
+      // (a skyline tower near the camera only gets the strip of wall its parapet adds)
+      const wb = only ? y1 : bottom[a],
+        wt = open[a] ? top : y1;
+      const segs = only ? [0, len, 0, 0] : p._segs[a] || [0, len, 0, 0];
       for (let k = 0; k < segs.length; k += 4) {
         const t0 = segs[k],
           t1 = segs[k + 1],
@@ -800,173 +1136,132 @@ export function buildPrismGeometry(prisms, zone = null) {
           sz = az + ez * f0,
           qx = ax + ex * f1,
           qz = az + ez * f1;
-        const o = v * 3,
-          t = v * 2,
-          m = v * 3;
-        pos[o] = sx;
-        pos[o + 1] = y0;
-        pos[o + 2] = sz;
-        pos[o + 3] = qx;
-        pos[o + 4] = y0;
-        pos[o + 5] = qz;
-        pos[o + 6] = qx;
-        pos[o + 7] = y1;
-        pos[o + 8] = qz;
-        pos[o + 9] = sx;
-        pos[o + 10] = y1;
-        pos[o + 11] = sz;
-        uv[t] = u0 + t0;
-        uv[t + 1] = y0;
-        uv[t + 2] = u0 + t1;
-        uv[t + 3] = y0;
-        uv[t + 4] = u0 + t1;
-        uv[t + 5] = y1;
-        uv[t + 6] = u0 + t0;
-        uv[t + 7] = y1;
-        for (let q = 0; q < 4; q++) {
-          nrm[m + q * 3] = nx;
-          nrm[m + q * 3 + 1] = 0;
-          nrm[m + q * 3 + 2] = nz;
-          setV(v + q, 0);
-        }
+        const v = B.v;
+        quad([sx, wb, sz, qx, wb, qz, qx, wt, qz, sx, wt, sz], [u0 + t0, wb, u0 + t1, wb, u0 + t1, wt, u0 + t0, wt], nx, 0, nz, K.WALL, y1);
+        if (e1) for (let q = 0; q < 4; q++) B.esc.set([e0, e1, e2], (v + q) * 3);
         // the span: how far along it each corner is (quarter metres), its width, its kind and its sign's word
         const cat = segs[k + 2];
         if (cat > 0) {
           const w4 = Math.min(255, Math.round((t1 - t0) * 4));
           for (let q = 0; q < 4; q++) {
             const sv = v + q;
-            shopA[sv * 4] = q === 1 || q === 2 ? w4 : 0;
-            shopA[sv * 4 + 1] = w4;
-            shopA[sv * 4 + 2] = cat;
-            shopA[sv * 4 + 3] = segs[k + 3];
+            B.shop[sv * 4] = q === 1 || q === 2 ? w4 : 0;
+            B.shop[sv * 4 + 1] = w4;
+            B.shop[sv * 4 + 2] = cat;
+            B.shop[sv * 4 + 3] = segs[k + 3];
           }
         }
-        idx[ii++] = v;
-        idx[ii++] = v + 2;
-        idx[ii++] = v + 1;
-        idx[ii++] = v;
-        idx[ii++] = v + 3;
-        idx[ii++] = v + 2;
-        v += 4;
       }
     }
-    // roof
-    const contour = [];
-    for (let a = 0; a < n; a++) contour.push(v2(a).set(pts[a * 2], pts[a * 2 + 1]));
-    const faces = THREE.ShapeUtils.triangulateShape(contour, []);
-    const rv = v;
+    // ---- the roof
+    if (!only) {
+      const contour = [];
+      for (let a = 0; a < n; a++) contour.push(v2(a).set(pts[a * 2], pts[a * 2 + 1]));
+      const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+      B.need(n, faces.length * 3);
+      const rv = B.v;
+      for (let a = 0; a < n; a++) {
+        const o = B.v * 3,
+          t = B.v * 2;
+        B.pos[o] = pts[a * 2];
+        B.pos[o + 1] = y1;
+        B.pos[o + 2] = pts[a * 2 + 1];
+        B.uv[t] = pts[a * 2];
+        B.uv[t + 1] = pts[a * 2 + 1];
+        B.nrm[o] = 0;
+        B.nrm[o + 1] = 127;
+        B.nrm[o + 2] = 0;
+        setV(B.v, K.ROOF, y1);
+        B.v++;
+      }
+      for (const fc of faces) {
+        B.idx[B.i++] = rv + fc[0];
+        B.idx[B.i++] = rv + fc[2];
+        B.idx[B.i++] = rv + fc[1];
+      }
+    }
+    // ---- the roofline: a cornice on its stepped profile, or a parapet with a coping, round every open face
+    const topLine = (p._top = new Float32Array(n * 5)); // per face: the outline's ends and height, for the ink lines
     for (let a = 0; a < n; a++) {
-      const o = v * 3,
-        t = v * 2;
-      pos[o] = pts[a * 2];
-      pos[o + 1] = y1;
-      pos[o + 2] = pts[a * 2 + 1];
-      uv[t] = pts[a * 2];
-      uv[t + 1] = pts[a * 2 + 1];
-      nrm[o] = 0;
-      nrm[o + 1] = 127;
-      nrm[o + 2] = 0;
-      setV(v, 1);
-      v++;
+      const b = (a + 1) % n;
+      topLine.set([pts[a * 2], pts[a * 2 + 1], pts[b * 2], pts[b * 2 + 1], y1], a * 5);
     }
-    for (const fc of faces) {
-      idx[ii++] = rv + fc[0];
-      idx[ii++] = rv + fc[2];
-      idx[ii++] = rv + fc[1];
-    }
-    // cornice: a ledge that projects from the top of the wall all the way round (mitred at the corners)
-    if (L.corn > 0) {
-      const d = L.corn,
-        ch = L.cornH,
-        ring = (p._corn = new Float32Array(n * 2));
+    if (P > 0) {
+      const pr = (a) => (a + n - 1) % n,
+        nx_ = (a) => (a + 1) % n,
+        IN = -0.3;
+      // the inside face of the parapet, facing the roof
+      const inner = (a, d) => {
+        const r = ends(a, d, open),
+          len = Math.hypot(r[2] - r[0], r[3] - r[1]),
+          ul = a * 37;
+        quad(
+          [r[0], y1, r[1], r[2], y1, r[3], r[2], top, r[3], r[0], top, r[1]],
+          [ul, y1, ul + len, y1, ul + len, top, ul, top],
+          -NRM[a * 2],
+          0,
+          -NRM[a * 2 + 1],
+          K.PLAIN,
+          top,
+        );
+      };
       for (let a = 0; a < n; a++) {
-        const pr = (a + n - 1) % n,
-          nx2 = (a + 1) % n;
-        let e0x = pts[a * 2] - pts[pr * 2],
-          e0z = pts[a * 2 + 1] - pts[pr * 2 + 1],
-          e1x = pts[nx2 * 2] - pts[a * 2],
-          e1z = pts[nx2 * 2 + 1] - pts[a * 2 + 1];
-        const l0 = Math.hypot(e0x, e0z) || 1,
-          l1 = Math.hypot(e1x, e1z) || 1;
-        const n0x = e0z / l0,
-          n0z = -e0x / l0,
-          n1x = e1z / l1,
-          n1z = -e1x / l1;
-        const den = Math.max(0.35, 1 + n0x * n1x + n0z * n1z);
-        ring[a * 2] = pts[a * 2] + ((n0x + n1x) / den) * d;
-        ring[a * 2 + 1] = pts[a * 2 + 1] + ((n0z + n1z) / den) * d;
-      }
-      for (let a = 0; a < n; a++) {
-        const b = (a + 1) % n;
-        const ax = pts[a * 2],
-          az = pts[a * 2 + 1],
-          bx = pts[b * 2],
-          bz = pts[b * 2 + 1];
-        const qx = ring[a * 2],
-          qz = ring[a * 2 + 1],
-          rx = ring[b * 2],
-          rz = ring[b * 2 + 1];
-        const ex = bx - ax,
-          ez = bz - az,
-          len = Math.hypot(ex, ez) || 1;
-        const nx = Math.round((ez / len) * 127),
-          nz = Math.round((-ex / len) * 127);
-        // outer face of the ledge
-        let o = v * 3,
-          t = v * 2;
-        pos.set([qx, y1 - ch, qz, rx, y1 - ch, rz, rx, y1, rz, qx, y1, qz], o);
-        const ul = a * 37.0;
-        uv.set([ul, y1 - ch, ul + len, y1 - ch, ul + len, y1, ul, y1], t);
-        for (let k = 0; k < 4; k++) {
-          nrm[o + k * 3] = nx;
-          nrm[o + k * 3 + 1] = 0;
-          nrm[o + k * 3 + 2] = nz;
-          setV(v + k, 2);
+        if (!open[a]) continue;
+        if (corn) {
+          const d = L.corn,
+            ch = L.cornH,
+            d1 = d * 0.32,
+            yb = top - ch,
+            ys = top - ch * 0.6;
+          band(a, open, 0, d1, yb, ys, K.CORNICE, top, 3, 1); // the bed moulding and its underside
+          band(a, open, d1, d, ys, top, K.CORNICE, top, 3, 3); // the corona over its soffit
+          band(a, open, IN, d, top, top, K.CAP, top, 4); // the top, back to the parapet behind it
+          inner(a, IN);
+          for (const end of [0, 1])
+            if (!open[end ? nx_(a) : pr(a)]) {
+              cap(a, end, IN, 0, y1, top, K.PLAIN, top);
+              cap(a, end, 0, d, yb, top, K.CORNICE, top);
+            }
+          const o = ends(a, d, open);
+          topLine.set([o[0], o[1], o[2], o[3], top], a * 5);
+        } else {
+          const lip = 0.06 * tm;
+          if (tm) band(a, open, 0, lip, top - 0.14, top, K.TRIM, top, 3);
+          band(a, open, IN, lip, top, top, K.CAP, top, 4);
+          inner(a, IN);
+          for (const end of [0, 1]) if (!open[end ? nx_(a) : pr(a)]) cap(a, end, IN, lip, y1, top, K.PLAIN, top);
+          const o = ends(a, lip, open);
+          topLine.set([o[0], o[1], o[2], o[3], top], a * 5);
         }
-        idx[ii++] = v;
-        idx[ii++] = v + 2;
-        idx[ii++] = v + 1;
-        idx[ii++] = v;
-        idx[ii++] = v + 3;
-        idx[ii++] = v + 2;
-        v += 4;
-        // its top, flush with the roof
-        o = v * 3;
-        t = v * 2;
-        pos.set([ax, y1, az, qx, y1, qz, rx, y1, rz, bx, y1, bz], o);
-        uv.set([ax, az, qx, qz, rx, rz, bx, bz], t);
-        for (let k = 0; k < 4; k++) {
-          nrm[o + k * 3] = 0;
-          nrm[o + k * 3 + 1] = 127;
-          nrm[o + k * 3 + 2] = 0;
-          setV(v + k, 3);
-        }
-        idx[ii++] = v;
-        idx[ii++] = v + 1;
-        idx[ii++] = v + 2;
-        idx[ii++] = v;
-        idx[ii++] = v + 2;
-        idx[ii++] = v + 3;
-        v += 4;
       }
     }
-    for (let k = v0; k < v; k++) {
-      ctr[k * 3] = ccx;
-      ctr[k * 3 + 1] = ccz;
-      ctr[k * 3 + 2] = y1;
+    // ---- the storefront cornice over the shops and the belt course over a stone base
+    for (const [mask, yb, yt, d] of [
+      [shopEdge, shopH - 0.12, shopH + 0.16, 0.24],
+      [beltEdge, baseTop - 0.08, baseTop + 0.2, 0.12],
+    ]) {
+      for (let a = 0; a < n; a++) {
+        if (!mask[a]) continue;
+        band(a, mask, 0, d, yb, yt, K.TRIM, y1, 7);
+        if (!mask[(a + n - 1) % n]) cap(a, 0, 0, d, yb, yt, K.TRIM, y1);
+        if (!mask[(a + 1) % n]) cap(a, 1, 0, d, yb, yt, K.TRIM, y1);
+      }
     }
   }
+  const nv = B.v;
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));
-  g.setAttribute('aInfo', new THREE.BufferAttribute(info, 4, false));
-  g.setAttribute('aCenter', new THREE.BufferAttribute(ctr, 3));
-  g.setAttribute('aLook', new THREE.BufferAttribute(look, 4, false));
-  g.setAttribute('aCol', new THREE.BufferAttribute(colA, 4, true));
-  g.setAttribute('aTrim', new THREE.BufferAttribute(trimA, 3, true));
-  g.setAttribute('aShop', new THREE.BufferAttribute(shopA, 4, false));
-  g.setIndex(new THREE.BufferAttribute(ii === ni ? idx : idx.subarray(0, ii), 1));
+  g.setAttribute('position', new THREE.BufferAttribute(B.pos.slice(0, nv * 3), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(B.uv.slice(0, nv * 2), 2));
+  g.setAttribute('normal', new THREE.BufferAttribute(B.nrm.slice(0, nv * 3), 3, true));
+  g.setAttribute('aInfo', new THREE.BufferAttribute(B.info.slice(0, nv * 4), 4, false));
+  g.setAttribute('aCenter', new THREE.BufferAttribute(B.ctr.slice(0, nv * 3), 3));
+  g.setAttribute('aLook', new THREE.BufferAttribute(B.look.slice(0, nv * 4), 4, false));
+  g.setAttribute('aCol', new THREE.BufferAttribute(B.col.slice(0, nv * 4), 4, true));
+  g.setAttribute('aTrim', new THREE.BufferAttribute(B.trim.slice(0, nv * 3), 3, true));
+  g.setAttribute('aShop', new THREE.BufferAttribute(B.shop.slice(0, nv * 4), 4, false));
+  g.setAttribute('aEsc', new THREE.BufferAttribute(B.esc.slice(0, nv * 3), 3, false));
+  const idx = nv > 65535 ? B.idx.slice(0, B.i) : Uint16Array.from(B.idx.subarray(0, B.i));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
   const cx = (minx + maxx) / 2,
     cz = (minz + maxz) / 2;
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, maxy / 2, cz), Math.hypot(maxx - minx, maxy, maxz - minz) / 2 + 1);
@@ -974,6 +1269,7 @@ export function buildPrismGeometry(prisms, zone = null) {
 }
 
 const _rect = (x, z, w, d, y0, y1, style, seed) => ({
+  clutter: true,
   pts: Float32Array.from([x - w, z - d, x + w, z - d, x + w, z + d, x - w, z + d]),
   n: 4,
   y0,
@@ -985,28 +1281,51 @@ const _rect = (x, z, w, d, y0, y1, style, seed) => ({
   minz: z - d,
   maxz: z + d,
 });
+/** A box turned to angle `ang` (radians, about y): half sizes w along the angle, d across it. */
+function _rrect(x, z, w, d, ang, y0, y1, style, seed) {
+  const c = Math.cos(ang),
+    s = Math.sin(ang),
+    pts = new Float32Array(8);
+  [
+    [-w, -d],
+    [w, -d],
+    [w, d],
+    [-w, d],
+  ].forEach(([a, b], i) => {
+    pts[i * 2] = x + a * c - b * s;
+    pts[i * 2 + 1] = z + a * s + b * c;
+  });
+  const r = Math.hypot(w, d);
+  return { clutter: true, pts, n: 4, y0, y1, style, seed, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r, cx: x, cz: z };
+}
 function _oct(x, z, r, y0, y1, style, seed) {
   const pts = new Float32Array(16);
   for (let i = 0; i < 8; i++) {
     pts[i * 2] = x + Math.cos(i * 0.7854 + 0.39) * r;
     pts[i * 2 + 1] = z + Math.sin(i * 0.7854 + 0.39) * r;
   }
-  return { pts, n: 8, y0, y1, style, seed, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r };
+  return { clutter: true, pts, n: 8, y0, y1, style, seed, minx: x - r, maxx: x + r, minz: z - r, maxz: z + r };
 }
 /**
  * Decorative rooftop furniture for a tile: stair bulkheads, the wooden water tanks
  * that define the New York roofscape, air-handling units, skylights and masts.
  * Deterministic per building, and only placed where the roof is really flat.  Given a `tanks` list, the water
  * tanks go into it as (x, z, roof height, seed) for src/world/roofs.js to draw modelled, instead of as prisms.
+ * Given a `parts` list, the bulkheads, plant and skylights go into it too (as ROOF_PART kind, x, z, roof height,
+ * angle, width, height, depth, seed and the building's prism id) for src/world/archparts.js to model near the camera: their boxes stay for the
+ * distance and fold away within its reach; and the chimney stacks and vent pipes, which only it draws, go in as well.
  */
-export function roofClutter(prisms, city, tanks = null) {
+export const ROOF_PART = { bulkhead: 0, hvac: 1, skylight: 2, chimney: 3, vent: 4 };
+export function roofClutter(prisms, city, tanks = null, parts = null) {
   const out = [];
+  let pid = 0;
+  const add = (kind, x, z, y, ang, w, h, d, s) => parts && parts.push(kind, x, z, y, ang, w, h, d, s, pid);
   for (const p of prisms) {
-    if (p.style > 3 || p.y1 < 10 || p.y1 > 170 || p.y0 > 0) continue;
+    pid = p.id === undefined ? -1 : p.id;
+    if (p.style > 3 || p.y0 > 0) continue;
     const w = p.maxx - p.minx,
-      d = p.maxz - p.minz;
-    if (w < 8 || d < 8) continue;
-    const y = p.y1,
+      d = p.maxz - p.minz,
+      y = p.y1,
       s = p.seed;
     let r = s * 9301 + 49297;
     const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
@@ -1020,9 +1339,46 @@ export function roofClutter(prisms, city, tanks = null) {
       }
       return null;
     };
+    // everything on a roof lines up with the building: the way its longest wall runs
+    let ang = 0,
+      best = 0;
+    for (let a = 0; a < p.n; a++) {
+      const b = (a + 1) % p.n,
+        ex = p.pts[b * 2] - p.pts[a * 2],
+        ez = p.pts[b * 2 + 1] - p.pts[a * 2 + 1],
+        l = ex * ex + ez * ez;
+      if (l > best) {
+        best = l;
+        ang = Math.atan2(ez, ex);
+      }
+    }
+    // chimney stacks along the party walls of the old walk-ups and row houses, a vent pipe or two on any low roof
+    // (only modelled, near the camera: under a metre or two across, they need no stand-in in the distance)
+    if (parts && y < 30 && y > 6 && w > 4 && d > 4) {
+      const old = (p.year && p.year < 1935) || (!p.year && p.style <= 1);
+      if (old && rnd() < 0.7) {
+        for (let k = 0, nC = rnd() < 0.4 ? 2 : 1; k < nC; k++) {
+          const c = spot(0.8);
+          if (c) add(ROOF_PART.chimney, c.x, c.z, y, ang, 0.9 + rnd() * 0.5, 1.4 + rnd() * 1.2, 0.6 + rnd() * 0.25, s + k);
+        }
+      }
+      for (let k = 0, nV = 1 + Math.floor(rnd() * 2.4); k < nV; k++) {
+        const v = spot(0.4);
+        if (v) add(ROOF_PART.vent, v.x, v.z, y, ang + rnd() * 6.28, 1, 0.8 + rnd() * 0.9, 1, s + 7 + k);
+      }
+    }
+    if (p.y1 < 10 || p.y1 > 170 || w < 8 || d < 8) continue;
+    const box = (kind, c, hw, hd, h, style, k) => {
+      const b = _rrect(c.x, c.z, hw, hd, ang, y, y + h, style, s + k);
+      if (parts) {
+        b.fold = true;
+        add(kind, c.x, c.z, y, ang, hw * 2, h, hd * 2, s + k);
+      }
+      out.push(b);
+    };
     // stair bulkhead
     const bh = spot(2.6);
-    if (bh) out.push(_rect(bh.x, bh.z, 1.9, 2.3, y, y + 2.9, 7, s));
+    if (bh) box(ROOF_PART.bulkhead, bh, 1.3, 1.7, 2.8, 7, 0);
     // cedar water tank on a steel stand: pre-war and mid-century roofs
     // (where the lot data is known: on every building of six storeys or more from before 1990, two on a big roof)
     const tankN = p.spans ? (p.feat & D.TANK && y < 130 ? (w * d > 1400 ? 2 : 1) : 0) : p.style <= 1 && y > 17 && y < 90 && s % 5 < 3 ? 1 : 0;
@@ -1039,12 +1395,12 @@ export function roofClutter(prisms, city, tanks = null) {
     const units = Math.min(4, Math.floor((w * d) / 260));
     for (let k = 0; k < units; k++) {
       const u = spot(1.4);
-      if (u) out.push(_rect(u.x, u.z, 0.9 + rnd() * 0.6, 0.7 + rnd() * 0.4, y, y + 1.0 + rnd() * 0.5, 7, s + k));
+      if (u) box(ROOF_PART.hvac, u, 0.9 + rnd() * 0.6, 0.7 + rnd() * 0.4, 1.0 + rnd() * 0.5, 7, 1 + k);
     }
     // skylights on older roofs
     if (p.style <= 1 && rnd() < 0.5) {
       const k = spot(1.6);
-      if (k) out.push(_rect(k.x, k.z, 1.3, 0.8, y, y + 0.45, 2, s));
+      if (k) box(ROOF_PART.skylight, k, 1.3, 0.8, 0.45, 8, 9);
     }
     // a mast on taller buildings
     if (y > 55 && rnd() < 0.45) {
@@ -1068,6 +1424,10 @@ export class CityRenderer {
     this.live = new Map(); // key -> mesh
     this.queue = [];
     this.radius = 1300;
+    // tiles this close are built with their rooflines modelled (parapets, cornices, ledges); further out, where those
+    // are under a pixel, as plain boxes, and rebuilt as the camera comes and goes (a little slack against flicker)
+    this.detailR = 430;
+    this.detailSlack = 140;
     this._lastTx = 1e9;
     this._lastTz = 1e9;
     this._buildSkyline();
@@ -1083,16 +1443,17 @@ export class CityRenderer {
       if (!b) buckets.set(k, (b = []));
       b.push(p);
     }
-    for (const list of buckets.values()) this.group.add(this._mesh(list));
+    // plain: the towers' rooflines are added by the tiles near the camera (update)
+    for (const list of buckets.values()) this.group.add(this._mesh(list, false));
   }
 
   /** Building mesh for a list of prisms, with its ink linework as a child. */
-  _mesh(list) {
-    const geo = buildPrismGeometry(list, this.zone);
+  _mesh(list, detail = true, extras = null) {
+    const geo = buildPrismGeometry(list, this.zone, this.city, detail, extras);
     const m = new THREE.Mesh(geo, this.material);
     m.matrixAutoUpdate = false;
     m.layers.enable(CASTER_LAYER); // walls cast into the sun's shadow map (the ink lines do not)
-    const lg = buildLineGeometry(list);
+    const lg = buildLineGeometry(list, extras);
     lg.boundingSphere = geo.boundingSphere;
     const lines = new THREE.Mesh(lg, this.lineMaterial);
     lines.matrixAutoUpdate = false;
@@ -1124,7 +1485,15 @@ export class CityRenderer {
           const d = Math.hypot(a, b) * ts;
           if (d > this.radius) continue;
           const key = tx + a + ',' + (tz + b);
-          if (!this.live.has(key) && this.city.tiles.has(key)) want.push({ key, d });
+          if (!this.city.tiles.has(key)) continue;
+          const m = this.live.get(key);
+          if (!m) want.push({ key, d });
+          else if (m.userData.detail !== undefined) {
+            // a built tile whose level of detail no longer fits its distance is rebuilt in place
+            const near = d < this.detailR,
+              far = d > this.detailR + this.detailSlack;
+            if ((near && !m.userData.detail) || (far && m.userData.detail)) want.push({ key, d, rebuild: true });
+          }
         }
       want.sort((p, q) => p.d - q.d);
       this.queue = want;
@@ -1144,17 +1513,28 @@ export class CityRenderer {
     let built = 0;
     const t0 = performance.now();
     while (this.queue.length && (built < budget || (built < budget * 4 && performance.now() - t0 < 2.5))) {
-      const { key } = this.queue.shift();
-      if (this.live.has(key)) continue;
+      const { key, d, rebuild } = this.queue.shift();
+      const old = this.live.get(key);
+      if (old && !rebuild) continue;
       const tile = this.city.tiles.get(key);
-      const low = tile.prisms.filter((p) => p.y1 <= TALL);
-      if (!low.length) {
+      const low = tile.prisms.filter((p) => p.y1 <= TALL),
+        tall = tile.prisms.filter((p) => p.y1 > TALL);
+      if (!low.length && !tall.length) {
         this.live.set(key, Object.assign(new THREE.Object3D(), { userData: tile, geometry: { dispose() {} } }));
         continue;
       }
+      const detail = d < this.detailR + (rebuild && old && old.userData.detail ? this.detailSlack : 0);
       tile.tanks = [];
-      const mesh = this._mesh(low.concat(roofClutter(low, this.city, tile.tanks)));
+      tile.roof = [];
+      const list = low.concat(roofClutter(low, this.city, tile.tanks, tile.roof));
+      const mesh = this._mesh(detail ? list.concat(tall) : list, detail, detail ? new Set(tall) : null);
+      tile.detail = detail;
       mesh.userData = tile;
+      if (old) {
+        this.group.remove(old);
+        old.geometry.dispose();
+        for (const c of old.children || []) c.geometry.dispose();
+      }
       this.group.add(mesh);
       this.live.set(key, mesh);
       built++;

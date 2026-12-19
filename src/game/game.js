@@ -19,6 +19,7 @@ import { clamp, hashStr } from '../core/util.js';
 import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
 import { setLineViewport, lineUniforms } from '../world/inklines.js';
 import { Fixtures } from '../world/fixtures.js';
+import { ArchParts } from '../world/archparts.js';
 import { StreetLife } from '../world/streetlife.js';
 import { Boats } from '../world/boats.js';
 import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
@@ -143,6 +144,10 @@ export class Game {
     await this.open.crowd.load();
     this.props = new Fixtures(this.scene, this.world, { multiDraw: this.renderer.extensions.has('WEBGL_multi_draw') });
     await this.props.load();
+    // the fire escapes, stoops, bays, awnings, window units and rooftop plant modelled near the camera
+    this.arch = new ArchParts(this.scene, this.world, { multiDraw: this.renderer.extensions.has('WEBGL_multi_draw') });
+    await this.arch.load();
+    this.world.arch = this.arch;
     this.life = new StreetLife(this.scene, this.world);
     this.boats = new Boats(this.scene, this.world);
     this.map = new CityMap(ui, this);
@@ -1054,6 +1059,7 @@ export class Game {
     fu.value += ((tier >= 3 ? (tier - 2) / 3 : 0) - fu.value) * Math.min(1, rawDt * 2);
     this.avatar.flowTier = tier;
     if (this.props) this.props.update(this.camera.position);
+    if (this.arch) this.arch.update(this.camera.position);
     if (this.life) {
       this.life.enabled = !!(this.open && this.open.active);
       const h = (this._heroInfo ||= {});

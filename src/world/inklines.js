@@ -12,11 +12,13 @@ export function setLineViewport(w, h, pr) {
 
 const VERT = /* glsl */ `
 attribute vec3 aB; attribute float aSide; attribute vec2 aCenter; attribute float aEnd;
-uniform vec2 uRes; uniform float uLineW, uPx, uFogDensity, uPrint, uBoil;
+uniform vec2 uRes; uniform float uLineW, uPx, uFogDensity, uPrint, uBoil, uRoofR;
 varying float vHaze; varying float vEnd; varying float vSeg;
 float lh(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 void main(){
-  vEnd = aEnd; vSeg = lh(position.xz + aB.xz);
+  // (a rooftop box's outline folds away with it where the modelled plant stands in: aEnd 2 and 3 mark those)
+  if (aEnd > 1.5 && distance(cameraPosition.xz, aCenter) < uRoofR) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  vEnd = mod(aEnd, 2.0); vSeg = lh(position.xz + aB.xz);
   float fd = distance(cameraPosition.xz, aCenter) * uFogDensity;
   vHaze = 1.0 - exp(-fd * fd);
   vec4 va = viewMatrix * vec4(position, 1.0), vb = viewMatrix * vec4(aB, 1.0);
@@ -56,7 +58,8 @@ export function makeLineMaterial(env) {
 }
 
 /** Line ribbons for a list of prisms: roof outlines plus corners that turn by more than ~40 degrees. */
-export function buildLineGeometry(prisms) {
+/** `extras`: prisms whose walls are drawn (and lined) elsewhere, so only their roofline is lined here. */
+export function buildLineGeometry(prisms, extras = null) {
   let segs = 0;
   for (const p of prisms) segs += p.n * 2;
   const pos = new Float32Array(segs * 12),
@@ -64,13 +67,14 @@ export function buildLineGeometry(prisms) {
     side = new Float32Array(segs * 4),
     ctr = new Float32Array(segs * 8),
     end = new Float32Array(segs * 4);
-  let v = 0;
+  let v = 0,
+    fold = 0;
   const seg = (ax, ay, az, bx, by, bz, cx, cz) => {
     const o = v * 3;
     pos.set([ax, ay, az, ax, ay, az, bx, by, bz, bx, by, bz], o);
     b.set([bx, by, bz, bx, by, bz, ax, ay, az, ax, ay, az], o);
     side.set([1, -1, -1, 1], v);
-    end.set([0, 0, 1, 1], v);
+    end.set([fold, fold, fold + 1, fold + 1], v);
     for (let k = 0; k < 4; k++) {
       ctr[(v + k) * 2] = cx;
       ctr[(v + k) * 2 + 1] = cz;
@@ -81,7 +85,8 @@ export function buildLineGeometry(prisms) {
     const { pts, n, y0, y1 } = p;
     const cx = p.cx !== undefined ? p.cx : (p.minx + p.maxx) / 2,
       cz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
-    const top = p._corn || pts; // with a cornice the roof edge is the ledge's outer edge
+    const T = p._top; // the roofline as built: per face, its outer ends and height (a parapet's coping, a cornice)
+    fold = p.fold ? 2 : 0;
     for (let a = 0; a < n; a++) {
       const c = (a + 1) % n,
         pr = (a + n - 1) % n;
@@ -89,14 +94,15 @@ export function buildLineGeometry(prisms) {
         az = pts[a * 2 + 1],
         bx = pts[c * 2],
         bz = pts[c * 2 + 1];
-      seg(top[a * 2], y1, top[a * 2 + 1], top[c * 2], y1, top[c * 2 + 1], cx, cz);
+      if (T) seg(T[a * 5], T[a * 5 + 4], T[a * 5 + 1], T[a * 5 + 2], T[a * 5 + 4], T[a * 5 + 3], cx, cz);
+      else seg(ax, y1, az, bx, y1, bz, cx, cz);
       // a corner only where the outline really turns, so curved facades stay clean
       const ux = ax - pts[pr * 2],
         uz = az - pts[pr * 2 + 1],
         wx = bx - ax,
         wz = bz - az;
       const cos = (ux * wx + uz * wz) / (Math.hypot(ux, uz) * Math.hypot(wx, wz) || 1);
-      if (cos < 0.76 && y1 - y0 > 1.2) seg(ax, y0, az, ax, y1, az, cx, cz);
+      if (cos < 0.76 && y1 - y0 > 1.2 && !(extras && extras.has(p))) seg(ax, y0, az, ax, T ? Math.max(T[pr * 5 + 4], T[a * 5 + 4]) : y1, az, cx, cz);
     }
   }
   const idx = new Uint32Array((v / 4) * 6);

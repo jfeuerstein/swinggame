@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = '324a57c6';
+const VERSION = 'bc4ac7dd';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -81,6 +81,7 @@ const PRECACHE = {
   './assets/icons/icon-512.png': 'e386036b46d6',
   './assets/icons/icon-maskable-512.png': '483e64b94ee6',
   './assets/icons/icon.svg': '83f167d9d603',
+  './assets/models/arch.glb': '044f09a92178',
   './assets/models/boss.glb': 'acdf9db0b8b8',
   './assets/models/crew/ari.glb': 'edaa141b9f86',
   './assets/models/crew/imani.glb': 'e8691e5f243a',
@@ -111,7 +112,7 @@ const PRECACHE = {
   './src/game/chapters.js': '5929647f2109',
   './src/game/disguise.js': '702a07c3cfa6',
   './src/game/entities.js': 'd47fd55990a8',
-  './src/game/game.js': '953a5796bd87',
+  './src/game/game.js': '34abc88dfc06',
   './src/game/gear.js': 'b72ae3e08170',
   './src/game/landmarks.js': '26f6c3ecc51c',
   './src/game/mods.js': '2f6c015e4f88',
@@ -144,17 +145,18 @@ const PRECACHE = {
   './src/ui/menus.js': 'be1535bc798d',
   './src/ui/notice.js': '9f1ff2d53307',
   './src/ui/stats.js': '56a71436ee68',
-  './src/version.js': '50916e7bb885',
+  './src/version.js': '944e50cb5423',
+  './src/world/archparts.js': '4e40bc1762a8',
   './src/world/boats.js': '1f4a9c2004ab',
-  './src/world/buildinglook.js': '156d8e09aa75',
+  './src/world/buildinglook.js': '72ce35a5b125',
   './src/world/citydata.js': 'e6ac3dda5ce6',
-  './src/world/cityrender.js': 'c3399d2e41db',
+  './src/world/cityrender.js': '4a85e45949c3',
   './src/world/crowd.js': '2d148d531d5e',
-  './src/world/fixtures.js': 'bb59842d83e3',
+  './src/world/fixtures.js': '2adee038adb7',
   './src/world/furniture.js': '998cf8012bfa',
   './src/world/ground.js': '595cd7b03e33',
   './src/world/groundplan.js': '6de1bce7c248',
-  './src/world/inklines.js': '19a6a3431a64',
+  './src/world/inklines.js': '637d438cdf60',
   './src/world/landuse.js': '2e3bfc2dee68',
   './src/world/media.js': '84e1d23a48d6',
   './src/world/roofs.js': '6c6681c7be84',

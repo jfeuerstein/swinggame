@@ -223,6 +223,59 @@ const { open } = require('./harness');
     ok('the day turns', world.env.name === 'night' && world.env.uniforms.uNight.value > 0.9, { was: n0, now: world.env.name });
     const pr = o.progress();
     ok('progress adds up', pr.pct > 0 && pr.pct < 1, { explored: Math.round(pr.pct * 1000) / 10 + '%' });
+    // --- the modelled window units and awnings go where the facade shader paints them: the shader's hash, run on the
+    // GPU over a grid of window ids, and its single-precision port in archparts.js make the same choices
+    {
+      const A = await import('/src/world/archparts.js'),
+        { INK_GLSL } = await import('/src/world/sky.js');
+      const hashSrc = INK_GLSL.match(/float hash\(vec2 p\)\{[^}]*\}/)[0];
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 64;
+      const gl = cv.getContext('webgl2', { preserveDrawingBuffer: true }),
+        sh = (type, src) => {
+          const s = gl.createShader(type);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          return s;
+        },
+        prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }'));
+      gl.attachShader(
+        prog,
+        sh(
+          gl.FRAGMENT_SHADER,
+          `#version 300 es
+precision highp float; uniform float uS; out vec4 o; ${hashSrc}
+void main(){ vec2 id = floor(gl_FragCoord.xy) + vec2(404.0, 0.0); float h = hash(id + uS); o = vec4(step(h, .13), step(fract(h * 17.9), .5), step(fract(h * 23.3), .55), 1.0); }`,
+        ),
+      );
+      gl.linkProgram(prog);
+      gl.useProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      let same = 0,
+        all = 0;
+      const px = new Uint8Array(64 * 64 * 4);
+      for (const seed of [12345, 777, 40001]) {
+        const sf = Math.fround(Math.fround((seed & 255) + (seed >> 8) * 256) / 65535),
+          s71 = Math.fround(sf * 71);
+        gl.uniform1f(gl.getUniformLocation(prog, 'uS'), s71);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        for (let y = 0; y < 64; y++)
+          for (let x = 0; x < 64; x++) {
+            const h = A.glslHash(x + 404 + s71, y + s71),
+              i = (y * 64 + x) * 4,
+              fr = (v) => v - Math.floor(v);
+            all++;
+            if (px[i] > 127 === h <= 0.13 && px[i + 1] > 127 === fr(h * 17.9) <= 0.5 && px[i + 2] > 127 === fr(h * 23.3) <= 0.55) same++;
+          }
+      }
+      ok('the modelled facade parts pick the windows and shops the facade shader paints', same / all > 0.995, { same, all });
+    }
     return out;
   });
   let ok = errors.length === 0;
