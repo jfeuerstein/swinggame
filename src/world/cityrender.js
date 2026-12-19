@@ -26,14 +26,14 @@ vec3 grade(vec3 alb, float band){
 `;
 
 const VERT = /* glsl */ `
-attribute vec4 aInfo; attribute vec3 aCenter; attribute vec4 aLook; attribute vec4 aCol; attribute vec3 aTrim; attribute vec4 aShop; attribute vec3 aEsc;
+attribute vec4 aInfo; attribute vec3 aCenter; attribute vec4 aLook; attribute vec4 aCol; attribute vec3 aTrim; attribute vec4 aShop; attribute vec3 aEsc; attribute vec4 aFace;
 uniform float uFogDensity, uRoofR;
 varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vHaze;
-varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop; varying vec3 vEsc;
+varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop; varying vec3 vEsc; varying vec4 vFace;
 void main(){
   // the boxes standing in for rooftop plant fold away where src/world/archparts.js draws the modelled ones
   if (aInfo.w > 63.5 && distance(cameraPosition.xz, aCenter.xy) < uRoofR) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
-  vUv = uv; vN = normal; vInfo = aInfo; vLook = aLook; vShop = aShop; vEsc = aEsc;
+  vUv = uv; vN = normal; vInfo = aInfo; vLook = aLook; vShop = aShop; vEsc = aEsc; vFace = aFace;
   // materials arrive as sRGB bytes; the print works in linear
   vCol = pow(aCol.rgb, vec3(2.2)); vTrim = pow(aTrim, vec3(2.2)); vCell = aCol.a * 255.0 / 20.0; vTop = aCenter.z;
   vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -47,7 +47,7 @@ void main(){
 const FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv; varying vec3 vN; varying vec3 vW; varying vec4 vInfo; varying float vHaze;
-varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop; varying vec3 vEsc;
+varying vec3 vCol; varying vec3 vTrim; varying vec4 vLook; varying float vCell; varying float vTop; varying vec4 vShop; varying vec3 vEsc; varying vec4 vFace;
 uniform vec4 uArchR;    // how far out src/world/archparts.js models fire escapes, window units, awnings and stoops
 ${INK_GLSL}
 ${SIGNS_GLSL}
@@ -334,6 +334,35 @@ void main(){
              : ws < 6.5 ? vec4(.27, .73, .16, .84) : vec4(.24, .76, .1, .9);
       vec2 fx = f;
       if (ws > .5 && ws < 1.5) fx.x = f.x < .5 ? f.x : 1.0 - f.x;           // paired windows mirror about the cell centre
+      // ---- the face: where its corners are (from its window count and the margins left at each end), and whether
+      // it is a party wall rising past a lower neighbour (aFace, from buildPrismGeometry)
+      float fCells = floor(vFace.x + .5), fMarg = vFace.y / 250.0 * cw, wb = vFace.w * .5;
+      float tFace = (mod(u / cw - 3.0, 40.0) - 1.0) * cw + fMarg, fLen = fCells * cw + 2.0 * fMarg;
+      float faceOK = step(.5, fCells) * step(fCells, 37.5);
+      float party = step(.5, vFace.z) * (step(ws, 2.5) + step(4.5, ws) * step(ws, 6.5));
+      // a party wall: common brick with no windows (the odd lot-line one aside), and the ghost of the building that
+      // once stood against it: its gable or roof line, the paint of its rooms, the soot of its chimney flues
+      float lotWin = 1.0;
+      if (party > .5) {
+        col = mix(col, col * vec3(1.0, .9, .84), .35);
+        lotWin = step(fract(seed * 53.1), .3) * step(hash(vec2(id.x * .37, id.y) + seed * 5.3), .08);
+        float gk = fract(seed * 71.3), hb = 1.5 + 5.0 * fract(seed * 29.1), gh = 2.5 + 4.0 * fract(seed * 17.9);
+        float mid = abs(tFace - fLen * .5) / max(fLen * .5, 1.0);
+        float yg = gk < .5 ? wb + hb + gh * (1.0 - mid) : gk < .8 ? wb + hb + 2.8 * step(tFace, fLen * .3) : -1.0;
+        yg = min(yg, vTop - 1.5);
+        float gOn = step(wb + .5, yg) * faceOK * detail;
+        if (gOn > .5 && y < yg) {
+          vec2 room = vec2(floor(tFace / 4.6), floor((y - wb) / 3.1));
+          float rk = hash(room + seed * 9.1);
+          vec3 paint = rk < .25 ? vec3(.86, .62, .62) : rk < .5 ? vec3(.62, .8, .7) : rk < .7 ? vec3(.62, .72, .86) : vec3(.92, .86, .7);
+          col = mix(col, grade(paint, band), .36 * step(.2, hash(room * 1.3 + seed)));
+          float fl = abs(fract((y - wb) / 3.1 + .5) - .5) * 3.1;
+          col = mix(col, mix(col, uDeep, .35), (1.0 - smoothstep(.03, .03 + fwidth(y) * 1.5, fl)) * .5);
+        }
+        float flue = (1.0 - smoothstep(.17, .24, abs(tFace - fLen * .32))) + (1.0 - smoothstep(.17, .24, abs(tFace - fLen * .71)));
+        col = mix(col, mix(col, uDeep, .4), flue * step(y, yg + 1.2) * gOn * .55);
+        col = mix(col, mix(col, uDeep, .55), (1.0 - smoothstep(.05, .05 + fwidth(y) * 1.5, abs(y - yg))) * gOn * .8);
+      }
       // ---- depth: the glass sits back in the wall.  The view ray is followed into the opening: it meets the glass
       // (and the sash round it) at the window's depth, or first a jamb, the head or the sill, each lit by the way it
       // faces.  With distance the depth runs out and the window is a flat dab again.
@@ -378,7 +407,8 @@ void main(){
       float cover = max(0.0, (r.y - r.x) * (r.w - r.z));
       win = mix(win, ws > 3.5 && ws < 4.5 ? .85 : cover * (ws > .5 && ws < 1.5 ? 2.0 : 1.0), lod);
       float above = step(0.0, gy) * step(y, vTop - .3);
-      win *= above; frame *= above * (1.0 - lod); sill *= above * (1.0 - lod); reveal *= above;
+      float pw = mix(1.0, lotWin, party);
+      win *= above * pw; frame *= above * (1.0 - lod) * pw; sill *= above * (1.0 - lod) * pw; reveal *= above * pw;
       float hsh = hash(id + seed * 71.0), h2 = hash(id * 1.7 + seed * 13.0);
       // after dark: runs of lit rooms along a floor, some buildings mostly awake and some mostly asleep
       float litP = uNight * mix(.13, .24, step(3.5, ws) * step(ws, 4.5));
@@ -386,7 +416,10 @@ void main(){
       float runW = 2.0 + floor(s2 * 4.0);
       float run = hash(vec2(floor(id.x / runW), id.y) + seed * 13.0);
       float lit = mix(step(1.0 - litP * awake * 1.35, run) * step(.2, hsh), litP * awake, lod);
-      vec3 lamp = mix(uAccent, uDisc, step(.9, hsh) * .7);
+      float lk2 = fract(hsh * 13.7);
+      vec3 lamp = lk2 < .6 ? uAccent : lk2 < .84 ? mix(uAccent, vec3(1.0, .96, .88), .55)
+        : lk2 < .94 ? mix(uDisc, vec3(.5, .68, 1.0), .55) * (.78 + .22 * sin(uTime * 9.0 + hsh * 40.0) * sin(uTime * 3.3 + hsh * 11.0))
+        : mix(uAccent, uDisc, .7);
       // the glass: a room behind every window (one room spans several panes of a curtain wall), with the
       // city reflected over it, more of it the flatter the glass is seen; looking up it holds the sky,
       // looking down the street and the buildings opposite
@@ -429,16 +462,110 @@ void main(){
       glass = mix(glass, mix(glass, uDeep, .55), inShade * step(.5, band) * step(.001, deep) * (1.0 - lit * .7));
       // (window units, like the fire escapes below, are modelled near the camera: the painted ones give way to them)
       float acFar = farPart(uArchR.y, 20.0, length(vW.xz - cameraPosition.xz));
-      float ac = acFar * bit(flags, 8.0) * step(hsh, .13) * rect(fx, vec4(r.x + (r.y - r.x) * .18, r.y - (r.y - r.x) * .18, r.z + .01, r.z + (r.w - r.z) * .26), aa);
+      float ac = acFar * (1.0 - party) * bit(flags, 8.0) * step(hsh, .13) * rect(fx, vec4(r.x + (r.y - r.x) * .18, r.y - (r.y - r.x) * .18, r.z + .01, r.z + (r.w - r.z) * .26), aa);
       // on glass towers a lit floor is a strip of ceiling light, not a whole pane of glass
       if (ws > 2.5 && ws < 4.5) lit *= mix(step(.62, f.y) * step(f.y, .9), .3, lod);
-      col = mix(col, trim, (frame + sill) * detail * .9);
+      // the sash: the building's own colour, or the white or bronze of a replacement put in since
+      float sk = hash(id * 2.3 + seed * 17.0);
+      vec3 sashC = style > 1.5 || sk < .55 ? trim : sk < .87 ? grade(vec3(.93, .93, .9), band) : grade(vec3(.24, .21, .19), band);
+      col = mix(col, sashC, frame * detail * .9);
+      col = mix(col, trim, sill * detail * .9);
+      // ---- the surround, by what the building is: stone lintels on the old brick walk-ups (some keyed, some hooded,
+      // some a soldier course of brick), hoods on consoles and a pediment over the parlour floor on the row houses, a
+      // moulded architrave on stone, and on the brick towers of the twenties, piers running up between the spandrels
+      float near = detail * (1.0 - lod) * above * pw;
+      if (style < .5 && near > 0.0 && punched > .5) {
+        float lk = fract(seed * 47.3), cx0 = (r.x + r.y) * .5;
+        if (ws < 1.5 && mat < .5 && vTop < 60.0) {
+          float lt = rO.w + .24 / floorH;
+          float lin = rect(fx, vec4(rO.x - .035, rO.y + .035, rO.w, lt), aa);
+          if (lk < .8) {
+            col = mix(col, trim, lin * near);
+            if (lk > .35 && lk < .6) col = mix(col, mix(trim, uLow, .15), rect(fx, vec4(cx0 - .045, cx0 + .045, rO.w - .03, lt + .07 / floorH), aa) * near);
+            if (lk > .6) {
+              col = mix(col, mix(trim, uLow, .3), rect(fx, vec4(rO.x - .05, rO.y + .05, lt - .06 / floorH, lt), aa) * near);
+              col = mix(col, mix(col, uDeep, .35), rect(fx, vec4(rO.x - .05, rO.y + .05, lt - .1 / floorH, lt - .06 / floorH), aa) * near * step(.5, band));
+            }
+          } else {
+            col = mix(col, mix(tone, uDeep, .12), lin * near);
+            col = mix(col, mix(tone, uDeep, .35), lin * near * step(.82, fract((fx.x - rO.x) * cw / .09)));
+          }
+        } else if (ws > 5.5 && ws < 6.5) {
+          float ht = rO.w + .3 / floorH;
+          vec3 hc = mat > .5 && mat < 1.5 ? mix(tone, trim, .3) : trim;
+          float hood = rect(fx, vec4(rO.x - .06, rO.y + .06, rO.w, ht), aa);
+          float cons = rect(fx, vec4(rO.x - .06, rO.x - .015, rO.w - .22 / floorH, rO.w), aa) + rect(fx, vec4(rO.y + .015, rO.y + .06, rO.w - .22 / floorH, rO.w), aa);
+          col = mix(col, hc, min(hood + cons, 1.0) * near);
+          col = mix(col, mix(hc, uLow, .25), rect(fx, vec4(rO.x - .07, rO.y + .07, ht - .06 / floorH, ht), aa) * near);
+          if (id.y < .5) {
+            // over the parlour floor a pediment: a triangle, or on some houses a segmental arch
+            float py = (fx.y - ht) * floorH, hw = (rO.y - rO.x + .14) * cw * .5, px = abs(fx.x - cx0) * cw;
+            float ped = fract(seed * 23.9) < .55 ? step(py, .55 * (1.0 - px / hw)) : step(py, .42 * sqrt(max(0.0, 1.0 - px * px / (hw * hw))));
+            ped *= step(0.0, py) * step(px, hw);
+            col = mix(col, hc, ped * near);
+            col = mix(col, mix(hc, uDeep, .3), ped * step(py, .05) * near * .5);
+          }
+        } else if (mat > .5 && mat < 1.5 && ws < 1.5) {
+          float arch = rect(fx, rO + vec4(-.055, .055, -.045, .06), aa) - rect(fx, rO, aa);
+          col = mix(col, mix(trim, uLow, .12), max(arch, 0.0) * near * .8);
+        }
+        if (mat < .5 && ws < 1.5 && vTop >= 60.0) {
+          float spand = step(rO.x, fx.x) * step(fx.x, rO.y) * (1.0 - rect(fx, rO, aa));
+          col = mix(col, mix(tone, uDeep, .22), spand * near * .8);
+          float sunT = dot(uSunDir, T) * sgnX;
+          float eL = 1.0 - smoothstep(0.0, aa.x * 2.0 + .006, abs(fx.x - rO.x + .012) - .01);
+          float eR = 1.0 - smoothstep(0.0, aa.x * 2.0 + .006, abs(fx.x - rO.y - .012) - .01);
+          col = mix(col, mix(tone, uLow, .3), (sunT > 0.0 ? eL : eR) * near * .6);
+          col = mix(col, mix(tone, uDeep, .4), (sunT > 0.0 ? eR : eL) * near * .6);
+        }
+      }
+      // quoins: stone blocks up the corners of the old brick buildings, long and short course by course
+      if (style < .5 && mat < .5 && ws < 1.5 && fract(seed * 61.7) < .45 && party < .5 && faceOK > .5 && detail > 0.0) {
+        float qc = floor(y / .62), qw = mod(qc, 2.0) < .5 ? .95 : .58;
+        qw = min(qw, fMarg + rO.x * cw - .1);
+        float qn = step(min(tFace, fLen - tFace), qw) * step(.3, qw) * step(baseTop + .01, y) * step(y, vTop - .1);
+        col = mix(col, trim, qn * detail);
+        col = mix(col, mix(trim, uDeep, .35), qn * detail * (1.0 - lod) * step(fract(y / .62), .07));
+      }
       col = mix(col, revealC, reveal * detail);
       // the sill throws a short shadow down the wall
-      float sillSh = rect(fx, vec4(rO.x - .03, rO.y + .03, rO.z - .06 - .1 * 3.3 / floorH, rO.z - .06), aa) * above * (1.0 - lod) * step(.5, band);
+      float sillSh = rect(fx, vec4(rO.x - .03, rO.y + .03, rO.z - .06 - .1 * 3.3 / floorH, rO.z - .06), aa) * above * pw * (1.0 - lod) * step(.5, band);
       col = mix(col, mix(col, uDeep, .35), sillSh * detail);
       col = mix(col, mix(trim, tone, .3), fin * detail);
       col = mix(col, glass, win * detail);
+      // ---- lived in: the meeting rail of a sash window, old six-over-six panes on some buildings, a lower sash
+      // pushed up on a warm day, child guards across the lower floors, and boxes of flowers
+      if (near > 0.0 && (ws < 1.5 || (ws > 4.5 && ws < 6.5))) {
+        vec2 ga = fwidth(fg) * .75 + .001;
+        float gw = rect(fg, r, ga);
+        float sk2 = hash(id * 3.1 + seed * 7.0), up = step(sk2, .06) * (1.0 - step(.5, uNight));
+        float mr = r.z + (r.w - r.z) * mix(.52, .8, up);
+        float rail = 1.0 - smoothstep(0.0, ga.y * 1.5, abs(fg.y - mr) - .014);
+        col = mix(col, mix(col, uDeep, .5), gw * up * step(fg.y, r.z + (r.w - r.z) * .3) * near);
+        float wx = (fg.x - r.x) / max(r.y - r.x, .01), wy = (fg.y - r.z) / max(r.w - r.z, .01);
+        float mfade = 1.0 - smoothstep(.03, .09, fwidth(wx));
+        float muntin = step(fract(seed * 83.1), .3) * step(style, .5) * mfade * max(
+          1.0 - smoothstep(0.0, fwidth(wx) * 1.5, min(abs(wx - .3333), abs(wx - .6667)) - .012),
+          1.0 - smoothstep(0.0, fwidth(wy) * 1.5, min(abs(wy - .26), abs(wy - .78)) - .012));
+        col = mix(col, sashC, max(rail, muntin) * gw * near * .9);
+        float resi = max(max(bit(flags, 8.0), bit(flags, 4.0)), step(5.5, ws) * step(ws, 6.5)) * step(style, 1.5);
+        if (resi > .5 && id.y < 3.5 && hash(id * 1.9 + seed * 3.3) < .4) {
+          float gy2 = r.z + (r.w - r.z) * .42, gb = (fg.x - r.x) * cw / .11;
+          float bars = step(.8, fract(gb)) * (1.0 - smoothstep(.15, .45, fwidth(gb)));
+          float gtop = 1.0 - smoothstep(0.0, ga.y * 1.5, abs(fg.y - gy2) - .01);
+          col = mix(col, fract(sk2 * 5.3) < .6 ? grade(vec3(.92), band) : mix(uDeep, under, .2), gw * step(fg.y, gy2 + .012) * max(bars, gtop) * near);
+        }
+        if (resi > .5 && hsh > .13 && hash(id * 4.7 + seed * 2.1) < .08) {
+          float bx0 = rO.x + .02, bx1 = rO.y - .02;
+          float box = rect(fx, vec4(bx0, bx1, rO.z - .06 - .22 / floorH, rO.z - .06), aa);
+          float ph = (.12 + .06 * sin(fx.x * cw * 23.0 + seed * 40.0) + .04 * sin(fx.x * cw * 51.0)) / floorH;
+          float leaf = rect(fx, vec4(bx0, bx1, rO.z - .06, rO.z + ph), aa);
+          vec3 boxC = fract(seed * 3.3 + id.x * .1) < .5 ? grade(vec3(.55, .28, .18), band) : grade(vec3(.25, .4, .3), band);
+          vec3 leafC = mix(grade(vec3(.3, .55, .25), band), grade(vec3(.88, .3, .42), band), step(.72, hash(floor(fx * vec2(cw / .12, floorH / .1)) + id)));
+          col = mix(col, boxC, box * near);
+          col = mix(col, leafC, leaf * near);
+        }
+      }
       col = mix(col, mix(glass, trim, .5), mull * above * detail * (1.0 - lod) * .9);
       // far off, a lit window is a dab of lamp colour; near, the lit room itself carries the light
       col = mix(col, lamp, win * lit * (1.0 - blinds * .4) * mix(1.0, .55, haze) * max(lod, 1.0 - detail));
@@ -446,7 +573,7 @@ void main(){
       col = mix(col, uDeep, ac * above * detail * (1.0 - lod) * step(.5, fract(fx.y * 60.0)) * .35);
       // an inked edge round every frame, the way the window would be drawn
       float edge = rect(fx, rO + vec4(-.012, .012, -.012, .012), aa) - rect(fx, rO, aa);
-      col = mix(col, uDeep * .7, clamp(edge, 0.0, 1.0) * above * detail * (1.0 - lod) * .65 * step(ws, 2.5) * uPrint);
+      col = mix(col, uDeep * .7, clamp(edge, 0.0, 1.0) * above * pw * detail * (1.0 - lod) * .65 * step(ws, 2.5) * uPrint);
       // fire escapes: black iron platforms, railings and zig-zag stairs down the brick, where the stacks hang
       // (buildinglook.js escapeFace).  Near the camera they are modelled (src/world/archparts.js) and the paint
       // gives way to them through the print's halftone.
@@ -697,6 +824,12 @@ void main(){
       float top = smoothstep(.45, 1.0, vUv.y / max(vTop, 1.0)) * smoothstep(18.0, 60.0, vTop);
       col = mix(col, col * 1.1 + mix(uLow, uMid, .5) * .05, top * detail);
     }
+    // after dark the crowns of some towers are floodlit, washed up from the ledge below in the district's colours
+    if (vTop > 140.0 && fract(seed * 59.3) < .5 && uNight > .01 && style < 5.5) {
+      float cH = max(10.0, vTop * .07), ck = fract(seed * 19.3);
+      vec3 cc = ck < .35 ? mix(uAccent, vec3(1.0, .92, .75), .5) : ck < .6 ? vec3(.92, .95, 1.0) : ck < .8 ? uAccent : mix(uDisc, vec3(1.0), .3);
+      col = mix(col, cc * mix(.75, 1.15, smoothstep(vTop - cH, vTop, vUv.y)), uNight * smoothstep(vTop - cH, vTop - cH * .6, vUv.y) * .7);
+    }
     // comic shading: printed dots where the light turns away, ink hatching in the shade, crossed where it is deepest,
     // and hatching down into the shadow at the foot of every canyon
     if (uPrint > .5 && detail > 0.0 && style < 5.5) {
@@ -868,6 +1001,7 @@ class MassBuf {
     this.trim = F(Uint8Array, this.trim, 3);
     this.shop = F(Uint8Array, this.shop, 4);
     this.esc = F(Uint8Array, this.esc, 3);
+    this.face = F(Uint8Array, this.face, 4);
     this.cap = nv;
     const idx = new Uint32Array(ni);
     if (this.idx) idx.set(this.idx.subarray(0, Math.min(this.idx.length, ni)));
@@ -915,6 +1049,7 @@ export function buildPrismGeometry(prisms, zone = null, city = null, detail = tr
       probe = P > 0 || (city && !p.clutter) ? edgeProbe(p, city) : null;
     const hidden = new Uint8Array(n),
       open = new Uint8Array(n),
+      party = new Uint8Array(n),
       bottom = new Float32Array(n);
     for (let a = 0; a < n; a++) {
       bottom[a] = y0;
@@ -923,7 +1058,11 @@ export function buildPrismGeometry(prisms, zone = null, city = null, detail = tr
         hi = probe[a * 3 + 1],
         inn = probe[a * 3 + 2];
       if (lo >= y1 - 0.3 && !p.clutter) hidden[a] = 1;
-      else if (lo > y0 + 0.5) bottom[a] = Math.min(lo, y1);
+      else if (lo > y0 + 0.5) {
+        // a neighbour stands against the whole face: what shows above it is a party wall (blank brick, no cornice)
+        bottom[a] = Math.min(lo, y1);
+        party[a] = 1;
+      }
       if (P > 0 && hi < y1 - 0.4 && inn < y1 + 0.3) open[a] = 1;
     }
     const top = y1 + P,
@@ -1117,7 +1256,8 @@ export function buildPrismGeometry(prisms, zone = null, city = null, detail = tr
       const nx = ez / len,
         nz = -ex / len;
       // each facade's window grid is centred on it, so windows never straddle a corner; jogs too short for a window stay blank
-      const u0 = gridOf(a, len, cell).u0;
+      const grid = gridOf(a, len, cell),
+        u0 = grid.u0;
       // where its fire escapes hang (the shader paints them in the distance; archparts.js models them up close)
       const esc = only ? 0 : escapeFace(p, L, a, len, bottom[a]),
         e0 = esc ? esc.n + 4 * esc.o : 0,
@@ -1139,6 +1279,10 @@ export function buildPrismGeometry(prisms, zone = null, city = null, detail = tr
         const v = B.v;
         quad([sx, wb, sz, qx, wb, qz, qx, wt, qz, sx, wt, sz], [u0 + t0, wb, u0 + t1, wb, u0 + t1, wt, u0 + t0, wt], nx, 0, nz, K.WALL, y1);
         if (e1) for (let q = 0; q < 4; q++) B.esc.set([e0, e1, e2], (v + q) * 3);
+        // the face for the shader: its windows and the margin at each corner (quoins), whether it is a party wall
+        // and how high the neighbour against it stands (the ghost of the building that was there)
+        const fc = [Math.min(255, grid.cells), Math.round((grid.margin / cell) * 250), party[a] && !only ? 1 : 0, Math.min(255, Math.round(wb * 2))];
+        for (let q = 0; q < 4; q++) B.face.set(fc, (v + q) * 4);
         // the span: how far along it each corner is (quarter metres), its width, its kind and its sign's word
         const cat = segs[k + 2];
         if (cat > 0) {
@@ -1205,32 +1349,35 @@ export function buildPrismGeometry(prisms, zone = null, city = null, detail = tr
           top,
         );
       };
+      // the cornice runs along the fronts; a party wall rising past a lower neighbour ends in a plain coping
+      const cMask = open.map((o, a) => (corn && o && !party[a] ? 1 : 0)),
+        pMask = open.map((o, a) => (o && !cMask[a] ? 1 : 0));
       for (let a = 0; a < n; a++) {
         if (!open[a]) continue;
-        if (corn) {
+        if (cMask[a]) {
           const d = L.corn,
             ch = L.cornH,
             d1 = d * 0.32,
             yb = top - ch,
             ys = top - ch * 0.6;
-          band(a, open, 0, d1, yb, ys, K.CORNICE, top, 3, 1); // the bed moulding and its underside
-          band(a, open, d1, d, ys, top, K.CORNICE, top, 3, 3); // the corona over its soffit
-          band(a, open, IN, d, top, top, K.CAP, top, 4); // the top, back to the parapet behind it
+          band(a, cMask, 0, d1, yb, ys, K.CORNICE, top, 3, 1); // the bed moulding and its underside
+          band(a, cMask, d1, d, ys, top, K.CORNICE, top, 3, 3); // the corona over its soffit
+          band(a, cMask, IN, d, top, top, K.CAP, top, 4); // the top, back to the parapet behind it
           inner(a, IN);
-          for (const end of [0, 1])
-            if (!open[end ? nx_(a) : pr(a)]) {
-              cap(a, end, IN, 0, y1, top, K.PLAIN, top);
-              cap(a, end, 0, d, yb, top, K.CORNICE, top);
-            }
-          const o = ends(a, d, open);
+          for (const end of [0, 1]) {
+            const nb = end ? nx_(a) : pr(a);
+            if (!open[nb]) cap(a, end, IN, 0, y1, top, K.PLAIN, top);
+            if (!cMask[nb]) cap(a, end, 0, d, yb, top, K.CORNICE, top);
+          }
+          const o = ends(a, d, cMask);
           topLine.set([o[0], o[1], o[2], o[3], top], a * 5);
         } else {
           const lip = 0.06 * tm;
-          if (tm) band(a, open, 0, lip, top - 0.14, top, K.TRIM, top, 3);
-          band(a, open, IN, lip, top, top, K.CAP, top, 4);
+          if (tm) band(a, pMask, 0, lip, top - 0.14, top, K.TRIM, top, 3);
+          band(a, pMask, IN, lip, top, top, K.CAP, top, 4);
           inner(a, IN);
           for (const end of [0, 1]) if (!open[end ? nx_(a) : pr(a)]) cap(a, end, IN, lip, y1, top, K.PLAIN, top);
-          const o = ends(a, lip, open);
+          const o = ends(a, lip, pMask);
           topLine.set([o[0], o[1], o[2], o[3], top], a * 5);
         }
       }
@@ -1260,6 +1407,7 @@ export function buildPrismGeometry(prisms, zone = null, city = null, detail = tr
   g.setAttribute('aTrim', new THREE.BufferAttribute(B.trim.slice(0, nv * 3), 3, true));
   g.setAttribute('aShop', new THREE.BufferAttribute(B.shop.slice(0, nv * 4), 4, false));
   g.setAttribute('aEsc', new THREE.BufferAttribute(B.esc.slice(0, nv * 3), 3, false));
+  g.setAttribute('aFace', new THREE.BufferAttribute(B.face.slice(0, nv * 4), 4, false));
   const idx = nv > 65535 ? B.idx.slice(0, B.i) : Uint16Array.from(B.idx.subarray(0, B.i));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   const cx = (minx + maxx) / 2,
