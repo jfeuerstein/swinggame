@@ -237,4 +237,46 @@ ok(gear.gearDesc(gear.GEAR[0], 1) === gear.GEAR[0].desc(1), 'level 1 gear reads 
   ok(rising, 'each courier level needs more XP than the last', [1, 2, 5, 10, 20].map(xpForLevel));
 }
 
+// ------------------------------------------------------------------ the ground plan (assets/data/ground.bin)
+{
+  const fs = await import('node:fs');
+  const { parseGround, KINDS, PROPS, RUNS } = await import('../../src/world/groundplan.js');
+  const py = fs.readFileSync(new URL('../build_ground.py', import.meta.url), 'utf8');
+  const list = (name) =>
+    JSON.parse(
+      py
+        .match(new RegExp('^' + name + ' = (\\[[^\\]]*\\])', 'm'))[1]
+        .replace(/'/g, '"')
+        .replace(/\s+/g, ' '),
+    );
+  ok(JSON.stringify(list('KINDS')) === JSON.stringify(KINDS), 'the game reads the same ground kinds the builder writes');
+  ok(JSON.stringify(list('PROPS')) === JSON.stringify(PROPS), 'the game reads the same furniture kits the builder places');
+  ok(JSON.stringify(list('RUNS')) === JSON.stringify(RUNS), 'the game reads the same fence runs the builder lays');
+  const buf = fs.readFileSync(new URL('../../assets/data/ground.bin', import.meta.url));
+  const plan = parseGround(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  const n = { shapes: 0, trees: 0, props: 0, runs: 0 },
+    kinds = new Set();
+  let bad = 0;
+  for (const t of plan.tiles) {
+    n.shapes += t.shapes.length;
+    n.trees += t.trees.length / 5;
+    n.props += t.props.length / 6;
+    n.runs += t.runs.length / 5;
+    for (const s of t.shapes) {
+      kinds.add(KINDS[s.kind]);
+      // every vertex inside (or on the edge of) its tile
+      for (const r of s.rings)
+        for (let i = 0; i < r.length; i += 2)
+          if (r[i] < t.x0 - 0.1 || r[i] > t.x0 + plan.tile + 0.1 || r[i + 1] < t.z0 - 0.1 || r[i + 1] > t.z0 + plan.tile + 0.1) bad++;
+    }
+  }
+  ok(n.shapes > 15000 && n.trees > 80000 && n.props > 30000 && n.runs > 5000, 'the plan holds the whole island', n);
+  ok(
+    ['lawn', 'path', 'water', 'court', 'tennis', 'ballfield', 'plaza', 'parking', 'pier', 'yard'].every((k) => kinds.has(k)),
+    'every main kind of ground is surveyed',
+    [...kinds],
+  );
+  ok(bad === 0, 'every shape is cut to its tile', bad);
+}
+
 process.exit(fails ? 1 : 0);

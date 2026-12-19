@@ -40,7 +40,7 @@ float bit(float v, float b){ return mod(floor(v / b + .001), 2.0); }
 // a real material, graded into the print: the light band sets the value, the print's inks set the mood
 vec3 grade(vec3 alb, float band){
   vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
-  float lv = band > 1.5 ? 1.0 : band > .5 ? .8 : .58;
+  float lv = band > 1.5 ? 1.0 : band > .5 ? .84 : .68;
   // neutral materials (concrete, white brick, stone) take more of the print's colour, so the mood survives
   float sat = max(alb.r, max(alb.g, alb.b)) - min(alb.r, min(alb.g, alb.b));
   float k = (band > 1.5 ? .40 : band > .5 ? .50 : .60) + .3 * uNight + .16 * (1.0 - smoothstep(.05, .3, sat));
@@ -61,7 +61,7 @@ vec3 wallMaterial(vec3 tone, vec3 mortar, vec2 p, float mat, float seed){
     vec2 f = fract(b);
     joint = max(1.0 - smoothstep(0.0, bw.y * 1.2 + .02, min(f.y, 1.0 - f.y) - .09), 1.0 - smoothstep(0.0, bw.x * 1.2 + .01, min(f.x, 1.0 - f.x) - .035));
     t = hash(floor(b) + seed * 17.0);
-    vec3 c = tone * (1.0 + (t - .5) * .24 - step(.92, t) * .14);
+    vec3 c = tone * (1.0 + (t - .5) * .14 - step(.92, t) * .08);
     return mix(tone, mix(c, mortar, joint * .6), near);
   } else if (mat < 1.5) {
     // dressed stone: ashlar blocks with fine joints, each block cut from a slightly different bed
@@ -189,7 +189,7 @@ void main(){
       vec2 g = vec2(u / cw, gy / floorH);
       vec2 id = floor(g); vec2 f = fract(g);
       vec2 fw = fwidth(g);
-      float lod = smoothstep(.10, .5, max(fw.x, fw.y));
+      float lod = smoothstep(.08, .36, max(fw.x, fw.y));
       vec2 aa = fw * .75 + .001;
       vec4 r = ws < .5 ? vec4(.30, .70, .20, .80) : ws < 1.5 ? vec4(.12, .44, .20, .80) : ws < 2.5 ? vec4(.12, .88, .12, .86)
              : ws < 3.5 ? vec4(0.0, 1.0, .40, .88) : ws < 4.5 ? vec4(0.0, 1.0, 0.0, 1.0) : ws < 5.5 ? vec4(.22, .78, .26, .74)
@@ -355,7 +355,7 @@ void main(){
     if (style < 5.5 && detail > 0.0) {
       float sn = noise(vec2(vUv.x * 1.9, vUv.y * .09 + seed * 9.0)) * noise(vec2(vUv.x * 5.3 + 3.0, vUv.y * .35));
       float grime = smoothstep(.18, .5, sn) * (.55 + .45 * (1.0 - smoothstep(0.0, 40.0, vUv.y)));
-      col = mix(col, col * mix(vec3(.72, .7, .74), vec3(.82), band * .5), grime * .55 * detail * step(mat, 2.5));
+      col = mix(col, col * mix(vec3(.72, .7, .74), vec3(.82), band * .5), grime * .3 * detail * step(mat, 2.5));
       col *= mix(.8, 1.0, smoothstep(0.0, 14.0, vW.y) * .7 + .3 * step(.5, vTop - 30.0) * 0.0 + .3);
       float top = smoothstep(.45, 1.0, vUv.y / max(vTop, 1.0)) * smoothstep(18.0, 60.0, vTop);
       col = mix(col, col * 1.1 + mix(uLow, uMid, .5) * .05, top * detail);
@@ -366,24 +366,27 @@ void main(){
       vec3 inkc = mix(uDeep, under, .2);
       float dist = length(vW - cameraPosition);
       float foot = 1.0 - smoothstep(0.0, 11.0, vW.y);
+      // the hatching keeps one size on screen, so far away it would cover every facade in the picture with lines:
+      // it is drawn on the buildings near the swing and fades out behind them, leaving the distance flat and calm
+      float near = smoothstep(320.0, 90.0, dist);
       if (band < .5) {
         // the way a comic shades: a lighter fill, and the darkness carried by the ink lines over it
-        float h1 = hatchLines(vUv, 1.0, dist, .16), h2 = hatchLines(vUv, -1.0, dist, .13) * smoothstep(-.45, -.7, ndl);
+        float h1 = hatchLines(vUv, 1.0, dist, .15), h2 = hatchLines(vUv, -1.0, dist, .12) * smoothstep(-.45, -.7, ndl);
         col = mix(col, min(col * 1.18 + .02, vec3(1.0)), .6 * detail);
-        col = mix(col, uDeep * .6, max(h1 * .5, h2 * .28) * detail);
+        col = mix(col, uDeep * .6, max(h1 * .26, h2 * .1) * detail * near);
       } else {
-        if (band < 1.5) col = mix(col, uDeep * .6, hatchLines(vUv, 1.0, dist, .12) * .3 * detail);     // half light: a single light hatch
-        col = mix(col, inkc, hatchLines(vUv, 1.0, dist, .22) * foot * .45 * detail);
+        if (band < 1.5) col = mix(col, uDeep * .6, hatchLines(vUv, 1.0, dist, .12) * .12 * detail * near);     // half light: a single light hatch
+        col = mix(col, inkc, hatchLines(vUv, 1.0, dist, .22) * foot * .22 * detail);
       }
     }
     // a flat band of shadow at the foot of the canyon grounds every block
-    col = mix(col, uDeep, (1.0 - smoothstep(0.0, 9.0, vW.y)) * .2 * detail);
+    col = mix(col, uDeep, (1.0 - smoothstep(0.0, 9.0, vW.y)) * .12 * detail);
   }
   // brush strokes over everything near enough to see them
   if (detail > 0.0) {
     float dist = length(vW - cameraPosition);
     vec2 pp = kind > .5 && kind < 1.5 ? vUv : vec2(vUv.x, vUv.y * 1.0);
-    col = mix(col, painted(col, paint(pp + seed * 40.0, dist), .9), detail);
+    col = mix(col, painted(col, paint(pp + seed * 40.0, dist), .5), detail);
   }
   col = mix(col, uHaze, haze * .94);
   gl_FragColor = vec4(printGrain(col), 1.0);

@@ -7,6 +7,9 @@ import { Ground } from './ground.js';
 import { Streets } from './streets.js';
 import { MediaMap } from './media.js';
 import { signAtlas } from './signs.js';
+import { parseGround } from './groundplan.js';
+import { LandUse } from './landuse.js';
+import { Furniture } from './furniture.js';
 
 async function fetchProgress(url, onProgress) {
   const res = await fetch(url);
@@ -37,11 +40,12 @@ export class World {
   static async load(scene, onProgress = () => {}) {
     const w = new World();
     onProgress(0.02, 'Surveying Manhattan');
-    const [buf, worldJson, streetsJson, places] = await Promise.all([
+    const [buf, worldJson, streetsJson, places, groundBuf] = await Promise.all([
       fetchProgress('assets/data/city.bin', (p) => onProgress(0.02 + p * 0.4, 'Surveying Manhattan')),
       fetch('assets/data/world.json').then((r) => r.json()),
       fetch('assets/data/streets.json').then((r) => r.json()),
       fetch('assets/data/places.json').then((r) => r.json()),
+      fetch('assets/data/ground.bin').then((r) => (r.ok ? r.arrayBuffer() : null)),
     ]);
     w.places = places;
     await tick();
@@ -55,8 +59,10 @@ export class World {
     w.env = new Environment(scene);
     onProgress(0.7, 'Planting Central Park');
     await tick();
-    w.ground = new Ground(worldJson, w.streets, scene, w.env, w.city);
-    w.ground.plantStreetTrees(w.streets, w.city);
+    // the ground plan: every park, court, plaza, pier and yard, the trees and the furniture
+    w.plan = groundBuf ? parseGround(groundBuf) : { tile: 512, tiles: [] };
+    w.ground = new Ground(worldJson, w.streets, scene, w.env, w.city, w.plan);
+    w.landuse = new LandUse(w.plan, w.env, scene, (x, z) => !w.ground.isIsland(x, z));
     onProgress(0.82, 'Lighting the skyline');
     await tick();
     w.named = worldJson.named;
@@ -78,6 +84,7 @@ export class World {
     w.zone = makeZones(w.project);
     w.render = new CityRenderer(w.city, scene, w.env, w.zone);
     w.ground.attachFarSkyline(w.render.material);
+    w.furniture = await Furniture.load(scene, w.env, w.plan, w.city);
     w.unproject = (x, z) => {
       const u = x,
         v = -z;
@@ -91,6 +98,13 @@ export class World {
 
   isLand(x, z) {
     return this.ground.isLand(x, z);
+  }
+
+  /** The ground plan near the camera: builds what comes into view, frees what is left behind. */
+  update(cam, budgetMs) {
+    this.ground.update(cam);
+    this.landuse.update(cam, budgetMs);
+    this.furniture.update(cam, budgetMs);
   }
   isMainland(x, z) {
     return this.ground.isMainland(x, z);

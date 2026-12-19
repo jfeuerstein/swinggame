@@ -75,7 +75,10 @@ const ok = (cond, name, info) => {
       });
       s = await until();
     }
-    await page.waitForTimeout(2300); // the summary page follows the boss's fall after a beat
+    // the summary page follows the boss's fall after a beat (1.8 s). Wait for it rather than for a fixed time: in a
+    // software-rendered headless browser every frame is a long task of a few hundred ms, so the beat's timer fires
+    // late by up to a frame, and later still on a slow CI runner
+    await page.waitForFunction(() => !!document.querySelector('.res'), null, { timeout: 12000 }).catch(() => {});
     const f = await page.evaluate(() => ({
       ...window.__flow,
       result: game.run.result && { victory: game.run.result.victory, calls: game.run.result.calls, score: game.run.result.score },

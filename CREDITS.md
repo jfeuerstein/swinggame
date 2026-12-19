@@ -11,12 +11,16 @@ NYC Open Data (<https://opendata.cityofnewyork.us>), used under the NYC Open Dat
 | Borough Boundaries | `gthc-hcne` | Department of City Planning |
 | Parks Properties | `enfh-gkve` | Department of Parks and Recreation |
 | 2020 Neighborhood Tabulation Areas (neighbourhood borders and names) | `9nt8-h7nd` | Department of City Planning |
+| NYC Planimetric Database: Hydrography, Open Space (Parks), Open Space (Other), Plazas, Parking Lots, Medians, Hydro Structures, Boardwalks, Cooling Towers (the ground plan: lakes, courts, fields, plazas, car parks, medians, piers, roof cooling towers) | `pjs3-c3z5`, `y6ja-fw4f`, `b7j8-z8a7`, `ue2e-9jm2`, `7cgt-uhhz`, `ees7-4ufv`, `6hbv-tek4`, `p9cw-7gsv`, `x748-37q7` | Office of Technology and Innovation |
+| 2015 Street Tree Census (every street tree, where it stands, sized by its trunk) | `uvpi-gqnh` | Department of Parks and Recreation |
 
 New York State Open Data (<https://data.ny.gov>), used under its terms of use:
 
 | Dataset | Id | Publisher |
 | --- | --- | --- |
 | MTA Subway Stations (names, lines, locations) | `39hk-dx4f` | Metropolitan Transportation Authority |
+
+OpenStreetMap (<https://www.openstreetmap.org>): park paths and steps, woods, lawns, gardens, playgrounds, dog runs, rock outcrops, fountains, piers and surface railways in `assets/data/ground.bin` are derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0, <https://opendatacommons.org/licenses/odbl/>). `assets/data/ground.bin` is a derived database and is made available under the ODbL; `tools/build_ground.py` rebuilds it from the sources (`tools/fetch_ground_data.sh` fetches them).
 
 The New Jersey shoreline and the skylines across the rivers are hand-approximated decoration, not data.
 
