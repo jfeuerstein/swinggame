@@ -44,7 +44,7 @@ const FADE = 10; // the halftone hand-over band, detailed to light
 const EDGE = 40; // ... and the light ones' dissolve at the edge of their reach
 
 /** A kit GLB as one geometry per fixture and level: position, normal and a tone per vertex. */
-async function loadKits(url) {
+export async function loadKits(url) {
   const gltf = await new GLTFLoader().loadAsync(url);
   gltf.scene.updateMatrixWorld(true);
   const out = {};
@@ -69,7 +69,7 @@ async function loadKits(url) {
  * the same surface with one averaged normal per corner, so it does not split open at the hard edges, and its
  * triangles wound the other way round, so the front-face culling keeps only its far side.
  */
-function batchGeometry(parts, outline) {
+export function batchGeometry(parts, outline) {
   const lists = [];
   for (const g of parts) lists.push({ pos: g.attributes.position.array, nor: g.attributes.normal.array, tone: g.attributes.aTone.array, hull: 0 });
   if (outline) {

@@ -1,0 +1,574 @@
+// The parts of a New York building that stand out from its walls, modelled (tools/blender/arch_kit.py) and hung
+// where the building data puts them: fire escapes down the walk-ups and tenements (the stacks the facade shader
+// paints in the distance, buildinglook.js escapeFace), the window units in the older flats, the awnings over the
+// shops that put them up, the stoops up to the row houses' parlour floors, bay windows on the brownstones,
+// balconies on the post-war apartment towers, brackets under the cornices, and on the roofs the stair bulkheads,
+// air-handling plant, skylights, chimney stacks and vent pipes.
+//
+// Each building's parts are laid out once, from its look and its faces (which ones stand free, how far down they
+// reach, where the shops and doors are), when its tile streams in.  The ones in reach of the camera are drawn in
+// two BatchedMeshes, detailed near and light further out, handing over through the print's halftone; at the edge
+// of their reach they dissolve into what the building mesh paints there (archUniforms in cityrender.js says how
+// far that is, so the two never both show).  The rooftop boxes that stand in for the plant in the distance fold away
+// where the modelled plant is drawn.
+import * as THREE from 'three';
+import { INK_GLSL } from './sky.js';
+import { CASTER_LAYER } from './shadows.js';
+import { INK, outlineUniforms } from '../core/toon.js';
+import { lookFor, F, D, STORE, WIN, cellOf, gridOf, bandsOf, escapeFace } from './buildinglook.js';
+import { edgeProbe, parapetOf, edgeSegments, ROOF_PART, GRADE_GLSL, archUniforms } from './cityrender.js';
+import { loadKits, batchGeometry } from './fixtures.js';
+
+// Each group draws out to its own reach (lo, at most cap of them, the reach pulled in to the cap'th nearest) and in
+// full detail inside hi (at most hiCap); edge is the dissolve band at the far end, which the facade shader's band for
+// the painted version matches.  outline: which levels carry an ink hull [lo, hi].
+const GROUPS = [
+  { name: 'escape', parts: ['escape_drop', 'escape_a', 'escape_b', 'escape_cap'], lo: 170, cap: 2400, hi: 50, hiCap: 140, edge: 30, outline: [false, false] },
+  { name: 'ac', parts: ['ac'], lo: 120, cap: 900, hi: 40, hiCap: 80, edge: 20, outline: [false, false] },
+  { name: 'awning', parts: ['awning'], lo: 180, cap: 260, hi: 60, hiCap: 30, edge: 25, outline: [false, true] },
+  { name: 'stoop', parts: ['stoop'], lo: 180, cap: 160, hi: 60, hiCap: 16, edge: 25, outline: [false, true] },
+  { name: 'bay', parts: ['bay', 'bay_cap'], lo: 220, cap: 300, hi: 60, hiCap: 30, edge: 30, outline: [false, true] },
+  { name: 'balcony', parts: ['balcony'], lo: 200, cap: 700, hi: 50, hiCap: 50, edge: 30, outline: [false, false] },
+  { name: 'bracket', parts: ['bracket'], lo: 110, cap: 1800, hi: 35, hiCap: 260, edge: 20, outline: [false, false] },
+  { name: 'roof', parts: ['bulkhead', 'hvac', 'skylight', 'chimney', 'vent'], lo: 240, cap: 900, hi: 70, hiCap: 60, edge: 30, outline: [false, true] },
+];
+const G = Object.fromEntries(GROUPS.map((g, i) => [g.name, i]));
+const FADE = 10; // the halftone hand-over band, detailed to light
+const REC = 10; // per part: variant, x, y, z, yaw, sx, sy, sz, wall colour, trim colour (24-bit ints)
+// the parts' sizes as modelled (metres: across the wall, up, out from it)
+const ESC_W = 4.6,
+  ESC_H = 3.2,
+  CAP_H = 4.15,
+  STOOP_H = 1.6,
+  BAY_W = 4.0,
+  BAY_H = 3.2,
+  BAL_W = 3.2,
+  BRK_D = 0.55,
+  BRK_H = 0.6,
+  AC_W = 0.66,
+  AC_H = 0.4,
+  AWN_W = 4.0,
+  AWN_H = 1.05;
+// window openings per style, as cell fractions (the facade shader's r): left, right, bottom, top
+const WINR = [
+  [0.3, 0.7, 0.2, 0.8],
+  [0.12, 0.44, 0.2, 0.8],
+  [0.12, 0.88, 0.12, 0.86],
+  [0, 1, 0.4, 0.88],
+  [0, 1, 0, 1],
+  [0.22, 0.78, 0.26, 0.74],
+  [0.27, 0.73, 0.16, 0.84],
+  [0.24, 0.76, 0.1, 0.9],
+];
+// per shop kind (tools/lots.py CATS): how likely its awning is, and whether it stays open after dark (shopKind in
+// the facade shader)
+const AWN_P = [0, 0.3, 0.85, 0.7, 0.55, 0.5, 0.25, 0.45, 0.65, 0, 0, 0.55, 0.35, 0.3, 0.35, 0.5, 0.7, 0.35, 0.1, 0.2, 0.2, 0.1, 0, 1, 0, 0, 0.2, 0];
+const LATE = [0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0];
+// the awning canvases the facade shader paints (linear colours; the last is the print's accent)
+const CANVAS = [
+  [0.35, [0.12, 0.35, 0.22]],
+  [0.55, [0.62, 0.09, 0.07]],
+  [0.75, [0.1, 0.2, 0.45]],
+  [0.88, [0.05, 0.05, 0.06]],
+  [1.01, null],
+];
+
+/** The facade shader's hash, in single precision, so the parts land on the windows and shops it picks. */
+const f32 = Math.fround;
+const fr = (x) => f32(x - Math.floor(x));
+export function glslHash(x, y) {
+  let px = f32(x),
+    py = f32(y);
+  px = f32(px - f32(289 * Math.floor(f32(px / 289))));
+  py = f32(py - f32(289 * Math.floor(f32(py / 289))));
+  px = fr(f32(px * f32(123.34)));
+  py = fr(f32(py * f32(456.21)));
+  const d = f32(f32(px * f32(px + f32(45.32))) + f32(py * f32(py + f32(45.32))));
+  return fr(f32(f32(px + d) * f32(py + d)));
+}
+const pack = (c) => (c[0] << 16) | (c[1] << 8) | c[2];
+const h2 = (a, b) => {
+  let h = Math.imul(a ^ 0x2c1b3c6d, 0x85ebca6b) ^ Math.imul(b + 0x9e3779b9, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x297a2d39);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+};
+
+/**
+ * Every part of one building, pushed onto out[group] as REC numbers each.  `city` answers the height probes that
+ * say which faces stand free; `zone` picks the look.
+ */
+export function layoutPrism(p, city, zone, out) {
+  if (p.clutter || p.y1 - p.y0 < 3) return;
+  const L = lookFor(p, zone),
+    { pts, n, y0, y1 } = p;
+  if (p.style > 3 && p.style !== 5) return;
+  const probe = edgeProbe(p, city),
+    cell = cellOf(p, L),
+    { floorH, shopH, baseTop } = bandsOf(L),
+    wall = pack(L.wallRGB),
+    trim = pack(L.trimRGB),
+    seed = f32((p.seed & 255) + (p.seed >> 8) * 256) / 65535,
+    s71 = f32(seed * 71),
+    s13 = f32(seed * 13),
+    P = parapetOf(p, L),
+    segs = edgeSegments(p),
+    ws = L.win,
+    R = WINR[ws] || WINR[0];
+  const put = (g, v, x, y, z, yaw, sx, sy, sz, w = wall, t = trim) => out[g].push(v, x, y, z, yaw, sx, sy, sz, w, t);
+  // a row house's main face, and where its door is on it
+  let doorA = -1,
+    doorT = 0;
+  if (p.spans)
+    for (let j = 0; j < p.spans.length; j += 6)
+      if (p.spans[j + 1] >= 28 && p.spans[j + 1] <= 30) {
+        doorA = p.spans[j];
+        doorT = (p.spans[j + 4] + p.spans[j + 5]) / 2;
+      }
+  const bays = p.feat & D.ROW && doorA >= 0 && y0 < 0.5 && y1 >= 8 && !(L.flags & F.SHOP) && h2(p.seed, 3) < 0.45;
+  const balc = p.feat & D.RES && p.year >= 1950 && p.year <= 1990 && y1 >= 18 && ws !== WIN.CURTAIN && ws !== WIN.RIBBON && h2(p.seed, 5) < 0.6;
+  for (let a = 0; a < n; a++) {
+    const lo = probe[a * 3],
+      hi = probe[a * 3 + 1],
+      inn = probe[a * 3 + 2];
+    if (lo >= y1 - 0.3) continue; // a neighbour stands against the whole face
+    const bottom = lo > y0 + 0.5 ? Math.min(lo, y1) : y0;
+    const b = (a + 1) % n,
+      ax = pts[a * 2],
+      az = pts[a * 2 + 1],
+      ex = pts[b * 2] - ax,
+      ez = pts[b * 2 + 1] - az,
+      len = Math.hypot(ex, ez) || 1,
+      nx = ez / len,
+      nz = -ex / len,
+      yaw = Math.atan2(nx, nz);
+    const X = (t) => ax + (ex * t) / len,
+      Z = (t) => az + (ez * t) / len;
+    const grid = gridOf(a, len, cell);
+    // ---- fire escapes: a dropping platform at the bottom, a storey module (deck, railings, the flight down to the
+    // deck below) at every floor above, and the ladder up over the parapet from the top one
+    const esc = escapeFace(p, L, a, len, bottom);
+    if (esc) {
+      const v = esc.mirror ? 1 : 2,
+        sy = esc.floorH / ESC_H;
+      for (let k = 0; k < 8; k++) {
+        if (!(esc.mask & (1 << k))) continue;
+        const w = esc.n * esc.cell,
+          t = esc.margin + (esc.o + k * esc.P) * esc.cell + w / 2,
+          x = X(t),
+          z = Z(t),
+          sx = w / ESC_W;
+        for (let j = esc.j0; j <= esc.j1; j++) put(G.escape, j === esc.j0 ? 0 : v, x, esc.baseTop + j * esc.floorH, z, yaw, sx, sy, 1);
+        const yt = esc.baseTop + esc.j1 * esc.floorH;
+        put(G.escape, 3, x, yt, z, yaw, sx, Math.max(0.6, y1 + P + 0.9 - yt) / CAP_H, 1);
+      }
+    }
+    if (grid.u0 > -1 && grid.cells > 0) {
+      // ---- window units, in the windows the facade shader puts them in
+      if (L.flags & F.AC && ws !== WIN.RIBBON && ws !== WIN.CURTAIN) {
+        const ci0 = 4 + 40 * a,
+          ww = (R[1] - R[0]) * cell,
+          aw = ww * 0.64,
+          ah = (R[3] - R[2]) * 0.26 * floorH,
+          xs = ws === WIN.PAIRED ? [(R[0] + R[1]) / 2, 1 - (R[0] + R[1]) / 2] : [0.5];
+        for (let r = 0; baseTop + (r + R[2] + (R[3] - R[2]) * 0.26) * floorH <= y1 - 0.3; r++) {
+          const yb = baseTop + (r + R[2]) * floorH;
+          if (yb < bottom + 0.1) continue;
+          for (let j = 0; j < grid.cells; j++) {
+            if (glslHash(ci0 + j + s71, r + s71) >= 0.13) continue;
+            for (const fx of xs) {
+              const t = grid.margin + (j + fx) * cell;
+              put(G.ac, 0, X(t), yb + 0.01 * floorH, Z(t), yaw, aw / AC_W, ah / AC_H, 1);
+            }
+          }
+        }
+      }
+      // ---- bay windows up a brownstone's front, on the side away from its stoop
+      if (bays && a === doorA && grid.cells >= 3) {
+        let best = -1,
+          bd = -1;
+        for (let j = 0; j + 1 < grid.cells; j++) {
+          const d = Math.abs(grid.margin + (j + 1) * cell - doorT);
+          if (d > bd) {
+            bd = d;
+            best = j;
+          }
+        }
+        const t = grid.margin + (best + 1) * cell,
+          sx = (2 * cell) / BAY_W,
+          sy = floorH / BAY_H;
+        let r = 1;
+        for (; baseTop + (r + 1) * floorH <= y1 - 0.2; r++) put(G.bay, 0, X(t), baseTop + r * floorH, Z(t), yaw, sx, sy, 1);
+        if (r > 1) put(G.bay, 1, X(t), baseTop + r * floorH, Z(t), yaw, sx, 1, 1);
+      }
+      // ---- balconies in columns up a post-war tower's long faces
+      if (balc && len >= 9 && grid.cells >= 3) {
+        for (let j = 1; j + 1 < grid.cells; j += 3) {
+          const t = grid.margin + (j + 0.5) * cell;
+          for (let r = 1; baseTop + (r + 1) * floorH <= y1 - 0.5; r++) {
+            const y = baseTop + r * floorH;
+            if (y < bottom + 3) continue;
+            put(G.balcony, 0, X(t), y, Z(t), yaw, 1, 1, 1);
+          }
+        }
+      }
+    }
+    // ---- the ground floor: awnings over the shops that have them, and the stoops
+    const sg = segs[a];
+    if (sg && bottom < 1)
+      for (let k = 0; k < sg.length; k += 4) {
+        const t0 = sg[k],
+          t1 = sg[k + 1],
+          cat = sg[k + 2],
+          sW = Math.max(0.5, Math.round((t1 - t0) * 4) / 4);
+        if (cat === 30) {
+          put(G.stoop, 0, X(t0 + sW / 2), y0, Z(t0 + sW / 2), yaw, 1, 1.35 / STOOP_H, 1);
+        } else if (STORE(cat) && cat !== 23 && shopH > 0 && sW > 1.6 && grid.u0 > -1) {
+          const sh = glslHash(Math.floor((grid.u0 + t0) * 4 + 0.5), s13),
+            vacant = cat === 27,
+            f77 = fr(sh * 7.7),
+            shut = (vacant && f77 >= 0.35) || (f77 >= 0.9 && !LATE[cat]);
+          if (fr(sh * 17.9) >= (AWN_P[cat] || 0) || shut) continue;
+          const ak = fr(sh * 23.3),
+            c = CANVAS.find((q) => ak < q[0])[1],
+            rgb = c ? (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255) : 0;
+          // the canvas colour rides as the wall colour; the trim slot says accent (1) and striped (2)
+          put(G.awning, 0, X(t0 + sW / 2), shopH - 1.12, Z(t0 + sW / 2), yaw, (sW - 0.6) / AWN_W, 0.95 / AWN_H, 1, rgb, (c ? 0 : 1) | (ak >= 0.8 ? 2 : 0));
+        }
+      }
+    // ---- brackets under a cornice, a little over a metre apart
+    if (P > 0 && L.corn > 0 && hi < y1 - 0.4 && inn < y1 + 0.3 && len > 2) {
+      const top = y1 + P,
+        ys = top - L.cornH * 0.6,
+        m = Math.max(1, Math.floor((len - 1.2) / 1.1)),
+        step = (len - 1.2) / m,
+        sz = (L.corn * 0.92) / BRK_D,
+        sy = (L.cornH * 0.5) / BRK_H;
+      for (let i = 0; i < m; i++) {
+        const t = 0.6 + (i + 0.5) * step;
+        put(G.bracket, 0, X(t), ys, Z(t), yaw, 1, sy, sz);
+      }
+    }
+  }
+}
+
+/** The modelled rooftop parts of a tile (roofClutter's list): REC numbers each onto out[roof group]. */
+function layoutRoof(list, city, out) {
+  for (let i = 0; i < list.length; i += 10) {
+    const kind = list[i],
+      pid = list[i + 9],
+      b = pid >= 0 ? city.prisms[pid] : null,
+      L = b && b._look;
+    const wall = L ? pack(L.wallRGB) : 0xa9a49b,
+      trim = L ? pack(L.trimRGB) : 0x34343c;
+    // the plant's own sizes are its stand-in box's; the size it was modelled at is scaled out at load (kitSize)
+    out[G.roof].push(kind, list[i + 1], list[i + 3], list[i + 2], -list[i + 4], list[i + 5], list[i + 6], list[i + 7], wall, trim);
+  }
+}
+
+export class ArchParts {
+  /** opts.multiDraw: false where the browser has no WEBGL_multi_draw (then nothing is drawn: thousands of parts would
+   * be thousands of draw calls, and the facade shader keeps painting them) */
+  constructor(scene, world, opts = {}) {
+    this.scene = scene;
+    this.env = world.env;
+    this.render = world.render;
+    this.city = world.city;
+    this.zone = world.zone;
+    this.on = opts.multiDraw !== false;
+    this.meshes = [];
+    this.counts = {};
+    this._last = { x: 1e9, z: 1e9, n: 0, tiles: -1 };
+    this.reach = { hi: GROUPS.map((g) => g.hi), lo: GROUPS.map((g) => g.lo) };
+  }
+
+  async load() {
+    if (!this.on) return;
+    const kit = await loadKits('assets/models/arch.glb').catch(() => null);
+    if (!kit) return;
+    // per group and variant, its geometry at each level; and the modelled size of the roof parts
+    this.geo = GROUPS.map(() => []);
+    this.size = GROUPS.map(() => []);
+    const geos = [[], []];
+    GROUPS.forEach((g, gi) =>
+      g.parts.forEach((name, vi) => {
+        const ids = [-1, -1];
+        ['lo', 'hi'].forEach((lod, li) => {
+          const parts = kit[name + '_' + lod];
+          if (!parts) return;
+          const geo = batchGeometry(parts, g.outline[li]);
+          // the light fire-escape landings mark their railing panels (a quarter on the group) to print them as grilles
+          const grille = li === 0 && gi === G.escape && vi < 3 ? 0.25 : 0;
+          geo.setAttribute('aGroup', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(gi + grille), 1));
+          ids[li] = geos[li].length;
+          geos[li].push(geo);
+          if (li === 0 || !this.size[gi][vi]) {
+            const bb = new THREE.Box3();
+            for (const q of parts) {
+              q.computeBoundingBox();
+              bb.union(q.boundingBox);
+            }
+            this.size[gi][vi] = bb.getSize(new THREE.Vector3());
+          }
+        });
+        this.geo[gi][vi] = ids;
+      }),
+    );
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        ...this.env.uniforms,
+        uLod: { value: 0 },
+        uHiR: { value: this.reach.hi },
+        uLoR: { value: this.reach.lo },
+        uEdge: { value: GROUPS.map((g) => g.edge) },
+        uW: outlineUniforms.uW,
+        uAspect: outlineUniforms.uAspect,
+        uInk: { value: new THREE.Color(INK.ink) },
+        uPaper: { value: new THREE.Color(INK.paper) },
+        uMint: { value: new THREE.Color(INK.mint) },
+      },
+      vertexShader: /* glsl */ `#include <batching_pars_vertex>
+        attribute float aTone; attribute float aHull; attribute float aGroup;
+        uniform float uW, uAspect, uFogDensity; uniform float uHiR[${GROUPS.length}], uLoR[${GROUPS.length}], uEdge[${GROUPS.length}];
+        varying vec3 vN; varying vec3 vW; varying float vDepth; varying float vTone; varying float vHand; varying float vOut; varying float vHull;
+        varying vec3 vWall; varying vec3 vTrim; varying float vFlag; varying float vHaze; varying float vAwn; varying float vLx; varying float vRail;
+        void main(){
+          #include <batching_vertex>
+          mat4 M = modelMatrix * batchingMatrix;
+          vec4 wp = M * vec4(position, 1.0);
+          vec3 root = (M * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          int g = int(aGroup + .5);
+          #ifdef USE_BATCHING_COLOR
+            int ii = int(getIndirectIndex(gl_DrawID)), size = textureSize(batchingColorTexture, 0).x;
+            vec4 ic = texelFetch(batchingColorTexture, ivec2(ii % size, ii / size), 0);
+          #else
+            vec4 ic = vec4(.6, .4, .3, 0.0);
+          #endif
+          // the building's wall colour (sRGB) and its trim packed into the alpha; an awning's is its canvas (linear)
+          float tp = floor(ic.a + .5);
+          vec3 tr = vec3(floor(tp / 65536.0), mod(floor(tp / 256.0), 256.0), mod(tp, 256.0)) / 255.0;
+          bool awn = g == ${G.awning};
+          vWall = awn ? ic.rgb : pow(ic.rgb, vec3(2.2)); vTrim = pow(tr, vec3(2.2)); vFlag = tp; vAwn = awn ? 1.0 : 0.0;
+          vLx = position.x * length(M[0].xyz);
+          vRail = fract(aGroup) > .1 ? position.y : -9.0;
+          vN = normalize(mat3(M) * normal); vW = wp.xyz; vTone = aTone; vHull = aHull;
+          float d = length(cameraPosition.xz - root.xz);
+          vHand = smoothstep(uHiR[g] - ${FADE.toFixed(1)}, uHiR[g], d);
+          vOut = smoothstep(uLoR[g] - uEdge[g], uLoR[g], d);
+          float fd = d * uFogDensity; vHaze = 1.0 - exp(-fd * fd);
+          vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+          if (aHull > .5) {
+            vec2 n = normalize((mat3(viewMatrix) * vN).xy + vec2(1e-5));
+            float w = uW * .7 * clamp(14.0 / max(gl_Position.w, 0.1), 0.45, 1.6);
+            gl_Position.xy += n * vec2(w / uAspect, w) * gl_Position.w;
+          }
+        }`,
+      fragmentShader: /* glsl */ `precision highp float; uniform vec3 uInk, uPaper, uMint; uniform float uLod;
+        varying vec3 vN; varying vec3 vW; varying float vDepth; varying float vTone; varying float vHand; varying float vOut; varying float vHull;
+        varying vec3 vWall; varying vec3 vTrim; varying float vFlag; varying float vHaze; varying float vAwn; varying float vLx; varying float vRail;
+        ${INK_GLSL}
+        ${GRADE_GLSL}
+        void main(){
+          if (uLod > .5) { if (vHand > 0.0 && halftone(vHand) > .5) discard; }
+          else if ((vHand < 1.0 && halftone(vHand) < .5) || (vOut > 0.0 && halftone(1.0 - vOut) < .5)) discard;
+          float near = 1.0 - smoothstep(2.5, 6.0, vDepth);
+          if (vDepth < 2.5 || (near > 0.0 && halftone(1.0 - near) < .5)) discard;
+          if (vHull > .5) {
+            if (vDepth < 4.5) discard;
+            gl_FragColor = vec4(uInk, 1.0);
+            #include <colorspace_fragment>
+            return;
+          }
+          vec3 n = normalize(vN);
+          // a light landing's railing is a solid panel: print it as a grille, its top rail and deck edge left whole
+          if (vRail > .12 && vRail < .84 && abs(n.y) < .6 && halftone(.55) > .5) discard;
+          float ndl = dot(n, uSunDir);
+          float band = n.y > .5 ? 2.0 : n.y < -.5 ? 0.0 : ndl > .42 ? 2.0 : ndl > -.05 ? 1.0 : 0.0;
+          float sun = band > .5 ? sunLight(vW, n) : 0.0;
+          if (sun < .5) band = 0.0;
+          float t = vTone;
+          vec3 iron = mix(uDeep, uInk, .5);
+          vec3 c = t < .5 ? mix(iron, uPaper, step(.5, sun) * step(.5, n.y) * .22 + sun * .06)          // black iron
+            : t < 3.5 ? grade(vec3(.9, .88, .82), band)                                                   // paper white
+            : t < 11.5 ? grade(vec3(.5, .52, .55), band)                                                   // galvanised steel
+            : t < 12.5 ? mix(mix(mix(uMint, uPaper, .55), uLow, .3) * mix(.8, 1.0, sun), mix(uDeep, uAccent, .3), uNight * .8)   // glass
+            : t < 16.5 ? grade(vec3(.5, .35, .22), band)                                                   // wood
+            : t < 30.5 ? grade(vWall, band)                                                                // the building's wall
+            : t < 31.5 ? grade(vTrim, band)                                                                // ... and its trim
+            : t < 32.5 ? grade(vec3(.62, .3, .2), band)                                                    // terracotta
+            : grade(vec3(.16, .16, .18), band);                                                            // tar and roofing felt
+          if (vAwn > .5 && t > 16.5 && t < 30.5) {
+            // an awning's canvas: its own colour (or the print's accent), striped on some, darker underneath
+            vec3 cv = mod(vFlag, 2.0) > .5 ? uAccent : vWall;
+            cv = mix(cv, uLow, step(.5, fract(vLx / .45)) * step(1.5, vFlag) * .8);
+            c = cv * (band > 1.5 ? 1.0 : band > .5 ? .84 : .62) * (n.y < -.3 ? .72 : 1.0);
+          }
+          gl_FragColor = vec4(printGrain(mix(c, uHaze, layered(vHaze) * .94)), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.batches = [0, 1].map((li) => {
+      const list = geos[li];
+      let verts = 0;
+      for (const g of list) verts += g.attributes.position.count;
+      const maxN = GROUPS.reduce((s, g) => s + (li ? g.hiCap : g.cap), 0) + 1;
+      const m = mat.clone();
+      m.uniforms = { ...mat.uniforms, uLod: { value: li } };
+      const bm = new THREE.BatchedMesh(maxN, Math.max(1, verts), Math.max(1, verts), m);
+      bm.name = li ? 'arch_hi' : 'arch_lo';
+      bm.ids = list.map((g) => bm.addGeometry(g));
+      bm.used = 0;
+      bm.matrixAutoUpdate = false;
+      bm.frustumCulled = false;
+      bm.perObjectFrustumCulled = true;
+      bm.sortObjects = false;
+      bm.visible = false;
+      if (li) bm.layers.enable(CASTER_LAYER);
+      if (bm.ids.length) {
+        bm.addInstance(bm.ids[0]);
+        bm.setColorAt(0, new THREE.Color(0, 0, 0));
+        bm.setVisibleAt(0, false);
+        bm.used = 1;
+      }
+      this.scene.add(bm);
+      return bm;
+    });
+    this.meshes = this.batches;
+    this._m4 = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._p = new THREE.Vector3();
+    this._s = new THREE.Vector3();
+    this._up = new THREE.Vector3(0, 1, 0);
+    this._c = new THREE.Color();
+    // per group, the parts in reach as sortable keys: the distance in quarter-millimetres above the part's reference
+    this._cand = GROUPS.map((g) => ({ k: new Float64Array(g.cap * 6), n: 0 }));
+  }
+
+  /** A tile's parts, laid out once it has been built (its roof list comes with the build). */
+  _layout(tile) {
+    if (tile._arch && tile._archRoof === tile.roof) return tile._arch;
+    const out = GROUPS.map(() => []);
+    for (const p of tile.prisms) layoutPrism(p, this.city, this.zone, out);
+    if (tile.roof) layoutRoof(tile.roof, this.city, out);
+    tile._archRoof = tile.roof;
+    return (tile._arch = out.map((a) => Float32Array.from(a)));
+  }
+
+  /** Re-pick the parts in reach when the camera has moved a few metres or new tiles have streamed in. */
+  update(cam) {
+    if (!this.batches) return;
+    const L = this._last,
+      tiles = this.render.live.size;
+    if (Math.hypot(cam.x - L.x, cam.z - L.z) < 5 && tiles === L.tiles && ++L.n < 40) return;
+    L.x = cam.x;
+    L.z = cam.z;
+    L.n = 0;
+    L.tiles = tiles;
+    const ts = this.city.tileSize,
+      far = Math.max(...GROUPS.map((g) => g.lo)),
+      tx0 = Math.floor((cam.x - far) / ts),
+      tx1 = Math.floor((cam.x + far) / ts),
+      tz0 = Math.floor((cam.z - far) / ts),
+      tz1 = Math.floor((cam.z + far) / ts);
+    const lays = [];
+    let fresh = 0;
+    for (const c of this._cand) c.n = 0;
+    for (let ix = tx0; ix <= tx1; ix++)
+      for (let iz = tz0; iz <= tz1; iz++) {
+        const m = this.render.live.get(ix + ',' + iz),
+          tile = m && m.userData;
+        if (!tile || !tile.prisms || !tile.roof) continue;
+        // laying a tile out takes a few milliseconds: one a frame, the rest on the frames after
+        if (!(tile._arch && tile._archRoof === tile.roof) && ++fresh > 1) {
+          L.tiles = -1;
+          continue;
+        }
+        const lay = this._layout(tile),
+          li = lays.length,
+          near = Math.hypot(Math.max(0, ix * ts - cam.x, cam.x - (ix + 1) * ts), Math.max(0, iz * ts - cam.z, cam.z - (iz + 1) * ts));
+        lays.push(lay);
+        GROUPS.forEach((g, gi) => {
+          if (near >= g.lo) return;
+          const a = lay[gi],
+            c = this._cand[gi];
+          for (let i = 0; i < a.length; i += REC) {
+            const d = Math.hypot(a[i + 1] - cam.x, a[i + 3] - cam.z);
+            if (d >= g.lo) continue;
+            if (c.n >= c.k.length) {
+              const nk = new Float64Array(c.k.length * 2);
+              nk.set(c.k);
+              c.k = nk;
+            }
+            c.k[c.n++] = Math.floor(d * 4096) * 268435456 + li * 1048576 + i / REC;
+          }
+        });
+      }
+    const slot = [0, 0];
+    const { _m4: m4, _q: q, _p: p, _s: s, _up: up, _c: col } = this;
+    const R = archUniforms.uArchR.value;
+    GROUPS.forEach((g, gi) => {
+      const c = this._cand[gi],
+        keys = c.k.subarray(0, c.n).sort(),
+        dist = (j) => Math.floor(keys[j] / 268435456) / 4096;
+      const loR = c.n > g.cap ? dist(g.cap) : g.lo,
+        hiR = Math.min(g.hi, c.n > g.hiCap ? dist(g.hiCap) : g.hi, loR);
+      this.reach.lo[gi] = loR;
+      this.reach.hi[gi] = hiR;
+      let nHi = 0;
+      for (let j = 0; j < Math.min(c.n, g.cap); j++) {
+        const ref = keys[j] % 268435456,
+          a = lays[Math.floor(ref / 1048576)][gi],
+          i = (ref % 1048576) * REC,
+          d = dist(j),
+          v = a[i],
+          ids = this.geo[gi][v];
+        if (!ids) continue;
+        q.setFromAxisAngle(up, a[i + 4]);
+        let sx = a[i + 5],
+          sy = a[i + 6],
+          sz = a[i + 7];
+        if (gi === G.roof) {
+          // the plant is sized to its stand-in box, a chimney to its stack; a vent pipe keeps its girth
+          const k = this.size[gi][v];
+          sy /= Math.max(0.1, k.y);
+          if (v === ROOF_PART.vent) sx = sz = 1;
+          else {
+            sx /= Math.max(0.1, k.x);
+            sz /= Math.max(0.1, k.z);
+          }
+        }
+        m4.compose(p.set(a[i + 1], a[i + 2], a[i + 3]), q, s.set(sx, sy, sz));
+        const w = a[i + 8];
+        col.setRGB(((w >> 16) & 255) / 255, ((w >> 8) & 255) / 255, (w & 255) / 255);
+        if (d < hiR && ids[1] >= 0 && nHi < g.hiCap) {
+          this._put(1, ids[1], m4, col, a[i + 9], slot);
+          nHi++;
+        }
+        if (d > hiR - FADE && ids[0] >= 0) this._put(0, ids[0], m4, col, a[i + 9], slot);
+      }
+      this.counts[g.name] = Math.min(c.n, g.cap);
+    });
+    // the facade shader paints what is out of reach, and the stand-in boxes on the roofs fold where the plant is drawn
+    R.set(this.reach.lo[G.escape], this.reach.lo[G.ac], this.reach.lo[G.awning], this.reach.lo[G.stoop]);
+    archUniforms.uRoofR.value = this.reach.lo[G.roof] - GROUPS[G.roof].edge / 2;
+    this.batches.forEach((bm, li) => {
+      for (let i = slot[li]; i < bm.used; i++) bm.setVisibleAt(i, false);
+      bm.visible = slot[li] > 0;
+    });
+    this.shown = slot;
+  }
+
+  _put(li, gi, m4, col, trim, slot) {
+    const bm = this.batches[li],
+      id = bm.ids[gi],
+      i = slot[li]++;
+    if (i >= bm.maxInstanceCount) return;
+    if (i >= bm.used) {
+      bm.addInstance(id);
+      bm.used++;
+    } else bm.setGeometryIdAt(i, id);
+    bm.setMatrixAt(i, m4);
+    bm.setColorAt(i, col);
+    bm._colorsTexture.image.data[i * 4 + 3] = trim;
+    bm.setVisibleAt(i, true);
+  }
+}

@@ -47,6 +47,61 @@ export const STORE = (c) => c > 0 && (c < 28 || c > 31);
 // what the wall is made of, which decides the texture the facade shader draws on it
 export const MAT = { BRICK: 0, STONE: 1, STUCCO: 2, GLASS: 3, IRON: 4, WOOD: 5 };
 
+// the facade shader's window grid: the cell width by window style (metres), varied a little per building and
+// rounded to the 5 cm the vertex data carries, so the grid laid out here and the one the shader draws agree
+const CELL = [2.6, 5.4, 2.8, 1.6, 1.5, 3.1, 2.15, 1.7];
+export function cellOf(p, L) {
+  const c = CELL[L.win] * (L.win === 1 || L.win === 5 || L.win === 0 ? 0.92 + ((p.seed >> 3) % 17) / 100 : 1);
+  return Math.max(1, Math.round(c * 20) / 20);
+}
+/** The window grid of face `a` (of length `len`): where u starts (the shader's wall coordinate), the margin before
+ * the first whole cell and how many whole cells it has.  Faces too short for a window get no grid (u < -1). */
+export function gridOf(a, len, cell) {
+  const margin = (len % cell) / 2;
+  return { u0: len < cell * 0.85 ? -500 - len : cell * (4 + 40 * a) - margin, margin, cells: Math.floor(len / cell) };
+}
+/** The shopfront band and the top of the base, as the facade shader works them out from the look. */
+export function bandsOf(L) {
+  const floorH = Math.max(2.4, Math.round(L.floor * 10) / 10),
+    shopH = L.flags & F.SHOP ? Math.max(4.2, floorH * 1.25) : 0,
+    baseQ = Math.min(255, Math.round(L.base * 5)) * 0.2;
+  return { floorH, shopH, baseTop: Math.max(shopH, L.flags & F.BASE ? baseQ : 0) };
+}
+const h3 = (a, b, c) => {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35) ^ Math.imul(c + 0x27d4eb2f, 0x165667b1);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+};
+/**
+ * Where the fire escapes hang on face `a` of a building with them: stacks `n` window cells wide, laid out from the
+ * middle of the face with a cell or two between them (a stack in about seven of ten slots), platforms at every floor
+ * line from the first one a ladder can drop from (over the shopfronts, or the neighbour's roof) up to the top floor,
+ * the stairs between them all running the same way (`mirror` turns them round).
+ * Returns 0 for none, or { n, o, P, mask, j0, j1, mirror }: stack k covers cells o + kP .. o + kP + n - 1.  The
+ * facade shader paints the same stacks in the distance (aEsc carries n, o, mask, j0 and mirror),
+ * src/world/archparts.js models them near the camera.
+ */
+export function escapeFace(p, L, a, len, bottom) {
+  if (!(L.flags & F.ESCAPE) || p.y0 > 0.5) return 0;
+  const cell = cellOf(p, L),
+    g = gridOf(a, len, cell);
+  if (g.u0 < -1 || g.cells < 1 || g.cells >= 40) return 0;
+  const n = Math.max(1, Math.min(3, Math.round(4.4 / cell))),
+    P = 2 * n + 1;
+  if (g.cells < n) return 0;
+  const m = Math.min(8, Math.floor((g.cells + P - n) / P)),
+    o = Math.floor((g.cells - (m * P - (P - n))) / 2);
+  let mask = 0;
+  for (let k = 0; k < m; k++) if (h3(p.seed, a, k) < 0.7) mask |= 1 << k;
+  if (!mask) return 0;
+  const { floorH, baseTop } = bandsOf(L),
+    j0 = Math.max(0, Math.ceil((Math.max(2.9, bottom - p.y0 + 2.4) - baseTop) / floorH - 1e-3)),
+    j1 = Math.floor((p.y1 - p.y0 - floorH * 0.8 - baseTop) / floorH + 1e-3);
+  if (j1 - j0 < 1 || j0 > 127) return 0;
+  return { n, o, P, mask, j0, j1, mirror: h3(p.seed, a, 99) < 0.5, cell, margin: g.margin, u0: g.u0, floorH, baseTop };
+}
+
 const pick = (r, list) => list[Math.floor(r() * list.length) % list.length];
 function weighted(r, pairs) {
   let t = 0;
