@@ -5,6 +5,7 @@ import { INK_GLSL } from './sky.js';
 import { mulberry32, pointInPoly } from '../core/util.js';
 import { buildPrismGeometry } from './cityrender.js';
 import { lineUniforms, makeLineMaterial, buildOutlineGeometry } from './inklines.js';
+import { KINDS } from './groundplan.js';
 
 const COMMON_V = /* glsl */ `
 varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol;
@@ -15,7 +16,7 @@ void main(){ vUv = uv;
   vCol = vec3(1.0);
   #endif
   vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
-const HEAD_F = /* glsl */ `precision highp float;
+export const GROUND_HEAD = /* glsl */ `precision highp float;
 varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol;
 ${INK_GLSL}
 // ground inks fade smoothly into the haze layer (buildings step, the ground does not)
@@ -23,15 +24,15 @@ ${INK_GLSL}
 vec3 shadowed(vec3 c){
   float sl = sunLight(vW, vec3(0.0, 1.0, 0.0));
   if (sl > .99) return c;
-  vec3 sh = mix(c * .62, uShade * .8, .32);
-  float h = uPrint > .5 ? hatchLines(vW.xz, 1.0, vDepth, .14) * .35 : 0.0;
+  vec3 sh = mix(c * .68, uShade * .84, .3);
+  float h = uPrint > .5 ? hatchLines(vW.xz, 1.0, vDepth, .14) * .3 * smoothstep(300.0, 80.0, vDepth) : 0.0;
   sh = mix(sh, uDeep * .7, h);
   return mix(c, sh, (1.0 - sl) * (1.0 - smoothstep(380.0, 520.0, vDepth)));
 }
 vec4 ink(vec3 c){ return vec4(printGrain(mix(shadowed(c), uHaze, hazeAmount(vDepth) * .94)), 1.0); }`;
 
 function mat(env, frag, opts = {}) {
-  return new THREE.ShaderMaterial({ uniforms: env.uniforms, vertexShader: COMMON_V, fragmentShader: HEAD_F + frag, ...opts });
+  return new THREE.ShaderMaterial({ uniforms: env.uniforms, vertexShader: COMMON_V, fragmentShader: GROUND_HEAD + frag, ...opts });
 }
 
 function triangulate(flat) {
@@ -81,7 +82,8 @@ function polyMesh(polys, y, material, skirt = 0) {
 }
 
 export class Ground {
-  constructor(world, streets, scene, env, city) {
+  /** plan: the parsed ground.bin (landuse.js), for the piers and the trees. */
+  constructor(world, streets, scene, env, city, plan) {
     this.world = world;
     this.group = new THREE.Group();
     this.group.name = 'ground';
@@ -102,6 +104,24 @@ export class Ground {
         }
         return { p, n: p.length / 2, minx, maxx, minz, maxz };
       });
+    // the piers and boardwalks out over the water count as land: you can land on them and walk them
+    this.piers = [];
+    for (const t of plan ? plan.tiles : [])
+      for (const sh of t.shapes) {
+        if (sh.kind !== KINDS.indexOf('pier') && sh.kind !== KINDS.indexOf('boardwalk')) continue;
+        const p = sh.rings[0];
+        let minx = 1e9,
+          maxx = -1e9,
+          minz = 1e9,
+          maxz = -1e9;
+        for (let i = 0; i < p.length; i += 2) {
+          minx = Math.min(minx, p[i]);
+          maxx = Math.max(maxx, p[i]);
+          minz = Math.min(minz, p[i + 1]);
+          maxz = Math.max(maxz, p[i + 1]);
+        }
+        this.piers.push({ p, n: p.length / 2, minx, maxx, minz, maxz });
+      }
     this.parks = world.parks.map((k) => {
       const p = Float32Array.from(k.p);
       let minx = 1e9,
@@ -124,16 +144,22 @@ export class Ground {
         env,
         /* glsl */ `
       void main(){
-        // flat ink with rows of short wave dashes, the way a poster draws a river
-        float lod = smoothstep(1800.0, 120.0, vDepth);
-        float row = vW.z / 7.0 + sin(vW.x * .02 + uTime * .25) * .22;
+        // flat ink with a few rows of short wave dashes, the way a poster draws a river.  Sparse and soft:
+        // the dashes fade before they are small enough to merge into stripes, so the river reads as a calm
+        // field of colour from the air and only shows its texture near the swing line.
+        float lod = smoothstep(900.0, 90.0, vDepth);
+        float row = vW.z / 11.0 + sin(vW.x * .017 + uTime * .22) * .2;
         float fw = fwidth(row);
-        float line = 1.0 - smoothstep(.04, .04 + fw * 1.5 + .02, abs(fract(row) - .5));
-        float gap = step(.5, noise(vec2(vW.x * .045 + uTime * .12 + floor(row) * 3.7, floor(row) * 1.9)));
-        // a second, finer set of dashes between the rows up close
-        float row2 = row + .5, line2 = 1.0 - smoothstep(.03, .03 + fw * 1.5 + .02, abs(fract(row2) - .5));
-        float gap2 = step(.62, noise(vec2(vW.x * .09 - uTime * .2 + floor(row2) * 5.1, floor(row2) * 2.3))) * smoothstep(400.0, 80.0, vDepth);
-        vec3 c = mix(uWater, uWaterLine, max(line * gap, line2 * gap2 * .7) * lod * .85);
+        float line = 1.0 - smoothstep(.035, .035 + fw * 1.5 + .015, abs(fract(row) - .5));
+        float gap = step(.66, noise(vec2(vW.x * .035 + uTime * .1 + floor(row) * 3.7, floor(row) * 1.9)));
+        float calm = smoothstep(.16, .05, fw);
+        // a second, finer set of dashes between the rows only up close
+        float row2 = row + .5, line2 = 1.0 - smoothstep(.03, .03 + fw * 1.5 + .015, abs(fract(row2) - .5));
+        float gap2 = step(.7, noise(vec2(vW.x * .08 - uTime * .18 + floor(row2) * 5.1, floor(row2) * 2.3))) * smoothstep(220.0, 60.0, vDepth);
+        // broad, slow swells of a lighter tone keep the open water from looking like a flat fill
+        float swell = noise(vW.xz * vec2(.0022, .006) + vec2(uTime * .01, 0.0));
+        vec3 c = mix(uWater, mix(uWater, uWaterLine, .35), smoothstep(.45, .8, swell) * .35);
+        c = mix(c, uWaterLine, max(line * gap, line2 * gap2 * .6) * lod * calm * .55);
         // a broken column of light under the sun or moon
         vec2 sd = normalize(uSunDir.xz + vec2(1e-4)); vec2 tc = normalize(vW.xz - cameraPosition.xz);
         float glit = smoothstep(.965, .995, dot(sd, tc)) * step(.35, noise(vW.xz * vec2(.03, .5)));
@@ -156,7 +182,17 @@ export class Ground {
       mat(
         env,
         /* glsl */ `
-      void main(){ gl_FragColor = ink(mix(uShade, uWalk, .45));
+      void main(){
+        // the shores across the rivers are scenery, not play space: a hazy, lighter ground with a faint
+        // street grid and soft patches of green, so they read as more city rather than a grey void.
+        vec3 c = mix(uWalk, uShade, .3);
+        float green = smoothstep(.55, .75, noise(vW.xz * .0035) * .7 + noise(vW.xz * .011) * .3);
+        c = mix(c, mix(uPark, uParkLit, .25), green * .75);
+        float lod = smoothstep(1400.0, 200.0, vDepth);
+        vec2 g = (.5 - abs(fract(vW.xz / vec2(240.0, 80.0)) - .5)) * vec2(240.0, 80.0);
+        float st = 1.0 - smoothstep(3.0, 4.0 + fwidth(vW.x) * 1.5, min(g.x, g.y));
+        c = mix(c, mix(uShade, uWalk, .4), st * lod * .5 * (1.0 - green));
+        gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`,
       ),
@@ -172,26 +208,13 @@ export class Ground {
         env,
         /* glsl */ `
       void main(){
-        // between the sidewalks: lots, yards and plazas in a darker ink than the pavement, so streets read as streets.
-        // The world is laid out on the street grid, so plots are grid-aligned cells.
+        // the island under everything: plain concrete.  Every yard, lot, plaza and lawn on it is drawn
+        // from the survey by landuse.js; this only shows in the slivers between them.
         float lod = smoothstep(90.0, 16.0, vDepth);
-        vec3 c = mix(uWalk, uStreet, .3);
-        vec2 cell = floor(vW.xz / vec2(26.0, 34.0)), cf = fract(vW.xz / vec2(26.0, 34.0));
-        float h = hash(cell + 17.0), inset = step(.07, cf.x) * step(cf.x, .93) * step(.06, cf.y) * step(cf.y, .94);
-        // parking: asphalt with painted bays
-        float park = step(h, .3) * inset;
-        float bay = step(.88, fract(vW.x / 2.6)) * step(.08, fract(vW.z / 12.0)) * step(fract(vW.z / 12.0), .42);
-        c = mix(c, mix(mix(uStreet, uWalk, .2), uLow, bay * lod * .55), park);
-        // courtyards: lawn behind a hedge line
-        float yard = step(.3, h) * step(h, .42) * inset;
-        float hedge = yard * (1.0 - step(.11, cf.x) * step(cf.x, .89) * step(.1, cf.y) * step(cf.y, .9));
-        c = mix(c, mix(uPark, uWalk, .25), yard);
-        c = mix(c, mix(uPark, uDeep, .35), hedge);
-        // concrete on the rest, in big scored slabs
+        vec3 c = mix(uWalk, uStreet, .22);
         vec2 f = abs(fract(vW.xz / 3.2) - .5);
-        float line = smoothstep(.47, .5, max(f.x, f.y)) * lod * (1.0 - park) * (1.0 - yard);
-        c = mix(c, uDeep, line * .18);
-        if (vW.y < -0.05) c = uDeep;                      // sea wall
+        c = mix(c, uDeep, smoothstep(.47, .5, max(f.x, f.y)) * lod * .1);
+        if (vW.y < -0.05) c = mix(uDeep, uShade, .25);    // sea wall
         gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`,
@@ -208,14 +231,9 @@ export class Ground {
         env,
         /* glsl */ `
       void main(){
-        // lawns: broad mown stripes in two park inks, soft patches, and a light stipple up close
-        float lawn = step(.5, noise(vW.xz * .016));
-        float fw = fwidth(vW.x / 7.0);
-        float stripe = mix(smoothstep(.48 - fw, .52 + fw, abs(fract(vW.x / 7.0) - .5) * 2.0), .5, smoothstep(.15, .6, fw));
-        vec2 g = vW.xz / 2.4; vec2 id = floor(g);
-        float dot_ = (1.0 - smoothstep(.12, .17, length(fract(g) - .5 - (vec2(hash(id), hash(id + 7.0)) - .5) * .5))) * smoothstep(90.0, 20.0, vDepth) * step(.55, hash(id + 3.0));
-        vec3 c = mix(uPark, uParkLit, .18 + stripe * .22 + lawn * .3);
-        c = mix(c, uParkLit, dot_ * .7);
+        // park ground that the survey leaves unnamed: plain grass in one calm ink (the lawns, woods,
+        // paths and fields on top of it are drawn by landuse.js)
+        vec3 c = mix(uPark, uParkLit, .3);
         gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`,
@@ -235,9 +253,19 @@ export class Ground {
       lm,
     );
     const parkEdge = new THREE.Mesh(
+      // only a park's outer edge: a seam where two park polygons meet is not drawn
       buildOutlineGeometry(
         this.parks.map((p) => p.p),
         0.06,
+        1,
+        (ax, az, bx, bz) => {
+          const l = Math.hypot(bx - ax, bz - az) || 1,
+            nx = (-(bz - az) / l) * 1.5,
+            nz = ((bx - ax) / l) * 1.5,
+            mx = (ax + bx) / 2,
+            mz = (az + bz) / 2;
+          return !(this.parkAt(mx + nx, mz + nz) && this.parkAt(mx - nx, mz - nz));
+        },
       ),
       lm,
     );
@@ -250,8 +278,8 @@ export class Ground {
 
     // --- roads
     this._buildRoads(streets, env);
-    // --- trees
-    this._buildTrees(env, city);
+    // --- trees: the census street trees and the planned park trees
+    this._buildTrees(env, plan);
     // --- far-shore skyline (procedural, purely decorative)
     this._buildFarSkyline(world, env);
   }
@@ -277,7 +305,20 @@ export class Ground {
   }
 
   isLand(x, z) {
+    return this.isIsland(x, z) || this.onPier(x, z);
+  }
+
+  /** The islands themselves, without the piers. */
+  isIsland(x, z) {
     for (const l of this.landPolys) {
+      if (x < l.minx || x > l.maxx || z < l.minz || z > l.maxz) continue;
+      if (pointInPoly(x, z, l.p, l.n)) return true;
+    }
+    return false;
+  }
+
+  onPier(x, z) {
+    for (const l of this.piers) {
       if (x < l.minx || x > l.maxx || z < l.minz || z > l.maxz) continue;
       if (pointInPoly(x, z, l.p, l.n)) return true;
     }
@@ -361,7 +402,7 @@ export class Ground {
         void main(){ vUv = uv; vCol = aRoad; vJ = aJ;
           vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       fragmentShader:
-        HEAD_F +
+        GROUND_HEAD +
         /* glsl */ `
       varying vec3 vJ;
       void main(){
@@ -411,7 +452,7 @@ export class Ground {
       vertexShader: /* glsl */ `varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol;
         void main(){ vUv = uv; vCol = vec3(1.0); vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       fragmentShader:
-        HEAD_F +
+        GROUND_HEAD +
         /* glsl */ `
       void main(){
         // vUv.x: metres out from the kerb, vUv.y: metres along
@@ -535,9 +576,11 @@ export class Ground {
     }
   }
 
-  _buildTrees(env, city) {
-    // Poster trees: a scalloped paper disc for the crown that always faces the camera, two-step lit
-    // from a fake sphere normal with an ink rim, on an upright ink trunk.  Four triangles a tree.
+  _buildTrees(env, plan) {
+    // Poster trees: a paper crown that always faces the camera, two-step lit from a fake sphere normal
+    // with an ink rim, on an upright ink trunk.  Four crown shapes by species: round (planes, oaks,
+    // lindens), oval (pears, ginkgos), airy (honeylocusts, pagoda trees) and conifer.  Far away a tree
+    // is its crown alone (two triangles).
     const corner = [],
       part = [];
     for (const pt of [0, 1]) corner.push(-1, -1, 1, -1, 1, 1, -1, 1), part.push(pt, pt, pt, pt);
@@ -545,50 +588,74 @@ export class Ground {
     base.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(24), 3));
     base.setAttribute('aCorner', new THREE.Float32BufferAttribute(corner, 2));
     base.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
-    base.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    base.setIndex([4, 5, 6, 4, 6, 7, 0, 1, 2, 0, 2, 3]); // the crown first: the far version draws only it
     this.treeBase = base;
     this.treeMaterial = new THREE.ShaderMaterial({
       uniforms: { ...env.uniforms, ...lineUniforms, uFar: { value: 2600 } },
       vertexShader: /* glsl */ `
-        attribute vec2 aCorner; attribute float aPart; attribute vec4 aTree;     // x, z, size, seed
+        attribute vec2 aCorner; attribute float aPart; attribute vec4 aTree; attribute float aShape;   // x, z, crown radius, height
         uniform vec3 uSunDir; uniform float uFar;
-        varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying vec3 vSunV; varying vec2 vNdc;
+        varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying float vShape; varying vec3 vSunV; varying vec2 vNdc;
         void main(){
-          float sz = aTree.z; vec3 root = vec3(aTree.x, 0.0, aTree.y);
+          float r = aTree.z, h = aTree.w; vec3 root = vec3(aTree.x, 0.0, aTree.y);
+          vec2 sc = aShape < .5 ? vec2(1.0) : aShape < 1.5 ? vec2(.74, 1.24) : aShape < 2.5 ? vec2(1.08, .96) : vec2(.72, 1.45);
+          float cy = h - r * sc.y;
           vec4 mv;
           if (aPart > .5) {
-            mv = viewMatrix * vec4(root + vec3(0.0, 5.0 * sz, 0.0), 1.0);
-            mv.xy += aCorner * 3.0 * sz * 1.1;
+            mv = viewMatrix * vec4(root + vec3(0.0, cy, 0.0), 1.0);
+            mv.xy += aCorner * r * sc * 1.08;
           } else {
             vec3 toCam = cameraPosition - root;
             vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + vec3(1e-4, 0.0, 0.0));
-            mv = viewMatrix * vec4(root + right * aCorner.x * .3 * sz + vec3(0.0, (aCorner.y * .5 + .5) * 3.8 * sz, 0.0), 1.0);
+            mv = viewMatrix * vec4(root + right * aCorner.x * (.1 + r * .05) + vec3(0.0, (aCorner.y * .5 + .5) * cy, 0.0), 1.0);
           }
-          vC = aCorner * 1.1; vPart = aPart; vSeed = aTree.w; vDepth = -mv.z;
+          vC = aCorner * 1.08; vPart = aPart; vShape = aShape; vDepth = -mv.z;
+          vSeed = fract(sin(dot(aTree.xy, vec2(12.9898, 78.233))) * 43758.5453);
           vSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
           gl_Position = projectionMatrix * mv;
           vNdc = gl_Position.xy / gl_Position.w;
           // a card right on top of the camera would fill the screen: those are not drawn at all
-          float cd = -(viewMatrix * vec4(root + vec3(0.0, 4.0 * sz, 0.0), 1.0)).z;
+          float cd = -(viewMatrix * vec4(root + vec3(0.0, cy, 0.0), 1.0)).z;
           if (vDepth > uFar || cd < 2.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `precision highp float;
-        varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying vec3 vSunV; varying vec2 vNdc;
+        varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying float vShape; varying vec3 vSunV; varying vec2 vNdc;
         uniform vec2 uRes;
         ${INK_GLSL}
         void main(){
           vec3 c;
           if (vPart > .5) {
             float a = atan(vC.y, vC.x), r = length(vC);
-            float edge = .9 + .055 * cos(a * 7.0 + vSeed * 6.28) + .03 * cos(a * 3.0 + vSeed * 17.0);
-            if (r > edge) discard;
-            float q = r / edge;
-            vec3 n = vec3(vC / edge, sqrt(max(0.0, 1.0 - q * q)));
+            float edge, q;
+            vec3 n;
+            if (vShape > 2.5) {
+              // conifer: three stacked tiers
+              float y = vC.y * .5 + .5;                       // 0 at the bottom of the crown, 1 at the tip
+              float tier = fract(y * 3.0), w = (1.0 - y) * .95 * (1.0 - tier * .35) + .04;
+              if (abs(vC.x) > w || y < 0.0 || y > 1.0) discard;
+              q = abs(vC.x) / w;
+              edge = 1.0;
+              n = normalize(vec3(vC.x / max(w, .05), .35, sqrt(max(0.0, 1.0 - q * q))));
+              r = q * .9;
+            } else {
+              float lobes = vShape > 1.5 ? 9.0 : 7.0;
+              edge = .9 + .055 * cos(a * lobes + vSeed * 6.28) + .03 * cos(a * 3.0 + vSeed * 17.0);
+              if (r > edge) discard;
+              // the airy species let the sky through in a few gaps
+              if (vShape > 1.5 && vShape < 2.5) {
+                vec2 g = vC * 2.6 + vSeed * 9.0; vec2 f = fract(g) - .5;
+                if (length(f) < .17 && hash(floor(g)) > .55 && r < edge - .2) discard;
+              }
+              q = r / edge;
+              n = vec3(vC / edge, sqrt(max(0.0, 1.0 - q * q)));
+            }
             float l = dot(normalize(n), vSunV);
-            c = l > .05 ? uParkLit : uPark;
-            c = mix(c, mix(uPark, uDeep, .25), step(.72, fract(vSeed * 7.13)) * .55);
+            vec3 lit = vShape > 1.5 && vShape < 2.5 ? mix(uParkLit, uLit, .18) : uParkLit;
+            vec3 dark = vShape > 2.5 ? mix(uPark, uDeep, .28) : uPark;
+            c = l > .05 ? lit : dark;
+            c = mix(c, mix(uPark, uDeep, .25), step(.78, fract(vSeed * 7.13)) * .45);
             float rimW = max(.075, fwidth(r) * 1.6);
-            c = mix(c, uDeep, step(edge - rimW, r));
+            c = mix(c, uDeep, step(edge - rimW, r) * (vShape > 2.5 ? step(.9, q) : 1.0));
           } else c = uDeep;
           // close to the camera a tree dissolves through a halftone instead of filling the screen
           float near = 1.0 - smoothstep(4.0, 9.0, vDepth);
@@ -602,102 +669,72 @@ export class Ground {
         }`,
     });
 
-    const rnd = mulberry32(1811);
+    // the trees come from the plan: the census street trees where they stand, the park trees as planted
     const list = [];
-    for (const k of this.parks) {
-      const want = Math.min(5200, Math.floor(k.area / 620));
-      let placed = 0,
-        tries = 0;
-      while (placed < want && tries++ < want * 6) {
-        const x = k.minx + rnd() * (k.maxx - k.minx),
-          z = k.minz + rnd() * (k.maxz - k.minz);
-        if (!pointInPoly(x, z, k.p, k.n)) continue;
-        if (city.heightAt(x, z) > 0) continue;
-        list.push(x, z, 0.75 + rnd() * 0.8, rnd());
-        placed++;
-      }
-    }
-    this.treeCount = list.length / 4;
-    this.treeBuckets = this._plant(list, 640, 2600);
+    for (const t of plan ? plan.tiles : [])
+      for (let i = 0; i < t.trees.length; i += 5) list.push(t.trees[i], t.trees[i + 1], t.trees[i + 3], t.trees[i + 4], t.trees[i + 2]);
+    this.treeCount = list.length / 5;
+    this.treeBuckets = this._plant(list, 768);
   }
 
-  /** Street trees along the narrower streets (and a few avenues), on the kerb side of the pavement. */
-  plantStreetTrees(streets, city) {
-    const rnd = mulberry32(5150),
-      list = [];
-    for (const sg of streets.segs) {
-      if (sg.type !== 1 || !sg.atGrade || sg.len < 30) continue;
-      const side = sg.w < 14 ? 0.55 : 0.2;
-      const p = sg.pts;
-      for (let i = 0; i + 3 < p.length; i += 2) {
-        const ax = p[i],
-          az = p[i + 1],
-          dx = p[i + 2] - ax,
-          dz = p[i + 3] - az,
-          L = Math.hypot(dx, dz);
-        if (L < 20) continue;
-        const nx = -dz / L,
-          nz = dx / L,
-          off = sg.w / 2 + 1.3;
-        for (let t = 10; t < L - 10; t += 11 + rnd() * 5) {
-          for (const sd of [1, -1]) {
-            if (rnd() > side) continue;
-            const x = ax + (dx / L) * t + nx * off * sd,
-              z = az + (dz / L) * t + nz * off * sd;
-            if (city.heightAt(x, z) > 0 || city.heightAt(x + nx * 1.5 * sd, z + nz * 1.5 * sd) > 0 || this.parkAt(x, z) || !this.isLand(x, z)) continue;
-            list.push(x, z, 0.55 + rnd() * 0.3, rnd());
-          }
-        }
-      }
-    }
-    this.streetTreeCount = list.length / 4;
-    this.streetTreeBuckets = this._plant(list, 768, 650);
-  }
-
-  /** Groups trees into buckets of size `ch`; buckets further than `far` are hidden each frame. */
-  _plant(list, ch, far) {
+  /** Groups trees into buckets of size `ch`.  Dense (park) buckets show from further away. */
+  _plant(list, ch) {
     const buckets = new Map();
-    for (let i = 0; i < list.length; i += 4) {
+    for (let i = 0; i < list.length; i += 5) {
       const key = Math.floor(list[i] / ch) + ',' + Math.floor(list[i + 1] / ch);
       let b = buckets.get(key);
       if (!b) buckets.set(key, (b = []));
-      b.push(list[i], list[i + 1], list[i + 2], list[i + 3]);
+      for (let k = 0; k < 5; k++) b.push(list[i + k]);
     }
     const out = [];
+    const crownOnly = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
     for (const b of buckets.values()) {
-      const g = new THREE.InstancedBufferGeometry();
-      g.index = this.treeBase.index;
-      for (const k of ['position', 'aCorner', 'aPart']) g.setAttribute(k, this.treeBase.attributes[k]);
-      g.setAttribute('aTree', new THREE.InstancedBufferAttribute(Float32Array.from(b), 4));
-      g.instanceCount = b.length / 4;
+      const n = b.length / 5,
+        tree = new Float32Array(n * 4),
+        shape = new Float32Array(n);
       let cx = 0,
         cz = 0;
-      for (let i = 0; i < b.length; i += 4) {
-        cx += b[i];
-        cz += b[i + 1];
+      for (let i = 0; i < n; i++) {
+        tree.set([b[i * 5], b[i * 5 + 1], b[i * 5 + 2], b[i * 5 + 3]], i * 4);
+        shape[i] = b[i * 5 + 4];
+        cx += b[i * 5];
+        cz += b[i * 5 + 1];
       }
-      cx /= b.length / 4;
-      cz /= b.length / 4;
+      cx /= n;
+      cz /= n;
       let r = 0;
-      for (let i = 0; i < b.length; i += 4) r = Math.max(r, Math.hypot(b[i] - cx, b[i + 1] - cz));
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 5, cz), r + 12);
-      const m = new THREE.Mesh(g, this.treeMaterial);
+      for (let i = 0; i < n; i++) r = Math.max(r, Math.hypot(b[i * 5] - cx, b[i * 5 + 1] - cz));
+      const aTree = new THREE.InstancedBufferAttribute(tree, 4),
+        aShape = new THREE.InstancedBufferAttribute(shape, 1);
+      const make = (index) => {
+        const g = new THREE.InstancedBufferGeometry();
+        g.index = index;
+        for (const k of ['position', 'aCorner', 'aPart']) g.setAttribute(k, this.treeBase.attributes[k]);
+        g.setAttribute('aTree', aTree);
+        g.setAttribute('aShape', aShape);
+        g.instanceCount = n;
+        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 6, cz), r + 14);
+        return g;
+      };
+      const full = make(this.treeBase.index),
+        far = make(crownOnly);
+      const m = new THREE.Mesh(full, this.treeMaterial);
       m.matrixAutoUpdate = false;
-      m.userData = { cx, cz, r, far };
+      // a park's trees are seen across the island; a block's street trees only from nearby
+      m.userData = { cx, cz, r, far: n > 700 ? 2600 : 1400, full, crown: far };
       this.group.add(m);
       out.push(m);
     }
     return out;
   }
 
-  /** Hide tree buckets that are entirely beyond their draw distance. */
+  /** Hide tree buckets beyond their draw distance; far ones draw their crowns only. */
   update(cam) {
-    for (const list of [this.treeBuckets, this.streetTreeBuckets]) {
-      if (!list) continue;
-      for (const m of list) {
-        const u = m.userData;
-        m.visible = Math.hypot(u.cx - cam.x, u.cz - cam.z) - u.r < u.far;
-      }
+    for (const m of this.treeBuckets || []) {
+      const u = m.userData,
+        d = Math.hypot(u.cx - cam.x, u.cz - cam.z) - u.r;
+      m.visible = d < u.far;
+      m.geometry = d < 200 ? u.full : u.crown;
     }
   }
 

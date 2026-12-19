@@ -18,7 +18,8 @@ import { CREW, CREW_START } from './crew.js';
 import { applyCrewLook, restScale } from './crewlook.js';
 
 const crewUrl = (id) => `assets/models/crew/${id}.glb`;
-const HERO_SCALE = 0.985; // the crew are fitted with the pelvis 0.917 m up; this makes the hero ~1.7 m in the game
+const HERO_SCALE = 0.91; // the crew are fitted with the pelvis 0.917 m up; this makes the hero ~1.58 m, a touch under the
+// pedestrians, so a building, a lamp post or a cab reads big around them
 // clips that play once and hold their last frame
 const ONCE = [
   'Jump_Start',
@@ -887,7 +888,7 @@ export class Avatar {
     const hgt = p.pos.y - p.radius - gy;
     this.shadow.visible = hgt < 120;
     this.shadow.position.set(p.pos.x, gy + 0.06, p.pos.z);
-    const ss = 0.6 + Math.min(hgt, 60) * 0.035;
+    const ss = 0.55 + Math.min(hgt, 60) * 0.035;
     this.shadow.scale.setScalar(ss);
     this.shadow.material.opacity = 0.42 * clamp(1 - hgt / 120, 0, 1);
     // landing marker: while diving, a ring on the surface directly below shows exactly where you will come down

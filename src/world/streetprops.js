@@ -1,11 +1,11 @@
 // Street furniture placed from the real street map: lamp posts where the road shader
-// prints its night-time light pools, signals at real intersections, hydrants on the
-// corners and subway entrances (rails and green globes) at every real station.
+// prints its night-time light pools, signals at real intersections, a hydrant on a
+// corner of every junction and subway entrances (rails and green globes) at every real
+// station.  (The parks, plazas and piers are furnished by furniture.js.)
 // Instanced per 768 m bucket; buckets beyond their draw distance are hidden.
 import * as THREE from 'three';
 import { INK_GLSL } from './sky.js';
 import { INK, outlineMaterial } from '../core/toon.js';
-import { mulberry32 } from '../core/util.js';
 
 // tones: 0 ink, 1 signal gold, 2 globe mint, 3 paper, 4 lamp glass, 5 hydrant red, 6 railing green
 function box(w, h, d, x, y, z, tone) {
@@ -53,7 +53,7 @@ const KITS = {
       box(0.34, 0.34, 0.34, 0.95, 2.55, 1.6, 2),
     ]),
 };
-const FAR = { lamp: 420, signal: 520, hydrant: 220, subway: 900 };
+const FAR = { lamp: 420, signal: 520, hydrant: 160, subway: 900 };
 
 export class StreetProps {
   constructor(scene, world, stations) {
@@ -61,8 +61,7 @@ export class StreetProps {
     this.group.name = 'props';
     scene.add(this.group);
     const city = world.city,
-      streets = world.streets,
-      rnd = mulberry32(31337);
+      streets = world.streets;
     const free = (x, z) => city.heightAt(x, z) === 0 && world.isLand(x, z) && !world.ground.parkAt(x, z);
     const spots = { lamp: [], signal: [], hydrant: [], subway: [] };
     const put = (kind, x, z, fx, fz) => spots[kind].push(x, z, Math.atan2(fx, fz));
@@ -119,7 +118,7 @@ export class StreetProps {
       if (free(sx, sz)) put('signal', sx, sz, -nx, -nz);
       const hx = ox + dx * (along + 2.5) - nx * (side - 0.3),
         hz = oz + dz * (along + 2.5) - nz * (side - 0.3);
-      if (rnd() < 0.55 && free(hx, hz)) put('hydrant', hx, hz, nx, nz);
+      if (free(hx, hz)) put('hydrant', hx, hz, nx, nz); // one on a corner of every junction
       void pb;
     }
     // subway entrances: two per station complex, on the pavement of the nearest street, stairs running along it

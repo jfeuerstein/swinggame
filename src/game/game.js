@@ -1043,7 +1043,7 @@ export class Game {
     this.avatar.update(playing || this.state === 'hub' ? dt : 0);
     this.cam.update(rawDt);
     this.world.env.update(rawDt, this.camera);
-    this.world.ground.update(this.camera.position);
+    this.world.update(this.camera.position);
     const tier = this.run && playing ? this.run.tier : 1;
     this.speedLines.update(rawDt, this.camera, p, tier, playing, this.renderer.getPixelRatio());
     this.decals.update(dt);

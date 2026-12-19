@@ -119,15 +119,21 @@ export function buildLineGeometry(prisms) {
 }
 
 /** Line ribbons along closed outlines lying flat at height y (shoreline, park edges). */
-export function buildOutlineGeometry(polys, y, step = 1) {
+/** keep(ax, az, bx, bz), when given, drops the edges it returns false for (a seam between two parks). */
+export function buildOutlineGeometry(polys, y, step = 1, keep = null) {
   const prisms = [];
   for (const flat of polys) {
     const pts = flat.length / 2 > 2 ? flat : null;
     if (!pts) continue;
     prisms.push({ pts, n: pts.length / 2, y0: y, y1: y, flat: true });
   }
+  const skip = (p, a) => {
+    if (!keep) return false;
+    const c = Math.min(p.n, a + step) % p.n;
+    return !keep(p.pts[a * 2], p.pts[a * 2 + 1], p.pts[c * 2], p.pts[c * 2 + 1]);
+  };
   let segs = 0;
-  for (const p of prisms) segs += Math.ceil(p.n / step);
+  for (const p of prisms) for (let a = 0; a < p.n; a += step) if (!skip(p, a)) segs++;
   const pos = new Float32Array(segs * 12),
     b = new Float32Array(segs * 12),
     side = new Float32Array(segs * 4),
@@ -136,6 +142,7 @@ export function buildOutlineGeometry(polys, y, step = 1) {
   let v = 0;
   for (const p of prisms) {
     for (let a = 0; a < p.n; a += step) {
+      if (skip(p, a)) continue;
       const c = Math.min(p.n, a + step) % p.n;
       const ax = p.pts[a * 2],
         az = p.pts[a * 2 + 1],

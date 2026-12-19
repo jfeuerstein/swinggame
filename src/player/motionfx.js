@@ -300,15 +300,15 @@ export class Misprint {
           float L0 = dot(c, vec3(.2126, .7152, .0722));
           vec3 g0 = c;
           // contrast: a gentle S around the middle, and a little more saturation
-          g0 = mix(g0, g0 * g0 * (3.0 - 2.0 * g0), .32);
-          g0 = mix(vec3(dot(g0, vec3(.2126, .7152, .0722))), g0, 1.16);
+          g0 = mix(g0, g0 * g0 * (3.0 - 2.0 * g0), .18);
+          g0 = mix(vec3(dot(g0, vec3(.2126, .7152, .0722))), g0, 1.08);
           // shadows take the hour's hue (never grey): the shade ink, kept at the shadow's own brightness
           float sh = 1.0 - smoothstep(.06, .42, L0);
           vec3 tint = uShade / max(dot(uShade, vec3(.2126, .7152, .0722)), .04);
-          g0 = mix(g0, g0 * min(tint, vec3(1.8)), sh * .3);
+          g0 = mix(g0, g0 * min(tint, vec3(1.8)), sh * .22);
           // the deepest shade is printed in solid ink, as a comic's blacks are (lighter at night, so the night keeps its detail)
-          float inkK = 1.0 - smoothstep(.028, .075 - .03 * uNight, L0);
-          g0 = mix(g0, mix(uInk, uDeep, .25), inkK * .85);
+          float inkK = 1.0 - smoothstep(.018, .05 - .02 * uNight, L0);
+          g0 = mix(g0, mix(uInk, uDeep, .25), inkK * .5);
           return clamp(g0, 0.0, 1.0);
         }
         ${MEDIUM_GLSL}
@@ -322,10 +322,10 @@ export class Misprint {
           float z = (uNear * uFar) / (uFar - d * (uFar - uNear));
           float stops = abs(log2(max(z, .3) / max(uHeroZ, 1.5)));
           // the midground stays nearly in register; the plates part properly only well behind (or in front of) the hero
-          float reg = smoothstep(1.0, 4.6, stops) * uPrint;
+          float reg = smoothstep(1.4, 5.0, stops) * uPrint;
           vec2 px = uPx / uRes;
           // the cyan plate slips up-left and the magenta plate down-right, as on a badly registered press
-          vec2 oc = vec2(-1.0, .6) * px * 1.1 * reg + uOff * .9, om = vec2(1.0, -.45) * px * 1.1 * reg - uOff;
+          vec2 oc = vec2(-1.0, .6) * px * .7 * reg + uOff * .9, om = vec2(1.0, -.45) * px * .7 * reg - uOff;
           float r = texture2D(tMap, uv + oc).r, g = texture2D(tMap, uv + om).g;
           vec3 c = vec3(r, g, base.b);
           c = mix(c, grade(c), uPrint);
@@ -346,7 +346,7 @@ export class Misprint {
           // the print texture lives away from the focus, like the films' backgrounds; around the hero the page stays clean
           float away = .25 + .75 * smoothstep(.1, 1.0, reg);
           float dotm = 1.0 - smoothstep(-.05, .05, rr - .36 * sqrt(mid * away));
-          c *= 1.0 - dotm * mid * .15 * away * uPrint;
+          c *= 1.0 - dotm * mid * .07 * away * uPrint;
           c = mix(c, c * 1.06 + .02, smoothstep(.7, .95, L) * uPrint);
           // the district's medium: the city (alpha 1) is reprinted; the hero and the markers (alpha 0) keep the comic print
           float mAmt = uMedia * uPrint * base4.a;

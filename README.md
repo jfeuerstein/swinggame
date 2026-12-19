@@ -91,6 +91,7 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap, `Q`/
 
 - **Manhattan from open data.** 45,171 real building footprints extruded to their surveyed roof heights, 12,779 named street segments, 277 parks and the real shoreline, all from NYC Open Data. Street names in the HUD are the real ones under you. The grid is rotated 29° so avenues run straight up a portrait screen.
 - **A city with character.** Every building takes a material from its era, height and neighbourhood: painted cast iron and arched lofts in SoHo, brownstone rows in Harlem and the Village, limestone and buff brick towers in Midtown, white glazed brick and glass from later decades. Prewar blocks get projecting cornices, fire escapes and window units; shopfronts have sign boards and awnings; roofs are tar, silver, gravel or green. Only streets at street level are drawn (no bridges or ramps lying on the ground), with sidewalks, junction-aware markings and crossings.
+- **A planned ground.** Everything between the buildings is surveyed and laid out on purpose rather than scattered: 32 kinds of ground (lawns, woods, gardens, courts, ball fields, tracks, plazas, piers, paths, back gardens, courtyards and more), each drawn with its own markings in the place's own frame; 147,000 trees (the census street trees by species, plus allées, groves and woods in the parks); and about 59,000 modelled pieces of furniture placed by rule: lamps and benches along the paths, railings and lamps on the waterfront, fences round courts and playgrounds, planters round plazas, headstones in rows. See "The ground plan" in [`docs/DESIGN.md`](docs/DESIGN.md).
 - **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the shops, painted wall ads, graffiti and wheat-pasted bills, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
 - **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line. On the ground: a walk that builds to a sprint and carves its turns, power slides, long jumps, step-ups and mantles.
 - **Tricks.** Swipe in the air for corkscrews (doubles, triples), switch flips and each crew member's own signature move; perfect releases, dashes and drops join the chain, and catching anything banks it, multiplied by its length.
@@ -119,6 +120,9 @@ src/world/                  the city
   cityrender.js             tile streaming, skyline mesh, cornices, the facade shader (materials, windows, fire escapes, shopfronts)
   buildinglook.js           what each building is made of: material, trim, window style, floors, features, by era, height and neighbourhood
   ground.js                 land, rivers, parks, roads, trees, far shores
+  groundplan.js             reads ground.bin: the surveyed land use, trees, furniture and fence runs, per 512 m tile
+  landuse.js                draws the land use: one shader for all 32 kinds (courts, fields, plazas, piers, paths, yards…)
+  furniture.js              the modelled street and park furniture (props.glb kits) and procedural fences, streamed by distance
   streets.js                street graph, names, spatial lookup
   traffic.js                instanced cars on the street graph (re-inked by part: paint, glass, tyres; cabs always gold)
   crowd.js                  pedestrians in four builds on the pavements (dissolving in and out), hot dog carts
@@ -179,6 +183,17 @@ python3 tools/build_city.py raw assets/data
 python3 tools/build_places.py raw assets/data    # neighbourhoods + subway stations → places.json
 python3 tools/gen_sw.py                # refresh the offline precache list
 ```
+
+The ground plan (land use, trees and furniture) is built separately, from the city's planimetric layers, the street tree census and OpenStreetMap:
+
+```bash
+tools/fetch_ground_data.sh raw_ground                       # planimetrics, tree census, OSM extracts (git-ignored)
+python3 -I tools/build_ground.py raw_ground assets/data     # needs shapely and numpy; ~3 minutes → ground.bin
+# the furniture kits (Blender 4.2+ headless): writes assets/models/props.glb, and a preview sheet with a second path
+blender -b -P tools/blender/props_kit.py -- assets/models/props.glb
+```
+
+`ground.bin` contains data from OpenStreetMap, so it is a derived database under the Open Database Licence: keep the attribution in [`CREDITS.md`](CREDITS.md) and the credits screen if you redistribute it. The builder's rules (what becomes a yard or a courtyard, where lamps and benches go, how far apart) are at the top of each step in `build_ground.py`; the kind, prop and fence lists must match `src/world/groundplan.js` (`tools/test/unit.mjs` checks this).
 
 `build_city.py` is where to add other boroughs (change the `bin` filter and bounds), terrain, or hand-authored massing for more landmark towers (`LANDMARK_TIERS`).
 

@@ -128,7 +128,7 @@ export class ChaseCamera {
     // on foot the camera comes down and in, so the street is a place and not a flat field under the hero
     const onFoot = p.mode === 'ground';
     this.footK = damp(this.footK || 0, onFoot ? 1 : 0, 3, dt);
-    const td = (portrait ? 8.2 : 7) - 1.3 * this.footK + clamp(sp * 0.06, 0, 3) + (p.mode === 'wall' ? 2 : 0) + clamp((g - 1) * 0.6, -0.5, 1.5);
+    const td = (portrait ? 8.6 : 7.3) - 1.2 * this.footK + clamp(sp * 0.06, 0, 3) + (p.mode === 'wall' ? 2 : 0) + clamp((g - 1) * 0.6, -0.5, 1.5);
     spring(this, 'dist', 'distV', td, 6, dt);
     this.kick = damp(this.kick, 0, 5, dt);
     const motion = this.motionScale === undefined ? 1 : this.motionScale; // the reduce-motion setting scales every kick
