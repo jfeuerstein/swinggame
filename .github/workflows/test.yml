@@ -25,7 +25,8 @@ jobs:
       - name: A/B timing against main (temporary diagnostic)
         run: |
           nproc; lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
-          git fetch -q --depth=1 origin main && git worktree add -q /tmp/main FETCH_HEAD
+          git fetch -q --depth=1 origin main && git worktree add -q /tmp/main FETCH_HEAD && ln -s $PWD/node_modules /tmp/main/node_modules
+          set +e
           python3 tools/gen_sw.py > /dev/null; (cd /tmp/main && python3 tools/gen_sw.py > /dev/null)
           t() { s=$(date +%s.%N); (cd $1 && node tools/test/$2.js > /dev/null 2>&1); echo "$3 $2 $(echo "$(date +%s.%N) - $s" | bc)"; }
           for k in 1 2; do for x in control world; do t . $x branch; t /tmp/main $x main; done; done
