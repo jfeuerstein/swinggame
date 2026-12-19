@@ -111,6 +111,44 @@ vec3 roomAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 paintC, vec3 lam
   vec3 dark = mix(c, shadeC, .7) * .16;
   return mix(mix(day, dark, uNight), night, lit);
 }
+// A shop seen through its window: a box a few metres deep (the same ray trick as roomAt), its back and side walls
+// lined with shelves of stock in bright packets, a tiled or boarded floor, strip lights overhead.  Lit, it glows warm.
+vec3 shopAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 lamp, vec3 shadeC){
+  float D = 3.5 + 3.0 * fract(rh * 7.3);
+  float tx = (d.x > 0.0 ? cs.x - cp.x : -cp.x) / (abs(d.x) < 1e-4 ? 1e-4 : d.x);
+  float ty = (d.y > 0.0 ? 3.2 - cp.y : -cp.y) / (abs(d.y) < 1e-4 ? 1e-4 : d.y);
+  float tz = D / d.z;
+  float t = min(min(tx, ty), tz);
+  vec3 h = vec3(cp, 0.0) + d * t;
+  float deep = clamp(h.z / D, 0.0, 1.0);
+  float k = fract(rh * 5.9);
+  vec3 wallC = k < .25 ? vec3(.86, .9, .8) : k < .5 ? vec3(.95, .86, .74) : k < .75 ? vec3(.9, .78, .8) : vec3(.78, .84, .9);
+  vec3 c;
+  if (t == tz || t == tx) {
+    // shelving: boards every half metre up to two metres, packets of stock in the bright inks between them
+    float along = t == tz ? h.x : h.z;
+    c = wallC * (t == tx ? .85 : 1.0);
+    float shelfY = fract(h.y / .5);
+    float onShelf = step(.3, h.y) * step(h.y, 2.15);
+    vec2 cell = floor(vec2(along / .22, h.y / .5));
+    float ph = hash(cell + rh * 17.0);
+    vec3 stock = ph < .2 ? vec3(.85, .25, .17) : ph < .4 ? vec3(.95, .72, .2) : ph < .55 ? vec3(.2, .55, .5) : ph < .7 ? vec3(.25, .3, .55) : ph < .85 ? vec3(.92, .9, .84) : vec3(.5, .7, .3);
+    float packet = step(.12, shelfY) * step(shelfY, .1 + .75 * (.5 + .5 * ph)) * step(.15, fract(along / .22)) * step(.25, hash(cell + 3.1 + rh));
+    c = mix(c, stock, packet * onShelf);
+    c = mix(c, vec3(.32, .24, .18), step(shelfY, .08) * onShelf);
+    // a counter across the back of some shops
+    c = mix(c, vec3(.36, .26, .2), step(.6, k) * step(h.y, 1.0) * step(.15, h.x / cs.x) * step(h.x / cs.x, .7) * step(.5, float(t == tz)));
+  } else if (d.y < 0.0) {
+    vec2 tl = floor(h.xz / .45);
+    c = k < .5 ? mix(vec3(.9, .88, .82), vec3(.25, .26, .3), mod(tl.x + tl.y, 2.0)) : vec3(.5, .36, .24) * (.9 + .1 * step(.5, fract(h.x / .18)));
+  } else {
+    c = mix(vec3(.94, .93, .9), vec3(1.0, .98, .9), step(.8, fract(h.z / 1.2)));                // strip lights
+  }
+  vec3 day = mix(c, shadeC, .38) * mix(.78, .42, deep);
+  vec3 night = c * mix(lamp, vec3(1.0, .95, .85), .5) * (1.3 - .45 * deep);
+  vec3 dark = mix(c, shadeC, .75) * .14;
+  return mix(mix(day, dark, uNight), night, lit);
+}
 void main(){
   // which way the facade's u runs as seen from outside (lettering on a face where it runs right to left is flipped,
   // so it never reads mirrored); worked out here, outside any branch, where the derivatives are defined
@@ -313,42 +351,102 @@ void main(){
       col = mix(col, mix(col, uDeep, .4), bit(flags, 128.0) * step(vTop - 1.9, y) * step(y, vTop - .7) * detail * .8);
       // a belt course of trim at the top of the base
       col = mix(col, trim, step(abs(y - baseTop), .18) * step(.5, baseTop) * detail);
-      // ---- shopfronts
+      // ---- shopfronts: a row of 4.8 m bays, each with its piers, a lettered fascia, a framed display window over a
+      // panelled bulkhead, a door to one side, and the shop itself seen through the glass
       if (y < shopH && detail > 0.0) {
-        vec2 sg = vec2(u / 4.8, y / shopH); vec2 sf = fract(sg); float sh = hash(floor(sg) + seed * 13.0);
+        float bayW = 4.8;
+        vec2 sg = vec2(u / bayW, y / shopH); vec2 sf = fract(sg); float sh = hash(floor(sg) + seed * 13.0);
         float slod = smoothstep(.15, .5, fwidth(sg.x));
-        float glassA = step(.08, sf.x) * step(sf.x, .92) * step(.08, sf.y) * step(sf.y, .66);
-        // sign boards in bright inks, each with a stroke of lettering
+        float bx = sf.x * bayW, by = y;
+        vec2 e = fwidth(vec2(u, y)) * .8 + .004;
+        float pier = .34, fasB = shopH - 1.12, fasT = shopH - .16, glB = .52, glT = fasB - .2;
+        float doorLeft = step(.5, fract(sh * 3.7));
+        float d0 = mix(bayW - pier - 1.12, pier + .14, doorLeft), d1 = d0 + .98;
+        // the shop's paint: deep green, black, oxblood, navy or cream framing
+        float pk = fract(sh * 11.3);
+        vec3 frame = pk < .25 ? vec3(.1, .28, .2) : pk < .45 ? vec3(.08, .08, .1) : pk < .65 ? vec3(.42, .08, .07) : pk < .85 ? vec3(.08, .14, .3) : vec3(.86, .82, .7);
+        frame = grade(frame, band);
+        float inBay = step(pier, bx) * step(bx, bayW - pier);
+        float inDoor = step(d0, bx) * step(bx, d1) * step(by, glT);
+        float doorGlass = step(d0 + .1, bx) * step(bx, d1 - .1) * step(.12, by) * step(by, glT - .5);
+        float winX0 = doorLeft > .5 ? d1 + .1 : pier + .1, winX1 = doorLeft > .5 ? bayW - pier - .1 : d0 - .1;
+        float winGlass = step(winX0, bx) * step(bx, winX1) * step(glB + .08, by) * step(by, glT - .06);
+        // mullion down the middle of the display window and a transom bar across its head
+        float mid = (winX0 + winX1) * .5;
+        float bars = (1.0 - smoothstep(e.x, e.x * 2.0, abs(bx - mid) - .04)) + (1.0 - smoothstep(e.y, e.y * 2.0, abs(by - (glT - .5)) - .035));
+        bars = min(1.0, bars) * winGlass;
+        float glass = max(winGlass * (1.0 - bars), doorGlass);
+        // the shop through the glass, with the street reflected over it and a couple of quick glints
+        vec3 T = vec3(-N.z, 0.0, N.x);
+        vec3 V = normalize(vW - cameraPosition);
+        vec3 vt = vec3(dot(V, T), V.y, max(-dot(V, N), .04));
+        float litS = step(.22, fract(sh * 5.3)) * smoothstep(.25, .6, uNight) + step(.6, fract(sh * 5.3)) * (1.0 - uNight) * .35;
+        vec3 inside = shopAt(vec2(bx - pier, by), vec2(bayW - 2.0 * pier, shopH), vt, sh, litS * (1.0 - slod), uAccent, under);
+        vec3 sky = mix(mix(uMid, uLow, .35), uZen, smoothstep(.05, .7, V.y));
+        vec3 refl = mix(mix(uStreet, uHaze, .3), sky, smoothstep(-.15, .2, V.y));
+        refl = mix(refl, mix(uDeep, under, .3), uNight * .75);
+        float fres = (.16 + .62 * pow(1.0 - vt.z, 3.0)) * (1.0 - .6 * litS);
+        vec3 glassC = mix(inside, refl, fres);
+        float glint = step(abs(fract((bx * .55 + by * .42) / 2.4 + sh) - .5), .035) + step(abs(fract((bx * .55 + by * .42) / 2.4 + sh + .09) - .5), .012);
+        glassC = mix(glassC, mix(uLow, vec3(1.0), .5), min(1.0, glint) * .5 * (1.0 - uNight) * (1.0 - slod));
+        // piers in the building's trim with a capital under the fascia; the bay itself in the shop's paint
+        vec3 sc = trim;
+        sc = mix(sc, mix(trim, uDeep, .28), 1.0 - smoothstep(e.x, e.x * 2.0, min(abs(bx - pier + .05), abs(bx - bayW + pier - .05)) - .02));
+        sc = mix(sc, mix(trim, vec3(1.0), .18), step(fasB - .22, by) * step(by, fasB) * (1.0 - inBay));
+        sc = mix(sc, frame, inBay * step(by, fasB));
+        // the bulkhead under the window: a raised panel
+        float panel = step(winX0 + .1, bx) * step(bx, winX1 - .1) * step(.12, by) * step(by, glB - .08);
+        sc = mix(sc, mix(frame, vec3(1.0), .12), panel * step(by, glB));
+        sc = mix(sc, mix(frame, uDeep, .4), (1.0 - smoothstep(e.y, e.y * 2.0, abs(by - glB + .08) - .015)) * panel);
+        sc = mix(sc, glassC, glass * (1.0 - slod));
+        sc = mix(sc, mix(glassC, frame, .5), glass * slod);
+        // the door: its handle, and a transom light over it
+        sc = mix(sc, mix(uDisc, trim, .3), step(abs(bx - mix(d0 + .22, d1 - .22, doorLeft)), .025) * step(abs(by - 1.05), .14) * inDoor * (1.0 - slod));
+        float doorTr = step(d0 + .1, bx) * step(bx, d1 - .1) * step(glT - .42, by) * step(by, glT - .08);
+        sc = mix(sc, glassC * .9, doorTr * (1.0 - slod));
+        // some shops have the roller shutter down: always after hours, now and then by day
+        float shut = step(.86, fract(sh * 7.7)) + step(.65, fract(sh * 7.7)) * smoothstep(.55, .9, uNight);
+        if (shut > .5) {
+          float rib = step(.5, fract(by / .09));
+          vec3 steel = mix(mix(under, uLow, .45), uDeep, .12 + .12 * rib);
+          float tag_ = step(.55, fract(sh * 13.1)) * step(.25, by) * step(by, 1.7) * step(.15, sf.x) * step(sf.x, .85);
+          vec3 spray = fract(sh * 3.3) < .5 ? vec3(.85, .3, .55) : vec3(.25, .75, .65);
+          steel = mix(steel, spray, tag_ * step(.55, noise(vec2(bx * 2.6, by * 3.1) + sh * 20.0)) * .85);
+          sc = mix(sc, steel, inBay * step(by, fasB));
+        }
+        // the fascia: a sign board in bright inks with a stroke of lettering, under a dark cornice
         vec3 signC = sh < .18 ? uAccent : sh < .34 ? vec3(.06, .38, .35) : sh < .5 ? vec3(.62, .09, .07) : sh < .64 ? vec3(.88, .62, .14) : sh < .78 ? mix(uLow, uLit, .3) : sh < .9 ? uDeep : vec3(.1, .2, .45);
-        float signBand = step(.78, sf.y) * step(sf.y, .96);
-        float letters = step(.86, sf.y) * step(sf.y, .92) * step(.2, sf.x) * step(sf.x, .8) * step(.4, hash(floor(vec2(u * 2.2, sh * 9.0))));
-        vec3 sc = mix(trim, uDeep, .35);                 // piers between the shops
-        vec3 glassDay = mix(mix(under, uZen, .3), uLow, step(.5, fract((sf.x + sf.y * .7) * 1.6 + sh)) * .2);
-        // inside: shelves and a counter, then lit up after dark
-        float shelf = step(.5, fract(sf.y * 9.0)) * step(sf.y, .5) * .25;
-        vec3 inside = mix(glassDay, mix(uDeep, tone, .3), shelf);
-        vec3 glassC = mix(inside, mix(uDeep, uAccent, step(.35, sh) * .9), smoothstep(.3, .8, uNight));
-        sc = mix(sc, glassC, glassA * (1.0 - slod));
-        float hasSign = bit(flags, 64.0) > .5 ? 1.0 : step(.45, sh);
+        float signBand = step(fasB, by) * step(by, fasT);
+        float sy = (by - fasB) / (fasT - fasB);
+        float letters = step(.32, sy) * step(sy, .7) * step(.16, sf.x) * step(sf.x, .84) * step(.4, hash(floor(vec2(u * 2.2, sh * 9.0))));
+        float hasSign = bit(flags, 64.0) > .5 ? 1.0 : step(.3, sh);
         vec3 lettersC = sh < .5 ? uLow : uDeep;
-        vec3 signLit = mix(signC, signC * 1.0 + uAccent * .25, uNight);
+        vec3 signLit = mix(signC, signC + uAccent * .25, uNight);
         vec3 signFace = mix(signLit, lettersC, letters);
+        signFace = mix(signFace, mix(signLit, uDeep, .35), 1.0 - smoothstep(e.y, e.y * 2.0, min(abs(by - fasB), abs(by - fasT)) - .03));
         // where the signs are lettered in two scripts (Chinatown, src/world/signs.js) every shop has a real board
         if (signScript(vW.xz) > .5 && slod < .9) {
           hasSign = 1.0;
-          vec3 board = signBoard(sh, vec2(mix(sf.x, 1.0 - sf.x, uMirror), (sf.y - .78) / .18));
+          vec3 board = signBoard(sh, vec2(mix(sf.x, 1.0 - sf.x, uMirror), sy));
           signFace = mix(board, board + uAccent * .2, uNight * .6);
         }
+        sc = mix(sc, mix(frame, trim, .3), signBand * (1.0 - hasSign));
         sc = mix(sc, signFace, signBand * hasSign);
-        // awnings: striped canvas over some of the doors
-        if (bit(flags, 32.0) > .5 && sh > .4) {
-          float aw = step(.6, sf.y) * step(sf.y, .78);
+        sc = mix(sc, mix(trim, uDeep, .45), step(fasT, by));
+        // awnings: striped canvas over some of the shops, a scalloped valance, and their shade on the glass below
+        if (bit(flags, 32.0) > .5 && sh > .4 && shut < .5) {
+          float aB = fasB - .95, ay = (by - aB) / .95;
+          float scal = .12 * (1.0 - abs(fract(bx / .4) - .5) * 2.0);
+          float aw = step(-scal, ay) * step(ay, 1.0) * inBay;
           vec3 awc = sh < .55 ? vec3(.12, .35, .22) : sh < .7 ? vec3(.62, .09, .07) : sh < .85 ? vec3(.1, .2, .45) : uAccent;
-          awc = mix(awc, uLow, step(.5, fract(sf.x * 8.0)) * step(.7, sh) * .8);
-          sc = mix(sc, mix(awc, awc * .7, step(.7, sf.y)), aw);
+          awc = mix(awc, uLow, step(.5, fract(bx / .45)) * step(.62, sh) * .8);
+          awc = mix(awc, awc * .72, smoothstep(.5, 0.0, ay));
+          sc = mix(sc, mix(sc, uDeep, .3), step(by, aB) * step(aB - .7, by) * inBay * (1.0 - uNight) * .6);
+          sc = mix(sc, awc, aw);
         }
-        sc = mix(sc, mix(trim, uDeep, .5), step(sf.y, .07));
-        col = mix(col, sc, mix(1.0, .5, slod));
+        // a dark plinth line where the shopfront meets the pavement
+        sc = mix(sc, mix(trim, uDeep, .5), step(by, .06));
+        col = mix(col, sc, mix(1.0, .55, slod));
       }
     }
     // weather: rain streaks washed down the wall, soot that darkens toward the street, and a top that catches the sky
@@ -659,9 +757,10 @@ function _oct(x, z, r, y0, y1, style, seed) {
 /**
  * Decorative rooftop furniture for a tile: stair bulkheads, the wooden water tanks
  * that define the New York roofscape, air-handling units, skylights and masts.
- * Deterministic per building, and only placed where the roof is really flat.
+ * Deterministic per building, and only placed where the roof is really flat.  Given a `tanks` list, the water
+ * tanks go into it as (x, z, roof height, seed) for src/world/roofs.js to draw modelled, instead of as prisms.
  */
-export function roofClutter(prisms, city) {
+export function roofClutter(prisms, city, tanks = null) {
   const out = [];
   for (const p of prisms) {
     if (p.style > 3 || p.y1 < 10 || p.y1 > 170 || p.y0 > 0) continue;
@@ -688,7 +787,8 @@ export function roofClutter(prisms, city) {
     // cedar water tank on a steel stand: pre-war and mid-century roofs
     if (p.style <= 1 && y > 17 && y < 90 && s % 5 < 3) {
       const t = spot(2.0);
-      if (t) {
+      if (t && tanks) tanks.push(t.x, t.z, y, s);
+      else if (t) {
         out.push(_rect(t.x, t.z, 1.25, 1.25, y, y + 3.0, 4, s));
         out.push(_oct(t.x, t.z, 1.75, y + 3.0, y + 6.4, 6, s));
         out.push(_oct(t.x, t.z, 1.15, y + 6.4, y + 7.0, 6, s));
@@ -811,7 +911,8 @@ export class CityRenderer {
         this.live.set(key, Object.assign(new THREE.Object3D(), { userData: tile, geometry: { dispose() {} } }));
         continue;
       }
-      const mesh = this._mesh(low.concat(roofClutter(low, this.city)));
+      tile.tanks = [];
+      const mesh = this._mesh(low.concat(roofClutter(low, this.city, tile.tanks)));
       mesh.userData = tile;
       this.group.add(mesh);
       this.live.set(key, mesh);

@@ -156,7 +156,7 @@ src/game/
 src/ui/                     hud.js, menus.js, map.js (the city map, as a zine), letters.js (sound words and title cards in the world, lettered per medium), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
 src/audio/audio.js          SFX, music scenes and the open-city rotation, synthesised wind, city bed and horns
 assets/                     data (city), models, audio, fonts, icons
-tools/                      data + asset pipelines (not needed at runtime); tools/blender = animation authoring
+tools/                      data + asset pipelines (not needed at runtime); tools/blender = models and animation
 vendor/three/               three.js r170 (MIT)
 ```
 
@@ -192,6 +192,18 @@ python3 -I tools/build_ground.py raw_ground assets/data     # needs shapely and 
 # the furniture kits (Blender 4.2+ headless): writes assets/models/props.glb, and a preview sheet with a second path
 blender -b -P tools/blender/props_kit.py -- assets/models/props.glb
 ```
+
+The rest of the world's models are built the same way, one script each, all from code at real size (each takes an optional preview directory after the output path):
+
+```bash
+blender -b -P tools/blender/vehicles_kit.py -- assets/models/vehicles.glb   # the traffic: taxi to bus
+blender -b -P tools/blender/trees_kit.py -- assets/models/trees.glb         # near trees, four crown shapes
+blender -b -P tools/blender/street_kit.py -- assets/models/street.glb       # lamp posts, signals, hydrants, subway stairs
+blender -b -P tools/blender/people_kit.py -- assets/models/people.glb       # the four pedestrian builds
+blender -b -P tools/blender/roof_kit.py -- assets/models/roof.glb           # the cedar water tower
+```
+
+Each kit names its materials `role_<n>`, `tone_<n>` or `ped_<part>_<tone>`, and the game re-inks them by that number, so the colours in Blender are only previews.
 
 `ground.bin` contains data from OpenStreetMap, so it is a derived database under the Open Database Licence: keep the attribution in [`CREDITS.md`](CREDITS.md) and the credits screen if you redistribute it. The builder's rules (what becomes a yard or a courtyard, where lamps and benches go, how far apart) are at the top of each step in `build_ground.py`; the kind, prop and fence lists must match `src/world/groundplan.js` (`tools/test/unit.mjs` checks this).
 

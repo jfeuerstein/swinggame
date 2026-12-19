@@ -1007,7 +1007,7 @@ export class Menus {
       h('div', {
         class: 'card note',
         html: `City: NYC Open Data — Building Footprints, Street Centerline (OTI), Borough Boundaries (DCP), Parks Properties and the 2015 Street Tree Census (NYC Parks), the Planimetric Database (OTI).<br>Park paths, woods, lawns and piers: © OpenStreetMap contributors (ODbL).<br><br>
-        Hero &amp; animations: Quaternius, Universal Animation Library 1 &amp; 2 (CC0).<br>Drones &amp; boss: Quaternius, Sci-Fi Essentials Kit (CC0).<br>Traffic: Kenney, Car Kit (CC0).<br>
+        Hero &amp; animations: Quaternius, Universal Animation Library 1 &amp; 2 (CC0).<br>Drones &amp; boss: Quaternius, Sci-Fi Essentials Kit (CC0).<br>Traffic, trees, street fixtures and people: modelled for this game.<br>
         Music: Abstraction, Music Loop Bundle (CC0).<br>Sound: Chequered Ink, Kronbits (CC0); <b>Whoosh Sound Effects by Tagirijus (CC BY 4.0)</b>.<br>
         Fonts: Bangers, Comic Neue, Cinzel, Poiret One, Caveat Brush and Alfa Slab One (SIL OFL 1.1); Jupiteroid by GGBotNet (CC0); Permanent Marker by Font Diner (Apache 2.0).<br>Engine: three.js (MIT).<br><br>Sources and links for every asset are in CREDITS.md.`,
       }),

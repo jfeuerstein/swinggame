@@ -580,6 +580,7 @@ export class Ground {
   }
 
   _buildTrees(env, plan) {
+    this.treeNear = { value: 0 }; // the near radius inside which trees are modelled (0: none are)
     // Poster trees: a paper crown that always faces the camera, two-step lit from a fake sphere normal
     // with an ink rim, on an upright ink trunk.  Four crown shapes by species: round (planes, oaks,
     // lindens), oval (pears, ginkgos), airy (honeylocusts, pagoda trees) and conifer.  Far away a tree
@@ -594,11 +595,12 @@ export class Ground {
     base.setIndex([4, 5, 6, 4, 6, 7, 0, 1, 2, 0, 2, 3]); // the crown first: the far version draws only it
     this.treeBase = base;
     this.treeMaterial = new THREE.ShaderMaterial({
-      uniforms: { ...env.uniforms, ...lineUniforms, uFar: { value: 2600 } },
+      uniforms: { ...env.uniforms, ...lineUniforms, uFar: { value: 2600 }, uNearR: this.treeNear },
       vertexShader: /* glsl */ `
         attribute vec2 aCorner; attribute float aPart; attribute vec4 aTree; attribute float aShape;   // x, z, crown radius, height
-        uniform vec3 uSunDir; uniform float uFar;
+        uniform vec3 uSunDir; uniform float uFar, uNearR;
         varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying float vShape; varying vec3 vSunV; varying vec2 vNdc;
+        varying float vNearF;
         void main(){
           float r = aTree.z, h = aTree.w; vec3 root = vec3(aTree.x, 0.0, aTree.y);
           vec2 sc = aShape < .5 ? vec2(1.0) : aShape < 1.5 ? vec2(.74, 1.24) : aShape < 2.5 ? vec2(1.08, .96) : vec2(.72, 1.45);
@@ -613,19 +615,23 @@ export class Ground {
             mv = viewMatrix * vec4(root + right * aCorner.x * (.1 + r * .05) + vec3(0.0, (aCorner.y * .5 + .5) * cy, 0.0), 1.0);
           }
           vC = aCorner * 1.08; vPart = aPart; vShape = aShape; vDepth = -mv.z;
+          // inside the near radius the tree is modelled (src/world/trees.js); the card hands over through a halftone
+          vNearF = uNearR > 0.0 ? smoothstep(uNearR - 14.0, uNearR, length(cameraPosition.xz - aTree.xy)) : 1.0;
           vSeed = fract(sin(dot(aTree.xy, vec2(12.9898, 78.233))) * 43758.5453);
           vSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
           gl_Position = projectionMatrix * mv;
           vNdc = gl_Position.xy / gl_Position.w;
           // a card right on top of the camera would fill the screen: those are not drawn at all
           float cd = -(viewMatrix * vec4(root + vec3(0.0, cy, 0.0), 1.0)).z;
-          if (vDepth > uFar || cd < 2.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+          if (vDepth > uFar || cd < 2.5 || vNearF <= 0.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `precision highp float;
         varying vec2 vC; varying float vPart; varying float vDepth; varying float vSeed; varying float vShape; varying vec3 vSunV; varying vec2 vNdc;
+        varying float vNearF;
         uniform vec2 uRes;
         ${INK_GLSL}
         void main(){
+          if (vNearF < 1.0 && halftone(vNearF) < .5) discard;
           vec3 c;
           if (vPart > .5) {
             float a = atan(vC.y, vC.x), r = length(vC);
@@ -677,6 +683,7 @@ export class Ground {
     for (const t of plan ? plan.tiles : [])
       for (let i = 0; i < t.trees.length; i += 5) list.push(t.trees[i], t.trees[i + 1], t.trees[i + 3], t.trees[i + 4], t.trees[i + 2]);
     this.treeCount = list.length / 5;
+    this.treeList = Float32Array.from(list); // src/world/trees.js models the ones near the camera
     this.treeBuckets = this._plant(list, 768);
   }
 
