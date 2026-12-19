@@ -540,8 +540,7 @@ function layoutGlobal(city, zone, named, plan, out) {
       topLit = p.y1 > 140 && lr < 0.5,
       hs = h2(p.seed, 101),
       y = p.y1 + parapetOf(p, L) * 0.5,
-      push = (v, yy, s, sy) =>
-        out[G.tower].push(v, cx, yy, cz, ang, s, sy, s, wall, topLit || (p.style === 0 && v !== 0 && lr < 0.65) ? trimLit : tr);
+      push = (v, yy, s, sy) => out[G.tower].push(v, cx, yy, cz, ang, s, sy, s, wall, topLit || (p.style === 0 && v !== 0 && lr < 0.65) ? trimLit : tr);
     if (p.style === 0) {
       // pre-war: a crown, a stepped pyramid, or plain plant; a spire on the tallest crowns
       const s = Math.min(2.2, Math.max(0.7, (W * 0.62) / TOWER_W));

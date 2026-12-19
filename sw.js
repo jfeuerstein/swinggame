@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = '74719315';
+const VERSION = '2ee68fc6';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -145,8 +145,8 @@ const PRECACHE = {
   './src/ui/menus.js': 'be1535bc798d',
   './src/ui/notice.js': '9f1ff2d53307',
   './src/ui/stats.js': '56a71436ee68',
-  './src/version.js': 'd778dcb1c42b',
-  './src/world/archparts.js': 'e5013b9f2de5',
+  './src/version.js': 'ca4ba8c19abd',
+  './src/world/archparts.js': 'b154df1e5d39',
   './src/world/boats.js': '1f4a9c2004ab',
   './src/world/buildinglook.js': '92fde2787203',
   './src/world/citydata.js': 'e6ac3dda5ce6',
