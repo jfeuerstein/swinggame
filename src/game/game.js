@@ -140,6 +140,7 @@ export class Game {
     this.landmarkTotal = LANDMARKS.length;
     // the open city: everything there is to find and do while roaming
     this.open = new OpenWorld(this, world.places);
+    await this.open.crowd.load();
     this.props = new StreetProps(this.scene, this.world, this.open.stations);
     await this.props.load();
     this.life = new StreetLife(this.scene, this.world);

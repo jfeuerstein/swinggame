@@ -279,6 +279,28 @@ export class Environment {
         fragmentShader: `precision highp float;
         varying vec3 vDir;
         ${INK_GLSL}
+        // one row of cumulus around the horizon: q = (azimuth in turns, elevation in radians); returns the signed
+        // distance to the nearest cloud's outline (negative inside) and how high up that cloud the point is (0 at its
+        // flat base, 1 at its crown)
+        vec2 cloudLayer(vec2 q, float cells, float base, float size, float seed) {
+          float x = q.x * cells, best = 1e3, up = 0.0, k = 6.28318 / cells;
+          for (int j = -1; j <= 1; j++) {
+            float id = floor(x) + float(j), w = mod(id, cells);
+            if (hash(vec2(w, seed)) < .3) continue;                          // an empty stretch of sky
+            float sz = size * (.7 + .6 * hash(vec2(w, seed + 2.0)));
+            float W = sz * (1.2 + .9 * hash(vec2(w, seed + 5.0)));
+            float cx = id + .5 + (hash(vec2(w, seed + 1.0)) - .5) * .4;
+            vec2 p = vec2((x - cx) * k * cos(q.y), q.y - base - (hash(vec2(w, seed + 3.0)) - .5) * size * 1.4);
+            float dd = 1e3;
+            for (int i = 0; i < 5; i++) {
+              float t = float(i) * .5 - 1.0, r = sz * (1.0 - .42 * t * t) * (.8 + .4 * hash(vec2(w * 7.0 + float(i), seed + 4.0)));
+              dd = min(dd, length(p - vec2(t * W, r * .5)) - r);
+            }
+            dd = max(dd, -p.y);                                              // the flat underside
+            if (dd < best) { best = dd; up = p.y / (sz * 1.5); }
+          }
+          return vec2(best, up);
+        }
         void main(){
           vec3 d = normalize(vDir);
           float h = d.y;
@@ -292,14 +314,25 @@ export class Environment {
           float sd = acos(clamp(cs, -1.0, 1.0));
           float ray = step(.5, fract(ang * 2.8648 + .25));                       // 18 rays
           col = mix(col, uDisc, ray * (.13 + .2 * uFlow) * smoothstep(1.25, .12, sd) * smoothstep(-.02, .1, h) * (1.0 - .6 * uNight));
-          // deco clouds: long flat lozenges stacked in bands
-          if (h > 0.04 && h < 0.46) {
-            float az = atan(d.z, d.x);
-            float e = asin(h) * 24.0;                               // even bands in elevation angle
-            float row = floor(e), fy = fract(e);
-            float n = noise(vec2(az * 2.4 + row * 7.3 + uTime * .006, row * 3.1));
-            float c = step(.6, n) * step(.3, fy) * step(fy, .7) * step(.5, hash(vec2(row, 4.0)));
-            col = mix(col, mix(uLow, uDisc, .5), c * (.8 - .5 * uNight) * smoothstep(.46, .3, h));
+          // drawn cumulus: rows of puffy clouds with flat undersides, lit on top, shaded along the base and edged in ink
+          if (h > 0.0 && h < 0.5) {
+            float az = atan(d.z, d.x) / 6.28318 + .5, el = asin(h);
+            // three rows, the higher the bigger and nearer, drifting at their own speeds
+            vec2 a = cloudLayer(vec2(az + uTime * .0005, el), 11.0, .21, .052, 3.0);
+            vec2 b = cloudLayer(vec2(az - uTime * .0003 + .37, el), 17.0, .11, .031, 11.0);
+            vec2 c = cloudLayer(vec2(az + uTime * .0002 + .71, el), 27.0, .05, .017, 19.0);
+            if (b.x < a.x) a = b;
+            if (c.x < a.x) a = c;
+            float aa = fwidth(a.x) * 1.2;
+            float fill = 1.0 - smoothstep(-aa, 0.0, a.x);
+            if (fill > 0.0) {
+              vec3 lit = mix(uDisc, vec3(1.0), .3), shade = mix(lit, mix(uMid, uZen, .35), .5);
+              vec3 cc = mix(lit, shade, halftone(smoothstep(.75, .15, a.y)));
+              float edge = 1.0 - smoothstep(aa * .8, aa * 2.4, -a.x);
+              cc = mix(cc, mix(uZen, uDeep, .55), edge * .85);
+              cc = mix(cc, mix(uZen, uMid, .5), uNight * .7);
+              col = mix(col, cc, fill * smoothstep(.0, .04, h));
+            }
           }
           // concentric rings and the disc itself
           col = mix(col, uDisc, .22 * step(sd, .26) * smoothstep(-.02, .06, h));

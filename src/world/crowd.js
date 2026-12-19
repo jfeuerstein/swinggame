@@ -1,10 +1,14 @@
 // Street life: pedestrians on the pavements and hot-dog carts on the corners.
-// Pedestrians are rounded low-poly figures in four builds (casual, long coat, skirt or dress, backpacker),
-// one instanced mesh per build; their walk cycle (legs and arms) runs in the vertex shader and each
-// person's shirt, trousers, skin and hair come from small palettes, so a hundred and thirty people cost
-// eight draw calls.  People never pop: they arrive out of view or far away, and dissolve in and out
-// through the print's halftone screen.
+// Pedestrians are modelled figures (tools/blender/people_kit.py) in four builds: a t-shirt and jeans, a long coat
+// and beanie, a dress with a shoulder bag, a hoodie with a backpack and cap.  Each build has a detailed version,
+// outlined in ink, for the people within about seventy metres and a light one for the rest, one instanced mesh
+// apiece; the walk cycle (legs and arms swinging about the hips and shoulders) runs in the vertex shader and each
+// person's shirt, trousers, skin and hair come from small palettes, so a hundred and thirty people cost twelve
+// draw calls.  People never pop: they arrive out of view or far away, and dissolve in and out through the print's
+// halftone screen.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { INK_GLSL } from './sky.js';
 import { MEDIA, MEDIA_GLSL } from './media.js';
 import { mulberry32 } from '../core/util.js';
@@ -40,7 +44,7 @@ function tag(g, part, pivotY, tone) {
     a[i * 3 + 2] = tone;
   }
   g.setAttribute('aPart', new THREE.BufferAttribute(a, 3));
-  g.deleteAttribute('uv');
+  if (g.attributes.uv) g.deleteAttribute('uv');
   return g;
 }
 function merge(list) {
@@ -71,65 +75,40 @@ function merge(list) {
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
 }
-// tones: 0 trousers, 1 shirt, 2 skin, 3 ground shadow, 4 hair, 5 shoes, 6 bag
-const cap = (r, len, x, y, z, part, pivot, tone, sx = 1, sz = 1) =>
-  tag(new THREE.CapsuleGeometry(r, len, 1, 6).scale(sx, 1, sz).translate(x, y, z), part, pivot, tone);
-const cyl = (rt, rb, h, x, y, z, part, pivot, tone, sz = 1) =>
-  tag(new THREE.CylinderGeometry(rt, rb, h, 8).scale(1, 1, sz).translate(x, y, z), part, pivot, tone);
-const ball = (r, x, y, z, tone, sy = 1, part = 0, pivot = 0, seg = 8, rings = 6) =>
-  tag(new THREE.SphereGeometry(r, seg, rings).scale(1, sy, 1).translate(x, y, z), part, pivot, tone);
-const shadow = () => tag(new THREE.CircleGeometry(0.36, 9).rotateX(-Math.PI / 2).translate(0.04, 0.012, 0.05), 0, 0, 3);
+// tones: 0 trousers, 1 shirt, 2 skin, 3 ground shadow, 4 hair, 5 shoes, 6 bag, 7 trim (a darker shirt)
+const PIVOT = [0, 0.88, 0.88, 1.42, 1.42]; // parts: 0 body, 1/2 legs (about the hips), 3/4 arms (about the shoulders)
+const HI_R = 70; // the detailed, outlined figures within this distance of the camera
 
-/** The four builds, about 1.75 m tall.  aPart = (limb id, pivot height, tone): 0 body, 1/2 legs, 3/4 arms. */
-function builds() {
-  const legs = (r = 0.075, tone = 0) => [
-    cap(r, 0.66, -0.095, 0.47, 0, 1, 0.88, tone),
-    cap(r, 0.66, 0.095, 0.47, 0, 2, 0.88, tone),
-    box(0.11, 0.09, 0.24, -0.095, 0.05, 0.04, 1, 0.88, 5),
-    box(0.11, 0.09, 0.24, 0.095, 0.05, 0.04, 2, 0.88, 5),
-  ];
-  const arms = (tone = 1) => [
-    cap(0.058, 0.5, -0.255, 1.13, 0, 3, 1.42, tone),
-    cap(0.058, 0.5, 0.255, 1.13, 0, 4, 1.42, tone),
-    ball(0.055, -0.255, 0.83, 0, 2, 1, 3, 1.42, 5, 4),
-    ball(0.055, 0.255, 0.83, 0, 2, 1, 4, 1.42, 5, 4),
-  ];
-  const head = () => [cyl(0.05, 0.055, 0.12, 0, 1.5, 0, 0, 0, 2), ball(0.115, 0, 1.64, 0.005, 2, 1.12)];
-  const torso = (tone = 1) => [
-    cyl(0.2, 0.165, 0.6, 0, 1.17, 0, 0, 0, tone, 0.62),
-    ball(0.2, 0, 1.43, 0, tone, 0.45),
-    cyl(0.165, 0.15, 0.16, 0, 0.88, 0, 0, 0, 0, 0.66),
-  ];
-  const hairShort = () => [ball(0.123, 0, 1.68, -0.012, 4, 0.92)];
-  return [
-    // casual: t-shirt and jeans
-    merge([...legs(), ...arms(), ...torso(), ...head(), ...hairShort(), shadow()]),
-    // long coat: a coat flaring to the knee over the trousers, a beanie
-    merge([...legs(0.07), ...arms(1), ...torso(1), cyl(0.2, 0.27, 0.52, 0, 0.67, 0, 0, 0, 1, 0.7), ...head(), ball(0.128, 0, 1.69, -0.005, 4, 0.85), shadow()]),
-    // skirt or dress: slimmer, longer hair in a bun
-    merge([
-      ...legs(0.062, 2),
-      ...arms(1),
-      cyl(0.18, 0.15, 0.56, 0, 1.18, 0, 0, 0, 1, 0.6),
-      ball(0.18, 0, 1.43, 0, 1, 0.45),
-      cyl(0.15, 0.3, 0.42, 0, 0.72, 0, 0, 0, 0, 0.75),
-      ...head(),
-      ball(0.124, 0, 1.67, -0.02, 4, 1.0),
-      ball(0.065, 0, 1.7, -0.13, 4),
-      shadow(),
-    ]),
-    // backpacker: hoodie, backpack, cap
-    merge([
-      ...legs(),
-      ...arms(),
-      ...torso(),
-      tag(new THREE.BoxGeometry(0.3, 0.38, 0.16).translate(0, 1.18, -0.2), 0, 0, 6),
-      ...head(),
-      ball(0.122, 0, 1.69, -0.005, 0, 0.7),
-      tag(new THREE.BoxGeometry(0.17, 0.02, 0.13).translate(0, 1.7, 0.13), 0, 0, 0),
-      shadow(),
-    ]),
-  ];
+/** The kit's figures as merged geometries with aPart = (part, pivot height, tone), in build-then-level order. */
+async function loadFigures(url) {
+  const gltf = await new GLTFLoader().loadAsync(url);
+  gltf.scene.updateMatrixWorld(true);
+  const out = [];
+  for (let b = 0; b < 4; b++)
+    for (const lod of ['hi', 'lo']) {
+      const node = gltf.scene.getObjectByName('ped_' + b + '_' + lod),
+        parts = [];
+      if (!node) return null;
+      node.traverse((o) => {
+        if (!o.isMesh) return;
+        const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+        for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k);
+        const m = (o.material.name || '').match(/ped_(\d+)_(\d+)/) || [0, 0, 1];
+        parts.push(tag(g, +m[1], PIVOT[+m[1]] || 0, +m[2]));
+      });
+      out.push(merge(parts));
+    }
+  return out;
+}
+/** The ink outline wants one averaged normal per corner, or the hull splits open along every hard edge. */
+function hull(geo) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', geo.attributes.position.clone());
+  g.setAttribute('aPart', geo.attributes.aPart.clone());
+  g.setIndex(geo.index.clone());
+  const w = mergeVertices(g, 1e-4);
+  w.computeVertexNormals();
+  return w;
 }
 
 export class Crowd {
@@ -166,7 +145,7 @@ export class Crowd {
           if (aPart.z > 2.5 && aPart.z < 3.5) p.y = position.y;
           vec3 shirt = aShirt, pants = aPants, skin = aSkin, hair = aHair;
           float t = aPart.z;
-          vCol = t < .5 ? pants : t < 1.5 ? shirt : t < 2.5 ? skin : t < 3.5 ? vec3(0.0) : t < 4.5 ? hair : t < 5.5 ? pants * .45 : mix(shirt, pants, .6) * .8;
+          vCol = t < .5 ? pants : t < 1.5 ? shirt : t < 2.5 ? skin : t < 3.5 ? vec3(0.0) : t < 4.5 ? hair : t < 5.5 ? pants * .45 : t < 6.5 ? mix(shirt, pants, .6) * .8 : shirt * .68;
           vec3 n = normal;
           vec4 wp = instanceMatrix * vec4(p, 1.0); n = mat3(instanceMatrix) * n;
           vN = normalize(n); vTone = aPart.z; vFade = aWalk.w;
@@ -212,29 +191,48 @@ export class Crowd {
         #include <colorspace_fragment>
       }`,
     });
-    this.groups = builds().map((geo) => {
-      const walk = new Float32Array(PER * 4),
-        cols = [0, 1, 2, 3].map(() => new Float32Array(PER * 3));
-      geo.setAttribute('aWalk', new THREE.InstancedBufferAttribute(walk, 4));
-      ['aShirt', 'aPants', 'aSkin', 'aHair'].forEach((n, i) => geo.setAttribute(n, new THREE.InstancedBufferAttribute(cols[i], 3)));
-      const mesh = new THREE.InstancedMesh(geo, mat, PER);
-      mesh.count = 0;
-      mesh.frustumCulled = false;
-      scene.add(mesh);
-      const outline = new THREE.InstancedMesh(geo, olMat, PER);
-      outline.instanceMatrix = mesh.instanceMatrix;
-      outline.count = 0;
-      outline.frustumCulled = false;
-      scene.add(outline);
-      return { mesh, outline, walk, cols, geo };
-    });
-    this.mesh = this.groups[0].mesh; // kept for older callers that reset .count
+    this.mat = mat;
+    this.olMat = olMat;
+    this.scene = scene;
+    this.groups = [];
     this._m = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
     this._p = new THREE.Vector3();
     this._s = new THREE.Vector3(1, 1, 1);
     this._up = new THREE.Vector3(0, 1, 0);
     this._fwd = new THREE.Vector3();
+  }
+
+  /** Fetch the figures: a detailed and a light mesh for each build, the detailed ones with their ink outline. */
+  async load() {
+    const geos = await loadFigures('assets/models/people.glb').catch(() => null);
+    if (!geos) return;
+    this.groups = geos.map((geo, i) => {
+      const hi = i % 2 === 0,
+        line = hi ? hull(geo) : null;
+      const walk = new Float32Array(PER * 4),
+        cols = [0, 1, 2, 3].map(() => new Float32Array(PER * 3));
+      const inst = { aWalk: new THREE.InstancedBufferAttribute(walk, 4) };
+      ['aShirt', 'aPants', 'aSkin', 'aHair'].forEach((n, k) => (inst[n] = new THREE.InstancedBufferAttribute(cols[k], 3)));
+      for (const [n, a] of Object.entries(inst)) {
+        geo.setAttribute(n, a);
+        if (line) line.setAttribute(n, a);
+      }
+      const mesh = new THREE.InstancedMesh(geo, this.mat, PER);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      let outline = null;
+      if (line) {
+        outline = new THREE.InstancedMesh(line, this.olMat, PER);
+        outline.instanceMatrix = mesh.instanceMatrix;
+        outline.count = 0;
+        outline.frustumCulled = false;
+        this.scene.add(outline);
+      }
+      return { mesh, outline, walk, cols, geo };
+    });
+    this.mesh = this.groups[0].mesh; // kept for older callers that reset .count
   }
 
   /** True when a point is on some street's asphalt (a divided avenue's other carriageway, say). */
@@ -341,7 +339,7 @@ export class Crowd {
     if (!this.enabled) {
       for (const g of this.groups) {
         g.mesh.count = 0;
-        g.outline.count = 0;
+        if (g.outline) g.outline.count = 0;
       }
       return;
     }
@@ -356,11 +354,8 @@ export class Crowd {
       const thin = live < this.max * 0.5;
       for (let i = 0; i < (thin ? 48 : 5) && this.people.length < this.max + 20; i++) this._spawn(px, pz, thin ? 14 : 60);
     }
-    const fill = this.groups.map(() => 0),
-      near = this.groups.map(() => 0);
-    // two passes: people within outline range are written first in each build, so the outline mesh only draws those
+    const fill = this.groups.map(() => 0);
     const cam = this.camera ? this.camera.position : null;
-    for (const c of this.people) c._near = !cam || Math.hypot(c.x - cam.x, c.z - cam.z) < 70;
     for (let pass = 0; pass < 2; pass++)
       for (let k = this.people.length - 1; k >= 0; k--) {
         const c = this.people[k];
@@ -432,12 +427,15 @@ export class Crowd {
           }
           if (c.hop > 0) c.hop -= dt;
         }
-        if (c._near !== (pass === 0)) continue;
-        const g = this.groups[c.build],
-          n = fill[c.build];
+        if (pass === 0 || !this.groups.length) continue;
+        // the detailed figure near the camera, the light one beyond (a few metres' grace either way, so nobody flickers)
+        const d = cam ? Math.hypot(c.x - cam.x, c.z - cam.z) : 0;
+        c._hi = d < HI_R + (c._hi ? 4 : -4);
+        const gi = c.build * 2 + (c._hi ? 0 : 1),
+          g = this.groups[gi],
+          n = fill[gi];
         if (n >= PER) continue;
-        fill[c.build]++;
-        if (c._near) near[c.build]++;
+        fill[gi]++;
         const hopY = c.hop > 0 ? Math.sin((c.hop / 0.35) * Math.PI) * 0.45 : 0;
         this._q.setFromAxisAngle(this._up, c.yaw);
         this._p.set(c.x, 0.02, c.z);
@@ -460,9 +458,11 @@ export class Crowd {
     this.groups.forEach((g, i) => {
       const n = fill[i];
       g.mesh.count = n;
-      g.outline.count = near[i];
       g.mesh.visible = n > 0;
-      g.outline.visible = near[i] > 0;
+      if (g.outline) {
+        g.outline.count = n;
+        g.outline.visible = n > 0;
+      }
       if (!n) return;
       g.mesh.instanceMatrix.needsUpdate = true;
       g.geo.attributes.aWalk.needsUpdate = true;
