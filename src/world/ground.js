@@ -218,6 +218,9 @@ export class Ground {
         gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`,
+        // the island is the lowest layer: pushed a little back in depth so the streets, paths and lots printed on
+        // it always win, even where its long thin triangles run close past the camera
+        { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 },
       ),
       3.2,
     );

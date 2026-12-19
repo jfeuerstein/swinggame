@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = 'edea0fc8';
+const VERSION = '22a2c95e';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -143,14 +143,14 @@ const PRECACHE = {
   './src/ui/menus.js': '443adc0ad14b',
   './src/ui/notice.js': '9f1ff2d53307',
   './src/ui/stats.js': '56a71436ee68',
-  './src/version.js': '02d00aa2e5d5',
+  './src/version.js': 'f01e98a962ac',
   './src/world/boats.js': '1f4a9c2004ab',
   './src/world/buildinglook.js': 'c6fac851b9d5',
   './src/world/citydata.js': 'ef0b2b56f805',
   './src/world/cityrender.js': '19200c3e9385',
   './src/world/crowd.js': '7fc417f3c298',
   './src/world/furniture.js': '998cf8012bfa',
-  './src/world/ground.js': 'c6b19362a193',
+  './src/world/ground.js': 'b720e26e0af9',
   './src/world/groundplan.js': '6de1bce7c248',
   './src/world/inklines.js': '19a6a3431a64',
   './src/world/landuse.js': '2e3bfc2dee68',
