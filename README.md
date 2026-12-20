@@ -296,7 +296,7 @@ node tools/test/media.js                # the district map covers every neighbou
 node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 
-`.github/workflows/test.yml` runs unit, world, moves, control, facing, perf, audio, platform, offline, art, media, shiftflow, clutter and a11y on every pull request. The bots are blunt (the shift autopilot cannot thread rings, so `shiftflow.js` scripts the calls instead), so read them as regression checks, not balance verdicts.
+`.github/workflows/test.yml` runs unit, world, moves, control, facing, perf, audio, platform, offline, art, media, shiftflow, clutter and a11y on every pull request, as three jobs side by side (core, art and media), since some hosted runners draw software WebGL several times slower than others. The bots are blunt (the shift autopilot cannot thread rings, so `shiftflow.js` scripts the calls instead), so read them as regression checks, not balance verdicts.
 
 ### Formatting
 
