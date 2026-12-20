@@ -27,7 +27,10 @@ async function open(query = 'autostart&noquality', opts = {}) {
     deviceScaleFactor: opts.dsf || +process.env.DSF || 1,
     hasTouch: true,
     isMobile: true,
+    ...(opts.screen ? { screen: opts.screen } : {}),
   });
+  // opts.init: a script run in the page before the game's own (to stand in for a browser quirk)
+  if (opts.init) await ctx.addInitScript(opts.init);
   const page = await ctx.newPage();
   const errors = [];
   page.on('console', (m) => {

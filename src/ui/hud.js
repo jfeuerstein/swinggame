@@ -1,6 +1,7 @@
 // In-game overlay.  Plain DOM on top of the canvas so text stays crisp.
 import * as THREE from 'three';
 import { fmtNum, fmtTime, clamp } from '../core/util.js';
+import { view } from '../core/viewport.js';
 import { MAX_STRIKES } from '../game/run.js';
 import { LANDMARKS } from '../game/landmarks.js';
 import { icon } from './icons.js';
@@ -183,8 +184,8 @@ export class Hud {
   /** Banners sit a little above the middle, or just under the stacked panels when those reach further down. */
   _placeBanner() {
     const r = this.stack.getBoundingClientRect(),
-      y = Math.max(innerHeight * 0.37, (this.stack.childElementCount ? r.bottom : 0) + 16);
-    this.bannerEl.style.top = Math.min(y, innerHeight * 0.58) + 'px';
+      y = Math.max(view.h * 0.37, (this.stack.childElementCount ? r.bottom : 0) + 16);
+    this.bannerEl.style.top = Math.min(y, view.h * 0.58) + 'px';
     // remember where it sits, so score pops and the waypoint can keep clear of it
     const b = this.bannerEl.getBoundingClientRect();
     this.banTop = b.top;
@@ -213,7 +214,7 @@ export class Hud {
       return;
     }
     // while a banner is up, pops rise from just under it instead of printing over it
-    this.pops.style.top = this.bannerT > 0 && this.banBottom ? Math.max(innerHeight * 0.44, this.banBottom + 14) + 'px' : '';
+    this.pops.style.top = this.bannerT > 0 && this.banBottom ? Math.max(view.h * 0.44, this.banBottom + 14) + 'px' : '';
     const el = h('div', { class: 'pop', style: `color:${color};top:${(this.popN++ % 3) * 22}px` }, text);
     this.pops.append(el);
     const timer = setTimeout(() => el.remove(), 1100);
@@ -239,7 +240,7 @@ export class Hud {
   }
   /** The chain hangs under whatever the stack is showing, and under a banner when one is up, so the three never print over each other. */
   _placeChain() {
-    const H = innerHeight,
+    const H = view.h,
       r = this.stack.getBoundingClientRect();
     let y = Math.max(H * 0.3, r.height > 4 ? r.bottom + 12 : 0);
     if (this.bannerT > 0 && this.banBottom > 0) y = Math.max(y, this.banBottom + 12);
@@ -356,15 +357,15 @@ export class Hud {
   /** world position -> screen px; returns false when behind the camera */
   project(x, y, z, out) {
     _v.set(x, y, z).project(this.game.camera);
-    out.x = (_v.x * 0.5 + 0.5) * innerWidth;
-    out.y = (-_v.y * 0.5 + 0.5) * innerHeight;
+    out.x = (_v.x * 0.5 + 0.5) * view.w;
+    out.y = (-_v.y * 0.5 + 0.5) * view.h;
     return _v.z < 1;
   }
   /** Where a point sits on screen ({x, y}, edge false), or where the screen's edge points at it (edge true, a the
    *  angle to turn an arrow by).  Keeps clear of the stacked panels at the top and the readouts at the bottom. */
   screenEdge(x, y, z, out, m = 34) {
-    const W = innerWidth,
-      H = innerHeight,
+    const W = view.w,
+      H = view.h,
       front = this.project(x, y, z, out);
     let px = out.x,
       py = out.y;
@@ -564,8 +565,8 @@ export class Hud {
     if (wp) {
       const front = this.project(wp.x, wp.y, wp.z, o);
       const m = 34,
-        W = innerWidth,
-        H = innerHeight;
+        W = view.w,
+        H = view.h;
       // keep below the stacked panels (the call card, a notice): measured a few times a second, not every frame
       if ((this._stackT = (this._stackT || 0) - 1) <= 0) {
         this._stackT = 15;

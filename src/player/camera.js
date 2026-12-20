@@ -1,6 +1,7 @@
 // Third-person chase camera tuned for a tall portrait screen.
 import * as THREE from 'three';
 import { clamp, damp, angDiff, spring } from '../core/util.js';
+import { view } from '../core/viewport.js';
 
 const _hit = {};
 export class ChaseCamera {
@@ -121,7 +122,7 @@ export class ChaseCamera {
       cam.position.y += Math.sin(o.clock * 0.31) * 0.08;
       cam.lookAt(o.to);
       cam.fov = portrait ? 74 : 42;
-      if (portrait) cam.setViewOffset(innerWidth, innerHeight * 1.44, 0, innerHeight * 0.44, innerWidth, innerHeight);
+      if (portrait) cam.setViewOffset(view.w, view.h * 1.44, 0, view.h * 0.44, view.w, view.h);
       else if (cam.view && cam.view.enabled) {
         cam.aspect = cam.view.width / cam.view.height;
         cam.clearViewOffset();

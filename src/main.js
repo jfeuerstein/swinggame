@@ -6,6 +6,7 @@ import { Save } from './game/save.js';
 import { BUILD } from './version.js';
 import { notice, closeNotice, hasNotice } from './ui/notice.js';
 import { statsOverlay } from './ui/stats.js';
+import { view, measureView } from './core/viewport.js';
 
 const $ = (s) => document.querySelector(s);
 const loading = $('#loading'),
@@ -75,8 +76,9 @@ async function boot() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.4, 26000);
   const resize = () => {
-    renderer.setSize(innerWidth, innerHeight, false);
-    camera.aspect = innerWidth / innerHeight;
+    measureView();
+    renderer.setSize(view.w, view.h, false);
+    camera.aspect = view.w / view.h;
     camera.updateProjectionMatrix();
   };
   addEventListener('resize', resize);

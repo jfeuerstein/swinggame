@@ -16,6 +16,7 @@ import { Hud } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
 import { clamp } from '../core/util.js';
+import { view } from '../core/viewport.js';
 import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
 import { setLineViewport, lineUniforms } from '../world/inklines.js';
 import { Fixtures } from '../world/fixtures.js';
@@ -1362,8 +1363,8 @@ export class Game {
       job: !!(run && run.roam && run.state === 'call'),
       active: this.state !== 'boot',
     });
-    setOutlineViewport(innerWidth, innerHeight);
-    setLineViewport(innerWidth, innerHeight, this.renderer.getPixelRatio());
+    setOutlineViewport(view.w, view.h);
+    setLineViewport(view.w, view.h, this.renderer.getPixelRatio());
     this.world.env.uniforms.uPx.value = this.renderer.getPixelRatio();
     this._autoQuality(rawDt);
   }

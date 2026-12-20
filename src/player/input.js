@@ -6,6 +6,8 @@
 //   quick tap       -> ACTION (zip to a ledge)
 //   swipe sideways  -> TRICK (in the air: a corkscrew that way; a quick stroke that lifts while still moving)
 // Keyboard mirrors it for desktop testing: Space, A/D or arrows, W, S, E, and Q / R for tricks.
+import { view } from '../core/viewport.js';
+
 export class Input {
   constructor(el) {
     this.el = el;
@@ -30,7 +32,7 @@ export class Input {
       if (!this.enabled) return;
       if (e.target.closest && e.target.closest('[data-ui]')) return;
       // the strip above the home indicator belongs to the system swipe
-      if (e.clientY > innerHeight - Math.max(14, this.bottomInset || 0)) return;
+      if (e.clientY > (view.h || innerHeight) - Math.max(14, this.bottomInset || 0)) return;
       // the newest finger takes control (a palm resting on the edge cannot lock out the thumb);
       // switching thumbs mid-hold carries the hold straight over
       const prev = this.touch,
