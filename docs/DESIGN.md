@@ -66,6 +66,8 @@ Each order's drone is timed from where the courier is when the order comes up (`
 - It leaves one of the district's three depots (its tallest roofs) or, when none is close enough, is already out on patrol; its speed is steady and visible, so the card's ETA is honest.
 - Targets, as measured: a good route wins every order; one fall (about ten seconds lost getting back up to speed) eats the whole lead in the first district and loses after that; three quarters of the good pace loses. The shift autopilot (`tools/test/shift.js`), which steers straight at the pin, manages 10–16 m/s and loses most races, which is the right side of the line for a bot that never plans a route.
 - An order left on the board costs nothing but goes to Halcyon (a quarter of a delivery in the share). A late one, or one broken or spilled on the way, pays nothing and is a strike.
+- **The race is on screen.** The drone is a model in the sky from the moment the order comes up: it climbs out of its depot, crosses above the roofs and drops on the door, with its cargo slung underneath once it has the package. The focused card carries a strip with two runners, you and the drone, each placed by their seconds to the door at a good pace, and the card turns red when the speed you are making would lose. Taking a package from under a drone that is just arriving is a *snatch* and goes on the comic page; a delivery within about a second of the drone is a *photo finish* (a slow-motion beat and a panel).
+- **Drops are fair to the path, not just the crow.** A drone's route is up, across and down, so a short hop over a supertall is mostly climb. A drop whose drone path is more than 1.9 times the crow-flies distance plus 120 m is drawn again (sky drops excepted: the climb is the point), and the spots are drawn at their intended distance whichever way the district's centre lies.
 
 ### Packages change the swing
 
@@ -79,7 +81,24 @@ Each order's drone is timed from where the courier is when the order comes up (`
 | Balloons | Uptown | floaty (gravity × 0.6, more air control) and the wind shoves you about |
 | Bulky box | Harlem & The Heights | heavy and low (gravity × 1.2, less air control), a slower pump, and no tricks at all |
 
-Each district brings its own kind on top of what the earlier ones brought (`packagePool` in `src/game/packages.js`), so the bag gets harder to fly as the city is won back. The bag flies as its heaviest item: a box sinks a bag of balloons. Calibration of the coffee threshold came from measuring line tension across a minute of bot swinging (median 2.9 g, 75th percentile 4.1 g, 90th 5.5 g); the crack odds and spill are checked in `tools/test/unit.mjs`.
+Each district brings its own kind on top of what the earlier ones brought (`packagePool` in `src/game/packages.js`), so the bag gets harder to fly as the city is won back. The bag flies as its heaviest item.
+
+Each district also has one package that only its own shifts hand out (`DISTRICT_SPECIAL`), so a district's board has a flavour of its own:
+
+| Package | District | What it does |
+| --- | --- | --- |
+| Curtain tickets | Midtown | a deadline inside the race: the curtain goes up at 0.8 of the drone's time from pickup, and after that the tickets are worth a fraction |
+| Wet canvas | Chelsea | every trick smudges the paint (about a sixth each) |
+| Pizza | Downtown | stays hot while the courier keeps moving and cools fast when they stop |
+| Sealed bid | Financial District | pays 1.6 times if it never touches the street |
+| Bouquet | Uptown | high wind strips the petals: it wants a low line under the roofs |
+| Cat carrier | Harlem & The Heights | hard landings and tricks upset it |
+
+Two packages in the bag can work together (`bagCombos`): **Lift** (balloons carry a box, so the bag handles like an empty one), **Warm** (a coffee tray halves how fast hot food or a pizza cools), **Padded** (a box takes 40% of the knocks off glass) and **Pair** (two of a kind pay 10% more each). A combo is toasted the moment it forms and shown on a plate under the order card. They reward picking the second order for what is already in the bag, not just for where it is. Calibration of the coffee threshold came from measuring line tension across a minute of bot swinging (median 2.9 g, 75th percentile 4.1 g, 90th 5.5 g); the crack odds and spill are checked in `tools/test/unit.mjs`.
+
+### Customers and regulars
+
+Every order has a customer and a line from them on the card (`src/game/customers.js`): a note that fits the package (*Buzzer’s broken: knock twice.*; *Curtain’s at eight. It’s ten to.*). A quarter of the orders, never the Daily's, come from one of twelve **regulars**, two to a district, who each have a story in four lines told one delivery at a time: Dolores and Benny in Midtown, Mara and Theo in Chelsea, Rocco and Juno Downtown, Ashby and Gloria in the Financial District, Adeyemi and Kofi Uptown, Bev and Wills in Harlem. The last line of each waits until their district is free, so the campaign shows up in the people as well as the print. Progress is kept in the save (`regulars`), and the shift report counts the regulars served. Customers draw from their own random stream, so adding a line never changes a seeded shift's orders.
 
 ### The city resists
 
@@ -92,14 +111,29 @@ Each district brings its own kind on top of what the earlier ones brought (`pack
 
 There is no points score: a shift is measured in what it paid. Flow (0–100, five tiers) rises from staying airborne at speed, perfect releases, tricks and catches, and a banked trick chain adds to it (the chain's tally shows the trick names and the Flow it will add). Flow pays: a delivery's tip is the Flow tier (style) plus up to 20 for how far ahead of the drone it arrived (lead). Every trick with glass in the bag is a gamble against that.
 
+### Music follows the shift
+
+Each district plays its own take on the shift music (`DISTRICT_MUSIC` in `src/audio/audio.js`): which of the two action tracks, a slightly different speed, and a colour from a high-pass and low-pass filter pair (Downtown's is a narrow, photocopied band, the Financial District darker and slower). The perfect-release stab is played in the district's key and wave. The mix also follows the multiplier: at the first tier the music is muffled, it opens up through the second and is full by the third, and at the top two tiers it pushes on a little faster. The open city plays the tracks as recorded.
+
 ### The campaign
 
-Each district keeps a tally of who delivered there (`src/game/campaign.js`): the crew's deliveries against Halcyon's (orders left at a quarter, late and broken in full), halved before each shift is added so it follows recent form rather than time played. A district starts at 10%. Three typical shifts (five delivered, fifteen left) or one great one (eight delivered) bring it past half, and then its flagship comes out for a **showdown**: a run of five to seven stops, one live at a time, each claimed by whoever gets there first; the flagship flies like the couriers' drones and loses a layer of its disguise for every stop the courier takes. Win, and:
+Each district keeps a tally of who delivered there (`src/game/campaign.js`): the crew's deliveries against Halcyon's (orders left at a quarter, late and broken in full), halved before each shift is added so it follows recent form rather than time played. A district starts at 10%. Three typical shifts (five delivered, fifteen left) or one great one (eight delivered) bring it past half, and then its flagship comes out for a **showdown**: a run of five to seven stops, one live at a time, each claimed by whoever gets there first; the flagship flies like the couriers' drones and loses a layer of its disguise for every stop the courier takes. Each flagship races by a rule of its own (`RULES` in `src/game/showdown.js`), so the six showdowns play differently:
 
-- the district is **free**: its colour comes back (Halcyon's districts are drawn greyed and cold until then);
+| District | Rule | What changes |
+| --- | --- | --- |
+| Midtown | Lights out | no marker on screen: the live stop is a searchlight on the skyline (the card's bearing still points) |
+| Chelsea | High line | every stop is a tall roof, and the flagship cruises higher to reach it |
+| Downtown | Gridlock | the avenues are jammed: on foot in the street a courier barely moves |
+| Financial District | Compound interest | every stop it takes makes it quicker; every stop you take slows it |
+| Uptown | Storm front | rain for the whole race: slick walls, heavy air |
+| Harlem & The Heights | The whole board | jammed streets, rain, and a flagship that speeds up |
+
+Win, and:
+
+- the district is **free**: its medium prints back in a wave from where you stand (Halcyon's districts are drawn greyed and cold until then), its six grey Halcyon billboards peel off their towers as the wave reaches them (`src/world/billboards.js`), and the people in the street turn and cheer;
 - the next district opens;
-- a **recruit** joins, each with one movement perk (Rosa a wider perfect window, Kenji drones a beat later, Sol a stronger tailwind and weaker headwind, June a faster reel, Nico a bag of three, Imani higher bounces; Tobi, the first, has steady hands for glass and coffee);
-- its **route tool** goes in the kit for good (`src/game/gear.js`): Coil Springs (a mid-air jump) for Midtown, the Long Line (a 92 m tether becomes 105: sky drops on supertall roofs, which pay 60% more) for Chelsea, Gecko Soles (grip on wet walls: rain shifts) for Downtown, Rocket Heels (a second air boost) for the Financial District, the Fold-out Wingsuit (a glide) for Uptown and the Winch Reel (a faster reel, longer zips) for Harlem.
+- a **recruit** joins, and in the open city waits on a roof near the district's heart, a cut-out in their own hoodie under a pin of the same colour, until the hero drops in to meet them: a line about the flagship you beat and a cover for the Album (`src/game/recruits.js`). Each has one movement perk (Rosa a wider perfect window, Kenji drones a beat later, Sol a stronger tailwind and weaker headwind, June a faster reel, Nico a bag of three, Imani higher bounces; Tobi, the first, has steady hands for glass and coffee);
+- its **route tool** goes in the kit for good (`src/game/gear.js`): Coil Springs (a mid-air jump) for Midtown, the Long Line (a 98 m tether becomes 108: sky drops on supertall roofs, which pay 60% more) for Chelsea, Gecko Soles (grip on wet walls: rain shifts) for Downtown, Rocket Heels (a second air boost) for the Financial District, the Fold-out Wingsuit (a glide) for Uptown and the Winch Reel (a faster reel, longer zips) for Harlem.
 
 ### The open city: scouting
 
@@ -302,6 +336,7 @@ Every frame should read as a still from an animated comic-book film: a printed p
 **Timing**
 
 12. **Animation flows, and holds on the accents.** The hero is posed every frame, so a swing or a run never stutters; the comic's held frames are kept for the moments that earn them: a trick landing its shape, the line biting, a hard landing and a hit each stop the pose dead for three or four frames while the body carries on. Posing on twos throughout (twelve drawings a second, as in hand-drawn film) is a choice under Settings, *Hero animation* (pedestrians walk on that beat with the comic print on). A new clip always shows its first pose at once.
+    The body follows through on top of the clips (`src/player/avatar.js`), the cheap end of what film and game animators do to make a rig feel driven by physics rather than played back. A clip fades in from whatever weight it has (three.js's own cross-fade jumps the outgoing clip back to full weight first, which reads as a hitch). A trick's open shape starts while the turn is still going, at 42% of it, so the body is already unfolding as the spin slows. The turn spins about the centre of mass measured off the bones each frame, so a tuck spins about the ball the body has made. The head and neck turn toward where the hero is going: ahead along the arc, along a fall, at the ground in a dive. On a line the legs trail the body like a second pendulum and swing through at the bottom. The offsets are added after the mixer, so they hold with the held frames.
 13. **Hits are drawn, not shaken.** A heavy catch, a banked chain or a flagship beaten to the door holds the game for a few frames (hit-stop) and flashes an impact frame: for two frames the page is printed in two inks only, the first of them inverted (never more than one every half second, and none under reduced motion). Dashes leave after-images, fading copies of the pose in the hoodie's colours; a trick's whip leaves a tighter, quicker fan of them, a smear.
 14. **Motion is drawn, not blurred.** Speed is paper streaks with ink edges that hug the screen edges (gold at Flow x3, red at x5); a line biting is a paper star; a landing is an ink ring, a hard one a starburst crack; a perfect release or a gold medal is a print misregistration. There is no motion blur and no bloom.
 
@@ -342,7 +377,7 @@ Adding a district means adding one palette; adding an object means picking from 
 
 ### Held and freed districts
 
-The Halcyon drone network holds districts and the player frees them one by one, so the page shows which is which. A **held** district is printed machine-made, as if run off an office printer: most of its colour drained and the rest cast in cool steel, the fills lifted a step toward the paper (flatter, and never darker, so it stays light and readable), the ink lines and solid blacks kept at their weight (crisper), the plates in perfect register and no Ben-Day dots; it never shows its medium. A **freed** district is the full comic print, with its medium when *A medium each* is on. The hero, the markers and the hero's motion graphics keep their colour (the comic layer the pass leaves alone), and the sky is not graded. Held and free ground meet along a soft band of about 40 m drawn from the same neighbourhood outlines as the media; the rivers and the other shores are never held. **Liberating** a district floods the colour back from a point over about three seconds: a ragged ink-bleed front that covers a few blocks in the first second and the far side of the district by the end, where the colour returns as halftone dots that grow and merge, with the ink just behind it briefly richer; with reduced motion it is a quick fade. It is one more stage of the print pass (one texture read, no draw calls), which also runs in the clean look while anything is held. `world.media.setHeld`, `liberate` and `isHeld` are in `src/world/media.js`, the grade in `src/player/mediumpass.js`, and `?held=all` or `?held=midtown,fidi` holds districts from the start.
+The Halcyon drone network holds districts and the player frees them one by one, so the page shows which is which. A **held** district is printed machine-made, as if run off an office printer: most of its colour drained and the rest cast in cool steel, the fills lifted a step toward the paper (flatter, and never darker, so it stays light and readable), the ink lines and solid blacks kept at their weight (crisper), the plates in perfect register and no Ben-Day dots; it never shows its medium. A **freed** district is the full comic print, in its medium unless the *Districts* setting is *All comic*. The hero, the markers and the hero's motion graphics keep their colour (the comic layer the pass leaves alone), and the sky is not graded. Held and free ground meet along a soft band of about 40 m drawn from the same neighbourhood outlines as the media; the rivers and the other shores are never held. **Liberating** a district floods the colour back from a point over about three seconds: a ragged ink-bleed front that covers a few blocks in the first second and the far side of the district by the end, where the colour returns as halftone dots that grow and merge, with the ink just behind it briefly richer; with reduced motion it is a quick fade. It is one more stage of the print pass (one texture read, no draw calls), which also runs in the clean look while anything is held. `world.media.setHeld`, `liberate` and `isHeld` are in `src/world/media.js`, the grade in `src/player/mediumpass.js`, and `?held=all` or `?held=midtown,fidi` holds districts from the start.
 
 ![The same Midtown view held, mid-way through its liberation wave and freed, by day and by night: the held print drained and cool in steel, the wave's halftone front crossing the street below the hero, the hero in full colour throughout](img/held-districts.jpg)
 
@@ -375,7 +410,7 @@ How it works:
 - **Comfort and choice:**
   - Reduced motion holds the grain still.
   - Nothing flashes more than three times a second (tested on neon and photocopy grain).
-  - The media are an optional look, off by default: *Districts: All comic / A medium each* in Settings. A review of every look found the city most legible with the comic print and no media, so that is the default, and every save was moved to it once (`looksV` in `src/game/save.js`). The sets, covers and rivals on the Album's district pages, the rival plates and the boss's disguise belong to the media and appear only with them on; the postcards are on the pages either way.
+  - The media come back as the campaign does: *Districts: Freed ones print* (the default) prints a district in its medium once it is free and leaves the held ones in Halcyon's grey, so the media are a reward and a held district is never busy to read; *All comic* keeps the whole city in the plain comic print. A review of every look had found the city most legible with no media at all; printing only the freed ones keeps that legibility where the campaign is still being fought, and every save was moved to it once (`looksV` 3 in `src/game/save.js`). The sets, covers and rivals on the Album's district pages, the rival plates and the boss's disguise belong to the media and appear only with them on; the postcards are on the pages either way.
   - The clean look has no print pass, so there a district arrives as inks alone: the hour's inks are re-mixed from the medium's paper, ink and key by where the hero is.
   - `?media=debug` paints each medium one flat colour, to check the map.
 
@@ -490,6 +525,10 @@ Still to come (the plan in the district mediums pitch):
 - more covers, and the side sets' changes to the world (the High Line in bloom, the Times Square sign lit, the reversed star map over Midtown);
 - the stories a whole main set should tell when read (the zine's three issues, the picture book's tale of the crew, the record crate's set lists): for now a finished set reads a piece at a time.
 
+## Playtesting
+
+Nothing in the tuning has met a phone yet, so the next round of decisions should come from people playing. [`PLAYTEST.md`](PLAYTEST.md) is the kit: getting the game onto a phone without making the repository public, a 25-minute session script (first run, a shift, the open city, a second shift), what to watch for, and what to send back. With `?playtest` in the address a flag button notes a moment in one tap (`src/ui/playtest.js`); *More → Copy playtest notes* gives one block of plain text with the build, device, settings, progress, a frame-rate summary (median, worst tenth, lowest), the session's shifts, the flagged moments and any errors, ready to paste into a message.
+
 ## What is deliberately left for later
 
-Harlem & The Heights' commissioned art (see above), more call types and enemy archetypes, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, authored story beats, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
+Harlem & The Heights' commissioned art (see above), more call types, bridges and the other boroughs, terrain elevation, interiors, a rideable subway, longer authored stories than the regulars' four lines, cloud saves (a backup code covers moving devices for now) and leaderboards. The code is organised so each of these is additive (see "Extending it" in the README).
