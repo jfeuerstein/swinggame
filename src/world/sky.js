@@ -153,7 +153,7 @@ export const TIMES = {
 /** Shared GLSL: ink uniforms, print grain, halftone screen, layered haze. */
 export const INK_GLSL = /* glsl */ `
 uniform vec3 uSunDir, uZen, uMid, uLow, uDisc, uLit, uHalf, uShade, uDeep, uAccent, uHaze, uStreet, uWalk, uPark, uParkLit, uWater, uWaterLine;
-uniform float uFogDensity, uNight, uTime, uPx, uFlow, uBoil, uPrint;
+uniform float uFogDensity, uNight, uTime, uPx, uFlow, uBoil, uPrint, uTempo; // uTempo 0..1: back-to-back perfect releases tighten the print
 uniform vec4 uHero;      // the hero on screen: ndc x, ndc y, view depth, clearing radius (ndc)
 uniform sampler2D uShadowMap; uniform mat4 uShadowMat; uniform float uShadowOn, uShadowTexel;
 // how much of the sun a point sees (src/world/shadows.js draws the map): 0 in a building's shadow, 1 in the open.
@@ -173,9 +173,9 @@ float hash(vec2 p){ p = fract(mod(p, 289.0) * vec2(123.34, 456.21)); p += dot(p,
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
 // paper tooth: a little uneven ink lay-down, locked to the screen like a print
-vec3 printGrain(vec3 c){ float g = hash(floor(gl_FragCoord.xy / uPx)); return c * (0.982 + 0.036 * g); }
+vec3 printGrain(vec3 c){ float g = hash(floor(gl_FragCoord.xy / uPx)); return c * (0.982 + 0.036 * g * (1.0 - uTempo * .5)); }
 // 45 degree halftone screen; v is ink coverage 0..1
-float halftone(float v){ vec2 p = gl_FragCoord.xy / (uPx * 4.5); p = vec2(p.x + p.y, p.x - p.y) * .7071; vec2 f = fract(p) - .5;
+float halftone(float v){ vec2 p = gl_FragCoord.xy / (uPx * (4.5 - uTempo * .9)); p = vec2(p.x + p.y, p.x - p.y) * .7071; vec2 f = fract(p) - .5;
   return 1.0 - smoothstep(-.06, .06, length(f) - .72 * sqrt(clamp(v, 0.0, 1.0))); }
 // distance haze, used un-banded for the ground and banded per building for the skyline layers
 float hazeAmount(float depth){ float fd = depth * uFogDensity; return clamp(1.0 - exp(-fd * fd), 0.0, 1.0); }
@@ -256,6 +256,7 @@ export class Environment {
       uFlow: { value: 0 },
       uBoil: { value: 0 },
       uPrint: { value: 0 },
+      uTempo: { value: 0 },
       uHero: { value: new THREE.Vector4(0, 0, -1, 0) },
     });
     for (const k of ['Zen', 'Mid', 'Low', 'Disc', 'Lit', 'Half', 'Shade', 'Deep', 'Accent', 'Haze', 'Street', 'Walk', 'Park', 'ParkLit', 'Water', 'WaterLine'])

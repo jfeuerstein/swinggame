@@ -1,13 +1,14 @@
 // The planned furniture: benches, lamps and bins along the park paths, hoops, nets and handball walls
 // on the courts, climbing frames and swings in the playgrounds, tables and planters in the plazas,
 // lamps and railings along the piers and esplanades, fences round the courts and the vacant lots,
-// cooling towers on the roofs.  Placed by tools/build_ground.py, modelled in Blender
-// (tools/blender/props_kit.py -> assets/models/props.glb).  Merged into one static mesh per 256 m
-// chunk near the camera; far chunks are freed.
+// cooling towers on the roofs (each set wholly on its own roof by roofspace.js).  Placed by
+// tools/build_ground.py, modelled in Blender (tools/blender/props_kit.py -> assets/models/props.glb).
+// Merged into one static mesh per 256 m chunk near the camera; far chunks are freed.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { INK_GLSL } from './sky.js';
 import { PROPS, RUNS } from './groundplan.js';
+import { placeCooling } from './roofspace.js';
 
 const CH = 256,
   NEAR = 200,
@@ -275,9 +276,10 @@ export class Furniture {
         const s = 0.8 + (p1 % 3) * 0.2;
         add('shrub', x, 0, z, yaw, s, s, s);
       } else if (kind === 'cooling') {
-        const L = p1 / 4,
-          W = p2 / 4;
-        add('cooling', x, this.city.heightAt(x, z), z, yaw, L, Math.min(4.5, 1.8 + Math.min(L, W) * 0.45), W);
+        // on the roof under most of it, square to that roof and wholly inside it (roofspace.js); left out where the
+        // survey's outline falls on open ground
+        const f = this.city.roofPlant ? this.city.roofPlant.at(a, i) : placeCooling(this.city, x, z, yaw, p1 / 4, p2 / 4);
+        if (f) add('cooling', f.x, f.y, f.z, f.yaw, f.L, Math.min(4.5, 1.8 + Math.min(f.L, f.W) * 0.45), f.W);
       } else add(kind, x, 0, z, yaw);
     }
     c.bigCount = bigCount < 0 ? idx.length : bigCount;

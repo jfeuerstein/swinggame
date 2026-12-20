@@ -44,6 +44,10 @@ export class SwingMoves {
         }
       }
     }
+    // the city's free-standing anchors: a crane's jib, the tip of a spire or a mast (a real pivot, out in the open)
+    const sp = this._specialAnchor(fx, fz, best);
+    if (sp && this._takeSpecial(sp)) return true;
+    this.ride = null;
     if (best === -1e9) return false;
     // The rope is drawn to that real point, but the pendulum itself pivots in
     // the plane of travel.  A pure pendulum on a side anchor would drag the
@@ -71,7 +75,66 @@ export class SwingMoves {
     this.pivot.set(px, py, pz);
     this.ropeLen = L;
     this.ropeTarget = Math.min(L, maxL);
+    // letting the line out (drag down) may take the dip lower, down to cab-roof height
+    this.maxRope = Math.max(this.ropeTarget, py - (clear + 2.7));
     this.lastSide = bside;
+    return true;
+  }
+
+  /** The best of the jibs, spires and masts in reach, if it beats `best` (a building anchor's score). */
+  _specialAnchor(fx, fz, best) {
+    const S = this.surfaces;
+    if (!S || !S.on) return null;
+    const p = this.pos,
+      T = this.stats.tether,
+      q = { x: 0, y: 0, z: 0 };
+    let top = null,
+      ts = best;
+    const consider = (x, y, z, bonus, ride) => {
+      const dx = x - p.x,
+        dy = y - p.y,
+        dz = z - p.z,
+        d = Math.hypot(dx, dy, dz);
+      if (d > T * 1.05 || d < 10 || dy < 7 || dy > 75) return;
+      const ahead = (dx * fx + dz * fz) / Math.max(1, Math.hypot(dx, dz));
+      if (ahead < 0.45) return; // well ahead: a jib or a spire is a choice you steer at, not one that grabs you sideways
+      const score = (Math.min(dy, 48) / 48) * 2 - Math.abs(d - 50) / 52 + ahead * 0.6 + bonus;
+      if (score <= ts) return;
+      // nothing solid between
+      if (this.city.raycast(p.x, p.y + 0.6, p.z, dx / d, dy / d, dz / d, d - 1.5, _hit, false)) return;
+      ts = score;
+      top = { x, y, z, ride };
+    };
+    for (const c of S.cranes) {
+      if (Math.abs(c.x - p.x) > T + 50 || Math.abs(c.z - p.z) > T + 50) continue;
+      for (let r = 6; r <= 44; r += 6) {
+        S.jibPoint(c, r, q);
+        consider(q.x, q.y, q.z, 1.4, { kind: 'jib', crane: c, r, w: 0 });
+      }
+    }
+    for (const t of S.tops)
+      if (t.pivot && Math.abs(t.x - p.x) < T && Math.abs(t.z - p.z) < T) consider(t.x, t.top - 0.5, t.z, 1.5, { kind: 'spire', top: t, turn: 0 });
+    return top;
+  }
+
+  _takeSpecial(sp) {
+    const p = this.pos,
+      L = Math.hypot(sp.x - p.x, sp.y - p.y, sp.z - p.z);
+    // the bottom of the arc clear of what is under it
+    let clear = 0;
+    for (const k of [0, 0.5, 1]) {
+      const hh = this.city.heightAt(p.x + (sp.x - p.x) * k, p.z + (sp.z - p.z) * k);
+      if (hh > clear && hh < p.y + 1.5) clear = hh;
+    }
+    const maxL = sp.y - (clear + 4.6);
+    if (maxL < 8) return false;
+    this.anchor.set(sp.x, sp.y, sp.z);
+    this.pivot.set(sp.x, sp.y, sp.z);
+    this.ropeLen = L;
+    this.ropeTarget = Math.min(L, maxL);
+    this.maxRope = Math.max(this.ropeTarget, sp.y - (clear + 2.7));
+    this.ride = sp.ride;
+    if (sp.ride.kind === 'spire') sp.ride.len0 = this.ropeTarget;
     return true;
   }
 
@@ -97,7 +160,10 @@ export class SwingMoves {
     this.diving = false;
     this.catchDive = wasDive && this.diveTime > 0.3; // the catch that follows keeps more of a dive's speed (stats.diveKeep)
     this._bank('line');
-    this.emit('attach', wasDive ? this.diveTime : 0);
+    this.reeling = 0;
+    if (this.ride && this.ride.kind === 'jib' && this.surfaces) this.surfaces.ride = this.ride;
+    if (this.ride) this.ride.a0 = Math.atan2(this.pos.x - this.pivot.x, this.pos.z - this.pivot.z);
+    this.emit('attach', wasDive ? this.diveTime : 0, this.ride ? this.ride.kind : null);
     return true;
   }
 
@@ -126,8 +192,26 @@ export class SwingMoves {
     this.floatT = silent ? 0 : perfect ? 0.6 : 0.4; // a beat of hang time at the top of the launch
     this.sweet = false;
     this.load = 0;
+    // off a jib you keep the speed it was carrying you round at; off a spire, the whip is the move
+    const ride = this.ride;
+    this.ride = null;
+    if (this.surfaces && this.surfaces.ride === ride) this.surfaces.ride = null;
+    if (ride && !silent) {
+      if (ride.kind === 'jib') {
+        this._link('jib');
+        const carry = Math.abs(ride.w * ride.r);
+        if (carry > 5) {
+          const hs = Math.hypot(v.x, v.z) || 1,
+            add = Math.min(8, carry * 0.4);
+          v.x += (v.x / hs) * add;
+          v.z += (v.z / hs) * add;
+          this._link('sling');
+        }
+      } else if (ride.kind === 'spire' && Math.abs(ride.turn) > Math.PI * 0.9) this._link('spire', Math.abs(ride.turn) > Math.PI * 1.9 ? 'FULL WHIP' : null);
+    }
     if (perfect && !this.trickRelease) this._link('flip'); // (let go into a trick: the trick is the flourish)
-    this.emit(silent ? 'detach' : 'release', perfect, auto);
+    if (!silent) this._beat(perfect, auto);
+    this.emit(silent ? 'detach' : 'release', perfect, auto, ride ? ride.kind : null);
   }
 
   _swing(h, inp) {
@@ -139,8 +223,26 @@ export class SwingMoves {
     // A pendulum that gains energy the way a playground swing does: it falls
     // heavy into the arc and rises light out of it.
     v.y -= G * (v.y < 0 ? 1.22 : 0.84) * h;
-    // reel the line in to its working length
+    v.x += this.ext.x * h;
+    v.y += this.ext.y * h * 0.5;
+    v.z += this.ext.z * h;
+    // drag up on a held line to reel in (a tighter, faster swing), down to let it out (a deeper dip)
+    const ride = this.ride;
+    if (this.taut && this.swingTime > 0.15 && Math.abs(inp.lift) > 0.42 && (!ride || ride.kind !== 'spire')) {
+      const k = (Math.abs(inp.lift) - 0.42) / 0.58,
+        rate = (7 + 11 * k) * h;
+      const dir = inp.lift > 0 ? 1 : -1;
+      if (dir > 0) this.ropeTarget = Math.max(9, this.ropeTarget - rate);
+      else this.ropeTarget = Math.min(this.maxRope || this.ropeTarget, this.ropeTarget + rate);
+      if (this.reeling !== dir) this.emit('reel', dir);
+      this.reeling = dir;
+    } else this.reeling = 0;
+    // a spire: the line winds round it as you go, shorter and faster
+    if (ride && ride.kind === 'spire' && this.taut) this.ropeTarget = Math.max(ride.len0 * 0.5, this.ropeTarget - 4.5 * h);
+    // reel the line in to its working length (or pay it out)
     if (this.ropeLen > this.ropeTarget) this.ropeLen = Math.max(this.ropeTarget, this.ropeLen - 30 * h);
+    else if (this.ropeLen < this.ropeTarget) this.ropeLen = Math.min(this.ropeTarget, this.ropeLen + 14 * h);
+    if (ride && ride.kind === 'jib') this._rideJib(h);
     let dx = p.x - a.x,
       dy = p.y - a.y,
       dz = p.z - a.z;
@@ -164,7 +266,28 @@ export class SwingMoves {
       v.y += (ty / tl) * acc * h;
       v.z += (tz / tl) * acc * h;
     }
-    this._alignVelToHeading(h, 2.2);
+    if (ride && ride.kind === 'spire') {
+      // round a spire the body follows the line round (no steering against the orbit), and the whip builds
+      const hs = Math.hypot(v.x, v.z);
+      if (hs > 2) this.heading += (((Math.atan2(-v.x, -v.z) - this.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * Math.min(1, 8 * h);
+      const rx = p.x - a.x,
+        rz = p.z - a.z,
+        rl = Math.hypot(rx, rz);
+      if (rl > 1 && this.taut) {
+        const tx = -rz / rl,
+          tz = rx / rl,
+          vt = v.x * tx + v.z * tz,
+          sgn = vt >= 0 ? 1 : -1;
+        if (Math.abs(vt) < 38) {
+          v.x += tx * sgn * 7 * h;
+          v.z += tz * sgn * 7 * h;
+        }
+        const ang = Math.atan2(rx, rz),
+          d0 = ((ang - ride.a0 + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        ride.turn += d0;
+        ride.a0 = ang;
+      }
+    } else this._alignVelToHeading(h, 2.2);
     if (sp > st.swingSpeed + 6) {
       const k = 1 - Math.min(1.6, 0.05 * (sp - st.swingSpeed - 6)) * h;
       v.x *= k;
@@ -237,10 +360,32 @@ export class SwingMoves {
     this.arcSide = side;
     this._contacts(h, prevVy);
     if (this.mode !== 'swing') return;
-    // let go automatically near the top of the arc
+    this._skim();
+    // let go automatically near the top of the arc (round a spire, only once over the top of it)
     dy = (p.y - a.y) / (Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z) || 1);
+    if (ride && ride.kind === 'spire') {
+      if (p.y > a.y - 1 || this.swingTime > 6) this._release(true);
+      return;
+    }
     if (this.swingTime > 0.25 && v.y > 0 && (dy > -0.42 || p.y > a.y - 2.5)) this._release(true);
     else if (this.swingTime > 0.6 && v.y > 0 && v.length() < 7) this._release(true);
     else if (this.swingTime > 4) this._release(true);
+  }
+
+  /** On a jib: your swing pushes it round its mast, and the point you hang from goes with it. */
+  _rideJib(h) {
+    const r = this.ride,
+      c = r.crane,
+      S = this.surfaces,
+      v = this.vel,
+      a = S.jibAngleNow(c);
+    // the way the point on the jib moves as the jib turns the positive way
+    const tx = -Math.sin(a),
+      tz = -Math.cos(a);
+    const target = clamp((v.x * tx + v.z * tz) / Math.max(8, r.r), -0.6, 0.6);
+    r.w += (target - r.w) * (1 - Math.exp(-1.3 * h));
+    c.extra += r.w * h;
+    S.jibPoint(c, r.r, this.pivot);
+    this.anchor.copy(this.pivot);
   }
 }

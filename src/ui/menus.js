@@ -322,6 +322,7 @@ export class Menus {
             ['postcards', 'Postcards'],
           ]
         : [['postcards', 'Postcards']]; // the Portfolio comes with the district looks
+    views.push(['covers', 'Covers']); // summit covers: a long chain ending on a crown at sunset
     if (!views.some(([v]) => v === this.album)) this.album = views[0][0];
     body.append(
       h(
@@ -343,7 +344,44 @@ export class Menus {
       ),
     );
     if (this.album === 'portfolio') this._portfolio(body, pf);
+    else if (this.album === 'covers') this._covers(body);
     else this._postcards(body);
+  }
+
+  /** The summit covers: frames taken when a chain of four or more ended on a crown at golden hour or sunset. */
+  _covers(body) {
+    const list = this.save.data.world.covers || [];
+    body.append(
+      h(
+        'div',
+        { class: 'card', style: 'margin-top:9px' },
+        h(
+          'div',
+          { class: 'row' },
+          h('div', { class: 'emb', style: '--rc:var(--gold)' }, icon('crowns')),
+          h(
+            'div',
+            { class: 'grow' },
+            h('h3', {}, list.length ? list.length + ' / 6 covers' : 'No covers yet'),
+            h(
+              'div',
+              { class: 's' },
+              'At golden hour or sunset, land a chain of four or more on top of a crown: that frame becomes a cover. The latest six are kept on this device.',
+            ),
+          ),
+        ),
+      ),
+    );
+    if (list.length)
+      body.append(
+        h(
+          'div',
+          { class: 'grid covers' },
+          ...[...list]
+            .reverse()
+            .map((c) => h('div', { class: 'pc cover' }, h('img', { src: c.img, alt: c.caption, loading: 'lazy' }), h('div', { class: 'n' }, c.caption))),
+        ),
+      );
   }
 
   _postcards(body) {

@@ -18,6 +18,7 @@ import { INK, outlineUniforms } from '../core/toon.js';
 import { lookFor, F, D, STORE, WIN, cellOf, gridOf, bandsOf, escapeFace } from './buildinglook.js';
 import { edgeProbe, parapetOf, edgeSegments, ROOF_PART, GRADE_GLSL, archUniforms } from './cityrender.js';
 import { loadKits, batchGeometry } from './fixtures.js';
+import { RoofSpace, boxCorners } from './roofspace.js';
 
 // Each group draws out to its own reach (lo, at most cap of them, the reach pulled in to the cap'th nearest) and in
 // full detail inside hi (at most hiCap); edge is the dissolve band at the far end, which the facade shader's band for
@@ -54,6 +55,9 @@ const GROUPS = [
   { name: 'crane', parts: ['crane_mast', 'crane_top'], lo: 2600, cap: 420, hi: 260, hiCap: 60, edge: 260, outline: [false, false], global: true },
 ];
 const G = Object.fromEntries(GROUPS.map((g, i) => [g.name, i]));
+/** The groups by name and how many there are, for the surfaces a hero uses (src/world/surfaces.js). */
+export const ARCH_G = G,
+  ARCH_GROUPS = GROUPS.length;
 const FADE = 10; // the halftone hand-over band, detailed to light
 const REC = 10; // per part: variant, x, y, z, yaw, sx, sy, sz, wall colour, trim colour (24-bit ints)
 // the parts' sizes as modelled (metres: across the wall, up, out from it)
@@ -78,7 +82,13 @@ const ESC_W = 4.6,
   SHED_TOP = 3.45, // the deck of a sidewalk shed (furniture_kit.py shed)
   TOWER_W = 12, // the crowns and the plant on the towers, as modelled: footprint, and the height of crown and penthouse
   CROWN_H = 21,
-  PENT_H = 7.3;
+  PENT_H = 7.3,
+  TOWER_HW = 6.25, // ... the detailed crown's and pyramid's half width, and the penthouse's box (local x along its long side)
+  PENT_X0 = -6.16,
+  PENT_X1 = 6.33,
+  PENT_Z0 = -4.66,
+  PENT_Z1 = 4.79,
+  TOP_M = 0.6; // how far in from the edge of the roof a tower's top stands (its parapet's inner face is 0.3 m in)
 // window openings per style, as cell fractions (the facade shader's r): left, right, bottom, top
 const WINR = [
   [0.3, 0.7, 0.2, 0.8],
@@ -106,6 +116,16 @@ const CANVAS = [
 /** The facade shader's hash, in single precision, so the parts land on the windows and shops it picks. */
 const f32 = Math.fround;
 const fr = (x) => f32(x - Math.floor(x));
+/** A crane jib's slewing phase (0..1, packed into 24 bits), from where it stands. */
+export function jibSeed(x, z) {
+  return Math.floor(fr(Math.sin(Math.floor(x) * 12.9898 + Math.floor(z) * 78.233) * 43758.5453) * 16777215);
+}
+/** Which way a crane's jib points at time t (radians about +y; the jib runs along local +x): its slewing over the
+ *  site (the shader below turns it the same way) plus whatever a hero riding it has pushed it round by. */
+export function jibAngle(yaw, seed24, t, extra = 0) {
+  const s = seed24 / 16777215;
+  return yaw + Math.sin(t * 0.021 + s * 40) * 1.6 + s * 6.283 + extra;
+}
 export function glslHash(x, y) {
   let px = f32(x),
     py = f32(y);
@@ -391,15 +411,8 @@ function layoutRoof(list, city, out) {
 
 /** Roof extras for a tile's low roofs (dishes, aerials, a timber deck), on spots clear of the roof plant and tanks. */
 function layoutRoofExtras(tile, city, south, out) {
-  const taken = new Map();
-  const take = (pid, x, z, r) => {
-    let l = taken.get(pid);
-    if (!l) taken.set(pid, (l = []));
-    l.push(x, z, r);
-  };
-  const roof = tile.roof || [];
-  for (let i = 0; i < roof.length; i += 10) take(roof[i + 9], roof[i + 1], roof[i + 2], Math.hypot(roof[i + 5], roof[i + 7]) / 2 + 0.3);
-  const tanks = tile.tanks || [];
+  // each roof as roofClutter left it: what stands there already (the plant, the tanks, the cooling towers)
+  const spaces = (tile.roof && tile.roof.spaces) || new Map();
   for (const p of tile.prisms) {
     if (p.clutter || p.style > 1 || p.y0 > 0 || p.y1 < 8 || p.y1 > 60) continue;
     const w = p.maxx - p.minx,
@@ -407,56 +420,35 @@ function layoutRoofExtras(tile, city, south, out) {
       y = p.y1,
       res = (p.feat & (D.RES | D.ROW | D.ESCAPE)) !== 0;
     if (w < 6 || d < 6) continue;
-    for (let i = 0; i < tanks.length; i += 4)
-      if (tanks[i] >= p.minx && tanks[i] <= p.maxx && tanks[i + 1] >= p.minz && tanks[i + 1] <= p.maxz) take(p.id, tanks[i], tanks[i + 1], 2.6);
     let r = (p.seed * 7 + 3) % 233280;
     const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
-    const L = taken.get(p.id) || [];
-    const flat = (x, z, e) =>
-      city.heightAt(x - e, z - e) === y && city.heightAt(x + e, z + e) === y && city.heightAt(x + e, z - e) === y && city.heightAt(x - e, z + e) === y;
-    const spot = (e) => {
-      for (let k = 0; k < 8; k++) {
-        const x = p.minx + w * (0.12 + 0.76 * rnd()),
-          z = p.minz + d * (0.12 + 0.76 * rnd());
-        let ok = flat(x, z, e);
-        for (let i = 0; ok && i < L.length; i += 3) if (Math.hypot(x - L[i], z - L[i + 1]) < e + L[i + 2]) ok = false;
-        if (ok) {
-          L.push(x, z, e);
-          return { x, z };
-        }
-      }
-      return null;
-    };
-    let ang = 0,
-      best = 0;
-    for (let a = 0; a < p.n; a++) {
-      const b = (a + 1) % p.n,
-        ex = p.pts[b * 2] - p.pts[a * 2],
-        ez = p.pts[b * 2 + 1] - p.pts[a * 2 + 1],
-        l = ex * ex + ez * ez;
-      if (l > best) {
-        best = l;
-        ang = Math.atan2(ex, ez);
-      }
-    }
-    // a satellite dish turned to the southern sky, an old television aerial, a timber deck with its chairs
+    const S = spaces.get(p.id),
+      R = S ? S.fork() : new RoofSpace(p, city);
+    if (!S && city.roofPlant) city.roofPlant.takeOn(p, R);
+    // a satellite dish turned to the southern sky, an old television aerial, a timber deck with its chairs (their
+    // boxes as modelled in arch_kit.py)
     if (res && rnd() < 0.2) {
-      const c = spot(0.9);
-      if (c) out[G.roofx].push(0, c.x, y, c.z, south + (rnd() - 0.5) * 0.7, 1, 1, 1, 0, 0);
+      const yaw = south + (rnd() - 0.5) * 0.7,
+        c = R.spot(rnd, yaw, -0.45, 0.45, -0.37, 0.49);
+      if (c) out[G.roofx].push(0, c.x, y, c.z, yaw, 1, 1, 1, 0, 0);
     }
     if (p.style === 0 && rnd() < 0.3) {
-      const c = spot(0.6);
-      if (c) out[G.roofx].push(1, c.x, y, c.z, rnd() * 6.28, 1, 0.8 + rnd() * 0.5, 1, 0, 0);
+      const yaw = rnd() * 6.28,
+        sy = 0.8 + rnd() * 0.5,
+        c = R.spot(rnd, yaw, -0.55, 0.55, -0.52, 0.72);
+      if (c) out[G.roofx].push(1, c.x, y, c.z, yaw, 1, sy, 1, 0, 0);
     }
     if (res && y < 32 && rnd() < 0.12) {
-      const c = spot(3.0);
-      if (c) out[G.roofx].push(2, c.x, y, c.z, ang + (rnd() < 0.5 ? 0 : Math.PI / 2), 1, 1, 1, 0, 0);
+      // square to the building, along its long wall or across it
+      const yaw = R.yaw + (rnd() < 0.5 ? 0 : Math.PI / 2),
+        c = R.spot(rnd, yaw, -2.5, 2.5, -2, 2);
+      if (c) out[G.roofx].push(2, c.x, y, c.z, yaw, 1, 1, 1, 0, 0);
     }
   }
 }
 
 /** Pipe scaffold up the fronts with a sidewalk shed (street.bin's shed modules), on four buildings in ten. */
-function layoutScaffold(tile, ix, iz, ts, street, city, out) {
+export function layoutScaffold(tile, ix, iz, ts, street, city, out) {
   const sk = street.kinds.indexOf('shed');
   if (sk < 0) return;
   const list = street.near((ix + 0.5) * ts, (iz + 0.5) * ts, ts * 0.72, new Set([sk]));
@@ -487,45 +479,16 @@ function layoutScaffold(tile, ix, iz, ts, street, city, out) {
 }
 
 /** The tops of the towers and the cranes over the big building sites: laid out once for the whole island. */
-function layoutGlobal(city, zone, named, plan, out) {
+export function layoutGlobal(city, zone, named, plan, out) {
   const famous = named.filter((b) => b.h >= 80);
   for (const p of city.prisms) {
     if (p.clutter || p.y1 < 90 || p.style > 2) continue;
     // only the topmost tier (nothing stands higher at its middle), wide enough to carry it, not a named tower
-    const cx = p.cx,
-      cz = p.cz;
-    if (city.heightAt(cx, cz) !== p.y1) continue;
+    if (city.heightAt(p.cx, p.cz) !== p.y1) continue;
     if (famous.some((b) => b.x > p.minx - 15 && b.x < p.maxx + 15 && b.z > p.minz - 15 && b.z < p.maxz + 15)) continue;
-    let ang = 0,
-      best = 0;
-    for (let a = 0; a < p.n; a++) {
-      const b = (a + 1) % p.n,
-        ex = p.pts[b * 2] - p.pts[a * 2],
-        ez = p.pts[b * 2 + 1] - p.pts[a * 2 + 1],
-        l = ex * ex + ez * ez;
-      if (l > best) {
-        best = l;
-        ang = Math.atan2(ex, ez);
-      }
-    }
-    // its width and depth, across and along that wall
-    const ux = Math.sin(ang),
-      uz = Math.cos(ang);
-    let a0 = 1e9,
-      a1 = -1e9,
-      b0 = 1e9,
-      b1 = -1e9;
-    for (let i = 0; i < p.n; i++) {
-      const dx = p.pts[i * 2] - cx,
-        dz = p.pts[i * 2 + 1] - cz,
-        u = dx * ux + dz * uz,
-        v = dx * uz - dz * ux;
-      a0 = Math.min(a0, u);
-      a1 = Math.max(a1, u);
-      b0 = Math.min(b0, v);
-      b1 = Math.max(b1, v);
-    }
-    const W = Math.min(a1 - a0, b1 - b0);
+    // its width and depth, across and along its longest wall
+    const R = new RoofSpace(p, city),
+      W = Math.min(R.u1 - R.u0, R.v1 - R.v0);
     if (W < 15) continue;
     const L = lookFor(p, zone),
       wall = pack(L.wallRGB),
@@ -539,22 +502,49 @@ function layoutGlobal(city, zone, named, plan, out) {
       trimLit = tr | (1 + (ck < 0.35 ? 0 : ck < 0.6 ? 1 : ck < 0.8 ? 2 : 3)),
       topLit = p.y1 > 140 && lr < 0.5,
       hs = h2(p.seed, 101),
-      y = p.y1 + parapetOf(p, L) * 0.5,
-      push = (v, yy, s, sy) => out[G.tower].push(v, cx, yy, cz, ang, s, sy, s, wall, topLit || (p.style === 0 && v !== 0 && lr < 0.65) ? trimLit : tr);
+      // standing on the roof, inside the parapet
+      y = p.y1,
+      push = (v, c, yy, yaw, s, sy) =>
+        out[G.tower].push(v, c.x, yy, c.z, yaw, s, sy, s, wall, topLit || (p.style === 0 && v !== 0 && lr < 0.65) ? trimLit : tr);
+    // as big as it was meant to be where the roof has room for it, smaller where it does not, and left off where even
+    // the smallest would overhang: in the middle of the roof (of its widest part, on an L or a stepped top), square to
+    // its walls, clear of its parapet and of any taller part beside it.  The crowns and pyramids are square, and the
+    // surveyed cooling towers make way for them (they are what the skyline knows the tower by); a penthouse runs its
+    // long side (local x) along the longest wall and keeps clear of the cooling towers, the plant already up there.
+    const crownYaw = R.yaw + Math.PI / 2,
+      square = (smin, smax) => {
+        const c = R.largest(crownYaw, -TOWER_HW, TOWER_HW, -TOWER_HW, TOWER_HW, smin, smax, TOP_M);
+        if (c && city.roofPlant)
+          city.roofPlant.clear(p, boxCorners(new Float64Array(8), c.x, c.z, crownYaw, -TOWER_HW * c.s, TOWER_HW * c.s, -TOWER_HW * c.s, TOWER_HW * c.s));
+        return c;
+      },
+      pent = (smin, smax) => {
+        if (city.roofPlant) city.roofPlant.takeOn(p, R);
+        return R.largest(R.yaw, PENT_X0, PENT_X1, PENT_Z0, PENT_Z1, smin, smax, TOP_M);
+      };
     if (p.style === 0) {
       // pre-war: a crown, a stepped pyramid, or plain plant; a spire on the tallest crowns
       const s = Math.min(2.2, Math.max(0.7, (W * 0.62) / TOWER_W));
       if (hs < 0.55) {
-        push(1, y, s, s);
-        if (p.y1 > 170 && h2(p.seed, 103) < 0.6) push(2, y + CROWN_H * s, s * 0.8, s);
-      } else if (hs < 0.8) push(4, y, s, s * 0.9);
-      else push(0, y, Math.min(1.6, Math.max(0.6, (W * 0.45) / TOWER_W)), 1);
+        const c = square(0.7, s);
+        if (c) {
+          push(1, c, y, crownYaw, c.s, c.s);
+          if (p.y1 > 170 && h2(p.seed, 103) < 0.6) push(2, c, y + CROWN_H * c.s, crownYaw, c.s * 0.8, c.s);
+        }
+      } else if (hs < 0.8) {
+        const c = square(0.7, s);
+        if (c) push(4, c, y, crownYaw, c.s, c.s * 0.9);
+      } else {
+        const c = pent(0.6, Math.min(1.6, Math.max(0.6, (W * 0.45) / TOWER_W)));
+        if (c) push(0, c, y, R.yaw, c.s, 1);
+      }
     } else {
       // after the war: the mechanical penthouse, and a broadcast mast on the tallest
-      const s = Math.min(1.8, Math.max(0.6, (W * 0.45) / TOWER_W)),
-        sy = 0.8 + h2(p.seed, 105) * 0.6;
-      push(0, y, s, sy);
-      if (p.y1 > 230 && h2(p.seed, 107) < 0.4) push(3, y + PENT_H * sy, 1, 0.7 + h2(p.seed, 109) * 0.5);
+      const sy = 0.8 + h2(p.seed, 105) * 0.6,
+        c = pent(0.6, Math.min(1.8, Math.max(0.6, (W * 0.45) / TOWER_W)));
+      if (!c) continue;
+      push(0, c, y, R.yaw, c.s, sy);
+      if (p.y1 > 230 && h2(p.seed, 107) < 0.4) push(3, c, y + PENT_H * sy, R.yaw, 1, 0.7 + h2(p.seed, 109) * 0.5);
     }
   }
   // tower cranes over the big vacant lots (the building sites): a mast of 10 m sections, as high as the block around
@@ -569,7 +559,8 @@ function layoutGlobal(city, zone, named, plan, out) {
         n = Math.ceil(H / MAST_H),
         yaw = h2(Math.round(cz), Math.round(cx)) * 6.283;
       for (let j = 0; j < n; j++) out[G.crane].push(0, cx, j * MAST_H, cz, ang, 1, 1, 1, 0, 0);
-      out[G.crane].push(1, cx, n * MAST_H, cz, yaw, 1, 1, 1, 0, 0);
+      // the jib carries the phase of its slewing in its colour slot, so the game can tell where it is pointing
+      out[G.crane].push(1, cx, n * MAST_H, cz, yaw, 1, 1, 1, jibSeed(cx, cz), 0);
     }
 }
 
@@ -595,6 +586,9 @@ export class ArchParts {
     this.counts = {};
     this._last = { x: 1e9, z: 1e9, n: 0, tiles: -1 };
     this.reach = { hi: GROUPS.map((g) => g.hi), lo: GROUPS.map((g) => g.lo) };
+    this.uWake = { value: new THREE.Vector4(0, -999, 0, 0) };
+    this.uJib = { value: new THREE.Vector4(1e9, 1e9, 0, 0) };
+    this.uPad = { value: new THREE.Vector4(0, -999, 0, 1) };
   }
 
   async load() {
@@ -642,10 +636,16 @@ export class ArchParts {
         uInk: { value: new THREE.Color(INK.ink) },
         uPaper: { value: new THREE.Color(INK.paper) },
         uMint: { value: new THREE.Color(INK.mint) },
+        // the hero (position, speed), the crane jib a hero is riding (x, z, extra slew) and the last awning bounced on
+        // (x, y, z, time since 0..1); set by src/world/surfaces.js
+        uWake: this.uWake,
+        uJib: this.uJib,
+        uPad: this.uPad,
       },
       vertexShader: /* glsl */ `#include <batching_pars_vertex>
         attribute float aTone; attribute float aHull; attribute float aGroup;
         uniform float uW, uAspect, uFogDensity, uTime; uniform float uHiR[${GROUPS.length}], uLoR[${GROUPS.length}], uEdge[${GROUPS.length}];
+        uniform vec4 uWake, uJib, uPad;
         varying vec3 vN; varying vec3 vW; varying float vDepth; varying float vTone; varying float vHand; varying float vOut; varying float vHull;
         varying vec3 vWall; varying vec3 vTrim; varying float vFlag; varying float vHaze; varying float vAwn; varying float vLx; varying float vRail;
         varying float vGrp; varying float vSeed; varying float vFl;
@@ -656,13 +656,6 @@ export class ArchParts {
           float fg = fract(aGroup);
           vSeed = fract(sin(dot(floor(root.xz), vec2(12.9898, 78.233))) * 43758.5453);
           vec3 pos = position, nrm = normal;
-          if (fg > .4) {
-            // a crane's jib slewing slowly to and fro over its site
-            float a = sin(uTime * .021 + vSeed * 40.0) * 1.6 + vSeed * 6.283, ca = cos(a), sa = sin(a);
-            pos.xz = mat2(ca, -sa, sa, ca) * pos.xz;
-            nrm.xz = mat2(ca, -sa, sa, ca) * nrm.xz;
-          }
-          vec4 wp = M * vec4(pos, 1.0);
           int g = int(aGroup + .5);
           vGrp = float(g);
           #ifdef USE_BATCHING_COLOR
@@ -671,6 +664,27 @@ export class ArchParts {
           #else
             vec4 ic = vec4(.6, .4, .3, 0.0);
           #endif
+          if (fg > .4) {
+            // a crane's jib slewing slowly to and fro over its site (its phase rides in the colour slot: jibAngle()
+            // in archparts.js turns it the same way), and round further if a hero riding it has pushed it
+            float js = (floor(ic.r * 255.0 + .5) * 65536.0 + floor(ic.g * 255.0 + .5) * 256.0 + floor(ic.b * 255.0 + .5)) / 16777215.0;
+            float a = sin(uTime * .021 + js * 40.0) * 1.6 + js * 6.283 + (length(root.xz - uJib.xy) < 1.5 ? uJib.z : 0.0), ca = cos(a), sa = sin(a);
+            pos.xz = mat2(ca, -sa, sa, ca) * pos.xz;
+            nrm.xz = mat2(ca, -sa, sa, ca) * nrm.xz;
+          }
+          // the city answers the hero going past: washing flies up in the wake, netting ripples, an awning gives
+          float wake = smoothstep(11.0, 2.5, length(root - uWake.xyz)) * clamp(uWake.w / 18.0, 0.0, 1.3);
+          if (aTone > 22.5 && aTone < 25.5) {
+            float hang = clamp(-pos.y / .9, 0.0, 1.0);
+            pos.z += hang * (sin(uTime * 1.7 + pos.x * 1.3 + vSeed * 6.0) * .05 + wake * (.32 + sin(uTime * 15.0 + pos.x * 2.7) * .2));
+            pos.y += hang * hang * wake * .3;
+          } else if (abs(aTone - 15.0) < .5) pos.z += wake * sin(uTime * 11.0 + pos.x * 2.1 + pos.y * 1.7) * .22;
+          if (g == ${G.awning} && uPad.w < 1.0) {
+            // a bounce: the canvas dips under the feet and rings out
+            float k = smoothstep(3.5, .5, length(root.xz - uPad.xz)) * (1.0 - uPad.w);
+            pos.y -= k * sin(uPad.w * 26.0) * .35 * smoothstep(0.0, 1.3, pos.z + .2);
+          }
+          vec4 wp = M * vec4(pos, 1.0);
           // the building's wall colour (sRGB) and its trim packed into the alpha; an awning's is its canvas (linear)
           float tp = floor(ic.a + .5);
           vec3 tr = vec3(floor(tp / 65536.0), mod(floor(tp / 256.0), 256.0), mod(tp, 256.0)) / 255.0;

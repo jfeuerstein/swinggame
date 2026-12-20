@@ -27,6 +27,22 @@ export const TRICKS = {
   flip: { name: 'FRONT FLIP', pts: 150 }, // a perfect release (its somersault is the avatar's own)
   dash: { name: 'DASH', pts: 40 },
   drop: { name: 'DROP', pts: 40 },
+  // the city's surfaces (src/player/move_surface.js): each is a link of its own, and any of them starts a chain
+  rail: { name: 'LINE RIDE', pts: 180, opens: true },
+  railspin: { name: 'LINE SPIN', axis: 'yaw', turns: 1, dur: 0.46, pts: 240, pose: 'Trick_Grab', hit: 'Trick_Star' },
+  bounce: { name: 'BOUNCE', pts: 120, opens: true },
+  bflip: { name: 'BOUNCE FLIP', axis: 'pitch', turns: 1, dur: 0.55, pts: 260, pose: 'Trick_Tuck', hit: 'Trick_Lay' },
+  climb: { name: 'SCAFFOLD RUN', pts: 120, opens: true },
+  vault: { name: 'VAULT', pts: 100 },
+  kick: { name: 'WALL KICK', pts: 140, opens: true },
+  jib: { name: 'JIB RIDE', pts: 220, opens: true },
+  sling: { name: 'SLINGSHOT', pts: 200 },
+  spire: { name: 'SPIRE WHIP', pts: 300, opens: true },
+  spirespin: { name: 'SPIRE SPIN', axis: 'yaw', turns: 2, dur: 0.6, pts: 340, pose: 'Trick_Twist', hit: 'Trick_Star' },
+  whip: { name: 'CORNER WHIP', pts: 260, opens: true },
+  skim: { name: 'SKIM', pts: 90, opens: true },
+  roll: { name: 'ROLL', pts: 80 },
+  steam: { name: 'STEAM LIFT', pts: 60, opens: true },
 };
 export const CORK_NAMES = ['CORKSCREW', 'DOUBLE CORK', 'TRIPLE CORK', 'QUAD CORK'];
 // The timing of a trick, as a fraction of its duration: a wind-up against the turn, a whip through it that is fastest

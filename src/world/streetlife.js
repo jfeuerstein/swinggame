@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { INK_GLSL } from './sky.js';
 import { mulberry32 } from '../core/util.js';
 import { lookFor, F, MAT } from './buildinglook.js';
+import { parapetOf } from './cityrender.js';
 import { makeWallArtTexture, ART } from './wallart.js';
 
 const quad = () => {
@@ -333,6 +334,7 @@ export class StreetLife {
       vents.push(p[i], p[i + 1], h * 1000);
     }
     this.ventCount = vents.length / 3;
+    this.vents = vents; // x, z, seed: the steam stacks (src/world/cityfx.js lifts a hero over one)
     const stack = new THREE.CylinderGeometry(0.42, 0.5, 2.2, 10, 1, true).translate(0, 1.1, 0);
     const stackMat = new THREE.ShaderMaterial({
       uniforms: world.env.uniforms,
@@ -452,6 +454,88 @@ export class StreetLife {
     );
   }
 
+  /**
+   * A spot for a flock up in the roofs near (x, z): the rim of a water tank or the coping of a parapet, within reach of
+   * height y.  Returns { x, z, y, tx, tz, half } (a line to sit along) or null.
+   */
+  _ledge(x, z, y) {
+    const city = this.world.city,
+      ts = city.tileSize,
+      t = city.getTile(Math.floor(x / ts), Math.floor(z / ts));
+    const tk = t && t.tanks;
+    if (tk && tk.length && this.rnd() < 0.5) {
+      // a water tank: round its rim (the cone of its roof starts 6.4 m above the roof it stands on)
+      let best = -1,
+        bd = 60;
+      for (let i = 0; i < tk.length; i += 4) {
+        const d = Math.hypot(tk[i] - x, tk[i + 1] - z);
+        if (d < bd && Math.abs(tk[i + 2] + 6.4 - y) < 40) {
+          bd = d;
+          best = i;
+        }
+      }
+      if (best >= 0) {
+        const a = this.rnd() * 6.28;
+        return { x: tk[best] + Math.cos(a) * 1.55, z: tk[best + 1] + Math.sin(a) * 1.55, y: tk[best + 2] + 6.42, tx: -Math.sin(a), tz: Math.cos(a), half: 0.9 };
+      }
+    }
+    let pick = null;
+    city.forNear(x, z, 30, (p) => {
+      if (pick || p.clutter || p.y1 < 9 || Math.abs(p.y1 - y) > 35 || p.n > 16) return;
+      const L = lookFor(p, this.world.zone),
+        P = parapetOf(p, L);
+      if (!P) return;
+      const n = p.n,
+        a = Math.floor(this.rnd() * n),
+        b = (a + 1) % n,
+        ax = p.pts[a * 2],
+        az = p.pts[a * 2 + 1],
+        ex = p.pts[b * 2] - ax,
+        ez = p.pts[b * 2 + 1] - az,
+        len = Math.hypot(ex, ez);
+      if (len < 6) return;
+      // the middle of the face, a hand's width in from its outer edge, on top of the coping
+      const tx = ex / len,
+        tz = ez / len,
+        mx = ax + ex / 2,
+        mz = az + ez / 2,
+        inx = p.cx - mx,
+        inz = p.cz - mz,
+        il = Math.hypot(inx, inz) || 1;
+      pick = { x: mx + (inx / il) * 0.15, z: mz + (inz / il) * 0.15, y: p.y1 + P + 0.02, tx, tz, half: Math.min(4, len / 2 - 1) };
+    });
+    return pick;
+  }
+
+  /** A flock sat along a ledge. */
+  _perchFlock(L) {
+    const f = { x: L.x, z: L.z, birds: [], ledge: true };
+    const n = 4 + Math.floor(this.rnd() * 6);
+    for (let k = 0; k < n; k++) {
+      const u = (this.rnd() * 2 - 1) * L.half,
+        b = {
+          x: L.x + L.tx * u,
+          y: L.y,
+          y0: L.y,
+          z: L.z + L.tz * u,
+          u,
+          ledge: L,
+          flock: f,
+          yaw: this.rnd() * 6.28,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          fly: false,
+          phase: this.rnd() * 6.28,
+          hopT: this.rnd() * 2,
+          gone: false,
+        };
+      f.birds.push(b);
+      this.birds.push(b);
+    }
+    this.flocks.push(f);
+  }
+
   /** Per frame: hide far buckets; run the pigeons around the hero (open city only). */
   update(dt, cam, hero) {
     for (const m of this.buckets) {
@@ -472,11 +556,14 @@ export class StreetLife {
     if (this.flockT <= 0 && hero) {
       this.flockT = 1.2;
       this.flocks = this.flocks.filter((f) => f.birds.some((b) => !b.gone));
-      if (this.flocks.length < 4 && B.length < 100) {
+      if (this.flocks.length < 5 && B.length < 110) {
         const a = this.rnd() * Math.PI * 2,
           d = 25 + this.rnd() * 45;
-        const s = this.world.streets.nearest(hero.x + Math.cos(a) * d, hero.z + Math.sin(a) * d, 40);
-        if (s && s.seg.atGrade) {
+        // up in the roofs, half the flocks sit on a parapet or a water tank instead of the pavement
+        const ledge = hero.y > 10 && this.rnd() < 0.6 ? this._ledge(hero.x + Math.cos(a) * d, hero.z + Math.sin(a) * d, hero.y) : null;
+        const s = ledge ? null : this.world.streets.nearest(hero.x + Math.cos(a) * d, hero.z + Math.sin(a) * d, 40);
+        if (ledge) this._perchFlock(ledge);
+        else if (s && s.seg.atGrade) {
           const L = Math.hypot(s.dx, s.dz) || 1,
             side = this.rnd() < 0.5 ? 1 : -1,
             off = s.seg.w / 2 + 1.5 + this.rnd() * 2;
@@ -497,6 +584,7 @@ export class StreetLife {
               phase: this.rnd() * 6.28,
               hopT: this.rnd() * 2,
               gone: false,
+              flock: f,
             };
             f.birds.push(b);
             B.push(b);
@@ -516,7 +604,13 @@ export class StreetLife {
       const dx = b.x - hero.x,
         dz = b.z - hero.z,
         d = Math.hypot(dx, dz);
-      if (!b.fly && d < 7 && (hero.speed > 2.5 || hero.y - b.y < 3)) {
+      if (!b.fly && d < (b.ledge ? 9 : 7) && Math.abs(hero.y - b.y) < (b.ledge ? 7 : 14) && (hero.speed > 2.5 || hero.y - b.y < 3)) {
+        // the first to go takes the rest of its flock with it, a beat apart
+        if (b.flock && !b.flock.up) {
+          b.flock.up = true;
+          for (const o of b.flock.birds) if (!o.fly && o !== b) o.hopT = -1 - this.rnd() * 0.25;
+          this.onScatter?.(b.flock, b);
+        }
         // scatter: up and away from the hero, each at its own angle
         b.fly = true;
         const a = Math.atan2(dz, dx) + (this.rnd() - 0.5) * 1.6,
@@ -531,10 +625,22 @@ export class StreetLife {
         b.y += b.vy * dt;
         b.z += b.vz * dt;
         b.vy += (2.2 - b.vy) * dt * 0.8;
-        if (b.y > 45 || d > 120) {
+        if (b.y > (b.ledge ? b.y0 + 40 : 45) || d > 120) {
           b.gone = true;
           B.splice(i, 1);
           continue;
+        }
+      } else if (b.hopT < -1) {
+        // the flock has gone up: this one follows a moment later
+        b.hopT += dt;
+        if (b.hopT >= -1) {
+          b.fly = true;
+          const a = Math.atan2(dz, dx) + (this.rnd() - 0.5) * 2,
+            sp = 5 + this.rnd() * 4;
+          b.vx = Math.cos(a) * sp;
+          b.vz = Math.sin(a) * sp;
+          b.vy = 4 + this.rnd() * 3;
+          b.yaw = Math.atan2(b.vx, b.vz);
         }
       } else {
         // pecking about: the odd hop and turn
@@ -542,8 +648,16 @@ export class StreetLife {
         if (b.hopT <= 0) {
           b.hopT = 0.6 + this.rnd() * 2.4;
           b.yaw += (this.rnd() - 0.5) * 2;
-          b.x += Math.sin(b.yaw) * 0.25;
-          b.z += Math.cos(b.yaw) * 0.25;
+          if (b.ledge) {
+            // along the coping, never off it
+            const t = Math.max(-b.ledge.half, Math.min(b.ledge.half, b.u + (this.rnd() - 0.5) * 0.5));
+            b.u = t;
+            b.x = b.ledge.x + b.ledge.tx * t;
+            b.z = b.ledge.z + b.ledge.tz * t;
+          } else {
+            b.x += Math.sin(b.yaw) * 0.25;
+            b.z += Math.cos(b.yaw) * 0.25;
+          }
         }
         if (d > 160) {
           b.gone = true;

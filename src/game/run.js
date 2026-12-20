@@ -127,6 +127,18 @@ export class Run {
       this.addFlow(1.5);
       this.addScore(20, null);
     });
+    // the city's own surfaces: their points ride on the trick chain, and each keeps the Flow up
+    for (const [ev, f] of [
+      ['rail', 3],
+      ['bounce', 2.5],
+      ['whip', 5],
+      ['wallKick', 2],
+      ['climb', 2],
+      ['skim', 2],
+      ['roll', 2],
+      ['stick', 3],
+    ])
+      on(p, ev, () => this.addFlow(f));
     // tricks: the chain is shown as it builds and paid out when the hero catches something
     const chainShow = () =>
       g.hud.trickChain(
@@ -682,7 +694,7 @@ export class Run {
         if (this.stateT > 2.2) this._offer();
         break;
       case 'travel': {
-        // flying through the light pillar counts — no need to land on the marker
+        // flying through the column over the marker counts — no need to land on it
         const s = this.call.start,
           d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z),
           dy = p.pos.y - 0.55 - s.y;

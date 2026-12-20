@@ -272,6 +272,7 @@ export class Misprint {
         uShade: { value: new THREE.Color('#3f7198') },
         uDeep: { value: new THREE.Color('#173a5c') },
         uFlow: { value: 0 },
+        uTempo: { value: 0 },
         uNight: { value: 0 },
         uHot: { value: new THREE.Color('#ff3d7f') },
         uGold: { value: new THREE.Color(INK.gold) },
@@ -292,7 +293,7 @@ export class Misprint {
       depthTest: false,
       depthWrite: false,
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-      fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx, uImpact, uFlow, uNight; uniform vec3 uPaper, uInk, uShade, uDeep, uHot, uGold;
+      fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx, uImpact, uFlow, uNight, uTempo; uniform vec3 uPaper, uInk, uShade, uDeep, uHot, uGold;
         varying vec2 vUv;
         float linZ(vec2 q){ float d = texture2D(tDepth, q).x; return (uNear * uFar) / (uFar - d * (uFar - uNear)); }
         // the grade (comic print only): a film's colour script rather than a photograph's
@@ -322,7 +323,7 @@ export class Misprint {
           float z = (uNear * uFar) / (uFar - d * (uFar - uNear));
           float stops = abs(log2(max(z, .3) / max(uHeroZ, 1.5)));
           // the midground stays nearly in register; the plates part properly only well behind (or in front of) the hero
-          float reg = smoothstep(1.4, 5.0, stops) * uPrint;
+          float reg = smoothstep(1.4, 5.0, stops) * uPrint * (1.0 - uTempo * .6); // a run of perfect releases pulls the plates into register
           vec2 px = uPx / uRes;
           // the cyan plate slips up-left and the magenta plate down-right, as on a badly registered press
           vec2 oc = vec2(-1.0, .6) * px * .7 * reg + uOff * .9, om = vec2(1.0, -.45) * px * .7 * reg - uOff;
@@ -380,6 +381,7 @@ export class Misprint {
     u.uShade = env.uShade;
     u.uDeep = env.uDeep;
     u.uFlow = env.uFlow;
+    u.uTempo = env.uTempo;
     u.uNight = env.uNight;
     u.uNightM = env.uNight;
     u.uHero = env.uHero;

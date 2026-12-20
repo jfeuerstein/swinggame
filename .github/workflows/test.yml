@@ -22,7 +22,7 @@ jobs:
           # world data and jobs, movement regressions, controls, facing, performance guards, audio, platform (errors,
           # saves, WebGL loss), offline and updates, shift flow (dispatch to summary)
           - group: core
-            suites: world moves control facing perf audio platform offline shiftflow
+            suites: world moves surfaces control facing perf audio platform offline shiftflow
           # art systems, flat colour, accessibility
           - group: art
             suites: art clutter a11y

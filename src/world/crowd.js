@@ -157,8 +157,12 @@ export class Crowd {
           float T = uPrint > .5 ? floor(uTime * rate) / rate : uTime;
           // swing the limbs about their pivots; left and right are half a cycle apart
           float sw = sin(T * aWalk.y + aWalk.x + (part == 2.0 || part == 3.0 ? 3.14159 : 0.0)) * (part > 0.5 ? .55 : 0.0) * step(.05, aWalk.y);
+          // a stride below zero: stopped to look up at the hero going over, the phone held up in the right hand
+          float gaze = step(aWalk.y, -.5);
+          if (gaze > .5 && part == 4.0) sw = -2.05;
           float dy = p.y - aPart.y; float c = cos(sw), s = sin(sw);
           if (part > 0.5) { p.y = aPart.y + dy * c - p.z * s; p.z = dy * s + p.z * c; }
+          p.z -= max(0.0, p.y - 1.0) * .2 * gaze;                                          // leaning back to look up
           // a standing person breathes and shifts their weight
           float idle = (1.0 - step(.05, aWalk.y)) * sin(T * 1.3 + aWalk.x) * .012;
           p.x += idle * p.y;
@@ -442,7 +446,7 @@ export class Crowd {
         if (pass === 0) {
           c.fade = Math.max(0, Math.min(1, c.fade + (c.leaving ? -dt : dt) / 0.7));
           if (!c.fixed && !c.anchored) {
-            c.s += c.speed * dt;
+            if (c.look <= 0 && !(c.gaze > 0)) c.s += c.speed * dt; // stopped while looking
             if (c.s >= c.seg.len) {
               // carry on along a connected street, or turn back
               const p = c.seg.pts,
@@ -505,6 +509,11 @@ export class Crowd {
             c.look -= dt;
             c.yaw = Math.atan2(px - c.x, pz - c.z);
           }
+          // a hero swinging by overhead: people stop, look up and get their phones out
+          if (c.gaze > 0) {
+            c.gaze -= dt;
+            c.yaw = Math.atan2(px - c.x, pz - c.z);
+          } else if (!c.fixed && d < 26 && py > 5 && py < 50 && heroSpeed > 12 && this.rnd() < dt * 2.5) c.gaze = 2.2 + this.rnd() * 2.5;
           if (c.hop > 0) c.hop -= dt;
         }
         if (pass === 0 || !this.groups.length) continue;
@@ -521,7 +530,7 @@ export class Crowd {
         this._p.set(c.x, 0.02, c.z);
         this._s.setScalar(c.scale);
         g.mesh.setMatrixAt(n, this._m.compose(this._p, this._q, this._s));
-        const walking = c.fixed || c.look > 0 || c.standing ? 0.0 : c.speed * 4.6;
+        const walking = c.gaze > 0 ? -1 : c.fixed || c.look > 0 || c.standing ? 0.0 : c.speed * 4.6;
         const W = g.walk;
         W[n * 4] = c.phase;
         W[n * 4 + 1] = walking;

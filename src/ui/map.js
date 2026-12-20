@@ -262,7 +262,57 @@ export class CityMap {
     for (const s of o.summits) out.push({ kind: 'summit', x: s.x, z: s.z, ref: s, done: !!d.summits[s.id], min: 0.07 });
     for (const q of o.parcels) if (!d.parcels[q.id] && d.hoods[q.hood.id]) out.push({ kind: 'parcel', x: q.x, z: q.z, ref: q, min: 0.3 });
     for (const l of LANDMARKS) out.push({ kind: 'card', x: l.x, z: l.z, ref: l, done: !!g.save.data.landmarks[l.id], min: 0.16 });
+    // the hidden things you have found: perches on the towers, washing lines, climbs, crane cabs (src/game/game.js find)
+    for (const f of Object.values(d.found || {}))
+      out.push({ kind: 'found', sub: f[0], x: f[1], z: f[2], min: f[0] === 'perch' || f[0] === 'crane' ? 0.12 : 0.4 });
     return out;
+  }
+
+  /** A small inked glyph for something found: a crown, a line of washing, a ladder, a crane. */
+  _found(c, sub, x, y) {
+    c.lineWidth = 1.6;
+    c.strokeStyle = C.ink;
+    c.fillStyle = '#fff';
+    c.beginPath();
+    if (sub === 'perch') {
+      c.moveTo(x - 5, y + 3);
+      c.lineTo(x - 5, y - 3);
+      c.lineTo(x - 2.5, y - 0.5);
+      c.lineTo(x, y - 5);
+      c.lineTo(x + 2.5, y - 0.5);
+      c.lineTo(x + 5, y - 3);
+      c.lineTo(x + 5, y + 3);
+      c.closePath();
+      c.fill();
+      c.stroke();
+    } else if (sub === 'line') {
+      c.moveTo(x - 6, y - 3);
+      c.quadraticCurveTo(x, y + 1, x + 6, y - 3);
+      c.stroke();
+      c.beginPath();
+      c.rect(x - 3.5, y - 1.5, 2.6, 3.4);
+      c.rect(x + 1, y - 1.5, 2.6, 3.4);
+      c.fill();
+      c.stroke();
+    } else if (sub === 'crane') {
+      c.moveTo(x - 1, y + 5);
+      c.lineTo(x - 1, y - 4);
+      c.lineTo(x - 6, y - 4);
+      c.moveTo(x - 1, y - 4);
+      c.lineTo(x + 6, y - 4);
+      c.stroke();
+    } else {
+      // a climb: a ladder
+      c.moveTo(x - 2.5, y + 5);
+      c.lineTo(x - 2.5, y - 5);
+      c.moveTo(x + 2.5, y + 5);
+      c.lineTo(x + 2.5, y - 5);
+      for (let k = -3; k <= 3; k += 3) {
+        c.moveTo(x - 2.5, y + k);
+        c.lineTo(x + 2.5, y + k);
+      }
+      c.stroke();
+    }
   }
 
   draw() {
@@ -360,6 +410,10 @@ export class CityMap {
       const x = this._sx(it.x),
         y = this._sy(it.z);
       if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
+      if (it.kind === 'found') {
+        this._found(c, it.sub, x, y);
+        continue;
+      }
       const r = it.kind === 'parcel' ? 3.5 : 7;
       c.lineWidth = 2;
       c.strokeStyle = C.ink;

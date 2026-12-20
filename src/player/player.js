@@ -9,6 +9,7 @@ import { GroundMoves } from './move_ground.js';
 import { WallMoves } from './move_wall.js';
 import { TrickMoves } from './move_tricks.js';
 import { ReachMoves } from './move_reach.js';
+import { SurfaceMoves } from './move_surface.js';
 export { TRICKS, trickCurve, WIND_END, WHIP_END } from './physics.js';
 
 export const BASE_STATS = {
@@ -51,6 +52,10 @@ export class Player extends Emitter {
     this.stats = { ...BASE_STATS };
     this.radius = R;
     this.getStrikeTarget = null; // (player) => target | null, supplied by the game
+    this.surfaces = null; // the city's lines, awnings, scaffolds, jibs and tower tops (src/world/surfaces.js), from the game
+    this.cars = null; // the traffic, for skimming its roofs
+    this.ext = new THREE.Vector3(); // outside pushes on a hero in the air, in m/s^2 (the wind down an avenue, a steam vent)
+    this.wet = 0; // 0..1: rain on the walls
     this.reset(0, 40, 0, 0);
   }
 
@@ -114,6 +119,28 @@ export class Player extends Emitter {
     this.chain = [];
     this.chainPts = 0;
     this.sigUsed = false;
+    // the city's surfaces and the moves around them (src/player/move_surface.js)
+    this.rail = null;
+    this.railCd = 0;
+    this.padHit = null;
+    this.padPress = 0;
+    this._held = false;
+    this.ride = null; // the free-standing anchor the line is on: { kind: 'jib' | 'spire', ... }
+    this.maxRope = 0;
+    this.reeling = 0;
+    this.whip = null;
+    this.whipCd = 0;
+    this.climb = null;
+    this.climbChk = 0;
+    this.clinging = false;
+    this.rollQ = 0;
+    this.rollT = 0;
+    this.skimCd = 0;
+    this.tempo = 0; // back-to-back perfect releases, 0..4
+    this.tempoT = 0;
+    this.clock = 0;
+    this.bounceN = 0;
+    this.bounceT = -9;
   }
 
   /** The trick turning right now, for the avatar: { id, axis, angle (radians), k (0..1), phase, pose, hit }, or null. */
@@ -148,6 +175,15 @@ export class Player extends Emitter {
   // ------------------------------------------------------------------ intents
   _intent(ev, inp) {
     if (this.frozen) return;
+    if (this.mode === 'rail') {
+      // on a washing line: a tap hops off, a flick up jumps off, a flick down drops, a swipe spins on it
+      if (ev === 'tap') return this._railOff('hop');
+      if (ev === 'boost') return this._railOff('boost');
+      if (ev === 'dive') return this._railOff('drop');
+      if (ev === 'trickL' || ev === 'trickR') return this._railTrick(ev === 'trickR' ? 1 : -1);
+      return;
+    }
+    if (this.mode === 'pad' || this.mode === 'whip') return;
     if (ev === 'boost') {
       if (this.mode === 'ground') return this._jump(1);
       if (this.mode === 'wall') return this._wallJump();
@@ -179,7 +215,11 @@ export class Player extends Emitter {
       } else if (this.mode === 'ground') this._powerSlide();
       return;
     }
-    if (ev === 'trickL' || ev === 'trickR') return this._trick(ev === 'trickR' ? 1 : -1);
+    if (ev === 'trickL' || ev === 'trickR') {
+      // on a wall a swipe kicks off it that way
+      if (this.mode === 'wall') return this._wallKick(ev === 'trickR' ? 1 : -1);
+      return this._trick(ev === 'trickR' ? 1 : -1);
+    }
     if (ev === 'cancel') {
       // the press that just ended was a tap: a line it fired in its first moments was never wanted
       if (this.mode === 'swing' && !this.taut && this.modeTime < 0.32) {
@@ -197,6 +237,8 @@ export class Player extends Emitter {
       if (this.mode === 'zip' || this.mode === 'strike') return;
       const tgt = this.getStrikeTarget ? this.getStrikeTarget(this) : null;
       if (tgt && this.strikeCd <= 0) return this._startStrike(tgt);
+      // just before touching down (or the instant after) a tap is a roll out of the landing
+      if (this._queueRoll()) return;
       if (this.mode === 'ground') return this._jump(1);
       const perch = this.findPerch();
       if (perch) return this._startZip(perch, inp.hold);
@@ -318,6 +360,20 @@ export class Player extends Emitter {
     this.hurtT = (this.hurtT || 0) - dt;
     this.strikeCd -= dt;
     this.modeTime += dt;
+    this.clock += dt;
+    this.railCd = Math.max(0, this.railCd - dt);
+    this.whipCd = Math.max(0, this.whipCd - dt);
+    this.skimCd = Math.max(0, this.skimCd - dt);
+    this.rollQ = Math.max(0, this.rollQ - dt);
+    this.rollT = Math.max(0, this.rollT - dt);
+    // the tempo fades if the releases stop coming, and is gone once you are standing about
+    this.tempoT += dt;
+    if (this.tempo > 0 && (this.tempoT > 5 || (this.mode === 'ground' && this.groundTime > 1.2))) {
+      const before = this.tempo;
+      this.tempo = this.mode === 'ground' ? 0 : this.tempo - 1;
+      this.tempoT = 3.5;
+      this.emit('tempo', this.tempo, before);
+    }
     // dash recharge
     if (this.dash < this.stats.dashCharges) {
       this.dashTimer += dt * (this.mode === 'ground' ? 2.2 : 1);
@@ -349,6 +405,11 @@ export class Player extends Emitter {
     }
 
     this.holdNow = hold;
+    // a press as you come down onto an awning sinks you into it (it fires no line)
+    const press = inp.hold && !this._held;
+    this._held = inp.hold;
+    this.padPress = Math.max(0, (this.padPress || 0) - dt);
+    if (press && this.mode === 'air' && this._padSoon()) this.padPress = 0.3;
     // steering: on foot it is quick when slow and a wide carve at a sprint
     const m = this.mode,
       ghs = Math.hypot(this.vel.x, this.vel.z);
@@ -360,8 +421,10 @@ export class Player extends Emitter {
 
     if (m === 'air') {
       this.gliding = this.stats.glide > 0 && hold && this.swingLock <= -0.25 && this.noAnchorT > 0;
-      if (hold && !this.lineBlocked && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding) this._attach(inp.steer);
+      if (!this._tryWhip(inp) && hold && !this.lineBlocked && !(this.padPress > 0) && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding)
+        this._attach(inp.steer);
     } else if (m === 'swing' && !hold) this._release(false);
+    else if (m === 'swing') this._tryWhip(inp);
 
     const sp = this.vel.length();
     const n = clamp(Math.max(Math.ceil((Math.max(sp, 20) * dt) / 0.42), Math.ceil(dt / MAX_SUBSTEP)), 1, 24),
@@ -385,6 +448,15 @@ export class Player extends Emitter {
           break;
         case 'strike':
           this._strike(h);
+          break;
+        case 'rail':
+          this._rail(h);
+          break;
+        case 'pad':
+          this._pad(h);
+          break;
+        case 'whip':
+          this._whip(h);
           break;
       }
     }
@@ -528,8 +600,13 @@ export class Player extends Emitter {
       this.modeTime = 0;
       v.y = 0;
       this.jumpsLeft = this.stats.doubleJump;
-      const banked = this._bank('land');
-      if (banked === false) {
+      // tapped just before touching down: roll out of it with all the speed (a roll saves a trick still turning)
+      const rolling = this.rollQ > 0 && Math.hypot(v.x, v.z) > 5;
+      if (rolling) this._link('roll');
+      const links = this.chain.length;
+      const banked = this._bank(rolling ? 'roll' : 'land');
+      if (rolling) this._roll(false);
+      else if (banked === false) {
         v.x *= 0.35;
         v.z *= 0.35;
       } // came down mid-turn: a stumble
@@ -538,10 +615,12 @@ export class Player extends Emitter {
         v.z *= 0.85;
       }
       // a fast landing with the thumb up carries on as a slide instead of skating to a stop on its feet
-      this.sliding = banked !== false && !this.holdNow && Math.hypot(v.x, v.z) > 9;
+      this.sliding = !rolling && banked !== false && !this.holdNow && Math.hypot(v.x, v.z) > 9;
       this.slideT = 0;
       this._seedPace();
       this.emit('land', impact, _res.roof, this.diving ? this.diveTime : 0);
+      // ...or let go and come down hard on a long chain or a big drop: stick it, and hold the pose for the photo
+      if (!rolling && banked !== false && !this.holdNow && impact > 22 && (links >= 3 || impact > 34)) this.emit('stick', impact, links);
       this.diving = false;
     }
   }
@@ -549,7 +628,12 @@ export class Player extends Emitter {
   _air(h, inp) {
     const v = this.vel,
       p = this.pos,
-      prevVy = v.y;
+      prevVy = v.y,
+      fy0 = p.y - R;
+    // the wind down an avenue, the lift over a steam vent
+    v.x += this.ext.x * h;
+    v.y += this.ext.y * h;
+    v.z += this.ext.z * h;
     let g = G;
     if (this.diving) g *= this.stats.diveGravity;
     if (this.gliding) {
@@ -597,10 +681,11 @@ export class Player extends Emitter {
     p.y += v.y * h;
     p.z += v.z * h;
     this._contacts(h, prevVy);
+    if (this.mode === 'air') this._surfAir(fy0);
   }
 }
 
 // Each way of moving lives in its own file; their methods are mixed into the one Player class.
-for (const M of [SwingMoves, GroundMoves, WallMoves, TrickMoves, ReachMoves])
+for (const M of [SwingMoves, GroundMoves, WallMoves, TrickMoves, ReachMoves, SurfaceMoves])
   for (const k of Object.getOwnPropertyNames(M.prototype))
     if (k !== 'constructor') Object.defineProperty(Player.prototype, k, Object.getOwnPropertyDescriptor(M.prototype, k));

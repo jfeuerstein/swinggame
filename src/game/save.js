@@ -33,7 +33,22 @@ function fresh() {
     plate: '', // the plates won (medium id -> 1) and the one the hero is printed in ('' is the comic)
     cover: '', // the hub's variant cover: '' for each chapter's own medium, or a medium id
     // open world: everything found or finished in the city
-    world: { v: 2, parcels: {}, summits: {}, stations: {}, hoods: {}, jobs: {}, pages: {}, deeds: 0, pos: null, clock: 0.12, milestones: {} },
+    world: {
+      v: 2,
+      parcels: {},
+      summits: {},
+      stations: {},
+      hoods: {},
+      jobs: {},
+      pages: {},
+      deeds: 0,
+      pos: null,
+      clock: 0.12,
+      milestones: {},
+      found: {},
+      courses: {},
+      covers: [],
+    },
     settings: {
       sfx: 0.8,
       music: 0.6,
@@ -156,7 +171,9 @@ export class Save extends Emitter {
 
   /** The whole profile as a compact code the player can keep somewhere else, and the way back in. */
   exportCode() {
-    return 'SKY1.' + btoa(unescape(encodeURIComponent(JSON.stringify(this.data))));
+    // the summit covers are pictures: they stay on this device and keep the code short
+    const d = { ...this.data, world: { ...this.data.world, covers: [] } };
+    return 'SKY1.' + btoa(unescape(encodeURIComponent(JSON.stringify(d))));
   }
   importCode(code) {
     const t = String(code || '').trim();

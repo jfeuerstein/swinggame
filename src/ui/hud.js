@@ -93,7 +93,17 @@ export class Hud {
       (this.pops = h('div', { id: 'pops' })),
       (this.chainEl = h('div', { id: 'chain', 'aria-live': 'polite' })),
       (this.hint = h('div', { id: 'hint' }, 'No anchor in reach')),
-      (this.way = h('div', { id: 'way', class: 'hide' }, (this.wayD = h('div', { class: 'd' })), (this.wayM = h('div', { class: 'm' })))),
+      // the waypoint: a small inked diamond on the spot while it is on screen, an arrow at the edge turned toward it when not
+      (this.way = h(
+        'div',
+        { id: 'way', class: 'hide' },
+        h('div', { class: 'd' }),
+        (this.wayA = h('div', {
+          class: 'a',
+          html: '<svg viewBox="-13 -13 26 26" aria-hidden="true"><path class="k" d="M10 0L-6-8.5-2.5 0-6 8.5Z"/><path class="f" d="M10 0L-6-8.5-2.5 0-6 8.5Z"/></svg>',
+        })),
+        (this.wayM = h('div', { class: 'm' })),
+      )),
       (this.ret = h('div', { id: 'ret', class: 'hide' }, h('i'), h('b', {}, 'TAP'))),
       (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
       (this.promptEl = h(
@@ -468,6 +478,12 @@ export class Hud {
         const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (dy < 0 ? H / 2 - top : H / 2 - m - 70) / Math.abs(dy || 1e-3));
         x = cx + dx * k;
         y = cy + dy * k;
+        // the arrow turns toward the target (a compositor transform, like the waypoint's own)
+        const a = Math.atan2(dy, dx).toFixed(2);
+        if (this.cache.wayR !== a) {
+          this.cache.wayR = a;
+          this.wayA.style.transform = 'rotate(' + a + 'rad)';
+        }
       }
       this.way.classList.remove('hide');
       this.way.classList.toggle('edge', edge);
@@ -476,7 +492,7 @@ export class Hud {
       this.way.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`;
       if (this.cache.wayC !== wp.color) {
         this.cache.wayC = wp.color;
-        this.wayD.style.background = wp.color;
+        this.way.style.setProperty('--wc', wp.color);
       }
       this.set('wayM', this.wayM, Math.round(Math.hypot(wp.x - p.pos.x, wp.y - p.pos.y, wp.z - p.pos.z)) + ' m');
     } else this.way.classList.add('hide');
