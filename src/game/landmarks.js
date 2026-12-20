@@ -1,50 +1,8 @@
 // Postcard collection: real Manhattan landmarks at their real coordinates.
-// Swing close to one to "tag" it.  Completing a set grants a permanent perk.
-export const SETS = {
-  downtown: {
-    name: 'Lower Manhattan',
-    perk: '+8% tips',
-    apply: (s, m) => {
-      m.coinMult *= 1.08;
-    },
-  },
-  village: {
-    name: 'Village & Lower East Side',
-    perk: '+6% sprint & wall-run speed',
-    apply: (s) => {
-      s.runSpeed *= 1.06;
-      s.climbSpeed *= 1.06;
-    },
-  },
-  chelsea: {
-    name: 'Chelsea & Flatiron',
-    perk: '+8% tether reach',
-    apply: (s) => {
-      s.tether *= 1.08;
-    },
-  },
-  midtown: {
-    name: 'Midtown',
-    perk: '+10% Flow gain',
-    apply: (s, m) => {
-      m.flowGain *= 1.1;
-    },
-  },
-  uptown: {
-    name: 'Uptown',
-    perk: '+15 max integrity',
-    apply: (s) => {
-      s.maxHp += 15;
-    },
-  },
-  harlem: {
-    name: 'Harlem & The Heights',
-    perk: '+6% time on calls',
-    apply: (s, m) => {
-      m.timeMult *= 1.06;
-    },
-  },
-};
+// Swing close to one to "tag" it.  The Album keeps them on a page per district (src/ui/menus.js); a page is complete
+// once every postcard of its district is found.  `set` is the part of town each was first listed under: it only says
+// which district's page a landmark goes on when its position falls outside the six (see placeLandmarks).
+const SET_DISTRICT = { downtown: 'fidi', village: 'downtown', chelsea: 'chelsea', midtown: 'midtown', uptown: 'uptown', harlem: 'harlem' };
 
 const L = (id, name, lat, lon, set, fact) => ({ id, name, lat, lon, set, fact });
 export const LANDMARKS = [
@@ -237,7 +195,7 @@ export const LANDMARKS = [
 ];
 export const LANDMARK_BY_ID = Object.fromEntries(LANDMARKS.map((l) => [l.id, l]));
 
-/** Resolve world positions once the city is loaded. */
+/** Resolve world positions once the city is loaded, and the district each one's Album page belongs to. */
 export function placeLandmarks(world) {
   for (const l of LANDMARKS) {
     const p = world.project(l.lat, l.lon);
@@ -248,6 +206,7 @@ export function placeLandmarks(world) {
     l.x = p.x;
     l.z = p.z;
     l.top = top;
+    l.district = (world.media && world.media.districtAt(p.x, p.z)) || SET_DISTRICT[l.set];
   }
   return LANDMARKS;
 }

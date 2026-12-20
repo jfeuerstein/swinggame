@@ -218,7 +218,7 @@ export class CityMap {
   _stats() {
     const pr = this.game.open.progress();
     this.stats.innerHTML = '';
-    const sw = { hoods: C.land, stations: C.mint, parcels: C.gold, summits: C.gold, jobs: C.teal, cards: C.red, pages: '#ff3ea5' };
+    const sw = { hoods: C.land, stations: C.mint, jobs: C.teal, cards: C.red, pages: '#ff3ea5' };
     this.stats.append(
       h('b', {}, 'New York · ' + Math.round(pr.pct * 100) + '% explored'),
       ...pr.rows.map((r) =>
@@ -226,16 +226,7 @@ export class CityMap {
           'span',
           {},
           h('i', {
-            style:
-              'background:' +
-              sw[r.key] +
-              (r.key === 'jobs'
-                ? ';transform:rotate(45deg) scale(.85)'
-                : r.key === 'summits'
-                  ? ';clip-path:polygon(50% 0,100% 100%,0 100%)'
-                  : r.key === 'stations' || r.key === 'parcels'
-                    ? ';border-radius:50%'
-                    : ''),
+            style: 'background:' + sw[r.key] + (r.key === 'jobs' ? ';transform:rotate(45deg) scale(.85)' : r.key === 'stations' ? ';border-radius:50%' : ''),
           }),
           r.label + ' ' + r.have + '/' + r.total,
         ),
@@ -259,8 +250,6 @@ export class CityMap {
       out = [];
     for (const s of o.stations) if (d.stations[s.id]) out.push({ kind: 'station', x: s.x, z: s.z, ref: s, min: 0.12 });
     for (const j of o.jobs) if (d.hoods[j.hood.id]) out.push({ kind: 'job', x: j.x, z: j.z, ref: j, min: 0.1 });
-    for (const s of o.summits) out.push({ kind: 'summit', x: s.x, z: s.z, ref: s, done: !!d.summits[s.id], min: 0.07 });
-    for (const q of o.parcels) if (!d.parcels[q.id] && d.hoods[q.hood.id]) out.push({ kind: 'parcel', x: q.x, z: q.z, ref: q, min: 0.3 });
     for (const l of LANDMARKS) out.push({ kind: 'card', x: l.x, z: l.z, ref: l, done: !!g.save.data.landmarks[l.id], min: 0.16 });
     // the hidden things you have found: perches on the towers, washing lines, climbs, crane cabs (src/game/game.js find)
     for (const f of Object.values(d.found || {}))
@@ -414,7 +403,7 @@ export class CityMap {
         this._found(c, it.sub, x, y);
         continue;
       }
-      const r = it.kind === 'parcel' ? 3.5 : 7;
+      const r = 7;
       c.lineWidth = 2;
       c.strokeStyle = C.ink;
       c.beginPath();
@@ -426,12 +415,6 @@ export class CityMap {
         c.lineTo(x + q, y);
         c.lineTo(x, y + q);
         c.lineTo(x - q, y);
-        c.closePath();
-      } else if (it.kind === 'summit') {
-        c.fillStyle = it.done ? '#fff' : C.gold;
-        c.moveTo(x, y - r - 2);
-        c.lineTo(x + r, y + r - 1);
-        c.lineTo(x - r, y + r - 1);
         c.closePath();
       } else if (it.kind === 'station') {
         c.fillStyle = C.mint;
@@ -451,9 +434,6 @@ export class CityMap {
         c.lineTo(x + 6, y - 1);
         c.lineTo(x + 6, y + 8);
         c.closePath();
-      } else {
-        c.fillStyle = C.gold;
-        c.arc(x, y, r, 0, 7);
       }
       c.fill();
       c.stroke();
@@ -471,7 +451,7 @@ export class CityMap {
           c.fillText(' BSG'[m], x, y + 0.5);
         }
       }
-      if (it.kind !== 'parcel') this.hit.push({ it, x, y });
+      this.hit.push({ it, x, y });
     }
     // compass rose to true north (the street grid is rotated 29 degrees)
     c.save();
@@ -604,13 +584,7 @@ export class CityMap {
         JOB_INFO[r.type].train ? h('div', { class: 's' }, JOB_INFO[r.type].train) : null,
         h('div', { class: 'btnrow' }, pin(r.x, 2, r.z)),
       );
-    } else if (it.kind === 'summit')
-      card.append(
-        h('h3', {}, r.name),
-        h('div', { class: 's' }, 'Summit · ' + Math.round(r.y * 3.281) + ' ft' + (it.done ? ' · climbed' : '')),
-        h('div', { class: 'btnrow' }, pin(r.x, r.y + 2, r.z)),
-      );
-    else if (it.kind === 'card')
+    } else if (it.kind === 'card')
       card.append(
         h('h3', {}, it.done ? r.name : 'Unknown landmark'),
         h('div', { class: 's' }, it.done ? r.fact : 'Swing close to collect its postcard'),

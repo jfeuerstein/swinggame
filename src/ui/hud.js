@@ -663,32 +663,26 @@ export class Hud {
       c.fill();
       if (!found[l.id]) c.stroke();
     }
-    // open world: jobs, summits, stations, parcels close by, carts, people asking for help
+    // open world: jobs, stations, and portfolio pieces close by
     if (g.open && g.open.active)
       for (const it of g.open.near) {
         if (Math.abs(it.x - p.pos.x) > R || Math.abs(it.z - p.pos.z) > R) continue;
         const k = it.kind;
-        c.fillStyle = k === 'job' ? '#39c9bd' : k === 'station' ? '#7fdca4' : k === 'cart' ? '#e8452c' : k === 'page' ? '#ff3ea5' : '#f5b83d';
+        c.fillStyle = k === 'job' ? '#39c9bd' : k === 'station' ? '#7fdca4' : '#ff3ea5';
         c.strokeStyle = '#161c36';
         c.lineWidth = 3;
         c.beginPath();
-        // shapes match the markers in the street: jobs diamonds, summits triangles, stations rings, people circles
+        // shapes match the markers in the street: jobs diamonds, stations rings, pieces cards
         if (k === 'job') {
           c.moveTo(it.x, it.z - 15);
           c.lineTo(it.x + 15, it.z);
           c.lineTo(it.x, it.z + 15);
           c.lineTo(it.x - 15, it.z);
           c.closePath();
-        } else if (k === 'summit') {
-          c.moveTo(it.x, it.z - 15);
-          c.lineTo(it.x + 13, it.z + 10);
-          c.lineTo(it.x - 13, it.z + 10);
-          c.closePath();
-        } else if (k === 'cart') c.rect(it.x - 5, it.z - 5, 10, 10);
-        else if (k === 'page') c.rect(it.x - 5, it.z - 7, 10, 14);
-        else c.arc(it.x, it.z, k === 'parcel' ? 7 : 11, 0, 7);
+        } else if (k === 'page') c.rect(it.x - 5, it.z - 7, 10, 14);
+        else c.arc(it.x, it.z, 11, 0, 7);
         c.fill();
-        if (k !== 'parcel' && k !== 'cart') c.stroke();
+        c.stroke();
         if (k === 'station') {
           c.fillStyle = '#161c36';
           c.beginPath();

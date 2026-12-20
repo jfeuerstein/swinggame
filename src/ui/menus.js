@@ -1,20 +1,20 @@
-// Hub screens (shift select, gear, postcards, crew, settings) and the
+// Hub screens (shift select, gear, the Album, crew, settings) and the
 // in-run overlays (mod draft, pause, shift summary).  All of it is paper and
 // ink: see css/style.css for the print language, ui/icons.js for the glyphs.
 import { h } from './hud.js';
 import { icon } from './icons.js';
 import { fmtNum } from '../core/util.js';
-import { CHAPTERS, xpForLevel } from '../game/chapters.js';
+import { CHAPTERS, ROAM_START, xpForLevel } from '../game/chapters.js';
 import { GEAR, GEAR_BY_ID, SLOTS, MAX_GEAR_LEVEL, upgradeCost, gearDesc } from '../game/gear.js';
 import { MODS, RARITY, TAGS, MOD_UNLOCK_LEVEL, MOD_BY_ID } from '../game/mods.js';
-import { LANDMARKS, SETS } from '../game/landmarks.js';
+import { LANDMARKS } from '../game/landmarks.js';
 import { CREW, CREW_HINT, CREW_PRICE } from '../player/crew.js';
 import { TIMES } from '../world/sky.js';
 import { todayStr } from '../game/run.js';
 import { BUILD } from '../version.js';
 import { MEDIA } from '../world/media.js';
 import { wonPlates, applyPlate } from '../game/plates.js';
-import { PERKS } from '../game/perks.js';
+import { OBJECTS } from '../game/portfolio.js';
 import { RIVALS, REMATCH_TIERS } from '../game/rival.js';
 import { share, isFreed, showdownReady, district, RECRUIT, SHOWDOWN_SHARE } from '../game/campaign.js';
 import { PACKAGES, DISTRICT_PACKAGE } from '../game/packages.js';
@@ -353,26 +353,16 @@ export class Menus {
   }
 
   _cards(body) {
-    const pr = this.game.open.progress(),
-      pf = this.game.open.portfolio();
+    const pr = this.game.open.progress();
     body.append(
       h('div', { class: 'sec', style: 'margin-top:2px' }, 'The city · ' + Math.round(pr.pct * 100) + '% explored'),
-      h(
-        'div',
-        { class: 'card' },
-        ...pr.rows.map((r) => h('div', { class: 'kv' }, h('span', {}, r.label), h('b', {}, r.have + ' / ' + r.total))),
-        h('div', { class: 'kv' }, h('span', {}, 'Good deeds'), h('b', {}, pr.deeds)),
-      ),
+      h('div', { class: 'card' }, ...pr.rows.map((r) => h('div', { class: 'kv' }, h('span', {}, r.label), h('b', {}, r.have + ' / ' + r.total)))),
     );
-    // the Album holds the Portfolio (each district's own sets) and the postcards
-    const views =
-      pf.sets.length && this.game.open.mediaOn
-        ? [
-            ['portfolio', 'Portfolio'],
-            ['postcards', 'Postcards'],
-          ]
-        : [['postcards', 'Postcards']]; // the Portfolio comes with the district looks
-    views.push(['covers', 'Covers']); // summit covers: a long chain ending on a crown at sunset
+    // the Album: a page per district (its postcards and, with the district looks on, its portfolio), and the covers
+    const views = [
+      ['districts', 'Districts'],
+      ['covers', 'Covers'], // summit covers: a long chain ending on a crown at sunset
+    ];
     if (!views.some(([v]) => v === this.album)) this.album = views[0][0];
     body.append(
       h(
@@ -393,9 +383,8 @@ export class Menus {
         ),
       ),
     );
-    if (this.album === 'portfolio') this._portfolio(body, pf);
-    else if (this.album === 'covers') this._covers(body);
-    else this._postcards(body);
+    if (this.album === 'covers') this._covers(body);
+    else this._district(body, this.game.open.portfolio());
   }
 
   /** The summit covers: frames taken when a chain of four or more ended on a crown at golden hour or sunset. */
@@ -434,50 +423,6 @@ export class Menus {
       );
   }
 
-  _postcards(body) {
-    const d = this.save.data,
-      n = this.save.landmarkCount();
-    body.append(
-      h(
-        'div',
-        { class: 'card', style: 'margin-top:9px' },
-        h(
-          'div',
-          { class: 'row' },
-          h('div', { class: 'emb', style: '--rc:var(--red)' }, icon('cards')),
-          h(
-            'div',
-            { class: 'grow' },
-            h('h3', {}, n + ' / ' + LANDMARKS.length + ' postcards'),
-            h('div', { class: 's' }, 'Swing right up to a real landmark in any mode to collect its postcard. Complete a set for a permanent perk.'),
-          ),
-        ),
-      ),
-    );
-    for (const [key, set] of Object.entries(SETS)) {
-      const list = LANDMARKS.filter((l) => l.set === key),
-        got = list.filter((l) => d.landmarks[l.id]).length,
-        done = got === list.length;
-      body.append(
-        h('div', { class: 'sec' }, set.name + ' · ' + got + '/' + list.length),
-        h(
-          'div',
-          { class: 'note', style: 'margin:-3px 2px 9px;' + (done ? 'color:var(--teal);font-weight:700' : '') },
-          (done ? 'Active: ' : 'Set perk: ') + set.perk,
-        ),
-        h(
-          'div',
-          { class: 'grid' },
-          ...list.map((l) =>
-            d.landmarks[l.id]
-              ? h('div', { class: 'pc' }, h('div', { class: 'n' }, l.name), h('div', { class: 'f' }, l.fact))
-              : h('div', { class: 'pc no' }, h('div', { class: 'n' }, 'Not found yet'), h('div', { class: 'f' }, 'Somewhere in ' + set.name)),
-          ),
-        ),
-      );
-    }
-  }
-
   /** Variant covers: once a district's main set is complete, the hub's cover can be printed in that district's medium. */
   _coverPick() {
     const covers = this.game.open.portfolio().covers,
@@ -507,68 +452,107 @@ export class Menus {
   }
 
   /**
-   * The Portfolio: one page per district, laid out in that district's medium (the folio, the zine, the portfolio
-   * box, the sign, the picture book and the print portfolio).  Each page holds the district's sets with their
-   * quarter milestones, the perk and variant cover its main set earns, and its rival: the record, the rematch
-   * that comes next, and the plate to wear.  A finished main set becomes readable, a piece at a time.
+   * A page per district: its postcards (the landmarks that stand in it), and with the district looks on, the page is
+   * laid out in its medium (the folio, the zine, the portfolio box, the sign, the picture book and the print
+   * portfolio) and also holds the district's portfolio sets with their quarter milestones, the variant cover its main
+   * set earns, and its rival: the record, the rematch that comes next, and the plate to wear.  A finished main set
+   * becomes readable, a piece at a time.
    */
-  _portfolio(body, pf) {
-    const d = this.save.data,
+  _district(body, pf) {
+    const g = this.game,
+      d = this.save.data,
+      media = g.open.mediaOn,
       got = d.world.pages || {};
-    const here = this.game.mediumIdAt ? MEDIA.findIndex((m) => m.id === this.game.roamMedium()) : -1;
-    if (this.folio == null) this.folio = here >= 0 ? here : 0;
-    const count = (mi) => pf.sets.filter((s) => s.mi === mi).reduce((a, s) => [a[0] + s.have, a[1] + s.all.length], [0, 0]);
+    if (this.folio == null) {
+      // open on the district the courier is in
+      const q = d.world.pos ? { x: d.world.pos[0], z: d.world.pos[2] } : g.world.project(ROAM_START[0], ROAM_START[1]),
+        here = g.world.media.districtAt(q.x, q.z);
+      this.folio = Math.max(
+        0,
+        MEDIA.findIndex((m) => m.district === here),
+      );
+    }
+    const cards = (mi) => LANDMARKS.filter((l) => l.district === MEDIA[mi].district),
+      sets = (mi) => (media ? pf.sets.filter((s) => s.mi === mi) : []);
+    const count = (mi) => {
+      const c = cards(mi),
+        p = sets(mi);
+      return {
+        cards: [c.filter((l) => d.landmarks[l.id]).length, c.length],
+        pieces: [p.reduce((a, s) => a + s.have, 0), p.reduce((a, s) => a + s.all.length, 0)],
+      };
+    };
+    const look = (m) => 'm-' + (media ? m.id : 'comic');
     body.append(
       h(
         'div',
         { class: 'pf-tabs' },
         ...MEDIA.map((m, mi) => {
-          const [a, b] = count(mi);
+          const n = count(mi);
           return h(
             'button',
             {
-              class: 'pf-chip m-' + m.id + (this.folio === mi ? ' on' : ''),
+              class: 'pf-chip ' + look(m) + (this.folio === mi ? ' on' : ''),
               onclick: this.click(() => {
                 this.folio = mi;
                 this.showHub();
               }, 'tab'),
             },
             DISTRICT[m.district] || m.district,
-            h('small', {}, a + '/' + b),
+            h('small', {}, n.cards[0] + n.pieces[0] + '/' + (n.cards[1] + n.pieces[1])),
           );
         }),
       ),
     );
-    const m = MEDIA[this.folio],
-      mi = this.folio,
-      perk = PERKS[m.id],
-      sets = pf.sets.filter((s) => s.mi === mi);
-    const main = sets.find((s) => s.main),
-      whole = (s) => s.all.length && s.have === s.all.length,
-      [have, all] = count(mi);
+    const mi = this.folio,
+      m = MEDIA[mi],
+      n = count(mi),
+      list = cards(mi);
     const page = h(
       'div',
-      { class: 'folio m-' + m.id },
+      { class: 'folio ' + look(m) },
       h(
         'div',
         { class: 'fh' },
-        h('div', { class: 'k' }, m.name + ' · ' + (DISTRICT_NAME[m.district] || m.district)),
-        h('h3', {}, perk ? perk.object : m.name),
-        h('div', { class: 'c' }, have + ' of ' + all + ' found'),
+        h('div', { class: 'k' }, m.name),
+        h('h3', {}, DISTRICT_NAME[m.district] || m.district),
+        h('div', { class: 'c' }, n.cards[0] + ' of ' + n.cards[1] + ' postcards' + (media ? ' · ' + n.pieces[0] + ' of ' + n.pieces[1] + ' pieces' : '')),
       ),
     );
-    for (const s of sets) page.append(...this._folioSet(s, got, s.main && whole(s)));
-    // what the main set earns
-    if (main && perk) {
-      const done = whole(main),
-        cover = pf.covers.has(m.id);
-      page.append(
-        h(
-          'div',
-          { class: 'fx' + (done ? ' on' : '') },
-          h('b', {}, done ? 'Perk, active' : 'Perk'),
-          h('span', {}, perk.perk + (done ? '' : ' · finish the ' + main.name.toLowerCase())),
+    // the postcards: swing right up to a real landmark in any mode to collect it
+    const whole = n.cards[0] === n.cards[1];
+    page.append(
+      h('div', { class: 'fs' }, h('span', { class: 'grow' }, 'Postcards' + (whole ? ' · page complete' : '')), h('b', {}, n.cards[0] + '/' + n.cards[1])),
+      h(
+        'div',
+        { class: 'grid' },
+        ...list.map((l) =>
+          d.landmarks[l.id]
+            ? h('div', { class: 'pc' }, h('div', { class: 'n' }, l.name), h('div', { class: 'f' }, l.fact))
+            : h(
+                'div',
+                { class: 'pc no' },
+                h('div', { class: 'n' }, 'Not found yet'),
+                h('div', { class: 'f' }, 'Somewhere in ' + ((g.open.hoodAt(l.x, l.z) || {}).name || DISTRICT_NAME[m.district])),
+              ),
         ),
+      ),
+    );
+    if (!media) {
+      page.append(
+        h('div', { class: 'note', style: 'margin-top:10px' }, "Turn the district looks on (Settings) for this district's portfolio, cover and rival."),
+      );
+      body.append(page);
+      return;
+    }
+    const all = sets(mi),
+      main = all.find((s) => s.main),
+      done = (s) => s.all.length && s.have === s.all.length;
+    for (const s of all) page.append(...this._folioSet(s, got, s.main && done(s)));
+    // what the main set earns: the district's variant cover for the hub
+    if (main) {
+      const cover = pf.covers.has(m.id);
+      page.append(
         h(
           'div',
           { class: 'fx' + (cover ? ' on' : '') },
@@ -578,7 +562,6 @@ export class Menus {
                 'button',
                 {
                   class: 'btn sm' + ((d.cover || '') === m.id ? ' g' : ' y'),
-                  disabled: d.settings.media === false,
                   onclick: this.click(() => {
                     d.cover = d.cover === m.id ? '' : m.id;
                     this.save.commit();
@@ -630,12 +613,19 @@ export class Menus {
     body.append(page);
   }
 
-  /** One set on a Portfolio page: its name, the quarter milestones, the pieces, and a way to read it once whole. */
+  /** One set on a district's page: its name, the quarter milestones, the pieces, and a way to read it once whole. */
   _folioSet(s, got, readable) {
-    const tag = (q) => (s.tag ? s.tag(q) : (s.kind === 'zine' ? 'p. ' : 'no. ') + q.n);
+    const tag = (q) => (s.tag ? s.tag(q) : (s.kind === 'zine' ? 'p. ' : 'no. ') + q.n),
+      object = OBJECTS[MEDIA[s.mi].id];
     const pips = h('span', { class: 'pips', 'aria-label': s.ms + ' of 4 milestones' }, ...[1, 2, 3, 4].map((k) => h('i', { class: s.ms >= k ? 'on' : '' })));
     const out = [
-      h('div', { class: 'fs' }, h('span', { class: 'grow' }, s.name + (s.main ? '' : ' · side set')), pips, h('b', {}, s.have + '/' + s.all.length)),
+      h(
+        'div',
+        { class: 'fs' },
+        h('span', { class: 'grow' }, s.name + (s.main ? ' · ' + object.toLowerCase() : ' · side set')),
+        pips,
+        h('b', {}, s.have + '/' + s.all.length),
+      ),
     ];
     // the neon letters are one sign: each letter found is lit
     if (s.phrase) {
@@ -658,14 +648,7 @@ export class Menus {
       );
     }
     if (readable)
-      out.push(
-        h(
-          'button',
-          { class: 'btn sm y read', onclick: this.click(() => this._reader(s, 0), 'tab') },
-          icon('cards'),
-          ' Read ' + (PERKS[MEDIA[s.mi].id] || {}).object.toLowerCase(),
-        ),
-      );
+      out.push(h('button', { class: 'btn sm y read', onclick: this.click(() => this._reader(s, 0), 'tab') }, icon('cards'), ' Read ' + object.toLowerCase()));
     out.push(
       h(
         'div',
@@ -698,7 +681,7 @@ export class Menus {
       h(
         'div',
         { class: 'center reader m-' + m.id },
-        h('div', { class: 'k' }, (PERKS[m.id] || {}).object + ' · ' + (i + 1) + ' of ' + s.all.length),
+        h('div', { class: 'k' }, OBJECTS[m.id] + ' · ' + (i + 1) + ' of ' + s.all.length),
         art,
         h('h3', {}, q.title),
         h('div', { class: 's' }, (s.tag ? s.tag(q) : 'no. ' + q.n) + ' · found in ' + q.hood.name),
@@ -1114,7 +1097,6 @@ export class Menus {
           ['Top speed', Math.round(d.stats.topSpeed * 2.237) + ' mph'],
           ['Best Flow', 'x' + (1 + Math.min(4, Math.floor((d.stats.bestFlow || 0) / 20)))],
           ['Time on the job', Math.floor((d.stats.playTime || 0) / 3600) + ' h ' + Math.floor(((d.stats.playTime || 0) % 3600) / 60) + ' min'],
-          ['Good deeds', d.world.deeds || 0],
           ['Postcards', this.save.landmarkCount() + '/' + LANDMARKS.length],
         ].map(([k, v]) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, v))),
       ),
@@ -1332,7 +1314,7 @@ export class Menus {
                 ? ['coin', 'Level ' + u.level + ' bonus: ', u.n + ' tips']
                 : u.type === 'district'
                   ? ['shift', 'District open: ', DISTRICT_NAME[u.id]]
-                  : ['cards', 'Set complete: ', u.set.name + ' — ' + u.set.perk];
+                  : ['cards', 'Album page complete: ', DISTRICT_NAME[u.district]];
     const D = r.dispatch,
       sd = r.showdown,
       m = r.market;

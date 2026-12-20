@@ -15,7 +15,8 @@
 //              record labels   12 78s of invented records in their sleeves, on the stoops and fire escapes
 //              bird plates     15 plates of a field folio of the Heights' birds, on the roofs up there
 // Everything is placed deterministically from the map (the same for every player) and kept out of quiet ground.
-// Finding a whole set of a district's things unlocks that district's variant cover for the hub.
+// A district's main set (the first its medium lists) assembles into an object, readable in the Album once whole, and
+// unlocks that district's variant cover for the hub.
 import * as THREE from 'three';
 import { MEDIA } from '../world/media.js';
 import { mulberry32, hashStr, pointInPoly } from '../core/util.js';
@@ -428,6 +429,18 @@ function roman(n) {
 // the sign's letters, one piece each, with the word each belongs to
 PAGES.letters.titles = [];
 for (const word of PAGES.letters.phrase.split(' ')) for (const ch of word) PAGES.letters.titles.push(ch + ' · from ' + word);
+
+/** The object each district's main set assembles into, by medium. */
+export const OBJECTS = {
+  engraved: 'The folio',
+  photocopy: 'The zine',
+  silkscreen: 'The portfolio box',
+  neon: 'The sign',
+  picture: 'The picture book',
+  relief: 'The print portfolio',
+};
+/** The id of a medium's main set: the first set it lists in src/world/media.js. */
+export const mainSet = (m) => (m.sets && m.sets[0] ? m.sets[0].id : null);
 
 /** Every set the game knows about, with its medium and how many pieces it should have. */
 export function liveSets() {

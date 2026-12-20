@@ -156,7 +156,7 @@ export class Game {
     this.surfaces = new Surfaces(this.world);
     this.surfaces.init(this.arch);
     this.world.surfaces = this.player.surfaces = this.surfaces;
-    addCourses(this.open, this.surfaces); // Laundry Day, the Crown Tour, Awning Alley and the sky routes
+    addCourses(this.open, this.surfaces); // Laundry Day, the Crown Tour, Awning Alley, the sky routes and the Summit Runs
     this.life = new StreetLife(this.scene, this.world);
     // the wind down the avenues, the steam stacks and the showers
     this.fx = new CityFX(this.scene, this.world, this.life.vents);
@@ -1023,7 +1023,7 @@ export class Game {
   }
   /** One line of feedback for something newly unlocked. */
   announce(u) {
-    if (u.type === 'set') this.hud.toast('Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
+    if (u.type === 'page') this.hud.toast('Album page complete', 'Every postcard from ' + CHAPTERS.find((c) => c.id === u.district).name);
     else if (u.type === 'gear') this.hud.toast('New gear: ' + u.gear.name, 'Equip it from the hub');
     else if (u.type === 'suit') this.hud.toast(CREW[u.suit].name + ' joined the crew', 'Play as them from the Crew tab');
     else if (u.type === 'level') {
@@ -1140,7 +1140,6 @@ export class Game {
         this.lmBeacons.delete(l.id);
       }
       this.announceAll([...unlocked, ...xpUnl]);
-      if (this.run) this.run.rebuild();
     }
   }
   _clearLandmarkBeacons() {
@@ -1290,7 +1289,6 @@ export class Game {
     this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
     this.audio.strain(playing && p.mode === 'swing' ? p.gForce : 0);
     const run = this.run;
-    p.night = this.world.env.uniforms.uNight.value > 0.5; // Midtown's perk widens the release window at night
     this.audio.tick(rawDt, {
       alt: this.camera.position.y,
       night: this.world.env.uniforms.uNight.value,
