@@ -29,9 +29,10 @@ jobs:
           set +e
           python3 tools/gen_sw.py > /dev/null; (cd /tmp/main && python3 tools/gen_sw.py > /dev/null)
           t() { s=$(date +%s.%N); (cd $1 && node tools/test/$2.js > /dev/null 2>&1); echo "$3 $2 $(echo "$(date +%s.%N) - $s" | bc)"; }
-          echo "== branch"; node tools/test/diag/travelprof.js
-          echo "== main"; HARNESS=/tmp/main/tools/test/harness.js node tools/test/diag/travelprof.js
-          echo "== branch again"; node tools/test/diag/travelprof.js
+          for k in 1 2; do
+            echo "== branch"; node tools/test/diag/frametime.js
+            echo "== main"; HARNESS=/tmp/main/tools/test/harness.js node tools/test/diag/frametime.js
+          done
           exit 1
       - name: Format (Prettier)
         run: npx --yes prettier@3.3.3 --check "src/**/*.js" "tools/test/*.js" "tools/test/*.mjs"
