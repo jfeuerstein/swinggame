@@ -44,11 +44,13 @@ const { open } = require('./harness');
     const types = {};
     for (const j of o.jobs) types[j.type] = (types[j.type] || 0) + 1;
     ok(
-      'all six job types are placed, one rival per district medium that has one, and the Broadway Line',
+      'all six job types are placed, one rival per district medium that has one, the Broadway Line, the three surface courses and every sky route',
       ['delivery', 'climb', 'signals', 'rings', 'chase', 'hunt'].every((t) => types[t] > 5) &&
         types.rival === 6 &&
         types.broadway === 1 &&
-        Object.keys(types).length === 8,
+        ['laundry', 'crowns', 'awnings'].every((t) => types[t] === 1) &&
+        types.sky === 6 &&
+        Object.keys(types).length === 12,
       { types },
     );
     ok(

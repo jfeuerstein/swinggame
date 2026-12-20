@@ -64,8 +64,9 @@ export function addCourses(open, surfaces) {
   SKY.forEach(([name, la, lo, lb, lob], i) => {
     const s = spot(la, lo);
     if (!s) return;
+    // the finish on the street nearest the place (a wide plaza like Lincoln Center's can put it a block off)
     const b = w.project(lb, lob),
-      e = streets.nearest(b.x, b.z, 80);
+      e = streets.nearest(b.x, b.z, 80) || streets.nearest(b.x, b.z, 200);
     if (!e || Math.hypot(e.x - s.x, e.z - s.z) < 200) return;
     add('sky' + i, 'sky', s, name, { to: { x: e.x, z: e.z }, name });
   });
