@@ -1,10 +1,9 @@
 // Player profile, persisted in localStorage.  Also derives the stat block
-// from gear + landmark sets + in-run mods.
+// from gear + the crew member's knack + in-run mods.
 import { BASE_STATS } from '../player/player.js';
 import { GEAR_BY_ID, STARTER_GEAR, LEVEL_GEAR, LANDMARK_GEAR, MAX_GEAR_LEVEL, upgradeCost, applyGear, migrateGearLevel } from './gear.js';
 import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL } from './mods.js';
-import { LANDMARKS, SETS } from './landmarks.js';
-import { PERKS, perkMedia } from './perks.js';
+import { LANDMARKS } from './landmarks.js';
 import { CHAPTERS, xpForLevel } from './chapters.js';
 import { Emitter } from '../core/util.js';
 import { CREW, CREW_START, OLD_SUIT, CREW_PERK } from '../player/crew.js';
@@ -36,13 +35,10 @@ function fresh() {
     // open world: everything found or finished in the city
     world: {
       v: 2,
-      parcels: {},
-      summits: {},
       stations: {},
       hoods: {},
       jobs: {},
       pages: {},
-      deeds: 0,
       pos: null,
       clock: 0.12,
       milestones: {},
@@ -131,6 +127,9 @@ export class Save extends Emitter {
       suits: { ...f.suits, ...d.suits },
       world: { ...f.world, ...(d.world || {}), v: (d.world && d.world.v) || 1 },
     };
+    // lost parcels, the summits as collectibles, street requests and the set perks were cut: what a save kept of them goes
+    for (const k of ['parcels', 'summits', 'deeds', 'sets']) delete out.world[k];
+    if (out.world.milestones) for (const k of ['parcels', 'summits']) delete out.world.milestones[k];
     for (const slot of Object.keys(out.equip)) if (!GEAR_BY_ID[out.equip[slot]] || !out.gear[out.equip[slot]]) out.equip[slot] = f.equip[slot];
     for (const id of Object.keys(out.gear)) if (!GEAR_BY_ID[id]) delete out.gear[id];
     // the crew replaced the old suits: whoever a suit became joins in its place
@@ -270,7 +269,7 @@ export class Save extends Emitter {
     return districtUnlocked(this, i);
   }
 
-  /** Marks a landmark as found; returns unlocks (set perks, gear, suits). */
+  /** Marks a landmark as found; returns unlocks (a whole Album page, gear, suits). */
   tagLandmark(id) {
     const d = this.data;
     if (d.landmarks[id]) return null;
@@ -280,19 +279,20 @@ export class Save extends Emitter {
     const g = LANDMARK_GEAR[count];
     if (g) this.grantGear(g, unlocked);
     const lm = LANDMARKS.find((l) => l.id === id);
-    if (this.setComplete(lm.set)) unlocked.push({ type: 'set', set: SETS[lm.set] });
+    if (lm.district && this.pageComplete(lm.district)) unlocked.push({ type: 'page', district: lm.district });
     if (count === LANDMARKS.length) this._suit('ari', unlocked);
     return unlocked;
   }
-  setComplete(set) {
-    return LANDMARKS.filter((l) => l.set === set).every((l) => this.data.landmarks[l.id]);
+  /** Every postcard on a district's Album page found (landmarks are given their district when placed). */
+  pageComplete(district) {
+    return LANDMARKS.filter((l) => l.district === district).every((l) => this.data.landmarks[l.id]);
   }
   landmarkCount() {
     return Object.keys(this.data.landmarks).length;
   }
 
   // ---------------------------------------------------------------- stats
-  /** Builds { stats, mods } from gear, landmark sets and held run mods. */
+  /** Builds { stats, mods } from gear, the crew member's knack and held run mods. */
   build(held = {}) {
     const stats = { ...BASE_STATS },
       mods = baseRunMods();
@@ -301,8 +301,6 @@ export class Save extends Emitter {
         g = GEAR_BY_ID[id];
       if (g && this.data.gear[id]) applyGear(g, stats, mods, this.data.gear[id]);
     }
-    for (const [key, set] of Object.entries(SETS)) if (this.setComplete(key)) set.apply(stats, mods);
-    for (const m of perkMedia(this)) PERKS[m.id].apply(stats, mods); // a finished main set: its district's perk
     const knack = CREW_PERK[this.data.suit];
     if (knack) knack.apply(stats, mods); // the courier on the line: their knack
     for (const [id, n] of Object.entries(held)) {

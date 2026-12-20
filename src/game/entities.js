@@ -141,20 +141,12 @@ export class Entities extends Emitter {
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
     this.discGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
     this.crateGeo = new THREE.BoxGeometry(0.9, 0.9, 0.9);
-    // world objects: lost parcels and the things people in the street ask you to fetch
-    const balloon = new THREE.SphereGeometry(0.75, 10, 8).scale(1, 1.2, 1);
-    const hat = new THREE.CylinderGeometry(0.34, 0.4, 0.34, 10).translate(0, 0.17, 0);
-    const cat = new THREE.ConeGeometry(0.42, 0.9, 6).translate(0, 0.45, 0);
     this._late = () => {
       this.pickupKinds = {
         coin: [this.coinGeo, this.coinMat],
         health: [this.healthGeo, this.healthMat],
         package: [this.crateGeo, this.crateMat],
         signal: [this.signalGeo, this.signalMat, 1.3],
-        parcel: [this.crateGeo, toonMaterial({ color: 0xf5b83d, emissive: 0xf5b83d, emissiveIntensity: 0.45 }), 1.25],
-        balloon: [balloon, toonMaterial({ color: 0xe8452c, emissive: 0xe8452c, emissiveIntensity: 0.3 })],
-        hat: [hat, toonMaterial({ color: 0x161c36 }), 1.4],
-        cat: [cat, toonMaterial({ color: 0xf08a3c }), 1.2],
       };
     };
     this.crateMat = toonMaterial({ color: 0xd9a25a });

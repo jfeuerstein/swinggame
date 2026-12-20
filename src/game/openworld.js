@@ -5,30 +5,25 @@
 //
 //   neighbourhoods  38 real ones (NYC Planning tabulation areas): discover by entering
 //   stations        121 real subway stations: discover to unlock fast travel
-//   parcels         lost packages on roofs, in yards and up towers
-//   summits         the roofs of the tallest towers on the island
-//   jobs            repeatable street jobs with bronze / silver / gold medals
-//   carts           hot-dog carts: a bite restores integrity
-//   requests        people in the street who need a hand (short, unlisted errands)
+//   jobs            repeatable street jobs and courses with bronze / silver / gold medals
+//   summits         the roofs of the tallest towers, chained into the Summit Run courses (src/game/courses.js)
 //   portfolio       each district's own sets of things to find, drawn in its medium (src/game/portfolio.js)
 //
 // To add a kind of thing: generate it in _generate(), show it in _nearby(),
 // resolve it in update(), count it in progress().
 import * as THREE from 'three';
-import { mulberry32, hashStr, pointInPoly, clamp, TAU } from '../core/util.js';
+import { mulberry32, hashStr, pointInPoly, clamp } from '../core/util.js';
 import { climbTargetNear } from './calls.js';
-import { Crowd, buildCarts } from '../world/crowd.js';
-import { streetPath } from './calls.js';
+import { Crowd } from '../world/crowd.js';
 import { INK } from '../core/toon.js';
-import { placePages, registerPieces, liveSets } from './portfolio.js';
+import { placePages, registerPieces, liveSets, mainSet, OBJECTS } from './portfolio.js';
 import { RIVALS, RivalFigure, REMATCH_TIERS } from './rival.js';
 import { broadwayRoute } from './broadway.js';
 import { CREW } from '../player/crew.js';
-import { MEDIA } from '../world/media.js';
-import { PERKS, mainSet } from './perks.js';
+import { MEDIA, DISTRICTS } from '../world/media.js';
 import { ROAM_START } from './chapters.js';
 import { CAR_TOP } from '../player/move_surface.js';
-import { COURSE_INFO } from './courses.js';
+import { COURSE_INFO, COURSE_IDS } from './courses.js';
 
 export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' },
@@ -109,22 +104,17 @@ export class OpenWorld {
     this.crowd = new Crowd(game.scene, game.world);
     this.crowd.camera = game.camera; // new people arrive out of view
     this.active = false;
-    this.shown = { parcels: new Map(), summits: new Map(), jobs: new Map(), stations: new Map(), pages: new Map() };
+    this.shown = { jobs: new Map(), stations: new Map(), pages: new Map() };
     this.t = 0;
     this.saveT = 0;
     this.standT = 0;
     this.standJob = null;
-    this.cartCd = 0;
     this.clockT = 0;
     this.hood = null;
-    this.request = null;
-    this.requestT = 12;
     this.waypoint = null;
     this.near = [];
     registerPieces(game.entities);
     this._generate();
-    this.carts = buildCarts(game.scene, game.world, this.cartSpots);
-    this.carts.visible = false;
   }
 
   // ------------------------------------------------------------------ content
@@ -149,11 +139,12 @@ export class OpenWorld {
     const pid = (pre, x, z, g) => pre + Math.round(x / g) + '_' + Math.round(z / g);
     const flat = (x, z, h) =>
       city.heightAt(x + 2, z + 2) === h && city.heightAt(x - 2, z - 2) === h && city.heightAt(x + 2, z - 2) === h && city.heightAt(x - 2, z + 2) === h;
-    const out = { parcels: [], jobs: [], cartSpots: [], summits: [] };
+    const out = { jobs: [], summits: [] };
     // 'hunt' (Drone Sweep) was cut when drones became racers rather than targets.  It stays in the shuffle so the
     // seeded sequence, and with it every job's place and id (saved medals), is unchanged; it is filtered out after.
     const types = ['delivery', 'rings', 'signals', 'hunt', 'chase', 'climb'];
     const startPt = w.project(ROAM_START[0], ROAM_START[1]); // where a new courier starts: jobs get harder further from here
+    const parcels = []; // where the lost parcels would have gone (see below)
     this.hoods.forEach((h, hi) => {
       const rnd = mulberry32(hashStr(h.id));
       const inHood = () => {
@@ -164,31 +155,29 @@ export class OpenWorld {
         }
         return null;
       };
-      // --- lost parcels: mostly rooftops, some tucked into yards, a few right up high
+      // --- lost parcels were cut, but they drew from each neighbourhood's sequence before its jobs did: their draws
+      // are replayed and thrown away, so every job keeps its place and id (saved medals and ghosts).  Where each
+      // would have gone still steers the draws (they kept 90 m apart), so the spots are remembered, not placed.
       const want = h.park ? 3 : clamp(Math.round(h.area / 170000), 4, 9);
-      let guard = 0,
-        mine = 0;
-      while (mine < want && guard++ < 400) {
+      for (let guard = 0, mine = 0; mine < want && guard++ < 400; ) {
         const q = inHood();
         if (!q) break;
         const hgt = city.heightAt(q.x, q.z),
           roll = rnd();
-        let y = -1;
+        let fits;
         if (hgt === 0) {
           const s = streets.nearest(q.x, q.z, 40);
-          if ((h.park || (s && s.d > s.seg.w / 2 + 5) || !s) && roll < 0.5) y = 1.3;
-        } else if (hgt < 75 && hgt > 7 && flat(q.x, q.z, hgt)) y = hgt + 1.3;
-        else if (hgt >= 75 && roll < 0.25 && flat(q.x, q.z, hgt)) y = hgt + 1.3;
-        if (y < 0 || quiet(q.x, q.z) || out.parcels.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 90)) continue;
-        out.parcels.push({ id: legacy ? 'p' + h.id + '_' + out.parcels.length : pid('p', q.x, q.z, 2), x: q.x, y, z: q.z, hood: h });
+          fits = (h.park || !s || s.d > s.seg.w / 2 + 5) && roll < 0.5;
+        } else fits = (hgt < 75 ? hgt > 7 : roll < 0.25) && flat(q.x, q.z, hgt);
+        if (!fits || quiet(q.x, q.z) || parcels.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 90)) continue;
+        parcels.push(q);
         mine++;
       }
       if (h.park && h.name !== 'Central Park') return;
       // --- street jobs
       const nJobs = h.park ? 2 : clamp(Math.round(h.area / 330000), 2, 4);
       const order = rnd.shuffle([...types]).filter((t) => t !== 'hunt');
-      guard = 0;
-      for (let k = 0; k < nJobs && guard < 200; guard++) {
+      for (let k = 0, guard = 0; k < nJobs && guard < 200; guard++) {
         const q = inHood();
         if (!q) break;
         const s = streets.nearest(q.x, q.z, 80);
@@ -204,43 +193,40 @@ export class OpenWorld {
         out.jobs.push({ id, seed: id, type, x: s.x, y: 0, z: s.z, hood: h, level, where: streets.describe(s.x, s.z) });
         k++;
       }
-      // --- hot-dog carts on the pavement
-      for (let k = 0, tries = 0; k < (h.park ? 1 : 2) && tries < 60; tries++) {
-        const q = inHood();
-        if (!q) break;
-        const s = streets.nearest(q.x, q.z, 60);
-        if (!s || s.seg.type !== 1) continue;
-        const L = Math.hypot(s.dx, s.dz) || 1,
-          off = s.seg.w / 2 + 2.6,
-          side = rnd() < 0.5 ? 1 : -1;
-        const x = s.x - (s.dz / L) * off * side,
-          z = s.z + (s.dx / L) * off * side;
-        if (city.heightAt(x, z) > 0 || city.heightAt(x + 1.5, z) > 0 || city.heightAt(x, z + 1.5) > 0 || !onLand(x, z)) continue;
-        if (quiet(x, z) || out.cartSpots.some((c) => Math.hypot(c.x - x, c.z - z) < 120)) continue;
-        out.cartSpots.push({ x, z, yaw: Math.atan2(s.dx, s.dz) });
-        k++;
-      }
     });
-    // --- summits: the highest roofs on the island, spaced out so each is its own climb
-    const tops = this.city.prisms.filter((p) => p.y1 >= 120 && p.style !== 4).sort((a, b) => b.y1 - a.y1);
-    for (const p of tops) {
-      if (out.summits.length >= 60) break;
-      const h = city.heightAt(p.cx, p.cz);
-      if (Math.abs(h - p.y1) > 0.6) continue; // not the top tier at its own centre
-      if (!legacy && (!onLand(p.cx, p.cz) || quiet(p.cx, p.cz))) continue;
-      if (out.summits.some((s) => Math.hypot(s.x - p.cx, s.z - p.cz) < 190)) continue;
+    this.hood = null;
+    if (legacy) return out;
+    // --- summits: the highest roofs on the island, spaced out so each is its own climb, and then each district's own
+    // tallest until it has six, so every district has roofs for a Summit Run (src/game/courses.js) to chain together
+    const tops = this.city.prisms
+      .filter((p) => p.y1 >= 90 && p.style !== 4 && Math.abs(city.heightAt(p.cx, p.cz) - p.y1) <= 0.6) // the top tier at its own centre
+      .sort((a, b) => b.y1 - a.y1);
+    const summit = (p) => {
       const named = this.game.nearestNamed(p.cx, p.cz, 70);
       out.summits.push({
-        id: legacy ? 'm' + p.id : pid('m', p.cx, p.cz, 1),
+        id: pid('m', p.cx, p.cz, 1),
         x: p.cx,
         y: p.y1,
         z: p.cz,
         name: named ? named.n : 'Tower on ' + (streets.describe(p.cx, p.cz) || 'the skyline'),
         hood: this.hoodAt(p.cx, p.cz),
       });
+    };
+    const apart = (p, r) => !out.summits.some((s) => Math.hypot(s.x - p.cx, s.z - p.cz) < r);
+    for (const p of tops) {
+      if (out.summits.length >= 60 || p.y1 < 120) break;
+      if (onLand(p.cx, p.cz) && !quiet(p.cx, p.cz) && apart(p, 190)) summit(p);
     }
-    this.hood = null;
-    if (legacy) return out;
+    const inDistrict = (id) => out.summits.filter((s) => w.media.districtAt(s.x, s.z) === id).length;
+    for (const id of DISTRICTS) {
+      let n = inDistrict(id);
+      for (const p of tops) {
+        if (n >= 6) break;
+        if (w.media.districtAt(p.cx, p.cz) !== id || !onLand(p.cx, p.cz) || quiet(p.cx, p.cz) || !apart(p, 150)) continue;
+        summit(p);
+        n++;
+      }
+    }
     Object.assign(this, out);
     // stations sit on the pavement beside their street; the ones across open water are left out
     for (const s of this.stations) {
@@ -319,30 +305,23 @@ export class OpenWorld {
     const d = this.save.data.world;
     if ((d.v || 1) < 2) {
       const old = this._generate(true),
-        near = (list, x, z, r) => list.find((q) => Math.hypot(q.x - x, q.z - z) < r);
-      const map = (saved, oldList, newList, r, copy) => {
-        const next = {};
-        for (const [id, v] of Object.entries(saved)) {
-          const o = oldList.find((q) => q.id === id),
-            n = o && near(newList, o.x, o.z, r);
-          if (n) next[n.id] = copy ? v : 1;
-        }
-        return next;
-      };
-      d.parcels = map(d.parcels || {}, old.parcels, this.parcels, 6, false);
-      d.jobs = map(d.jobs || {}, old.jobs, this.jobs, 6, true);
-      d.summits = map(d.summits || {}, old.summits, this.summits, 6, false);
+        jobs = {};
+      for (const [id, v] of Object.entries(d.jobs || {})) {
+        const o = old.jobs.find((q) => q.id === id),
+          n = o && this.jobs.find((q) => Math.hypot(q.x - o.x, q.z - o.z) < 6);
+        if (n) jobs[n.id] = v;
+      }
+      d.jobs = jobs;
       d.v = 2;
     }
-    const keep = (saved, list) => {
-      const ids = new Set(list.map((q) => q.id));
+    const keep = (saved, ids) => {
+      ids = new Set(ids);
       for (const id of Object.keys(saved)) if (!ids.has(id)) delete saved[id];
     };
-    keep(d.parcels, this.parcels);
-    keep(d.jobs, this.jobs);
-    keep(d.summits, this.summits);
-    keep(d.stations, this.stations);
-    keep((d.pages ||= {}), this.pages);
+    const id = (q) => q.id;
+    keep(d.jobs, [...this.jobs.map(id), ...COURSE_IDS]); // the courses join the list later (addCourses), and some only where their surfaces are drawn
+    keep(d.stations, this.stations.map(id));
+    keep((d.pages ||= {}), this.pages.map(id));
     const hoodIds = new Set(this.hoods.map((h) => h.id));
     for (const id of Object.keys(d.hoods)) if (!hoodIds.has(id)) delete d.hoods[id];
     this.save.commit();
@@ -356,7 +335,7 @@ export class OpenWorld {
     const STEPS = [0.25, 0.5, 0.75, 1],
       NAMES = ['A quarter', 'Half', 'Three quarters', 'Every one'];
     for (const r of this.progress().rows) {
-      if (r.key === 'cards' || r.key === 'pages') continue; // postcards and the portfolio pay by the set
+      if (r.key === 'cards' || r.key === 'pages') continue; // postcards and the portfolio pay as they are found
       const done = ms[r.key] || 0,
         frac = r.have / r.total;
       let i = done;
@@ -371,7 +350,7 @@ export class OpenWorld {
     }
   }
 
-  /** Counts for the collection screen and the map legend. */
+  /** Counts for the Album, the map legend and the hub: how much of the city is found or done (pct, 0..1). */
   progress() {
     const d = this.save.data.world,
       n = (o) => Object.keys(o).length;
@@ -379,14 +358,12 @@ export class OpenWorld {
     const rows = [
       { key: 'hoods', label: 'Neighbourhoods', have: n(d.hoods), total: this.hoods.length },
       { key: 'stations', label: 'Subway stations', have: n(d.stations), total: this.stations.length },
-      { key: 'parcels', label: 'Lost parcels', have: n(d.parcels), total: this.parcels.length },
-      { key: 'summits', label: 'Summits', have: n(d.summits), total: this.summits.length },
-      { key: 'jobs', label: 'Jobs', have: done, total: this.jobs.length },
+      { key: 'jobs', label: 'Jobs & courses', have: done, total: this.jobs.length },
       { key: 'cards', label: 'Postcards', have: this.save.landmarkCount(), total: this.game.landmarkTotal },
     ];
-    if (this.pages.length && this.mediaOn) rows.push({ key: 'pages', label: 'Portfolio', have: n(d.pages), total: this.pages.length });
+    if (this.pages.length && this.mediaOn) rows.push({ key: 'pages', label: 'Portfolio pieces', have: n(d.pages), total: this.pages.length });
     const pct = rows.reduce((a, r) => a + r.have / r.total, 0) / rows.length;
-    return { rows, pct, deeds: d.deeds };
+    return { rows, pct };
   }
 
   // ------------------------------------------------------------------ enter / leave
@@ -394,10 +371,7 @@ export class OpenWorld {
     this._statMark = null;
     this.active = true;
     this.crowd.enabled = true;
-    this.carts.visible = true;
     this.hood = null;
-    this.request = null;
-    this.requestT = 14;
     this.standJob = null;
     this.waypoint = null;
     this._clock(0, true);
@@ -407,10 +381,7 @@ export class OpenWorld {
     this.crowd.enabled = false;
     this.crowd.people.length = 0;
     this.crowd.update(0, 0, 0, 0, 0);
-    this.carts.visible = false;
     for (const m of Object.values(this.shown)) m.clear(); // the entities themselves are cleared with the run
-    if (this.request) this._endRequest(false, true);
-    this.request = null;
     this._savePos();
     this.save.commit();
   }
@@ -457,7 +428,6 @@ export class OpenWorld {
     const ride = () => {
       const p = g.player,
         hp = p.hp;
-      if (this.request) this._endRequest(false, true); // the person waiting for help goes home
       p.reset(station.x, 0.56, station.z, p.heading);
       p.mode = 'ground';
       p.onRoof = false;
@@ -494,7 +464,6 @@ export class OpenWorld {
     this._clock(dt);
     this.crowd.update(dt, x, p.pos.y, z, p.speed);
     this.t -= dt;
-    this.cartCd -= dt;
     const busy = run.state === 'call';
 
     // --- which neighbourhood is this?
@@ -527,25 +496,6 @@ export class OpenWorld {
       }
     }
 
-    // --- summits: stand on the roof
-    for (const [id, s] of this.shown.summits) {
-      if (Math.hypot(s.ref.x - x, s.ref.z - z) < 9 && Math.abs(feet - s.ref.y) < 3.5 && p.mode === 'ground') {
-        d.summits[id] = 1;
-        e.removeBeacon(s.beacon);
-        this.shown.summits.delete(id);
-        this._pay(60, 80);
-        run.addFlow(15);
-        g.hud.banner(
-          'SUMMIT',
-          s.ref.name + ' · ' + Math.round(s.ref.y * 3.281) + ' ft · ' + Object.keys(d.summits).length + ' of ' + this.summits.length,
-          'good',
-        );
-        g.audio.play('landmark', 0.8, 0.9);
-        g.haptic(30);
-        g.misprint.hit(0.6);
-        this._milestones();
-      }
-    }
     // --- stations: pass by at street level
     for (const [id, s] of this.shown.stations) {
       if (Math.hypot(s.ref.x - x, s.ref.z - z) < 20 && feet < 30) {
@@ -560,7 +510,7 @@ export class OpenWorld {
     }
     // --- jobs: stand on the marker for a moment to take one
     let prompt = null;
-    if (!busy && !this.request?.active) {
+    if (!busy) {
       let best = null,
         bd = 16;
       for (const s of this.shown.jobs.values()) {
@@ -596,17 +546,19 @@ export class OpenWorld {
               ? 'Step off the marker to go again'
               : best.type === 'sky'
                 ? best.name + (rec && rec.best ? ' · best ' + fmtSecs(rec.best) : ' · stay off the street')
-                : best.type === 'broadway'
-                  ? (this.broadway.length / 1000).toFixed(1) +
-                    ' km up Broadway to Inwood · ' +
-                    (rec && rec.best ? 'best ' + fmtSecs(rec.best) : 'all six districts')
-                  : rival
-                    ? rec && rec.medal
-                      ? this._rematchLine(rival, rec)
-                      : 'Win the ' + rival.tool + ' and the ' + rival.plate + ' plate'
-                    : info.train && !(rec && rec.par)
-                      ? info.train
-                      : targets,
+                : best.type === 'summit'
+                  ? best.name + ' · ' + (rec && rec.par ? targets : 'stand on ' + best.roofs.length + ' rooftops')
+                  : best.type === 'broadway'
+                    ? (this.broadway.length / 1000).toFixed(1) +
+                      ' km up Broadway to Inwood · ' +
+                      (rec && rec.best ? 'best ' + fmtSecs(rec.best) : 'all six districts')
+                    : rival
+                      ? rec && rec.medal
+                        ? this._rematchLine(rival, rec)
+                        : 'Win the ' + rival.tool + ' and the ' + rival.plate + ' plate'
+                      : info.train && !(rec && rec.par)
+                        ? info.train
+                        : targets,
           k: on ? this.standT / 0.8 : 0,
           icon: rival ? 'rings' : best.type,
         };
@@ -620,34 +572,6 @@ export class OpenWorld {
         this.standT = 0;
         this.standJob = null;
       }
-    }
-    // --- hot-dog carts
-    if (p.mode === 'ground' && feet < 2 && p.speed < 2.5 && this.cartCd <= 0) {
-      for (const c of this.cartSpots) {
-        if (Math.abs(c.x - x) > 4 || Math.abs(c.z - z) > 4) continue;
-        if (p.hp >= p.stats.maxHp - 1) {
-          prompt = prompt || { title: 'Hot dog cart', sub: 'Come back hungry: a bite patches you up', k: 0, icon: 'plus' };
-          break;
-        }
-        if (this.save.data.coins < 8) {
-          prompt = prompt || { title: 'Hot dog cart', sub: 'A dog is 8 tips', k: 0, icon: 'plus' };
-          break;
-        }
-        this.save.addCoins(-8);
-        run.heal(40);
-        this.cartCd = 6;
-        g.hud.pop('+40 INTEGRITY', INK.mint);
-        g.hud.toast('Hot dog!', 'With everything. -8 tips');
-        g.audio.play('heal');
-        break;
-      }
-    }
-    this._requests(dt, busy);
-    if (this.request && !this.request.active && !prompt) {
-      const r = this.request,
-        dd = Math.hypot(r.x - x, r.z - z);
-      if (dd < 14 && feet < 10)
-        prompt = { title: r.title, sub: dd < 4.5 && p.mode === 'ground' ? 'Hold still to help' : 'Someone needs a hand', k: r.standT / 0.6, icon: 'hold' };
     }
     g.hud.prompt(prompt);
     this._rivalsWaiting(busy);
@@ -759,30 +683,6 @@ export class OpenWorld {
       }
     };
     sync(
-      this.parcels,
-      sh.parcels,
-      (it) => d.parcels[it.id],
-      230,
-      300,
-      (it) => {
-        const k = e.spawnPickup('parcel', it.x, it.y, it.z);
-        k.ref = it;
-        return { ref: it, pickup: k };
-      },
-      (s) => {
-        if (!s.pickup.taken) e.removePickup(s.pickup);
-      },
-    );
-    sync(
-      this.summits,
-      sh.summits,
-      (it) => d.summits[it.id],
-      620,
-      720,
-      (it) => ({ ref: it, beacon: e.spawnBeacon(it.x, it.y, it.z, 0xf5b83d, 3.2, 46, 2) }),
-      (s) => e.removeBeacon(s.beacon),
-    );
-    sync(
       this.stations,
       sh.stations,
       (it) => d.stations[it.id],
@@ -828,31 +728,13 @@ export class OpenWorld {
     // things worth a blip on the minimap
     this.near.length = 0;
     for (const s of sh.jobs.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'job' });
-    for (const s of sh.summits.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'summit' });
     for (const s of sh.stations.values()) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'station' });
-    for (const s of sh.parcels.values()) if (Math.hypot(s.ref.x - x, s.ref.z - z) < 130) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'parcel' });
     for (const s of sh.pages.values()) if (Math.hypot(s.ref.x - x, s.ref.z - z) < 110) this.near.push({ x: s.ref.x, z: s.ref.z, kind: 'page' });
-    for (const c of this.cartSpots) if (Math.abs(c.x - x) < 220 && Math.abs(c.z - z) < 220) this.near.push({ x: c.x, z: c.z, kind: 'cart' });
-    if (this.request && !this.request.active) this.near.push({ x: this.request.x, z: this.request.z, kind: 'request' });
   }
 
   /** Called by the entity layer when any pickup is collected. */
   onPickup(k) {
-    if (!this.active) return;
-    const d = this.save.data.world,
-      g = this.game;
-    if (k.type === 'parcel' && k.ref) {
-      d.parcels[k.ref.id] = 1;
-      this.shown.parcels.delete(k.ref.id);
-      const n = Object.keys(d.parcels).length;
-      this._pay(30, 25);
-      g.hud.toast('Lost parcel recovered', n + ' of ' + this.parcels.length + (n % 20 === 0 ? ' · bonus 200 tips' : ''));
-      if (n % 20 === 0) this.save.addCoins(200);
-      g.audio.play('signal', 0.8, 1.2);
-      g.haptic(16);
-      this._milestones();
-    } else if (k.page) this._found(k.page);
-    else if (this.request && this.request.active && k === this.request.item) this.request.got = true;
+    if (this.active && k.page) this._found(k.page);
   }
 
   /** A piece of a district's set has been found. */
@@ -882,47 +764,33 @@ export class OpenWorld {
       }
     }
     if (have === all.length) {
-      (d.sets ||= {})[it.set] = 1;
       const m = MEDIA[set.mi],
-        perk = mainSet(m) === it.set ? PERKS[m.id] : null,
-        tips = perk ? 600 : 400,
-        xp = perk ? 450 : 300;
+        main = mainSet(m) === it.set,
+        tips = main ? 600 : 400,
+        xp = main ? 450 : 300;
       this._pay(tips, xp);
-      // a main set assembles into its district's object: readable in the Portfolio, with a perk and a cover
-      if (perk) {
+      // a main set assembles into its district's object, readable in the Album, and wins the district's variant cover
+      if (main)
         g.hud.banner(
-          set.phrase || perk.object.toUpperCase() + ' IS COMPLETE',
-          perk.perk + '. The ' + set.mediumName + ' cover is yours · +' + tips + ' tips',
+          set.phrase || OBJECTS[m.id].toUpperCase() + ' IS COMPLETE',
+          'Read it in the Album. The ' + set.mediumName + ' cover is yours · +' + tips + ' tips',
           'good',
         );
-        g.applyLoadout();
-        if (g.run) g.run.rebuild();
-      } else g.hud.banner(set.name.toUpperCase() + ' COMPLETE', 'Every one found · +' + tips + ' tips', 'good');
+      else g.hud.banner(set.name.toUpperCase() + ' COMPLETE', 'Every one found · +' + tips + ' tips', 'good');
       g.audio.play('levelup', 0.6);
       g.misprint.hit(0.5);
     }
     this.save.commit();
   }
 
-  /**
-   * Which sets are whole (world.sets, read by the district perks in src/game/perks.js).  Covers come from a
-   * district's main set; any cover a save had already won from a side set, before that rule, is kept.
-   */
+  /** Covers come from a district's main set; a cover a save had already won from a side set, before that rule, is kept. */
   _syncSets() {
-    const d = this.save.data.world,
-      { sets } = this.portfolio();
-    d.sets = {};
-    for (const s of sets) if (s.all.length && s.have === s.all.length) d.sets[s.id] = 1;
-    if (!d.coverKeep) {
-      d.coverKeep = {};
-      for (const s of sets) if (d.sets[s.id]) d.coverKeep[MEDIA[s.mi].id] = 1;
-    }
+    const d = this.save.data.world;
+    if (d.coverKeep) return;
+    d.coverKeep = {};
+    for (const s of this.portfolio().sets) if (s.all.length && s.have === s.all.length) d.coverKeep[MEDIA[s.mi].id] = 1;
   }
 
-  /**
-   * How much of each live set has been found (with whether it is its district's main set, and how many of its
-   * quarter milestones are paid), and which media's variant covers are unlocked.
-   */
   /**
    * The district looks (Settings, Districts) carry their own layer of extras: the portfolio pieces, the variant
    * covers, the plates and the bosses' disguises.  With the all-comic look, which is the default, none of it is
@@ -931,6 +799,10 @@ export class OpenWorld {
   get mediaOn() {
     return this.save.data.settings.media !== false;
   }
+  /**
+   * How much of each live set has been found (with whether it is its district's main set, and how many of its
+   * quarter milestones are paid), and which media's variant covers are unlocked.
+   */
   portfolio() {
     const d = this.save.data.world,
       ms = d.setMs || {},
@@ -953,7 +825,6 @@ export class OpenWorld {
     }
     for (const s of this.shown.jobs.values()) g.entities.removeBeacon(s.beacon);
     this.shown.jobs.clear();
-    if (this.request) this._endRequest(false, true);
   }
 
   /** The run reports how a job went. medal: 0 failed, 1..3 bronze..gold. */
@@ -978,8 +849,7 @@ export class OpenWorld {
       faster = !rec.best || time < rec.best;
     // a better medal pays the difference; a replay pays a little, and less again once the job is gold
     const k = site.type === 'broadway' ? 6 : levelPay(site.level); // the Broadway Line is twenty-odd jobs long
-    const tip = site.type === 'delivery' || site.type === 'broadway' ? g.run.mods.deliveryTip : 1; // FiDi's perk
-    const pay = Math.round((better ? MEDAL_PAY[medal] - MEDAL_PAY[rec.medal] + 30 : rec.medal >= 3 ? 15 : 30) * k * tip);
+    const pay = Math.round((better ? MEDAL_PAY[medal] - MEDAL_PAY[rec.medal] + 30 : rec.medal >= 3 ? 15 : 30) * k);
     const xp = Math.round((better ? 40 + medal * 30 : rec.medal >= 3 ? 12 : 25) * k);
     rec.medal = Math.max(rec.medal, medal);
     rec.runs++;
@@ -997,219 +867,15 @@ export class OpenWorld {
     this.save.commit();
   }
 
-  // ------------------------------------------------------------------ street requests
-  _requests(dt, busy) {
-    const g = this.game,
-      p = g.player,
-      e = g.entities,
-      r = this.request;
-    if (!r) {
-      this.requestT -= dt;
-      if (this.requestT > 0 || busy || p.pos.y > 60) return;
-      this.requestT = 5;
-      // someone a block or so ahead, on the pavement
-      const a = p.heading + (Math.random() - 0.5) * 1.4,
-        dist = 70 + Math.random() * 60;
-      const s = this.streets.nearest(p.pos.x - Math.sin(a) * dist, p.pos.z - Math.cos(a) * dist, 70);
-      if (!s || s.seg.type !== 1) return;
-      const L = Math.hypot(s.dx, s.dz) || 1,
-        off = s.seg.w / 2 + 2.4;
-      const x = s.x - (s.dz / L) * off,
-        z = s.z + (s.dx / L) * off;
-      if (this.city.heightAt(x, z) > 0 || !this.world.isLand(x, z) || this.world.media.isQuiet(x, z, 40)) return;
-      const kinds = ['balloon', 'hat', 'cat', 'orders'];
-      const kind = kinds[Math.floor(Math.random() * kinds.length)];
-      const title = { balloon: 'Runaway balloon', hat: 'Hat in the wind', cat: 'Cat on a roof', orders: 'Lunch orders' }[kind];
-      this.request = {
-        kind,
-        title,
-        x,
-        z,
-        seg: s,
-        person: this.crowd.place(x, z, 0),
-        beacon: e.spawnBeacon(x, 0, z, 0xf5b83d, 1.6, 9, 1),
-        standT: 0,
-        active: false,
-        timer: 0,
-        got: false,
-        age: 0,
-      };
-      return;
-    }
-    const d = Math.hypot(r.x - p.pos.x, r.z - p.pos.z);
-    if (!r.active) {
-      r.age += dt;
-      if (busy || d > 320 || r.age > 150) return this._endRequest(false, true);
-      const on = d < 4.5 && p.mode === 'ground' && p.speed < 5;
-      r.standT = on ? r.standT + dt : 0;
-      if (r.standT >= 0.6) this._beginRequest(r);
-      return;
-    }
-    r.timer -= dt;
-    if (r.timer <= 0) return this._endRequest(false);
-    const feet = p.pos.y - 0.56;
-    if (r.kind === 'balloon') {
-      r.item.pos.y += 2.4 * dt;
-      r.item.pos.x += Math.sin(r.timer * 0.7) * 0.6 * dt;
-      r.target = r.item.pos;
-      if (r.got) return this._endRequest(true);
-    } else if (r.kind === 'hat') {
-      // tumble along the street; catch it before the wind takes it for good
-      const t = r.path[r.pathI];
-      if (t && !r.got) {
-        const dx = t.x - r.item.pos.x,
-          dz = t.z - r.item.pos.z,
-          dl = Math.hypot(dx, dz);
-        if (dl < 10 * dt + 0.5) r.pathI++;
-        else {
-          r.item.pos.x += (dx / dl) * 10 * dt;
-          r.item.pos.z += (dz / dl) * 10 * dt;
-        }
-        r.item.pos.y = 1.2 + Math.abs(Math.sin(r.timer * 5)) * 1.6;
-      }
-      r.target = r.item.pos;
-      if (r.got) return this._endRequest(true);
-    } else if (r.kind === 'cat') {
-      if (!r.got) r.target = r.item.pos;
-      else {
-        r.target = { x: r.x, y: 1, z: r.z };
-        if (!r.back) {
-          r.back = e.spawnBeacon(r.x, 0, r.z, 0x7fdca4, 3, 30);
-          g.hud.toast('Got her', 'Bring the cat back down');
-        }
-        if (d < 6 && feet < 6) return this._endRequest(true);
-      }
-    } else if (r.kind === 'orders') {
-      const c = r.stops[r.stopI];
-      r.target = { x: c.x, y: c.y + 1.5, z: c.z };
-      if (Math.hypot(c.x - p.pos.x, c.z - p.pos.z) < 8 && feet - c.y > -3 && feet - c.y < 30) {
-        e.removeBeacon(r.stopBeacon);
-        r.stopI++;
-        g.audio.play('ring', 0.8, 1 + r.stopI * 0.1);
-        if (r.stopI >= r.stops.length) return this._endRequest(true);
-        const n = r.stops[r.stopI];
-        r.stopBeacon = e.spawnBeacon(n.x, n.y, n.z, 0x7fdca4, 5, 70);
-        g.hud.pop('ORDER ' + r.stopI + '/' + r.stops.length, INK.mint);
-      }
-    }
-  }
-
-  _beginRequest(r) {
-    const g = this.game,
-      e = g.entities,
-      p = g.player,
-      city = this.city,
-      run = g.run;
-    e.removeBeacon(r.beacon);
-    r.beacon = null;
-    r.active = true;
-    if (r.kind === 'balloon') {
-      r.item = e.spawnPickup('balloon', r.x + 3, 9, r.z + 2);
-      r.timer = 34;
-      g.hud.toast('"My balloon!"', 'Catch it before it floats away');
-    } else if (r.kind === 'hat') {
-      const path = streetPath(this.streets, r.x, r.z, 420, Math.random, -Math.sin(p.heading), -Math.cos(p.heading));
-      r.path = path
-        ? path.pts
-        : [
-            { x: r.x, z: r.z },
-            { x: r.x + 60, z: r.z },
-          ];
-      // it already has a head start: a couple of dozen metres down the street
-      let hx = r.path[0].x,
-        hz = r.path[0].z,
-        lead = 24;
-      r.pathI = 1;
-      while (r.pathI < r.path.length && lead > 0) {
-        const t = r.path[r.pathI],
-          dl = Math.hypot(t.x - hx, t.z - hz);
-        if (dl > lead) {
-          hx += ((t.x - hx) / dl) * lead;
-          hz += ((t.z - hz) / dl) * lead;
-          lead = 0;
-        } else {
-          hx = t.x;
-          hz = t.z;
-          lead -= dl;
-          r.pathI++;
-        }
-      }
-      r.item = e.spawnPickup('hat', hx, 2, hz);
-      r.timer = 30;
-      g.hud.toast('"My hat!"', 'It is blowing down the street: grab it');
-    } else if (r.kind === 'cat') {
-      let spot = null;
-      for (let i = 0; i < 60 && !spot; i++) {
-        const a = Math.random() * TAU,
-          dd = 25 + Math.random() * 70,
-          x = r.x + Math.cos(a) * dd,
-          z = r.z + Math.sin(a) * dd,
-          h = city.heightAt(x, z);
-        if (h > 10 && h < 70 && city.heightAt(x + 1.5, z + 1.5) === h) spot = { x, y: h, z };
-      }
-      if (!spot) spot = { x: r.x, y: 14, z: r.z };
-      r.item = e.spawnPickup('cat', spot.x, spot.y + 0.3, spot.z);
-      r.timer = 70;
-      g.hud.toast('"She is stuck up there!"', 'Fetch the cat from the roof, then bring her back');
-    } else {
-      r.stops = [];
-      for (let i = 0; i < 3; i++) {
-        const s = run.pickSpot(60 + i * 30, 150 + i * 30, 'any', { x: r.x, y: 0, z: r.z });
-        if (s) r.stops.push(s);
-      }
-      if (r.stops.length < 2) return this._endRequest(false, true);
-      r.stopI = 0;
-      r.stopBeacon = e.spawnBeacon(r.stops[0].x, r.stops[0].y, r.stops[0].z, 0x7fdca4, 5, 70);
-      r.timer = 28 + r.stops.length * 16;
-      g.hud.toast('"Three orders, still hot"', 'Drop them off before they go cold');
-    }
-    g.audio.play('call', 0.7);
-  }
-
-  _endRequest(ok, silent = false) {
-    const r = this.request,
-      g = this.game,
-      e = g.entities;
-    if (!r) return;
-    if (r.beacon) e.removeBeacon(r.beacon);
-    if (r.back) e.removeBeacon(r.back);
-    if (r.stopBeacon) e.removeBeacon(r.stopBeacon);
-    if (r.item && !r.item.taken) e.removePickup(r.item);
-    this.crowd.remove(r.person);
-    this.request = null;
-    this.requestT = ok ? 30 : 18;
-    if (silent) return;
-    if (ok) {
-      this.save.data.world.deeds++;
-      this._pay(45, 35);
-      g.run.addFlow(10);
-      const thanks = {
-        balloon: 'One very happy kid.',
-        hat: 'Tipped, in every sense.',
-        cat: 'She did not thank you. Her owner did.',
-        orders: 'Hot, on time, slightly windswept.',
-      }[r.kind];
-      g.hud.banner('GOOD DEED', thanks, 'good');
-      g.audio.play('success', 0.7);
-    } else {
-      g.hud.toast('Too late', r.kind === 'orders' ? 'The orders went cold' : 'It got away');
-      g.audio.play('fail', 0.5);
-    }
-  }
-
-  /** HUD waypoint while roaming: the active request, else whatever the player pinned on the map. */
+  /** HUD waypoint while roaming: whatever the player pinned on the map, until they get there. */
   roamWaypoint() {
-    const r = this.request;
-    if (r && r.active && r.target) return { x: r.target.x, y: r.target.y, z: r.target.z, color: INK.gold, timer: r.timer };
-    if (this.waypoint) {
-      const p = this.game.player.pos;
-      if (Math.hypot(this.waypoint.x - p.x, this.waypoint.z - p.z) < 18) {
-        this.waypoint = null;
-        return null;
-      }
-      return { x: this.waypoint.x, y: this.waypoint.y, z: this.waypoint.z, color: INK.paper };
+    if (!this.waypoint) return null;
+    const p = this.game.player.pos;
+    if (Math.hypot(this.waypoint.x - p.x, this.waypoint.z - p.z) < 18) {
+      this.waypoint = null;
+      return null;
     }
-    return null;
+    return { x: this.waypoint.x, y: this.waypoint.y, z: this.waypoint.z, color: INK.paper };
   }
 
   // ------------------------------------------------------------------ cab surfing
