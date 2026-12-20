@@ -65,7 +65,7 @@ python3 -m http.server 8080        # then open http://localhost:8080
 | **Flick up** | Air boost · jump from ground or wall |
 | **Flick down** | Drop straight down onto a pin (hold on the way down to catch a line for a speed burst) · on the ground, a power slide (jump out of it for a long jump) |
 | **Swipe sideways** (in the air, quick stroke and lift) | A trick: a corkscrew that way, a switch flip the other way (swiped off a line, it lets go into the trick). Chain them, then catch a line, a wall or the ground to bank the chain; land mid-whip and you bail |
-| **Tap** | Zip to a ledge · in the open city, strike a marked drone · on the ground, jump · just before touching down, roll out of the landing with your speed (it saves a fragile package too) · on a washing line, hop off |
+| **Tap** | Zip to a ledge · on the ground, jump · just before touching down, roll out of the landing with your speed (it saves a fragile package too) · on a washing line, hop off |
 | **Drag up / down on a held line** | Reel in (a tighter, faster arc) / let out (lower, down to cab-roof height) |
 | **Hold hard over past a corner** | Corner whip: the line wraps the building's corner and slings you onto the cross street |
 | **Drag down on a wall** | Cling where you are · then swipe to kick off that way |
@@ -79,6 +79,7 @@ On the ground a hold never fires a line by itself: tap (or flick up) to jump, th
 
 | On screen | What it is |
 | --- | --- |
+| **The number at the top** | What the shift has paid so far, in tips: pay is the score. Tricks, chains and perfect releases feed Flow instead, and Flow raises the tips. |
 | **Gold pin** | A pickup. Swing through its column (no need to land) to take the package. |
 | **Teal pin** | Where a package in your bag goes. |
 | **The card at the top** | The order you are on: the package, the cross streets, a needle pointing the way, the distance, and how long its drone has left (it pulses when the drone is ahead of you). Tap a chip below it to switch orders. Settings → Comfort → *Finding the address* puts the full arrow back on screen instead. |
@@ -92,7 +93,7 @@ Every third delivery brings a draft of three mods (package mods only come up whe
 
 | Look for | What it is |
 | --- | --- |
-| **Teal diamond marker on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs, signal sweeps, pursuits, tower climbs. Each pays a bronze, silver or gold medal against its target times (shown on the marker), and can be replayed for a better one. |
+| **Teal diamond marker on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs, signal sweeps, pursuits (swing through the thief three times), tower climbs. Each pays a bronze, silver or gold medal against its target times (shown on the marker), and can be replayed for a better one. |
 | **Mint ring marker at street level** | A subway station. Pass it once and you can fast travel to it from the map. |
 | **Gold square marker on a landmark** | A postcard. Touch the landmark to add it to your Album. |
 | **A yellow cab or a bus** | Land on its roof and ride it (the driver honks). Jump off and you keep its speed. |
@@ -113,12 +114,12 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap, `Q`/
 - **The street as the city lists it.** About 90,000 pieces of street furniture stand where the city's own inventories put them: 12,000 hydrants, 6,000 signal poles on the junctions that really have signals, 540 subway stairs, 2,000 bus stops and 730 shelters, newsstands, kiosks, litter baskets, pay stations, benches, 10,000 bike racks, the bike-share docks in the parking lane, café tables outside the restaurants licensed for them, dining sheds, and 2,100 buildings wrapped in the sidewalk sheds of their real permits. Crowds gather where the blocks are busy (Midtown, SoHo, the hubs) and thin out on the quiet ones, and wait at the bus stops, subway stairs and newsstands; the buses keep to the real bus streets and pull in at the real stops.
 - **A planned ground.** Everything between the buildings is surveyed and laid out on purpose rather than scattered: 32 kinds of ground (lawns, woods, gardens, courts, ball fields, tracks, plazas, piers, paths, back gardens, courtyards and more), each drawn with its own markings in the place's own frame; 147,000 trees (the census street trees by species, plus allées, groves and woods in the parks); and about 59,000 modelled pieces of furniture placed by rule: lamps and benches along the paths, railings and lamps on the waterfront, fences round courts and playgrounds, planters round plazas, headstones in rows. See "The ground plan" in [`docs/DESIGN.md`](docs/DESIGN.md).
 - **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the bars, pharmacies, laundromats, hotels and theatres the city lists, painted wall ads, graffiti and wheat-pasted bills, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
-- **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line. On the ground: a walk that builds to a sprint and carves its turns, power slides, long jumps, step-ups and mantles.
+- **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips. There is no health: a knock (a splash, a clip) costs the trick chain, Flow and whatever the package can take. Camera, sound and haptics are all driven by the load on the line. On the ground: a walk that builds to a sprint and carves its turns, power slides, long jumps, step-ups and mantles.
 - **Tricks.** Swipe in the air for corkscrews (doubles, triples), switch flips and each crew member's own signature move; perfect releases, dashes and drops join the chain, and catching anything banks it, multiplied by its length.
 - **The city as a playground.** Washing lines to ride, awnings to bounce on, scaffolds and fire escapes to run up, crane jibs that slew round with you, spires to whip round, crowns to stand on, corner whips onto the cross street, reeling, wall clings and kicks, rolls, skims over the traffic and a tempo that builds over the music. The city answers: pigeons going up off ledges and water tanks, washing flapping in your wake, people stopping to film you, cabs honking, wind down the avenues, steam stacks that lift you, and showers that make the walls slick. Named courses with ghosts of your best run.
 - **Dispatch.** Five-minute shifts on a district's order board against Halcyon's drones: seven packages that each change the swing, a bag of two (three with Nico) for stacking, one-way wind lanes, street gridlock, three strikes, overtime, a shift report. Each order's drone is timed from where you stand, so every race can be won: a good route beats it by a quarter of the time in the first district and a tenth in the last.
-- **The campaign.** Six districts held by Halcyon, each with a market share that follows your recent shifts. Take half and the district's flagship races you over five to seven stops; beat it and the district is free (its colour returns), the next one opens, a recruit joins with one movement perk, and a piece of gear opens new routes (a longer line for sky drops on the supertalls, grip for rain shifts).
-- **Builds.** 18 mods in four families (swing, flow, package and route) drafted during a shift; 16 gear items in 4 slots with 3 levels each.
+- **The campaign.** Six districts held by Halcyon, each with a market share that follows your recent shifts. Take half and the district's flagship races you over five to seven stops; beat it and the district is free (its colour returns), the next one opens, a recruit joins with one movement perk, and the district's route tool goes in the kit for good (a mid-air jump, a longer line for sky drops on the supertalls, grip for rain shifts, a second air boost, a wingsuit, a faster winch).
+- **Builds.** 18 mods in four families (swing, flow, package and route) drafted during a shift; six route tools in the kit, one for each district freed, always on (no levels, slots or upgrades).
 - **Collection.** 76 real landmarks to find as postcards, kept on an Album page per district; 7 designed suits, each with its own pattern and modelled headgear.
 - **The open city.** One continuous Manhattan with a persistent position, wallet and clock. 38 neighbourhoods (the city's own Neighborhood Tabulation Areas), 119 subway station complexes with their real names and lines, 132 repeatable jobs and 15 courses with medals, walking crowds that react to you, cabs you can ride, a day and night cycle, and a full map with waypoints and fast travel. Everything is placed deterministically from the real map, so every player's city is the same.
 - **Modes.** Dispatch shifts and showdowns, rain shifts, a seeded Daily Shift, and the open city.
@@ -166,7 +167,7 @@ src/player/                 player.js (the movement state machine), physics.js (
   mediumpass.js             the district media, drawn in the print pass: each pixel put back in the world and reprinted in its district's medium; the held districts' machine print
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
-  run.js                    one shift: Flow, score, strikes, rewards, gridlock; also runs single jobs in the open city
+  run.js                    one shift: Flow, pay, strikes, rewards, gridlock; also runs single jobs in the open city
   dispatch.js               the order board, the bag and the drone races   ← the race's tuning (V_REF, margin) is here
   packages.js               the seven packages and how each changes the swing   ← data table
   campaign.js               market share per district, the showdown, freeing, recruits
@@ -179,8 +180,8 @@ src/game/
   broadway.js               the Broadway Line: the route traced up the real Broadway, its beacons, legs and splits
   plates.js                 the hero's plate: a won medium worn by choice
   disguise.js               each medium's boss disguise, one layer per shield (notices, certificates, colour separations, bulbs, umbrellas; HALCYON PRIME's gloss cracks into print)
-  entities.js               drones, boss, shots, pickups, rings, waypoint pins, particles
-  mods.js gear.js           in-run mods / permanent gear   ← data tables
+  entities.js               drones, boss, pickups, rings, waypoint pins, particles
+  mods.js gear.js           in-run mods / the kit's route tools   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
   save.js                   localStorage profile + stat builder
 src/ui/                     hud.js, dispatchhud.js (the order card, share bar and wind plate), menus.js, map.js (the city map, as a zine), letters.js (sound words and title cards in the world, lettered per medium), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
@@ -195,7 +196,7 @@ vendor/three/               three.js r170 (MIT)
 Everything content-like is a data table, so most expansions are one entry:
 
 - **New mod:** append to `MODS` in `src/game/mods.js` (`apply(stats, runMods, stacks)`), add its unlock level to `MOD_UNLOCK_LEVEL`.
-- **New gear / suit:** append to `GEAR` in `gear.js` / `SUITS` in `src/player/avatar.js`.
+- **New tool / suit:** append to `TOOLS` in `gear.js` (and name it as a district's `reward` in `chapters.js`) / `SUITS` in `src/player/avatar.js`.
 - **New district:** append to `CHAPTERS` in `chapters.js` (real lat/lon centre, radius, time of day, call pool, boss spec).
 - **New landmark:** append to `LANDMARKS` in `landmarks.js` with a real lat/lon; it is placed on the nearest roof automatically.
 - **New call type:** add a class in `calls.js` with `prepare / begin / update / cleanup / progress`, register it in `CALLS`, add its key to a district's `pool`. To make it a street job too, add it to `JOB_INFO` and the type list in `_generate()` in `openworld.js`.
@@ -307,7 +308,7 @@ node tools/test/feel.js 40.7265 -73.9815 "Ave.A$" 12    # same on a low-rise ave
 node tools/test/shift.js 0 [seed] [vet] # an autopilot plays a whole dispatch shift in district 1: each delivery's leg speed and its margin on the drone (blunt: it never plans a route)
 node tools/test/shiftflow.js            # a scripted shift and a daily: the board, collecting, stacking, the draft, overtime and the report with the district's share
 node tools/test/dispatch.js             # the race against the drones (a good route wins by 25% in the first district and 10% in the last; a fall or a slow route loses), an order left to its drone, a box in the bag, the wind lanes on the real one-way streets, gridlock, a showdown won and lost
-node tools/test/unit.mjs                # no browser: the gesture classifier, the economy (gear costs and caps, mod pool, drafts, XP), the packages (a fragile package cracks on one trick in three, coffee spill, cooling) and the campaign's share
+node tools/test/unit.mjs                # no browser: the gesture classifier, the economy (the kit, mod pool, drafts, XP), the packages (a fragile package cracks on one trick in three, coffee spill, cooling) and the campaign's share
 node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water

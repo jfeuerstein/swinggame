@@ -1,33 +1,28 @@
 // Player profile, persisted in localStorage.  Also derives the stat block
-// from gear + the crew member's knack + in-run mods.
+// from the route tools + the crew member's knack + in-run mods.
 import { BASE_STATS } from '../player/player.js';
-import { GEAR_BY_ID, STARTER_GEAR, LEVEL_GEAR, LANDMARK_GEAR, MAX_GEAR_LEVEL, upgradeCost, applyGear, migrateGearLevel } from './gear.js';
 import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL } from './mods.js';
 import { LANDMARKS } from './landmarks.js';
 import { CHAPTERS, xpForLevel } from './chapters.js';
 import { Emitter } from '../core/util.js';
 import { CREW, CREW_START, OLD_SUIT, CREW_PERK } from '../player/crew.js';
-import { unlocked as districtUnlocked } from './campaign.js';
+import { unlocked as districtUnlocked, ownedTools } from './campaign.js';
 
 const KEY = 'skyhook.save.v1';
 
 function fresh() {
-  const gear = {};
-  for (const id of STARTER_GEAR) gear[id] = 1;
   return {
-    v: 2,
-    gearV: 2,
+    v: 3,
     coins: 0,
     xp: 0,
     level: 1,
-    gear,
-    equip: { gauntlet: 'g_standard', boots: 'b_runner', core: 'c_mesh', gadget: 'x_magnet' },
-    chapters: {}, // id -> { stars, best, clears }
+    // (the route tools are not stored: a freed district's tool is in the kit, src/game/campaign.js ownedTools)
+    chapters: {}, // id -> { stars, best (pay), clears }
     landmarks: {}, // id -> 1
     suits: { [CREW_START]: 1 },
     suit: CREW_START, // the crew you can play as (src/player/crew.js)
     stats: { shifts: 0, calls: 0, drones: 0, distance: 0, perfects: 0, bestFlow: 0, topSpeed: 0, playTime: 0 },
-    daily: {}, // yyyy-mm-dd -> best score
+    daily: {}, // yyyy-mm-dd -> best pay
     rivals: {}, // medium id -> { wins, runs, best }  (src/game/rival.js)
     plates: {},
     plate: '', // the plates won (medium id -> 1) and the one the hero is printed in ('' is the comic)
@@ -122,16 +117,16 @@ export class Save extends Emitter {
       ...d,
       stats: { ...f.stats, ...d.stats },
       settings: { ...f.settings, ...d.settings },
-      equip: { ...f.equip, ...d.equip },
-      gear: { ...f.gear, ...d.gear },
       suits: { ...f.suits, ...d.suits },
       world: { ...f.world, ...(d.world || {}), v: (d.world && d.world.v) || 1 },
     };
     // lost parcels, the summits as collectibles, street requests and the set perks were cut: what a save kept of them goes
     for (const k of ['parcels', 'summits', 'deeds', 'sets']) delete out.world[k];
     if (out.world.milestones) for (const k of ['parcels', 'summits']) delete out.world.milestones[k];
-    for (const slot of Object.keys(out.equip)) if (!GEAR_BY_ID[out.equip[slot]] || !out.gear[out.equip[slot]]) out.equip[slot] = f.equip[slot];
-    for (const id of Object.keys(out.gear)) if (!GEAR_BY_ID[id]) delete out.gear[id];
+    // gear had levels, slots and a loadout; the route tools come from the districts freed, so none of it is kept
+    delete out.gear;
+    delete out.equip;
+    delete out.gearV;
     // the crew replaced the old suits: whoever a suit became joins in its place
     out.suits = Object.fromEntries(
       Object.keys(out.suits)
@@ -148,12 +143,13 @@ export class Save extends Emitter {
       out.settings.media = true;
       out.settings.looksV = 3;
     }
-    // gear went from ten levels to three
-    if (d.gearV !== 2) {
-      for (const id of Object.keys(out.gear)) out.gear[id] = migrateGearLevel(out.gear[id]);
-      out.gearV = 2;
+    // a shift was scored in points until v3, and is measured in pay since: an old best in points would read as a
+    // fortune in tips, so the bests start again
+    if (!(d.v >= 3)) {
+      out.chapters = Object.fromEntries(Object.entries(out.chapters || {}).map(([id, r]) => [id, { ...r, best: 0 }]));
+      out.daily = {};
     }
-    out.v = 2;
+    out.v = 3;
     return out;
   }
 
@@ -215,12 +211,7 @@ export class Save extends Emitter {
       const mark = unlocked.length;
       unlocked.push({ type: 'level', level: d.level });
       for (const [id, lv] of Object.entries(MOD_UNLOCK_LEVEL)) if (lv === d.level) unlocked.push({ type: 'mod', mod: MOD_BY_ID[id] });
-      const g = LEVEL_GEAR[d.level];
-      if (g && !d.gear[g]) {
-        d.gear[g] = 1;
-        unlocked.push({ type: 'gear', gear: GEAR_BY_ID[g] });
-      }
-      // (the crew join as districts are freed: src/game/campaign.js)
+      // (the crew and the route tools come as districts are freed: src/game/campaign.js)
       // a level that unlocks nothing new still pays
       if (unlocked.length - mark === 1) {
         const n = 150 + d.level * 40;
@@ -237,32 +228,6 @@ export class Save extends Emitter {
     }
   }
 
-  grantGear(id, unlocked = []) {
-    if (id && !this.data.gear[id]) {
-      this.data.gear[id] = 1;
-      unlocked.push({ type: 'gear', gear: GEAR_BY_ID[id] });
-    }
-    return unlocked;
-  }
-
-  canUpgrade(id) {
-    const lvl = this.data.gear[id];
-    return !!lvl && lvl < MAX_GEAR_LEVEL && this.data.coins >= upgradeCost(GEAR_BY_ID[id], lvl);
-  }
-  upgrade(id) {
-    if (!this.canUpgrade(id)) return false;
-    this.data.coins -= upgradeCost(GEAR_BY_ID[id], this.data.gear[id]);
-    this.data.gear[id]++;
-    this.commit();
-    return true;
-  }
-  equip(id) {
-    const g = GEAR_BY_ID[id];
-    if (!g || !this.data.gear[id]) return;
-    this.data.equip[g.slot] = id;
-    this.commit();
-  }
-
   // ---------------------------------------------------------------- progress
   /** A district can be worked once the one before it is free (src/game/campaign.js). */
   chapterUnlocked(i) {
@@ -276,8 +241,6 @@ export class Save extends Emitter {
     d.landmarks[id] = 1;
     const unlocked = [];
     const count = Object.keys(d.landmarks).length;
-    const g = LANDMARK_GEAR[count];
-    if (g) this.grantGear(g, unlocked);
     const lm = LANDMARKS.find((l) => l.id === id);
     if (lm.district && this.pageComplete(lm.district)) unlocked.push({ type: 'page', district: lm.district });
     if (count === LANDMARKS.length) this._suit('ari', unlocked);
@@ -292,15 +255,11 @@ export class Save extends Emitter {
   }
 
   // ---------------------------------------------------------------- stats
-  /** Builds { stats, mods } from gear, the crew member's knack and held run mods. */
+  /** Builds { stats, mods } from the route tools, the crew member's knack and held run mods. */
   build(held = {}) {
     const stats = { ...BASE_STATS },
       mods = baseRunMods();
-    for (const slot of Object.keys(this.data.equip)) {
-      const id = this.data.equip[slot],
-        g = GEAR_BY_ID[id];
-      if (g && this.data.gear[id]) applyGear(g, stats, mods, this.data.gear[id]);
-    }
+    for (const t of ownedTools(this)) t.apply(stats, mods); // the kit: always on
     const knack = CREW_PERK[this.data.suit];
     if (knack) knack.apply(stats, mods); // the courier on the line: their knack
     for (const [id, n] of Object.entries(held)) {

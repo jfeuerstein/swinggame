@@ -29,7 +29,6 @@ export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' },
   rings: { name: 'Ring Rush', verb: 'Race' },
   signals: { name: 'Signal Sweep', verb: 'Collect' },
-  hunt: { name: 'Drone Sweep', verb: 'Fight' },
   chase: { name: 'Hot Pursuit', verb: 'Chase' },
   climb: { name: 'High Ground', verb: 'Climb' },
   rival: { name: 'Rival race', verb: 'Race' },
@@ -393,20 +392,19 @@ export class OpenWorld {
     this._flushStats();
   }
 
-  /** Time in the open city counts toward the career totals (distance, perfects, drones, play time, records). */
+  /** Time in the open city counts toward the career totals (distance, perfects, play time, records). */
   _flushStats() {
     const run = this.game.run;
     if (!run || !run.roam) return;
     const st = run.stat,
-      last = (this._statMark ||= { distance: 0, perfects: 0, drones: 0, time: 0 }),
+      last = (this._statMark ||= { distance: 0, perfects: 0, time: 0 }),
       s = this.save.data.stats;
     s.distance += st.distance - last.distance;
     s.perfects += st.perfects - last.perfects;
-    s.drones += st.drones - last.drones;
     s.playTime += st.time - last.time;
     s.topSpeed = Math.max(s.topSpeed, st.topSpeed);
     s.bestFlow = Math.max(s.bestFlow, st.maxFlow);
-    this._statMark = { distance: st.distance, perfects: st.perfects, drones: st.drones, time: st.time };
+    this._statMark = { distance: st.distance, perfects: st.perfects, time: st.time };
   }
 
   _clock(dt, force = false) {
@@ -426,12 +424,10 @@ export class OpenWorld {
     const g = this.game;
     g.audio.play('zip', 0.6, 0.7);
     const ride = () => {
-      const p = g.player,
-        hp = p.hp;
+      const p = g.player;
       p.reset(station.x, 0.56, station.z, p.heading);
       p.mode = 'ground';
       p.onRoof = false;
-      p.hp = hp;
       this.save.data.world.clock = (this.save.data.world.clock + 0.03) % 1; // the ride takes a little while
       this.world.render.warm(station.x, station.z, 600);
       g.cam.dcur = undefined;
@@ -902,7 +898,6 @@ export class OpenWorld {
       if (this.surfT > 1.5) {
         this.surfT = 0;
         g.run.addFlow(3);
-        g.run.addScore(25, null);
       }
       // the driver is not pleased
       if ((this.honkT -= dt) <= 0) {

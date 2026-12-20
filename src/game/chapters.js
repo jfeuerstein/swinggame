@@ -1,7 +1,8 @@
 // Districts ("chapters").  Each one is a real slice of Manhattan with its own time of day, its own package
-// (src/game/packages.js DISTRICT_PACKAGE) and its own Halcyon flagship.  They are listed in the order the
-// campaign wins them back (src/game/campaign.js): Midtown first, Harlem & The Heights last.  The centre is a
-// real lat/lon and the radius bounds where orders can be placed.
+// (src/game/packages.js DISTRICT_PACKAGE), its own Halcyon flagship and the route tool freeing it hands over
+// (`reward`: src/game/gear.js).  They are listed in the order the campaign wins them back (src/game/campaign.js):
+// Midtown first, Harlem & The Heights last.  The centre is a real lat/lon and the radius bounds where orders can be
+// placed.
 /**
  * Where a new courier first stands in the open city: a roof on 6th Avenue by Bryant Park.  A wide, straight
  * avenue lined with tall anchors forgives a first swing; the old start in the Financial District's narrow
@@ -19,8 +20,7 @@ export const CHAPTERS = [
     radius: 900,
     time: 'dusk',
     level: 1,
-    boss: { name: 'MARQUEE', title: 'Halcyon Broadcast Platform', hp: 16, shields: 4, fire: 1.8 },
-    stars: [100000, 205000, 310000],
+    boss: { name: 'MARQUEE', title: 'Halcyon Broadcast Platform', hp: 16, shields: 4 },
     reward: 'b_spring',
     start: [40.758, -73.9855],
   },
@@ -33,9 +33,8 @@ export const CHAPTERS = [
     radius: 950,
     time: 'morning',
     level: 2,
-    boss: { name: 'SKYLARK', title: 'Halcyon Interceptor', hp: 14, shields: 4, fire: 2.0 },
-    stars: [85000, 170000, 255000],
-    reward: 'c_plate',
+    boss: { name: 'SKYLARK', title: 'Halcyon Interceptor', hp: 14, shields: 4 },
+    reward: 'g_long',
     start: [40.7411, -73.9897],
   },
   {
@@ -47,8 +46,7 @@ export const CHAPTERS = [
     radius: 900,
     time: 'day',
     level: 3,
-    boss: { name: 'GRIDLOCK', title: 'Halcyon Traffic Warden', hp: 12, shields: 4, fire: 2.3 },
-    stars: [70000, 135000, 200000],
+    boss: { name: 'GRIDLOCK', title: 'Halcyon Traffic Warden', hp: 12, shields: 4 },
     reward: 'b_gecko',
     start: [40.7308, -73.9973],
   },
@@ -61,9 +59,8 @@ export const CHAPTERS = [
     radius: 650,
     time: 'golden',
     level: 4,
-    boss: { name: 'LEDGER', title: 'Halcyon Audit Carrier', hp: 10, shields: 3, fire: 2.6 },
-    stars: [50000, 100000, 150000],
-    reward: 'g_piston',
+    boss: { name: 'LEDGER', title: 'Halcyon Audit Carrier', hp: 10, shields: 3 },
+    reward: 'b_rocket',
     start: [40.7074, -74.0113],
   },
   {
@@ -75,9 +72,8 @@ export const CHAPTERS = [
     radius: 1300,
     time: 'storm',
     level: 5,
-    boss: { name: 'CANOPY', title: 'Halcyon Weather Rig', hp: 18, shields: 5, fire: 1.6 },
-    stars: [120000, 240000, 360000],
-    reward: 'x_clock',
+    boss: { name: 'CANOPY', title: 'Halcyon Weather Rig', hp: 18, shields: 5 },
+    reward: 'x_wing',
     start: [40.7681, -73.9819],
   },
   {
@@ -89,9 +85,8 @@ export const CHAPTERS = [
     radius: 1400,
     time: 'night',
     level: 6,
-    boss: { name: 'HALCYON PRIME', title: 'The Dispatcher', hp: 22, shields: 5, fire: 1.4 },
-    stars: [140000, 280000, 420000],
-    reward: 'g_arc',
+    boss: { name: 'HALCYON PRIME', title: 'The Dispatcher', hp: 22, shields: 5 },
+    reward: 'g_winch',
     start: [40.81, -73.95],
   },
 ];

@@ -13,7 +13,7 @@
 // dispatch test (tools/test/dispatch.js) measures a bot against it.
 import { TAU, clamp, hashStr, mulberry32 } from '../core/util.js';
 import { PACKAGES, Parcel, packagePool, pickPackage, bagCarry, bagSpeed, applyCombos } from './packages.js';
-import { ORDER, isFreed } from './campaign.js';
+import { ORDER, isFreed, hasTool } from './campaign.js';
 import { noteFor, pickRegular } from './customers.js';
 
 export const SHIFT_TIME = 300;
@@ -76,6 +76,7 @@ export class Dispatch {
     this.district = run.chapter.id;
     this.L = Math.max(1, ORDER.indexOf(this.district) + 1);
     this.rain = !!opts.rain;
+    this.sky = hasTool(run.save, 'g_long'); // the Long Line reaches the supertalls' roofs: sky drops come up
     this.clock = SHIFT_TIME;
     this.overtime = false;
     this.done = false;
@@ -146,8 +147,7 @@ export class Dispatch {
   _newOrder() {
     const r = this.run,
       p = this.player.pos,
-      L = this.L,
-      st = this.player.stats;
+      L = this.L;
     const type = pickPackage(this.pool, this.rnd);
     const def = PACKAGES[type];
     // hot food and coffee come out of a street-level shop door; the rest from wherever
@@ -161,8 +161,8 @@ export class Dispatch {
         pick = null;
         continue;
       }
-      // a long line reaches the supertalls' roofs: a sky drop pays more (and only couriers who can reach it get one)
-      if (st.tether >= 104 && this.rnd() < 0.25) {
+      // a sky drop, onto a supertall's roof, pays more (and only a courier with the line to reach it gets one)
+      if (this.sky && this.rnd() < 0.25) {
         drop = this._skyRoof(pick);
         sky = !!drop;
       }
@@ -297,8 +297,6 @@ export class Dispatch {
     o.drone.atDrop = o.drone.atPick + DWELL + leg2.len / v;
     o.drone.e = this.ents.spawnDrone(best.d.x, best.d.y, best.d.z, {
       kind: 'courier',
-      passive: true,
-      untargetable: true,
       track: o.drone.pos,
       cargo: hex(o.def.ink),
       tint: '#d9dde6',
@@ -537,7 +535,7 @@ export class Dispatch {
     r.addFlow(6);
     // snatched from under the drone at the pickup
     const snatch = o.drone && o.drone.phase === 'fly1' && o.drone.atPick - o.t < 1.2;
-    r.addScore(snatch ? 300 : 150, snatch ? 'SNATCHED!' : 'PICKED UP', o.def.ink);
+    r.pop(snatch ? 'SNATCHED!' : 'PICKED UP', o.def.ink);
     if (snatch) g.snap('Snatched from a drone', 4);
     g.audio.play('signal', 0.8);
     g.haptic(12);
@@ -567,7 +565,8 @@ export class Dispatch {
     let pay = o.pay * worth;
     if (o.stacked) pay *= 1.2; // two at once: the stack bonus
     if (o.pair) pay *= 1.1; // two of a kind (the Pair combo)
-    const tip = Math.max(0, r.tier - 1) * 6 * (1 + (r.mods.styleTip || 0)) + Math.min(20, lead * 0.5);
+    let tip = Math.max(0, r.tier - 1) * 6 * (1 + (r.mods.styleTip || 0)) + Math.min(20, lead * 0.5);
+    if (r.mods.highRoller && r.tier >= 5) tip *= 1.5; // High Roller
     const paid = r.addCoins(pay + tip);
     t.delivered++;
     t.pay += pay;
@@ -576,7 +575,6 @@ export class Dispatch {
     if (o.stacked) t.stacked++;
     t.byType[o.type] = (t.byType[o.type] || 0) + 1;
     if (!t.best || paid > t.best.paid) t.best = { type: o.type, paid: Math.round(paid), addr: o.drop.addr };
-    const pts = r.addScore(600 + Math.round(pay * 12), null);
     r.addFlow(12);
     r.callsDone++;
     const cond = o.type === 'hot' ? Math.round(o.parcel.temp * 100) + '% hot' : o.parcel.cond < 1 ? Math.round(o.parcel.cond * 100) + '% intact' : '';
@@ -607,7 +605,7 @@ export class Dispatch {
       g.hud.toast(o.regular.name + (o.regular.last ? ' · the last word' : ''), '“' + o.regular.line + '”');
     }
     this.focusId = this._urgent()?.id ?? null;
-    this.lastEvent = { kind: 'deliver', o, paid, pts };
+    this.lastEvent = { kind: 'deliver', o, paid };
     // a mod draft after every third delivery
     if (t.delivered % 3 === 0 && !this.overtime) r.offerDraft();
   }

@@ -238,7 +238,7 @@ export class Misprint {
   // The print pass.  With the comic print on, every frame goes through it: the scene is drawn to a target
   // with its depth, and the composite separates the cyan and magenta plates by how far each pixel is from
   // the hero's depth (a misregistered page instead of depth of field, so the hero stays crisp), and lays
-  // Ben-Day dots into the highlights.  A hit (perfect release, strike, hard landing) is a spike of the
+  // Ben-Day dots into the highlights.  A hit (perfect release, hard landing, a find) is a spike of the
   // same slip.  With the print off the scene draws straight to the screen and only hits use the pass, and the
   // districts the Halcyon network holds (src/world/media.js): while any is held, or a wave is freeing one, the pass
   // runs in every look to print them machine-made.

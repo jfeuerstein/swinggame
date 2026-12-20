@@ -75,7 +75,17 @@ const { open } = require('./harness');
       out.push(
         r
           ? 'RESULT ' +
-              JSON.stringify({ victory: r.victory, reason: r.reason, score: r.score, stars: r.stars, tips: r.coins, dispatch: r.dispatch, market: r.market })
+              JSON.stringify({
+                victory: r.victory,
+                reason: r.reason,
+                pay: r.pay,
+                xp: r.xp,
+                calls: r.calls,
+                stars: r.stars,
+                tips: r.coins,
+                dispatch: r.dispatch,
+                market: r.market,
+              })
           : 'RESULT none (ran out of time)',
       );
       return out;

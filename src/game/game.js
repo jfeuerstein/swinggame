@@ -83,9 +83,9 @@ const TUTORIAL = [
   {
     id: 'tap',
     g: 'tap',
-    a: 'TAP FOR ACTION',
-    b: 'Tap to strike a marked drone, or to zip to a ledge when nothing is marked.',
-    done: (t) => t.zip >= 1 || t.strike >= 1 || t.time > 12,
+    a: 'TAP TO ZIP',
+    b: 'Look at a ledge and tap: your line zips you straight up to it.',
+    done: (t) => t.zip >= 1 || t.time > 12,
   },
 ];
 
@@ -114,7 +114,6 @@ export class Game {
     this.timeScale = 1;
     this.stop = 0;
     this.districtName = '';
-    this.strikeTarget = null;
     this.lmT = 0;
     this.roamT = 0;
     this.lmBeacons = new Map();
@@ -174,7 +173,6 @@ export class Game {
     this.boats = new Boats(this.scene, this.world);
     this.map = new CityMap(ui, this);
     this.entities.on('pickup', (k) => this.open.onPickup(k));
-    this.player.getStrikeTarget = () => this.strikeTarget;
     this._wireAudio();
     this.applySettings();
     this.applyLoadout();
@@ -244,7 +242,7 @@ export class Game {
   _wireAudio() {
     const p = this.player,
       a = this.audio,
-      t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, strike: 0, time: 0, step: -1 });
+      t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, time: 0, step: -1 });
     const hp = this.haptics;
     p.on('attach', (dive, kind) => {
       a.play('attach', 0.5, 0.9 + Math.random() * 0.25);
@@ -331,19 +329,6 @@ export class Game {
     p.on('launch', () => {
       a.play('dash', 0.7, 1.2);
       this.cam.kick = 8;
-    });
-    p.on('strikeStart', () => {
-      a.play('zip', 0.6, 1.3);
-    });
-    p.on('strikeHit', () => {
-      a.play('strike', 0.9);
-      a.play('impact', 0.7);
-      t.strike++;
-      this.misprint.hit(0.7, 0.25);
-      this.impact(1);
-      this.hitStop(0.05);
-      this.letters.sfx('strike', p.pos, 1.2);
-      this.snap('Line strike!', 900);
     });
     p.on('wallrun', () => {
       a.play('land', 0.4, 1.3);
@@ -435,7 +420,7 @@ export class Game {
       this.letters.sfx('stick', p.pos, 1.1);
       this.cam.addShake(0.3);
       this.hitStop(0.07);
-      this.hud.pop('STUCK IT', '#f6ead0', 50 + links * 25);
+      this.hud.pop('STUCK IT', '#f6ead0', true);
       this.snap('Stuck the landing', 400 + links * 120);
     });
     p.on('reel', (dir) => {
@@ -725,13 +710,11 @@ export class Game {
     lineUniforms.uLineW.value = print ? 1.7 : 1.35; // the comic is drawn with a heavier pen
   }
 
+  /** Rebuilds the hero's stats from the save (the kit, the sets, the crew member's knack) and the run's mods. */
   applyLoadout() {
     const { stats } = this.save.build(this.run ? this.run.held : {});
     this.player.stats = stats;
-    if (!this.run) {
-      this.player.hp = stats.maxHp;
-      this.player.dash = stats.dashCharges;
-    }
+    if (!this.run) this.player.dash = stats.dashCharges;
   }
 
   nearestNamed(x, z, r) {
@@ -1017,7 +1000,7 @@ export class Game {
   }
   _tutReset() {
     const t = this.tut;
-    t.attach = t.steer = t.perfect = t.release = t.dash = t.dive = t.wall = t.zip = t.strike = t.time = 0;
+    t.attach = t.steer = t.perfect = t.release = t.dash = t.dive = t.wall = t.zip = t.time = 0;
   }
 
   startShift(index, opts = {}) {
@@ -1100,7 +1083,7 @@ export class Game {
   /** One line of feedback for something newly unlocked. */
   announce(u) {
     if (u.type === 'page') this.hud.toast('Album page complete', 'Every postcard from ' + CHAPTERS.find((c) => c.id === u.district).name);
-    else if (u.type === 'gear') this.hud.toast('New gear: ' + u.gear.name, 'Equip it from the hub');
+    else if (u.type === 'gear') this.hud.toast('New in the kit: ' + u.gear.name, u.gear.desc);
     else if (u.type === 'suit') this.hud.toast(CREW[u.suit].name + ' joined the crew', 'Play as them from the Crew tab');
     else if (u.type === 'level') {
       this.hud.toast('Courier level ' + u.level, '');
@@ -1206,7 +1189,6 @@ export class Game {
       const xpUnl = this.save.addXp(60);
       this.save.commit();
       if (this.run) {
-        this.run.addScore(400, null);
         this.run.addFlow(12);
       }
       this.hud.postcard(l, 'POSTCARD ' + this.save.landmarkCount() + ' OF ' + LANDMARKS.length + ' · +40 TIPS');
@@ -1283,7 +1265,6 @@ export class Game {
   // ------------------------------------------------------------------ frame
   /** Fixed-input simulation step (also used by headless tests). */
   step(dt, inp) {
-    this.strikeTarget = this.entities.targetFor(this.player);
     this.player.cars = this.traffic.cars;
     if (this.surfaces) this.surfaces.update(dt, this.player);
     if (this.fx) this.fx.apply(dt, this.player);

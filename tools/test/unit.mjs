@@ -1,5 +1,5 @@
 // Pure logic, no browser: the gesture classifier (src/player/input.js) fed synthetic pointer strokes on a fake
-// clock, and the economy's numbers (gear levels and prices, the mod pool, the level curve).  Runs in a second.
+// clock, and the economy's numbers (the kit, the mod pool, the level curve).  Runs in a second.
 //   node tools/test/unit.mjs
 let fails = 0;
 const ok = (cond, name, info) => {
@@ -149,60 +149,49 @@ const gear = await import('../../src/game/gear.js');
 const mods = await import('../../src/game/mods.js');
 const { xpForLevel } = await import('../../src/game/chapters.js');
 
-ok(gear.MAX_GEAR_LEVEL === 3, 'gear has three levels', gear.MAX_GEAR_LEVEL);
+// the kit: six route tools, one for each district, owned once it is free and always on (src/game/gear.js)
 {
-  let total = 0,
-    rising = true;
-  for (const it of gear.GEAR) {
-    let prev = 0;
-    for (let l = 1; l < gear.MAX_GEAR_LEVEL; l++) {
-      const c = gear.upgradeCost(it, l);
-      total += c;
-      if (c <= prev) rising = false;
-      prev = c;
-    }
-  }
-  ok(rising, 'each gear level costs more than the one before');
-  ok(total > 5000 && total < 25000, 'maxing every piece of gear costs a few weeks of tips, not 130,000', total);
-}
-{
-  // the top level adds at most about a fifth to any movement stat
-  const base = {
-    tether: 1,
-    runSpeed: 1,
-    climbSpeed: 1,
-    swingAccel: 1,
-    swingSpeed: 30,
-    jump: 1,
-    dashPower: 1,
-    airControl: 1,
-    zipRange: 1,
-    strikeRange: 1,
-    magnet: 1,
-    maxHp: 100,
-    armor: 0,
-    doubleJump: 0,
-    dashCharges: 1,
-    strikeDamage: 1,
-    glide: 0,
+  const { CHAPTERS } = await import('../../src/game/chapters.js');
+  ok(
+    gear.TOOLS.length === 6 && new Set(gear.TOOLS.map((t) => t.district)).size === 6,
+    'the kit holds six tools, one for each district',
+    gear.TOOLS.map((t) => t.id + ':' + t.district),
+  );
+  ok(
+    CHAPTERS.every((ch) => gear.TOOL_BY_ID[ch.reward] && gear.TOOL_BY_ID[ch.reward].district === ch.id),
+    "freeing a district hands over that district's own tool",
+    CHAPTERS.map((ch) => ch.id + ':' + ch.reward),
+  );
+  ok(
+    gear.TOOLS.every((t) => !('level' in t) && !('slot' in t) && !('cost' in t) && typeof t.desc === 'string'),
+    'tools have no levels, slots or prices: a tool is either in the kit or not',
+  );
+  // the same base the hero starts from (src/player/player.js BASE_STATS)
+  const base = () => ({ tether: 98.4, doubleJump: 0, dashCharges: 1, glide: 0, zipRange: 95, reel: 1 });
+  const kit = (id) => {
+    const s = base();
+    gear.TOOL_BY_ID[id].apply(s, mods.baseRunMods());
+    return s;
   };
-  let worst = ['', 0];
-  for (const it of gear.GEAR) {
-    const s = { ...base },
-      m = mods.baseRunMods();
-    gear.applyGear(it, s, m, gear.MAX_GEAR_LEVEL);
-    for (const k of ['tether', 'runSpeed', 'climbSpeed', 'swingAccel', 'jump', 'dashPower', 'airControl'])
-      if (s[k] / base[k] - 1 > worst[1]) worst = [it.id + '.' + k, +(s[k] / base[k] - 1).toFixed(3)];
-  }
-  ok(worst[1] <= 0.25, 'no gear at its top level adds more than a quarter to a movement stat', worst);
+  ok(kit('g_long').tether >= 104 && kit('g_long').tether < 110, 'the Long Line takes the 98 m tether to a supertall roof', +kit('g_long').tether.toFixed(1));
+  ok(
+    kit('b_spring').doubleJump === 1 && kit('b_rocket').dashCharges === 2 && kit('b_gecko').grip === 1 && kit('x_wing').glide === 1,
+    'Coil Springs add a mid-air jump, Rocket Heels a boost, Gecko Soles grip and the Wingsuit a glide',
+  );
+  ok(kit('g_winch').reel === 1.5 && Math.abs(kit('g_winch').zipRange - 95 * 1.3) < 1e-9, 'the Winch Reel reels half as fast again and zips a third further', {
+    reel: kit('g_winch').reel,
+    zip: +kit('g_winch').zipRange.toFixed(1),
+  });
+  // a mod the kit already gives never comes up in a draft
+  const kitted = { ...base(), glide: 1, doubleJump: 1 },
+    pool = mods.modPool(99, kitted).map((m) => m.id),
+    bare = mods.modPool(99, base()).map((m) => m.id);
+  ok(
+    bare.includes('wingsuit') && bare.includes('springheels') && !pool.includes('wingsuit') && !pool.includes('springheels'),
+    'the wingsuit and springheels mods drop out of the draft once the kit grants them',
+  );
+  ok(mods.MODS.length === 18, 'there are eighteen run mods', mods.MODS.length);
 }
-ok(
-  [1, 2, 3, 4, 7, 10].map(gear.migrateGearLevel).join() === '1,2,2,3,3,3',
-  'old ten-level gear lands on the nearest new level',
-  [1, 2, 3, 4, 7, 10].map(gear.migrateGearLevel),
-);
-ok(gear.gearDesc(gear.GEAR[0], 1) === gear.GEAR[0].desc(1), 'level 1 gear reads as it always did', gear.gearDesc(gear.GEAR[0], 1));
-
 {
   const ids = new Set(mods.MODS.map((m) => m.id)),
     unlock = Object.keys(mods.MOD_UNLOCK_LEVEL);
@@ -398,12 +387,7 @@ const camp = await import('../../src/game/campaign.js');
 // ------------------------------------------------------------------ the campaign: share, showdown, freeing (src/game/campaign.js)
 {
   const fake = () => {
-    const s = { data: { chapters: {}, suits: { tobi: 1 }, gear: {} }, granted: [] };
-    s.grantGear = (id, out) => {
-      s.granted.push(id);
-      out.push({ type: 'gear', id });
-    };
-    return s;
+    return { data: { chapters: {}, suits: { tobi: 1 } } };
   };
   const sv = fake(),
     id = camp.ORDER[0];
@@ -430,12 +414,30 @@ const camp = await import('../../src/game/campaign.js');
     'beating the flagship frees the district, opens the next and a courier joins',
     un,
   );
+  ok(
+    un.some((u) => u.type === 'gear' && u.gear.district === id) && camp.hasTool(sv, gear.TOOLS.find((t) => t.district === id).id),
+    'its tool goes in the kit',
+    un.map((u) => u.type + (u.gear ? ':' + u.gear.id : '')),
+  );
+  ok(
+    camp.ownedTools(sv).length === 1 && !camp.hasTool(sv, gear.TOOLS.find((t) => t.district === camp.ORDER[1]).id) && !camp.hasTool(sv, 'nope'),
+    'the kit holds only the tools of the districts that are free',
+    camp.ownedTools(sv).map((t) => t.id),
+  );
   ok(camp.free(sv, id).length === 0 && sv.data.chapters[id].clears === 1, 'a district is only freed once');
   ok(camp.frontline(sv) === camp.ORDER[1] && camp.heldIds(sv).length === camp.ORDER.length - 1, 'the front line moves on');
   // an old save that beat a boss before the campaign existed: that district counts as free
   const old = fake();
   old.data.chapters[camp.ORDER[2]] = { stars: 3, best: 9000, clears: 2 };
   ok(camp.isFreed(old, camp.ORDER[2]) && !camp.isFreed(old, camp.ORDER[0]), 'old saves keep the districts they cleared');
+  ok(
+    camp
+      .ownedTools(old)
+      .map((t) => t.district)
+      .join() === camp.ORDER[2],
+    'and the tools that come with them',
+    camp.ownedTools(old).map((t) => t.id),
+  );
 }
 
 // ------------------------------------------------------------------ the buildings' lot data (assets/data/city.bin v2, shops.json)

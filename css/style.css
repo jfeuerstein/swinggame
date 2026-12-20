@@ -4,7 +4,7 @@
      face: body copy, and labels set in bold tracked capitals (.lab, .k, .rar).  The district faces (Banknote, Marker,
      Deco, Brush, Wood) are only ever used for things printed in a district's medium; Caption (Comic Neue) only for
      lettering drawn into the world.
-   - Colour: cream paper, navy ink, one red, one yellow, teal and mint for "go" and health.
+   - Colour: cream paper, navy ink, one red, one yellow, teal and mint for "go".
    - Panels: three kinds and no others.  A paper card (ink keyline, hard ink offset shadow) holds information.
      A yellow caption box is the narrator: tips, news, the trick chain.  An ink plate carries a readout over the
      city (location, speed, distances, hints).  Only stamped moments (banners, stickers, the cover) are tilted. */
@@ -60,27 +60,26 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 #loading .build{position:absolute;right:12px;bottom:calc(var(--sab) + 10px);font:700 10.5px var(--text);letter-spacing:.14em;color:var(--paper);opacity:.55;text-transform:uppercase}
 
 /* ================================================================ HUD
-   Quiet by default: while you roam, vitals show when hurt or dashing, the score during jobs, tips when they change. */
+   Quiet by default: while you roam, the vitals show after a knock or while a boost recharges, tips when they change.
+   On a shift the big number is the pay, and the tips pill steps aside for it. */
 #hud{position:absolute;inset:0;padding:calc(var(--sat) + 8px) 10px calc(var(--sab) + 8px);color:var(--paper)}
 #hud .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 #hud .quiet{opacity:0;transform:translateY(-6px);pointer-events:none}
 #hud .vitals,#score,#hud .pill,#hud .flow{transition:opacity .35s,transform .35s}
 .bar{height:12px;background:var(--paper);border:2px solid var(--ink);box-shadow:2px 2px 0 var(--ink);overflow:hidden}
 .bar i{display:block;height:100%;transition:width .15s}
-/* vitals: a slanted gauge, the dash charges as slanted cells under it, strikes as diamonds */
+/* vitals: the boost charges as slanted cells, strikes as diamonds */
 .vitals{width:34%;min-width:118px;padding-left:3px}
-#hp{height:15px;border-width:2.5px;transform:skewX(-14deg);box-shadow:3px 3px 0 var(--ink)}
-#hp i{background:var(--mint);box-shadow:inset 0 -4px 0 rgba(22,28,54,.16)}
-#hp.low i{background:var(--red);animation:pulse .5s infinite}
 .pips{display:flex;gap:4px;margin-top:6px;align-items:center}
 .pip{width:22px;height:8px;background:var(--paper);border:2px solid var(--ink);overflow:hidden;transform:skewX(-14deg)}
 .pip i{display:block;height:100%;background:var(--tealb);width:0}
 .strikes{display:flex;gap:3px;margin-left:7px}
 .strikes i{width:9px;height:9px;transform:rotate(45deg);background:var(--paper);border:2px solid var(--ink);opacity:.55}
 .strikes i.on{background:var(--red);opacity:1}
-/* score and Flow: lettered numbers, the multiplier a die-cut sticker */
+/* the shift's pay and Flow: lettered numbers, the multiplier a die-cut sticker */
 .scorebox{text-align:center;flex:1;min-width:0}
 #score{font:400 32px/1 var(--display);letter-spacing:.04em;color:var(--paper);text-shadow:var(--stroke)}
+#score .ic{color:var(--yel);font-size:26px;margin-right:4px;vertical-align:-.06em;filter:drop-shadow(2px 2px 0 var(--ink))}
 .flow{display:flex;align-items:center;gap:8px;justify-content:center;margin-top:5px}
 #mult{font:400 20px/1 var(--display);letter-spacing:.04em;color:var(--ink);background:var(--yel);border:2px solid var(--ink);border-radius:6px;min-width:38px;padding:3px 7px 1px;
   box-shadow:0 0 0 2.5px var(--paper),3px 3px 0 2.5px var(--ink);transition:transform .15s;transform:rotate(-6deg)}
@@ -237,7 +236,7 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 #chain .tally.bail{color:var(--red);font-size:38px;transform:rotate(-6deg);animation:stamp .2s steps(3) both}
 #chain.bail .link{text-decoration:line-through 3px var(--red);opacity:.85}
 /* ink plates: readouts printed over the city */
-.plate,#hint,#loc,#speed,#way .m,#ret b{background:var(--ink);color:var(--paper);border:2px solid var(--paper);box-shadow:2px 2px 0 rgba(22,28,54,.55)}
+.plate,#hint,#loc,#speed,#way .m{background:var(--ink);color:var(--paper);border:2px solid var(--paper);box-shadow:2px 2px 0 rgba(22,28,54,.55)}
 #hint{position:absolute;left:50%;top:60%;transform:translateX(-50%);width:max-content;max-width:min(330px,calc(100vw - 40px));text-align:center;line-height:1.35;padding:6px 12px 5px;font:700 12px var(--text);letter-spacing:.14em;text-transform:uppercase;opacity:0;transition:opacity .2s}
 #hint.on{opacity:1}
 #loc{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--sab) + 9px);text-align:center;white-space:nowrap;max-width:62%;overflow:hidden;text-overflow:ellipsis;padding:4px 11px 4px;
@@ -247,7 +246,7 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 #speed{position:absolute;right:10px;bottom:calc(var(--sab) + 9px);text-align:right;padding:5px 9px 4px;min-width:64px;font:400 26px/1 var(--display);letter-spacing:.03em}
 #speed small{display:block;font:700 9.5px var(--text);letter-spacing:.16em;margin-top:1px}
 #speed em{display:block;font:700 9.5px var(--text);font-style:normal;letter-spacing:.14em;color:var(--yel);margin-top:3px;border-top:1px solid rgba(246,234,208,.35);padding-top:3px}
-/* the waypoint and the strike reticle */
+/* the waypoint */
 #way{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;transition:opacity .15s;--wc:var(--tealb)}
 #way.dim{opacity:.18}
 /* on screen: the small inked pip the markers in the street wear; off screen: an arrow at the edge, turned toward it */
@@ -262,10 +261,6 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 body.reduced #way .a svg{animation:none}
 #way .m{position:absolute;left:0;top:14px;transform:translateX(-50%);white-space:nowrap;padding:1px 5px 0;font:400 13px var(--display);letter-spacing:.05em}
 #way.edge .m{top:18px}
-#ret{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
-#ret i{position:absolute;left:-30px;top:-30px;width:60px;height:60px;border:4px solid var(--red);border-radius:50%;box-shadow:0 0 0 2px var(--paper),inset 0 0 0 2px var(--paper);animation:ret .5s infinite alternate}
-#ret b{position:absolute;left:0;top:38px;transform:translateX(-50%);padding:2px 7px 0;font:400 16px var(--display);font-weight:400;letter-spacing:.06em}
-@keyframes ret{to{transform:scale(.8) rotate(45deg)}}
 /* something to interact with close by: a paper card with a teal glyph and a hold-to-fill bar */
 #prompt{position:absolute;left:0;right:0;margin:0 auto;bottom:calc(var(--sab) + 168px);width:78%;max-width:320px;display:flex;align-items:center;gap:10px;padding:8px 12px 9px;
   background:var(--paper);color:var(--ink);border:var(--line);box-shadow:var(--shadow);animation:stamp .28s cubic-bezier(.2,1.5,.4,1) both}
@@ -273,6 +268,7 @@ body.reduced #way .a svg{animation:none}
 #prompt .a{font:400 19px/1.05 var(--display);letter-spacing:.04em}
 #prompt .b{font:400 12.5px/1.25 var(--text);margin:1px 0 5px}
 #prompt .bar{height:7px;box-shadow:none;border-color:var(--ink);background:var(--paper2)}#prompt .bar i{background:var(--teal);transition:none}
+/* a knock: the frame flashes red */
 #dmg{position:absolute;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 0 10px var(--red),inset 0 0 80px 20px rgba(232,69,44,.6);transition:opacity .5s}
 #dmg.on{opacity:1;transition:none}
 #stick{position:absolute;width:140px;height:140px;margin:-70px 0 0 -70px;border-radius:50%;border:2px dashed rgba(246,234,208,.45);opacity:0;transition:opacity .15s;pointer-events:none}
@@ -391,13 +387,6 @@ input[type=range]{width:100%;accent-color:var(--red);height:44px;margin:-6px 0 -
 .emb{width:46px;height:46px;flex:none;display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--paper);background:var(--rc,var(--ink));border:2px solid var(--ink);box-shadow:2px 2px 0 var(--ink)}
 .emb.round{border-radius:50%}
 .card.lock .emb{background:var(--paper2);color:var(--ink2);box-shadow:none;border-style:dashed}
-/* the loadout */
-.slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.slot{min-width:0;overflow:hidden;background:var(--paper);border:var(--line);box-shadow:var(--shadow-s);padding:8px;text-align:left}
-.slot.on{box-shadow:3px 3px 0 var(--red);background:#fff6df}
-.slot .l{font:700 10.5px var(--text);letter-spacing:.12em;color:var(--ink2);text-transform:uppercase}
-.slot .n{font:400 16px/1.05 var(--display);letter-spacing:.03em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.slot .rar{font-size:10.5px}
 /* the album: a page of panels with ink gutters, each captioned like a comic panel */
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;background:var(--ink);padding:7px;border:var(--line);box-shadow:4px 4px 0 rgba(22,28,54,.35)}
 .grid .pc:nth-child(3n+1){grid-column:span 2}
@@ -448,6 +437,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:44px;margin:-6px 0 -
 .res.lose h2{color:var(--paper);text-shadow:3px 3px 0 var(--ink),-2px -2px 0 var(--ink),2px -2px 0 var(--ink),-2px 2px 0 var(--ink),6px 7px 0 var(--ink2)}
 .res .stars{display:flex;justify-content:center;font-size:44px;margin:12px 0 6px}
 .big{font:400 66px/1 var(--display);letter-spacing:.03em;text-align:center;margin-top:4px}
+.big .ic{font-size:44px;color:#b97d08;vertical-align:.04em}
 .res .big+.rar{margin:2px 0 16px}
 .unl{display:flex;align-items:center;gap:10px;padding:8px 11px;background:var(--yel);border:var(--line);box-shadow:var(--shadow-s);margin-bottom:9px;font:400 13.5px var(--text)}
 .unl .ic{font-size:24px}.unl b{font:400 17px var(--display);letter-spacing:.04em;font-weight:400}

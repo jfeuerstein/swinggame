@@ -1,6 +1,6 @@
 // The hero's movement model: tether swinging with real anchor points on real
-// buildings, wall running, sprinting, air dashes, dives, ledge zips and homing
-// strikes.  Pure simulation — rendering lives in avatar.js.
+// buildings, wall running, sprinting, air dashes, dives and ledge zips.
+// Pure simulation — rendering lives in avatar.js.
 import * as THREE from 'three';
 import { clamp, Emitter, angDiff } from '../core/util.js';
 import { G, EXIT_KEEP_LINE, SWEET_LO, SWEET_HI, MAX_SUBSTEP, R, WIND_END, WHIP_END, trickCurve, _hit, _res } from './physics.js';
@@ -14,7 +14,7 @@ import { CARRY_NONE } from '../game/packages.js';
 export { TRICKS, trickCurve, WIND_END, WHIP_END } from './physics.js';
 
 export const BASE_STATS = {
-  tether: 92, // max tether length (m)
+  tether: 98.4, // max tether length (m); the old starter reel's reach, kept when gear became the route tools
   swingAccel: 5.5, // how hard the hero can lean into a swing (m/s^2); most speed comes from the arc itself
   swingSpeed: 31, // pumping stops above this speed
   releaseBoost: 3, // forward kick on any release
@@ -23,20 +23,15 @@ export const BASE_STATS = {
   dashCharges: 1,
   dashPower: 32,
   dashCooldown: 3.2,
-  runSpeed: 13.5,
+  runSpeed: 14.6,
   jump: 11.5,
   climbSpeed: 16,
-  maxHp: 100,
-  armor: 0,
-  magnet: 6,
-  strikeRange: 40,
-  strikeDamage: 1,
+  magnet: 8.2,
   zipRange: 95,
   diveGravity: 1.9,
   doubleJump: 0,
   glide: 0,
   slideTime: 0.75, // length of a flicked power slide (s)
-  nightSweet: 0, // how much wider the release window is at night
   diveKeep: 0.86,
   catchCap: 46, // a line caught out of a dive keeps at least this share of its speed, up to this cap (m/s)
   reel: 1, // how fast a held line reels in and out
@@ -58,7 +53,6 @@ export class Player extends Emitter {
     this.pivot = new THREE.Vector3();
     this.stats = { ...BASE_STATS };
     this.radius = R;
-    this.getStrikeTarget = null; // (player) => target | null, supplied by the game
     this.surfaces = null; // the city's lines, awnings, scaffolds, jibs and tower tops (src/world/surfaces.js), from the game
     this.cars = null; // the traffic, for skimming its roofs
     this.ext = new THREE.Vector3(); // outside pushes on a hero in the air, in m/s^2 (the wind down an avenue, a steam vent)
@@ -72,7 +66,6 @@ export class Player extends Emitter {
     this.vel.set(0, 0, 0);
     this.heading = heading;
     this.mode = 'air';
-    this.hp = this.stats.maxHp;
     this.airTime = 0;
     this.groundTime = 0;
     this.swingTime = 0;
@@ -93,8 +86,8 @@ export class Player extends Emitter {
     this.wallDir = 1;
     this.zipTarget = new THREE.Vector3();
     this.zipLaunch = false;
-    this.strike = null;
     this.invuln = 0;
+    this.hurtT = 0;
     this.onRoof = false;
     this.steer = 0;
     this.turnRate = 0;
@@ -103,7 +96,6 @@ export class Player extends Emitter {
     this.gliding = false;
     this.pushT = 0;
     this.pushGrace = 0;
-    this.strikeCd = 0;
     // physical read-outs used by the camera, audio, haptics and animation
     this.load = 0; // tension in the line right now, in g
     this.gForce = 1; // smoothed acceleration felt by the hero, in g (0 = weightless, 1 = standing)
@@ -195,7 +187,7 @@ export class Player extends Emitter {
     if (ev === 'boost') {
       if (this.mode === 'ground') return this._jump(1);
       if (this.mode === 'wall') return this._wallJump();
-      if (this.mode === 'zip' || this.mode === 'strike') return;
+      if (this.mode === 'zip') return;
       if ((this.mode === 'air' || this.mode === 'swing') && this.jumpsLeft > 0 && this.dash <= 0) {
         if (this.mode === 'swing') this._release(false, true);
         this.jumpsLeft--;
@@ -242,9 +234,7 @@ export class Player extends Emitter {
       return;
     }
     if (ev === 'tap') {
-      if (this.mode === 'zip' || this.mode === 'strike') return;
-      const tgt = this.getStrikeTarget ? this.getStrikeTarget(this) : null;
-      if (tgt && this.strikeCd <= 0) return this._startStrike(tgt);
+      if (this.mode === 'zip') return;
       // just before touching down (or the instant after) a tap is a roll out of the landing
       if (this._queueRoll()) return;
       if (this.mode === 'ground') return this._jump(1);
@@ -322,10 +312,12 @@ export class Player extends Emitter {
     this.emit('land', impact, roof, 0);
   }
 
-  hurt(amount, dx = 0, dz = 0) {
+  /**
+   * A knock (a splash, a clip): there is no health, so it costs the trick chain, the Flow and whatever is in the bag.
+   * A moment's grace after one, so a single mishap is never counted twice.
+   */
+  hurt(dx = 0, dz = 0) {
     if (this.invuln > 0 || this.frozen) return false;
-    amount = Math.max(1, amount * (1 - this.stats.armor));
-    this.hp = Math.max(0, this.hp - amount);
     this.invuln = 1.1;
     this.hurtT = 1.1;
     if (this.chain.length) {
@@ -337,17 +329,17 @@ export class Player extends Emitter {
       this.emit('bail', names);
     }
     if (this.mode === 'swing') this._release(false, true);
-    if (this.mode === 'zip' || this.mode === 'strike') this.mode = 'air';
+    if (this.mode === 'zip') this.mode = 'air';
     this.vel.x += dx * 9;
     this.vel.z += dz * 9;
     this.vel.y += 4;
-    this.emit('hurt', amount);
+    this.emit('hurt');
     return true;
   }
 
   /** Inside the release timing window (the gold rope and the PERFECT test share this). */
   _inSweet(up, sp) {
-    const w = (this.night ? this.stats.nightSweet : 0) + (this.stats.sweet || 0);
+    const w = this.stats.sweet || 0;
     return up > SWEET_LO - w && up < SWEET_HI + w && this.swingTime > 0.35 && sp > 14;
   }
 
@@ -365,8 +357,7 @@ export class Player extends Emitter {
     this.wallCooldown -= dt;
     this.noAnchorT -= dt;
     this.invuln -= dt;
-    this.hurtT = (this.hurtT || 0) - dt;
-    this.strikeCd -= dt;
+    this.hurtT -= dt;
     this.modeTime += dt;
     this.clock += dt;
     this.railCd = Math.max(0, this.railCd - dt);
@@ -454,9 +445,6 @@ export class Player extends Emitter {
         case 'zip':
           this._zip(h, hold);
           break;
-        case 'strike':
-          this._strike(h);
-          break;
         case 'rail':
           this._rail(h);
           break;
@@ -513,7 +501,7 @@ export class Player extends Emitter {
       p = this.pos,
       m = this.mode;
     // felt acceleration: the line's pull while swinging, nothing in freefall, 1 g with feet down
-    const felt = m === 'swing' ? this.load : m === 'ground' || m === 'wall' ? 1 : m === 'zip' || m === 'strike' ? 1.6 : 0;
+    const felt = m === 'swing' ? this.load : m === 'ground' || m === 'wall' ? 1 : m === 'zip' ? 1.6 : 0;
     this.gForce += (felt - this.gForce) * (1 - Math.exp(-(felt > this.gForce ? 16 : 7) * dt));
     // release timing window
     const up = this.speed > 1 ? v.y / this.speed : 0;

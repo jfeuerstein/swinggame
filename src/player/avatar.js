@@ -21,20 +21,7 @@ const crewUrl = (id) => `assets/models/crew/${id}.glb`;
 const HERO_SCALE = 0.91; // the crew are fitted with the pelvis 0.917 m up; this makes the hero ~1.58 m, a touch under the
 // pedestrians, so a building, a lamp post or a cab reads big around them
 // clips that play once and hold their last frame
-const ONCE = [
-  'Jump_Start',
-  'Jump_Land',
-  'Roll',
-  'ClimbUp_1m',
-  'Punch_Cross',
-  'Melee_Hook',
-  'Hit_Chest',
-  'Hit_Knockback',
-  'Death01',
-  'NinjaJump_Start',
-  'Swing_Release_Flip',
-  'Point_Launch',
-];
+const ONCE = ['Jump_Start', 'Jump_Land', 'Roll', 'ClimbUp_1m', 'Hit_Chest', 'Hit_Knockback', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch'];
 
 /** Camera-facing ribbon material: vS runs across the ribbon (-1..1), vT along it (0..1). */
 function ribbonMaterial(body) {
@@ -575,8 +562,6 @@ export class Avatar {
     p.on('jump', (kind) =>
       kind === 'long' ? this.once('NinjaJump_Start', 0.4, 0.05) : this.once(kind === 'double' && this.has('DoubleJump') ? 'DoubleJump' : 'Jump_Start', 0.22),
     );
-    p.on('strikeStart', () => this.once('Melee_Hook', 0.5, 0.05));
-    p.on('strikeHit', () => this.once('Punch_Cross', 0.3, 0.04));
     p.on('hurt', () => this.once('Hit_Chest', 0.4, 0.05));
     p.on('vault', () => this.once('NinjaJump_Start', 0.35, 0.08));
     p.on('attach', () => {
@@ -613,9 +598,6 @@ export class Avatar {
     p.on('trick', () => {
       this.oneShot = 0;
       this.flipT = 0;
-    });
-    p.on('strikeHit', () => {
-      this.freeze = Math.max(this.freeze, 0.06);
     });
   }
 
@@ -896,7 +878,6 @@ export class Avatar {
           this.play(this.has('Crouch_Idle_Loop') ? 'Crouch_Idle_Loop' : 'Jump_Land', 0.05);
           break;
         case 'zip':
-        case 'strike':
           this.play(this.has('Zip_Loop') ? 'Zip_Loop' : 'NinjaJump_Idle_Loop', 0.1);
           break;
         default:
@@ -952,7 +933,7 @@ export class Avatar {
     // Timing.  The body is posed every frame, so it flows; the comic's held frames are kept for the accents (a trick
     // landing its shape, the line biting, a hard landing, a hit), where the pose stops dead for a few frames while
     // the body carries on.  "On twos" (twelve poses a second, as in hand-drawn film) is a choice in the settings.
-    const stepped = this.onTwos && !this.debugClip && !p.diving && p.mode !== 'strike' && p.mode !== 'zip';
+    const stepped = this.onTwos && !this.debugClip && !p.diving && p.mode !== 'zip';
     this.freeze -= dt;
     if (this.freeze > 0 && !this.debugClip && !this.poseFresh) this.poseAcc = 0;
     else {
@@ -1000,7 +981,7 @@ export class Avatar {
         _q2.setFromAxisAngle(_v.set(-Math.sin(yaw), 0, -Math.cos(yaw)), p.wallDir * -0.9);
         _q.premultiply(_q2);
       }
-    } else if (p.mode === 'air' || p.mode === 'zip' || p.mode === 'strike') {
+    } else if (p.mode === 'air' || p.mode === 'zip') {
       const sp = v.length() || 1;
       // in a dive the body points along the fall: head first, straight down once the forward speed is gone
       pitch = p.diving ? -(Math.PI / 2 + Math.atan2(-v.y, hs + 0.01) * 0.9) : clamp(-(v.y / sp) * -0.5, -0.9, 0.5);
@@ -1054,7 +1035,7 @@ export class Avatar {
     _v2.copy(this.com).applyQuaternion(this.root.quaternion);
     this.root.position.add(_v.sub(_v2));
     this._secondary(dt, p, v, stepped);
-    if (p.hurtT > 0 && p.hp > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1; // blink only when actually hurt
+    if (p.hurtT > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1; // a blink just after a knock (and only then: others hide the hero too)
     this._updateGhosts(dt);
 
     // --- tether
@@ -1068,9 +1049,6 @@ export class Avatar {
       show = true;
     } else if (p.mode === 'zip') {
       this.ropeTo.copy(p.zipTarget);
-      show = true;
-    } else if (p.mode === 'strike' && p.strike) {
-      this.ropeTo.copy(p.strike.pos);
       show = true;
     }
     if (show) {

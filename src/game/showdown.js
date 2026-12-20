@@ -4,8 +4,8 @@
 // in a race rather than a fight: a run of stops across the district, one live at a time, each claimed by whoever
 // gets there first.  Both set off for the live stop together, so winning one is a head start on the next.  Take
 // most of them and the district is free.  The flagship flies like Halcyon's couriers, straight and steady above the
-// roofs; every stop the courier claims strips a layer of its disguise (src/game/disguise.js) and a bar off its board.
-// Each flagship has a rule of its own (RULES below) that changes how its race plays.
+// roofs; every stop the courier claims pays, and strips a layer of its disguise (src/game/disguise.js) and a bar off
+// its board. Each flagship has a rule of its own (RULES below) that changes how its race plays.
 import { clamp } from '../core/util.js';
 import { MEDIA } from '../world/media.js';
 import { DISGUISES, Disguise } from './disguise.js';
@@ -13,6 +13,9 @@ import { V_REF } from './dispatch.js';
 import { ORDER } from './campaign.js';
 
 const STOPS = [5, 5, 5, 7, 7, 7];
+/** What a stop taken from the flagship pays, and winning the race (each a little more in the later districts). */
+const STOP_PAY = 15,
+  WIN_PAY = 50;
 const REACH = 13,
   REACH_H = 34;
 
@@ -102,10 +105,7 @@ export class Showdown {
     this.track.x = p.x + Math.cos(a) * 14;
     this.track.y = p.y + 10;
     this.track.z = p.z + Math.sin(a) * 14;
-    const b = (this.boss = r.ents.spawnBoss(spec, this.track.x, this.track.y, this.track.z, r.level, {
-      race: true,
-      track: this.track,
-    }));
+    const b = (this.boss = r.ents.spawnBoss(spec, this.track.x, this.track.y, this.track.z, r.level, { race: true, track: this.track }));
     b.maxHp = this.K;
     b.hp = this.K;
     // its disguise has a layer for every stop: the fake shields are what the layers count
@@ -211,7 +211,8 @@ export class Showdown {
       if (sh) sh.dead = true;
       b.flash = 0.4;
       r.addFlow(14);
-      r.addScore(1200, 'STOP ' + (this.live + 1) + ' YOURS', '#39c9bd');
+      r.addCoins(STOP_PAY + 5 * this.L);
+      r.pop('STOP ' + (this.live + 1) + ' YOURS', '#39c9bd');
       g.audio.play('success', 0.7);
       g.haptic(25);
       g.cam.addShake(0.4);
@@ -244,7 +245,7 @@ export class Showdown {
       g.audio.play('explode');
       g.snap(r.chapter.boss.name + ' beaten to the door', 5000);
       r.ents.removeEnemy(b);
-      r.addScore(2500 + r.level * 400, null);
+      r.addCoins(WIN_PAY + 25 * this.L); // the district's custom, won outright
     }
     this.cleanup();
     r.endShowdown(won, won ? '' : r.chapter.boss.name + ' won the race ' + this.theirs + ' – ' + this.mine);

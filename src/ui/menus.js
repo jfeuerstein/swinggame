@@ -1,11 +1,11 @@
-// Hub screens (shift select, gear, the Album, crew, settings) and the
+// Hub screens (shift select, kit, the Album, crew, settings) and the
 // in-run overlays (mod draft, pause, shift summary).  All of it is paper and
 // ink: see css/style.css for the print language, ui/icons.js for the glyphs.
 import { h } from './hud.js';
 import { icon } from './icons.js';
 import { fmtNum } from '../core/util.js';
 import { CHAPTERS, ROAM_START, xpForLevel } from '../game/chapters.js';
-import { GEAR, GEAR_BY_ID, SLOTS, MAX_GEAR_LEVEL, upgradeCost, gearDesc } from '../game/gear.js';
+import { TOOLS, TOOL_BY_ID } from '../game/gear.js';
 import { MODS, RARITY, TAGS, MOD_UNLOCK_LEVEL, MOD_BY_ID } from '../game/mods.js';
 import { LANDMARKS } from '../game/landmarks.js';
 import { CREW, CREW_HINT, CREW_PRICE } from '../player/crew.js';
@@ -16,14 +16,14 @@ import { MEDIA } from '../world/media.js';
 import { wonPlates, applyPlate } from '../game/plates.js';
 import { OBJECTS } from '../game/portfolio.js';
 import { RIVALS, REMATCH_TIERS } from '../game/rival.js';
-import { share, isFreed, showdownReady, district, RECRUIT, SHOWDOWN_SHARE } from '../game/campaign.js';
+import { share, isFreed, showdownReady, district, ownedTools, hasTool, RECRUIT, SHOWDOWN_SHARE } from '../game/campaign.js';
 import { PACKAGES, DISTRICT_PACKAGE } from '../game/packages.js';
 import { CREW_PERK } from '../player/crew.js';
 import { SHIFT_TIME } from '../game/dispatch.js';
 
 const stars = (n) => h('span', { class: 'stars' }, ...[0, 1, 2].map((i) => icon('star', i < n ? '' : 'off')));
 const coins = (n) => [icon('coin'), ' ' + fmtNum(Math.floor(n))];
-/** Square stamp carrying the glyph of a mod family or gear slot, inked in the rarity colour. */
+/** Square stamp carrying the glyph of a mod family or route tool, inked in the rarity colour. */
 const emblem = (glyph, rarity, locked = false) => h('div', { class: 'emb r-' + rarity }, icon(locked ? 'lock' : glyph));
 // a crew member's badge: a face in their hood (or under their hair) on their hoodie colour
 // a crew member's badge: their painted portrait in a ring of their second colour
@@ -49,7 +49,6 @@ export class Menus {
     root.append(this.layer, this.over);
     this.tab = 'shift';
     this.chapter = 0;
-    this.slot = 'gauntlet';
     for (let i = 0; i < CHAPTERS.length; i++) if (this.save.chapterUnlocked(i)) this.chapter = i;
   }
 
@@ -93,7 +92,7 @@ export class Menus {
         { class: 'tabs' },
         ...[
           ['shift', 'City'],
-          ['gear', 'Gear'],
+          ['gear', 'Kit'], // the id stays 'gear': tests and the perf warm-up open the tab by it
           ['cards', 'Album'],
           ['suits', 'Crew'],
           ['more', 'More'],
@@ -166,7 +165,7 @@ export class Menus {
       pct = Math.round(share(this.save, ch.id) * 100);
     const pkg = PACKAGES[DISTRICT_PACKAGE[ch.id]],
       who = RECRUIT[ch.id],
-      reward = GEAR_BY_ID[ch.reward];
+      reward = TOOL_BY_ID[ch.reward];
     // where the district stands: held, contested (its flagship will race you) or free
     const status = !unlocked ? 'Locked' : freed ? 'Free' : ready ? 'Contested' : 'Held by Halcyon';
     const picker = h(
@@ -202,7 +201,7 @@ export class Menus {
         'div',
         { class: 'note', style: 'margin:6px 0 0;text-align:center' },
         freed
-          ? 'Free since you beat ' + ch.boss.name + '. Best shift ' + fmtNum(rec.best || 0) + '.'
+          ? ['Free since you beat ' + ch.boss.name + '. Best shift ', ...coins(rec.best || 0), '.']
           : ready
             ? ch.boss.name + ' will race you for it: first to most stops frees ' + ch.name + '.'
             : 'Out-deliver Halcyon here (' + Math.round(SHOWDOWN_SHARE * 100) + '% of the deliveries) and ' + ch.boss.name + ' comes out to race.',
@@ -211,7 +210,7 @@ export class Menus {
       h('div', { class: 'row', style: 'margin-top:6px;justify-content:center' }, stars(rec.stars || 0)),
       ...this._coverPick(),
     );
-    const grip = !!d.gear.b_gecko && d.equip.boots === 'b_gecko';
+    const grip = hasTool(this.save, 'b_gecko');
     const go = (opts) => this.click(() => g.transition(() => g.startShift(this.chapter, opts), g.chapterMedium(CHAPTERS[this.chapter])), 'start');
     body.append(
       picker,
@@ -227,7 +226,7 @@ export class Menus {
               'button',
               { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') },
               'Daily',
-              h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone'),
+              h('small', {}, ...(dailyBest ? ['Best ', ...coins(dailyBest)] : ['Same shift for everyone'])),
             ),
       ),
       unlocked
@@ -239,14 +238,14 @@ export class Menus {
               { class: 'btn g', disabled: !grip, onclick: grip ? go({ rain: true }) : null },
               icon('rain'),
               ' Rain shift',
-              h('small', {}, grip ? 'Half as much pay again · slick walls' : d.gear.b_gecko ? 'Wear the Gecko Soles' : 'Needs grip: Gecko Soles'),
+              h('small', {}, grip ? 'Half as much pay again · slick walls' : 'Needs grip: Gecko Soles (free ' + DISTRICT.downtown + ')'),
             ),
             ready
               ? h(
                   'button',
                   { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') },
                   'Daily',
-                  h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone'),
+                  h('small', {}, ...(dailyBest ? ['Best ', ...coins(dailyBest)] : ['Same shift for everyone'])),
                 )
               : null,
           )
@@ -255,101 +254,32 @@ export class Menus {
     g.previewChapter(this.chapter);
   }
 
+  // the kit: six route tools, one for each district, always on from the day that district is free
   _gear(body) {
-    const d = this.save.data;
-    body.append(h('div', { class: 'sec', style: 'margin-top:2px' }, 'Loadout'));
-    body.append(
-      h(
-        'div',
-        { class: 'slots' },
-        ...Object.entries(SLOTS).map(([slot, label]) => {
-          const it = GEAR_BY_ID[d.equip[slot]];
-          return h(
-            'button',
-            {
-              class: 'slot' + (this.slot === slot ? ' on' : ''),
-              onclick: this.click(() => {
-                this.slot = slot;
-                this.showHub();
-              }, 'tab'),
-            },
-            h(
-              'div',
-              { class: 'row', style: 'gap:8px' },
-              emblem(slot, it.rarity),
-              h(
-                'div',
-                { class: 'grow' },
-                h('div', { class: 'l' }, label),
-                h('div', { class: 'n' }, it.name),
-                h('div', { class: 'rar r-' + it.rarity }, 'Lv ' + d.gear[it.id]),
-              ),
-            ),
-          );
-        }),
-      ),
-    );
-    body.append(h('div', { class: 'sec' }, SLOTS[this.slot] + ' options'));
-    for (const it of GEAR.filter((x) => x.slot === this.slot)) {
-      const lvl = d.gear[it.id] || 0,
-        on = d.equip[this.slot] === it.id,
-        cost = lvl ? upgradeCost(it, lvl) : 0;
+    const owned = new Set(ownedTools(this.save).map((t) => t.id));
+    body.append(h('div', { class: 'sec', style: 'margin-top:2px' }, 'Kit · ' + owned.size + ' of ' + TOOLS.length));
+    for (const t of TOOLS) {
+      const has = owned.has(t.id);
       body.append(
         h(
           'div',
-          { class: 'card r-' + it.rarity + (on ? ' sel' : '') + (lvl ? '' : ' lock') },
+          { class: 'card r-rare' + (has ? '' : ' lock') },
           h(
             'div',
             { class: 'row' },
-            emblem(it.slot, it.rarity, !lvl),
+            emblem(t.glyph, 'rare', !has),
             h(
               'div',
               { class: 'grow' },
-              h('div', { class: 'rar' }, RARITY[it.rarity].name + (lvl ? ' · Level ' + lvl + (lvl >= MAX_GEAR_LEVEL ? ' max' : '') : '')),
-              h('h3', { style: 'font-size:17px' }, it.name),
-              h('div', { class: 's', style: 'color:var(--ink)' }, gearDesc(it, Math.max(1, lvl))),
+              h('div', { class: 'rar' }, has ? 'In the kit' : 'Free ' + DISTRICT_NAME[t.district]),
+              h('h3', { style: 'font-size:17px' }, t.name),
+              h('div', { class: 's', style: 'color:var(--ink)' }, t.desc),
             ),
           ),
-          lvl
-            ? h(
-                'div',
-                { class: 'btnrow' },
-                h(
-                  'button',
-                  {
-                    class: 'btn sm g',
-                    disabled: on,
-                    onclick: this.click(() => {
-                      this.save.equip(it.id);
-                      this.game.applyLoadout();
-                      this.showHub();
-                    }, 'equip'),
-                  },
-                  on ? 'Equipped' : 'Equip',
-                ),
-                lvl < MAX_GEAR_LEVEL
-                  ? h(
-                      'button',
-                      {
-                        class: 'btn sm y',
-                        disabled: d.coins < cost,
-                        onclick: () => {
-                          if (this.save.upgrade(it.id)) {
-                            this.game.audio.play('upgrade');
-                            this.game.applyLoadout();
-                            this.showHub();
-                          }
-                        },
-                      },
-                      'Upgrade ',
-                      ...coins(cost),
-                    )
-                  : null,
-              )
-            : h('div', { class: 'note', style: 'margin-top:8px' }, 'Unlock: ' + it.source),
         ),
       );
     }
+    body.append(h('div', { class: 'note' }, 'Win a district back from Halcyon and its tool goes in the kit for good.'));
   }
 
   _cards(body) {
@@ -970,7 +900,7 @@ export class Menus {
           ['release', 'Let go on the upswing', 'A well-timed release is a PERFECT: more speed and more Flow.'],
           ['up', 'Flick up', 'Boost in the air, jump on the ground or off a wall.'],
           ['down', 'Flick down', 'Dive straight down onto a pin. Hold on the way down to catch a line out of the fall.'],
-          ['tap', 'Tap', 'Zip to a ledge, or strike a marked drone in the open city. On the street, tap to jump, then hold to swing.'],
+          ['tap', 'Tap', 'Zip to a ledge. On the street, tap to jump, then hold to swing.'],
         ].map(([gph, a, b]) => h('div', { class: 'how' }, h('div', { class: 'g' }, icon(gph)), h('div', {}, h('b', {}, a), h('span', {}, b)))),
         h('div', { class: 'note' }, 'Keyboard: Space = hold, A/D = steer, W = boost, S = dive, E = tap.'),
       ),
@@ -983,7 +913,7 @@ export class Menus {
           [
             'drone',
             'Beat the drones',
-            'Every order has a Halcyon drone on it. It flies straight at a steady speed: a good line beats it. Leave an order and the drone takes it.',
+            'Every order has a Halcyon drone on it, and you can watch it go: up over the roofs, across, and down at a steady pace. A good line through the towers beats it. Leave an order and the drone takes it.',
           ],
           ['pack', 'Stack the bag', 'Two orders at once both pay more. Each kind of package changes how you swing.'],
           ['cross', 'Three strikes', 'A late or broken order pays nothing and is a strike. Three and the shift is over.'],
@@ -1144,7 +1074,6 @@ export class Menus {
         ...[
           ['Shifts worked', d.stats.shifts],
           ['Calls completed', d.stats.calls],
-          ['Drones downed', d.stats.drones],
           ['Perfect releases', d.stats.perfects],
           ['Distance travelled', (d.stats.distance / 1609).toFixed(1) + ' mi'],
           ['Top speed', Math.round(d.stats.topSpeed * 2.237) + ' mph'],
@@ -1218,7 +1147,7 @@ export class Menus {
         h('div', { class: 'sub' }, (run.dispatch ? run.dispatch.tally.delivered + ' delivered' : 'Showdown') + ' · your build so far'),
         this.heldRow(run.held),
         h('div', { style: 'height:16px' }),
-        // a tap meant for the game (a strike, a zip) can land on the cards as they appear: ignore taps until they have risen
+        // a tap meant for the game (a zip, a jump) can land on the cards as they appear: ignore taps until they have risen
         ...choices.map((m) =>
           h(
             'button',
@@ -1360,7 +1289,7 @@ export class Menus {
         : u.type === 'mod'
           ? [u.mod.tag, 'New mod in the pool: ', u.mod.name]
           : u.type === 'gear'
-            ? [u.gear.slot, 'New gear: ', u.gear.name]
+            ? [u.gear.glyph, 'New in the kit: ', u.gear.name]
             : u.type === 'suit'
               ? ['suits', 'Joined the crew: ', CREW[u.suit].name]
               : u.type === 'tips'
@@ -1409,8 +1338,13 @@ export class Menus {
         ),
         h('h2', {}, title),
         r.victory ? stars(r.stars) : h('div', { class: 'note', style: 'text-align:center;margin:8px 0' }, r.reason),
-        h('div', { class: 'big' }, fmtNum(r.score)),
-        h('div', { class: 'rar', style: 'text-align:center;margin:2px 0 14px;' + (r.newBest ? '--rc:var(--red)' : '') }, r.newBest ? 'New best' : 'Score'),
+        // what the shift paid is its score
+        h('div', { class: 'big' }, ...coins(r.pay)),
+        h(
+          'div',
+          { class: 'rar', style: 'text-align:center;margin:2px 0 14px;' + (r.newBest ? '--rc:var(--red)' : '') },
+          r.newBest ? 'New best' : D ? ['Best pay ', ...coins(r.best || 0)] : 'Pay',
+        ),
       ),
       ...this._page(),
       m
