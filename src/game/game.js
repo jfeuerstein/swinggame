@@ -538,30 +538,40 @@ export class Game {
     this.slowT = this.slowT0 = secs;
   }
   /**
-   * A comic inset of a door across the city: a frame drawn from a camera near `at` looking at the spot, taken on the
-   * next render a beat from now (so the drone is in it, landing) and shown in the corner with the caption.
+   * A comic inset of a door across the city: a frame drawn from a camera near `at`, taken on the next render (a beat
+   * before a drone lands there) and kept under `key`; showDoorShot puts it in the corner if the drone does win.
    */
-  doorShot(at, caption, delay = 0.25) {
+  doorShot(at, key, drone = null) {
     if (!this.run || this.run.roam) return;
-    this._doorReq = { at: { x: at.x, y: at.y, z: at.z }, caption, when: performance.now() + delay * 1000 };
+    (this._doorReqs ||= []).push({ at: { x: at.x, y: at.y, z: at.z }, key, drone });
   }
-  _takeDoorShot() {
-    const r = this._doorReq;
-    this._doorReq = null;
+  showDoorShot(key, caption) {
+    const c = this._doorPics && this._doorPics.get(key);
+    if (!c) return;
+    this._doorPics.delete(key);
+    this.hud.inset(c, caption);
+  }
+  _takeDoorShot(r) {
     const cam = (this._doorCam ||= new THREE.PerspectiveCamera(50, 1, 0.5, 3000)),
       main = this.camera,
       a = r.at;
-    // from the hero's side of the door, a little above it and off to one side, looking across the roof at the pin
+    // from the hero's side of the door, off to one side and high enough to clear the roofs between, looking at the
+    // air over the pin (where the drone is coming down)
     const p = this.player.pos,
+      city = this.world.city,
       dx = p.x - a.x,
       dz = p.z - a.z,
       d = Math.hypot(dx, dz) || 1,
       ux = dx / d,
-      uz = dz / d;
+      uz = dz / d,
+      cx = a.x + ux * 17 - uz * 6,
+      cz = a.z + uz * 17 + ux * 6,
+      cy = Math.max(a.y + 7, city.maxHeightNear(cx, cz, 6) + 5, city.maxHeightNear((cx + a.x) / 2, (cz + a.z) / 2, 4) + 4);
     cam.aspect = main.aspect;
-    cam.fov = 42;
-    cam.position.set(a.x + ux * 22 - uz * 8, a.y + 9, a.z + uz * 22 + ux * 8);
-    cam.lookAt(a.x, a.y + 3, a.z);
+    cam.fov = 48;
+    cam.position.set(cx, cy, cz);
+    const q = r.drone || { x: a.x, y: a.y + 8, z: a.z };
+    cam.lookAt(q.x, q.y - 2, q.z);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     const R = this.renderer,
@@ -576,7 +586,9 @@ export class Game {
       c.width = 240;
       c.height = 200;
       c.getContext('2d').drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, 240, 200);
-      this.hud.inset(c, r.caption);
+      const pics = (this._doorPics ||= new Map());
+      pics.set(r.key, c);
+      if (pics.size > 6) pics.delete(pics.keys().next().value);
     } catch (e) {
       /* no inset: the frame could not be drawn */
     }
@@ -639,7 +651,7 @@ export class Game {
     // medium prints the night pale (src/player/avatar.js inkOutline)
     if (this.avatar && this.player) this.avatar.setPaperAtNight(!(this.misprint.print && this.mediumIdAt(this.player.pos.x, this.player.pos.z)));
     // the door a drone just beat you to: drawn first, copied out, then the frame proper draws over it
-    if (this._doorReq && performance.now() >= this._doorReq.when) this._takeDoorShot();
+    if (this._doorReqs && this._doorReqs.length) this._takeDoorShot(this._doorReqs.shift());
     this.sunShadow.render(this.renderer, this.scene, this.camera);
     this.misprint.render(this.scene, this.camera, dt);
     // a highlight frame is copied straight after it is drawn (the canvas is not kept between frames)
@@ -1334,7 +1346,7 @@ export class Game {
         shift = !!(r && !r.roam && !r.over);
       this.fx.enabled = !!(this.open && this.open.active) || shift;
       this.fx.showers = !shift;
-      this.fx.forceRain = this.fx.urlRain || !!(r && r.dispatch && r.dispatch.rain);
+      this.fx.forceRain = this.fx.urlRain || !!(r && r.dispatch && r.dispatch.rain) || !!(r && r.showdown && r.showdown.rule.rain);
       this.fx.update(playing ? dt : 0, this.camera.position, p);
       this.audio.rain(this.fx.rain);
     }

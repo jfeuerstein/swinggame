@@ -79,6 +79,14 @@ export class Hud {
           (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))),
           (this.objTime = h('div', { class: 'time' })),
           (this.objP = h('div', { class: 'p' })),
+          // a showdown's race to the live stop: your pip and the flagship's, in seconds to the stop
+          (this.sdRace = h(
+            'div',
+            { class: 'race hide', 'aria-hidden': 'true' },
+            h('span', { class: 'k' }, 'You'),
+            h('div', { class: 'trk' }, (this.sdDr = h('b', { class: 'dr' }, icon('boss'))), (this.sdMe = h('b', { class: 'me' })), h('i', { class: 'door' })),
+            (this.sdEta = h('b', { class: 'eta' })),
+          )),
         )),
         (this.bossbar = h(
           'div',
@@ -92,6 +100,7 @@ export class Hud {
       )),
       (this.bannerEl = h('div', { id: 'banner' }, (this.banA = h('div', { class: 'a' })), (this.banB = h('div', { class: 'b' })))),
       (this.pops = h('div', { id: 'pops' })),
+      (this.countEl = h('div', { id: 'count', 'aria-live': 'assertive' }, (this.countA = h('b')), (this.countB = h('small')))),
       (this.chainEl = h('div', { id: 'chain', 'aria-live': 'polite' })),
       (this.hint = h('div', { id: 'hint' }, 'No anchor in reach')),
       // the waypoint: a small inked diamond on the spot while it is on screen, an arrow at the edge turned toward it when not
@@ -384,6 +393,34 @@ export class Hud {
     out.y = py;
     return out;
   }
+  /** The showdown strip: both racers in seconds to the live stop, on a scale set when the stop went live. */
+  _sdRace(sd) {
+    const c = this.cache,
+      on = sd.count <= 0 && sd.mineT != null;
+    this.sdRace.classList.toggle('hide', !on);
+    if (!on) return;
+    if (c.sdLive !== sd.live || !(c.sdS > 0)) {
+      c.sdLive = sd.live;
+      c.sdS = Math.max(sd.mineT, sd.theirT, 4) * 1.08;
+    }
+    c.sdS = Math.max(c.sdS, sd.mineT, sd.theirT);
+    const kMe = (100 * (1 - sd.mineT / c.sdS)).toFixed(1),
+      kDr = (100 * (1 - sd.theirT / c.sdS)).toFixed(1);
+    if (c.sdMe !== kMe) this.sdMe.style.left = (c.sdMe = kMe) + '%';
+    if (c.sdDr !== kDr) this.sdDr.style.left = (c.sdDr = kDr) + '%';
+    this.set('sdEta', this.sdEta, Math.ceil(sd.theirT) + 's');
+    this.sdRace.classList.toggle('behind', sd.mineT > sd.theirT);
+  }
+  /** The showdown's countdown: a numeral stamped big in the middle of the screen (and the rule under GO). */
+  countdown(text, sub = '') {
+    this.countA.textContent = text;
+    this.countB.textContent = sub;
+    const el = this.countEl;
+    el.classList.remove('on', 'go');
+    void el.offsetWidth;
+    el.classList.add('on');
+    el.classList.toggle('go', text.length > 1);
+  }
   /** A comic inset in the corner: a frame from somewhere else in the city (the door a drone just beat you to). */
   inset(canvas, caption, secs = 2.8) {
     this.insetImg.innerHTML = '';
@@ -463,7 +500,13 @@ export class Hud {
 
     // --- the dispatch card
     if (run.dispatch) this.dsp.update(dt, run);
-    else this.dsp.hide();
+    else {
+      this.dsp.hide();
+      // a showdown's flagship gets the same red tick at the screen edge as a courier drone
+      const sd2 = run.showdown && run.state === 'race' && run.showdown.count <= 0 && !run.showdown.done ? run.showdown : null;
+      this.dsp.pointAt(sd2 ? sd2.track : null);
+    }
+    if (!(run.showdown && run.state === 'race')) this.sdRace.classList.add('hide');
 
     // --- objective
     const call = run.call,
@@ -481,6 +524,7 @@ export class Hud {
       this.set('objTime', this.objTime, sd.mine + ' – ' + sd.theirs);
       this.objTime.classList.remove('low');
       this.set('objP', this.objP, sd.count > 0 ? 'Get ready' : sd.progress());
+      this._sdRace(sd);
     } else if (showObj) {
       if (this.cache.objI !== call.type) {
         this.cache.objI = call.type;
@@ -553,7 +597,8 @@ export class Hud {
           this.wayA.style.transform = 'rotate(' + a + 'rad)';
         }
       }
-      this.way.classList.toggle('hide', edge && bearing);
+      // Lights out (a showdown rule): no marker at all, the searchlight on the skyline is the way
+      this.way.classList.toggle('hide', (edge && bearing) || !!wp.hidden);
       this.way.classList.toggle('edge', edge);
       // a banner is being read: the waypoint steps back rather than printing across it
       this.way.classList.toggle('dim', this.bannerT > 0 && this.banBottom > 0 && y > this.banTop - 24 && y < this.banBottom + 34);

@@ -395,7 +395,9 @@ export class Run {
       panels = [
         { kicker: 'Showdown · ' + ch.name, head: ch.boss.name, sub: ch.boss.title, tone: 'a' },
         { kicker: 'The race', head: this.showdown.K + ' stops', sub: 'First to ' + this.showdown.need + ' frees the district', tone: 'b' },
-        { kicker: 'On the line', head: who, sub: 'Straight lines win', tone: 'c' },
+        this.showdown.rule.name
+          ? { kicker: 'House rule', head: this.showdown.rule.name, sub: this.showdown.rule.text, tone: 'c' }
+          : { kicker: 'On the line', head: who, sub: 'Straight lines win', tone: 'c' },
       ];
       banner = [ch.boss.name, 'Showdown · first to ' + this.showdown.need + ' of ' + this.showdown.K + ' stops'];
     } else {
@@ -558,6 +560,14 @@ export class Run {
         this.gridT = 0;
         this.gridSaid = false;
       }
+    } else if (this.showdown && this.showdown.rule.jam) {
+      // Gridlock (a showdown rule): the avenues are jammed solid, on foot down there a courier barely moves
+      const street = p.mode === 'ground' && !p.onRoof && p.pos.y < 2;
+      p.stats.runSpeed = this.baseRunSpeed * (street ? 0.18 : 1);
+      if (street && !this.gridSaid) {
+        this.gridSaid = true;
+        g.hud.hintOnce('Jammed solid: get back on a line', 2.2, 20, 4);
+      } else if (!street) this.gridSaid = false;
     }
 
     // --- Drafting: in a Halcyon drone's wake, it pulls you along

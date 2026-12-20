@@ -77,7 +77,6 @@ export class DispatchHud {
   hide() {
     this.el.classList.add('hide');
     this.wind.classList.add('hide');
-    this.dpt.classList.add('hide');
   }
 
   update(dt, run) {
@@ -89,7 +88,7 @@ export class DispatchHud {
     this.el.classList.toggle('hide', !on);
     this._wind(run);
     if (!on) {
-      this.dpt.classList.add('hide');
+      this.pointAt(null);
       return;
     }
     // the clock and the share
@@ -114,7 +113,8 @@ export class DispatchHud {
     const o = D.focused;
     this.card.classList.toggle('hide', !o);
     this.race.classList.toggle('hide', !o || !o.drone);
-    this._pointer(o);
+    const dr = o && o.drone;
+    this.pointAt(dr && dr.e && !dr.e.dead && (dr.phase === 'fly1' || dr.phase === 'dwell' || dr.phase === 'fly2') ? dr.pos : null);
     if (o) {
       const carried = o.state === 'carried',
         s = carried ? o.drop : o.pick;
@@ -206,16 +206,14 @@ export class DispatchHud {
     }
   }
 
-  /** The focused order's drone, while it is in the air and off the screen: a red tick at the edge pointing at it. */
-  _pointer(o) {
-    const d = o && o.drone,
-      e = d && d.e,
-      flying = e && !e.dead && (d.phase === 'fly1' || d.phase === 'dwell' || d.phase === 'fly2');
+  /** A drone (the focused order's, or a showdown's flagship) while it is off the screen: a red tick at the edge of
+   *  the screen pointing at it.  `pos` null hides it. */
+  pointAt(pos) {
     let show = false;
-    if (flying) {
+    if (pos) {
       const p = this.game.player.pos,
-        far = Math.hypot(d.pos.x - p.x, d.pos.z - p.z);
-      const q = this.hud.screenEdge(d.pos.x, d.pos.y + 1.2, d.pos.z, this._pt, 30);
+        far = Math.hypot(pos.x - p.x, pos.z - p.z);
+      const q = this.hud.screenEdge(pos.x, pos.y + 1.2, pos.z, this._pt, 30);
       show = q.edge && far < 900;
       if (show) {
         this.dpt.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;

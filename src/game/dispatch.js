@@ -407,13 +407,17 @@ export class Dispatch {
       case 'fly1':
         d.s += d.v * dt;
         onPath(d.leg1, d.s, d.pos);
+        // a frame of the door a beat before it lands, in case it wins the race you were running (src/game/game.js)
+        if (!d.shot1 && o.state === 'open' && d.leg1.len - d.s < 6 && o.id === this.focused?.id) {
+          d.shot1 = true;
+          if (Math.hypot(this.player.pos.x - o.pick.x, this.player.pos.z - o.pick.z) < 350) this.game.doorShot(o.pick, 'p' + o.id, d.pos);
+        }
         if (d.s >= d.leg1.len) {
           d.phase = 'dwell';
           d.t = 0;
           // first to the door: Halcyon has it
           if (o.state === 'open') {
-            const near = Math.hypot(this.player.pos.x - o.pick.x, this.player.pos.z - o.pick.z) < 350;
-            if (near && o.id === this.focused?.id) this.game.doorShot(o.pick, 'Halcyon got there first · ' + o.pick.addr);
+            this.game.showDoorShot('p' + o.id, 'Halcyon got there first · ' + o.pick.addr);
             this._lose(o);
           }
         }
@@ -429,12 +433,16 @@ export class Dispatch {
       case 'fly2':
         d.s += d.v * dt;
         onPath(d.leg2, d.s, d.pos);
+        if (!d.shot2 && o.state === 'carried' && d.leg2.len - d.s < 6) {
+          d.shot2 = true;
+          this.game.doorShot(o.drop, 'd' + o.id, d.pos);
+        }
         if (d.s >= d.leg2.len) {
           d.phase = 'leave';
           d.t = 0;
           if (o.state === 'carried') {
             const by = Math.hypot(this.player.pos.x - o.drop.x, this.player.pos.z - o.drop.z);
-            this.game.doorShot(o.drop, (by < 70 ? 'By a propeller · ' : 'Halcyon got there first · ') + o.drop.addr);
+            this.game.showDoorShot('d' + o.id, (by < 70 ? 'By a propeller · ' : 'Halcyon got there first · ') + o.drop.addr);
             this._fail(o, 'late');
           }
           if (e.cargo) e.cargo.visible = false;
