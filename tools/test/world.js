@@ -140,6 +140,53 @@ const { open } = require('./harness');
         tick(0.4);
       }
     }
+    // --- Hot Pursuit is a game of tag: swing through the thief three times, a second apart; each tag spurts it away
+    // and spills tips, and the third brings it down
+    {
+      const j = o.jobs.find((x) => x.type === 'chase');
+      put(j.x + 20, 0.56, j.z);
+      tick(0.2);
+      put(j.x, 0.56, j.z);
+      tick(1.6);
+      const c = g.run.state === 'call' && g.run.call && g.run.call.type === 'chase' ? g.run.call : null,
+        res = { started: !!c };
+      if (c) {
+        const e = c.thief,
+          coins = () => g.entities.pickups.filter((k) => k.type === 'coin' && !k.taken).length;
+        const pass = () => {
+          p.reset(e.pos.x, e.pos.y, e.pos.z, 0);
+          p.mode = 'air';
+          p.stats = g.run.player.stats;
+          tick(1 / 60);
+        };
+        const v0 = e.speed,
+          c0 = coins();
+        pass();
+        res.first = { tags: c.tags, faster: e.speed > v0, spilled: coins() - c0 };
+        pass(); // straight back through: inside the second's cooldown, so it does not count
+        res.again = c.tags;
+        tick(1.1);
+        pass();
+        res.progress = c.progress();
+        tick(1.1);
+        pass();
+        res.done = { state: g.run.state, down: e.dead, medal: d.jobs[j.id] && d.jobs[j.id].medal };
+      }
+      ok(
+        'Hot Pursuit: three tags a second apart bring the thief down, each one speeding it up and spilling tips',
+        res.started &&
+          res.first.tags === 1 &&
+          res.first.faster &&
+          res.first.spilled >= 3 &&
+          res.again === 1 &&
+          res.progress === 'Tags 2/3' &&
+          res.done.state === 'roam' &&
+          res.done.down &&
+          res.done.medal >= 1,
+        res,
+      );
+      tick(0.4);
+    }
     // --- street requests: each kind can begin and resolve
     for (const kind of ['balloon', 'hat', 'cat', 'orders']) {
       if (o.request) o._endRequest(false, true);
