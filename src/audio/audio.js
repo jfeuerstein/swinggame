@@ -170,6 +170,39 @@ export class AudioEngine {
     rf.connect(this.rainGain);
     this.rainGain.connect(this.sfxGain);
     rs.start();
+    // a Halcyon drone's propellers: two detuned saws through a band, chopped by the blades, panned to where it is
+    const hum = c.createGain();
+    hum.gain.value = 0;
+    const band = c.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1100;
+    band.Q.value = 0.9;
+    const chop = c.createGain();
+    chop.gain.value = 0.6;
+    const lfo = c.createOscillator(),
+      lfoAmt = c.createGain();
+    lfo.frequency.value = 31;
+    lfoAmt.gain.value = 0.4;
+    lfo.connect(lfoAmt);
+    lfoAmt.connect(chop.gain);
+    this.humOsc = [];
+    for (const f of [196, 199.5]) {
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.connect(band);
+      o.start();
+      this.humOsc.push(o);
+    }
+    band.connect(chop);
+    chop.connect(hum);
+    this.humPan = c.createStereoPanner ? c.createStereoPanner() : null;
+    if (this.humPan) {
+      hum.connect(this.humPan);
+      this.humPan.connect(this.sfxGain);
+    } else hum.connect(this.sfxGain);
+    lfo.start();
+    this.humGain = hum;
     // the tempo layer: what back-to-back perfect releases add over the music, a bus that swells with the level
     this.tempoBus = c.createGain();
     this.tempoBus.gain.value = 0;
@@ -237,6 +270,16 @@ export class AudioEngine {
   /** 0..1: how hard it is raining. */
   rain(k) {
     if (this.live && this.rainGain) this.rainGain.gain.setTargetAtTime(k * 0.13, this.ctx.currentTime, 0.8);
+  }
+  /** The nearest Halcyon drone: how loud (0..1), where (-1 left .. 1 right), and how hard it is flying (0..1). */
+  drone(level, pan = 0, push = 0.5) {
+    if (!this.live || !this.humGain) return;
+    const t = this.ctx.currentTime;
+    this.humGain.gain.setTargetAtTime(level * 0.09, t, 0.12);
+    if (this.humPan) this.humPan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.08);
+    const f = 180 + push * 60;
+    this.humOsc[0].frequency.setTargetAtTime(f, t, 0.3);
+    this.humOsc[1].frequency.setTargetAtTime(f * 1.018, t, 0.3);
   }
   /** The tempo (0..4): the layer over the music grows with it. */
   tempo(level) {

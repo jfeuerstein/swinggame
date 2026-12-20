@@ -122,6 +122,12 @@ export class Hud {
       (this.loc = h('div', { id: 'loc' })),
       (this.speed = h('div', { id: 'speed' })),
       (this.dmg = h('div', { id: 'dmg' })),
+      (this.insetEl = h(
+        'div',
+        { id: 'inset', class: 'hide', 'aria-hidden': 'true' },
+        (this.insetImg = h('div', { class: 'img' })),
+        (this.insetCap = h('div', { class: 'cap' })),
+      )),
     );
     root.append(el);
     this.dsp = new DispatchHud(this); // the dispatch card, at the top of the stack (src/ui/dispatchhud.js)
@@ -349,6 +355,48 @@ export class Hud {
     out.x = (_v.x * 0.5 + 0.5) * innerWidth;
     out.y = (-_v.y * 0.5 + 0.5) * innerHeight;
     return _v.z < 1;
+  }
+  /** Where a point sits on screen ({x, y}, edge false), or where the screen's edge points at it (edge true, a the
+   *  angle to turn an arrow by).  Keeps clear of the stacked panels at the top and the readouts at the bottom. */
+  screenEdge(x, y, z, out, m = 34) {
+    const W = innerWidth,
+      H = innerHeight,
+      front = this.project(x, y, z, out);
+    let px = out.x,
+      py = out.y;
+    if (!front) {
+      px = W - px;
+      py = H * 2;
+    }
+    const top = Math.min(H * 0.42, Math.max(m + 150, (this._stackB || 0) + 30));
+    out.edge = px < m || px > W - m || py < top || py > H - m - 70;
+    if (out.edge) {
+      const cx = W / 2,
+        cy = H / 2,
+        dx = px - cx,
+        dy = py - cy;
+      const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (dy < 0 ? H / 2 - top : H / 2 - m - 70) / Math.abs(dy || 1e-3));
+      px = cx + dx * k;
+      py = cy + dy * k;
+      out.a = Math.atan2(dy, dx);
+    }
+    out.x = px;
+    out.y = py;
+    return out;
+  }
+  /** A comic inset in the corner: a frame from somewhere else in the city (the door a drone just beat you to). */
+  inset(canvas, caption, secs = 2.8) {
+    this.insetImg.innerHTML = '';
+    this.insetImg.append(canvas);
+    this.insetCap.textContent = caption;
+    this.insetEl.classList.remove('hide');
+    void this.insetEl.offsetWidth;
+    this.insetEl.classList.add('on');
+    clearTimeout(this._insetT);
+    this._insetT = setTimeout(() => {
+      this.insetEl.classList.remove('on');
+      this._insetT = setTimeout(() => this.insetEl.classList.add('hide'), 300);
+    }, secs * 1000);
   }
 
   update(dt) {

@@ -9,6 +9,10 @@ import { h } from './hud.js';
 import { icon } from './icons.js';
 import { fmtTime, clamp } from '../core/util.js';
 import { share } from '../game/campaign.js';
+import { V_REF } from '../game/dispatch.js';
+
+/** How long a courier who swings well takes from p to a spot: across, plus a little for the climb or the drop. */
+const paceTo = (p, s) => (Math.hypot(s.x - p.x, s.z - p.z) + Math.abs(s.y - p.y) * 0.5) / V_REF;
 
 export class DispatchHud {
   constructor(hud) {
@@ -50,11 +54,22 @@ export class DispatchHud {
           })),
           (this.fDist = h('div', { class: 'dist' })),
         ),
-        h('div', { class: 'eta' }, icon('drone'), (this.fEta = h('b'))),
+      )),
+      // the race, as a strip to the door: your pip and the drone's, each at how much of the way it has left
+      (this.race = h(
+        'div',
+        { class: 'race', 'aria-hidden': 'true' },
+        h('span', { class: 'k' }, 'You'),
+        h('div', { class: 'trk' }, (this.rDr = h('b', { class: 'dr' }, icon('drone'))), (this.rMe = h('b', { class: 'me' })), h('i', { class: 'door' })),
+        (this.fEta = h('b', { class: 'eta' })),
       )),
       (this.chips = h('div', { class: 'chips', 'data-ui': true })),
     );
     hud.stack.prepend(this.el);
+    // the focused order's drone when it is off screen: a red tick at the edge of the screen turned toward it
+    this.dpt = h('div', { id: 'dronept', class: 'hide' }, (this.dptA = h('i', { class: 'a' })), icon('drone'));
+    hud.el.append(this.dpt);
+    this._pt = { x: 0, y: 0 };
     this.wind = h('div', { id: 'wind', class: 'plate hide' });
     hud.el.append(this.wind);
   }
@@ -62,6 +77,7 @@ export class DispatchHud {
   hide() {
     this.el.classList.add('hide');
     this.wind.classList.add('hide');
+    this.dpt.classList.add('hide');
   }
 
   update(dt, run) {
@@ -72,7 +88,10 @@ export class DispatchHud {
     const on = !!D && (run.state === 'shift' || run.state === 'between' || run.state === 'draft') && D.started;
     this.el.classList.toggle('hide', !on);
     this._wind(run);
-    if (!on) return;
+    if (!on) {
+      this.dpt.classList.add('hide');
+      return;
+    }
     // the clock and the share
     const t = D.overtime ? 'OVERTIME' : fmtTime(Math.max(0, D.clock) + 0.99);
     if (c.clock !== t) {
@@ -94,6 +113,8 @@ export class DispatchHud {
     // the order being worked
     const o = D.focused;
     this.card.classList.toggle('hide', !o);
+    this.race.classList.toggle('hide', !o || !o.drone);
+    this._pointer(o);
     if (o) {
       const carried = o.state === 'carried',
         s = carried ? o.drop : o.pick;
@@ -120,9 +141,23 @@ export class DispatchHud {
       }
       const eta = D.droneETA(o);
       this.hud.set('dFEta', this.fEta, Math.ceil(eta) + 's');
+      // the strip: both runners in seconds to the door at a good pace, on a scale set when this leg began
+      const mine = paceTo(p.pos, s);
+      if (c.rid !== c.fid || !(c.rs > 0)) {
+        c.rid = c.fid;
+        c.rs = Math.max(mine, eta, 4) * 1.08;
+        this.race.classList.toggle('carried', carried);
+      }
+      c.rs = Math.max(c.rs, mine, eta);
+      const kMe = (100 * (1 - mine / c.rs)).toFixed(1),
+        kDr = (100 * (1 - eta / c.rs)).toFixed(1);
+      if (c.kMe !== kMe) this.rMe.style.left = (c.kMe = kMe) + '%';
+      if (c.kDr !== kDr) this.rDr.style.left = (c.kDr = kDr) + '%';
       // is the drone winning?  At the speed you are making, would you get there before it?
       const yours = d / Math.max(8, p.speed);
-      this.card.classList.toggle('behind', yours > eta);
+      const behind = yours > eta;
+      this.card.classList.toggle('behind', behind);
+      this.race.classList.toggle('behind', behind);
       // how the package is holding up
       let k = -1;
       if (carried && o.parcel) {
@@ -168,6 +203,32 @@ export class DispatchHud {
         b.children[1].textContent = Math.round(d / 10) * 10 + 'm';
         b.children[2].textContent = Math.ceil(D.droneETA(q)) + 's';
       }
+    }
+  }
+
+  /** The focused order's drone, while it is in the air and off the screen: a red tick at the edge pointing at it. */
+  _pointer(o) {
+    const d = o && o.drone,
+      e = d && d.e,
+      flying = e && !e.dead && (d.phase === 'fly1' || d.phase === 'dwell' || d.phase === 'fly2');
+    let show = false;
+    if (flying) {
+      const p = this.game.player.pos,
+        far = Math.hypot(d.pos.x - p.x, d.pos.z - p.z);
+      const q = this.hud.screenEdge(d.pos.x, d.pos.y + 1.2, d.pos.z, this._pt, 30);
+      show = q.edge && far < 900;
+      if (show) {
+        this.dpt.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;
+        const a = q.a.toFixed(2);
+        if (this.cache.dptA !== a) {
+          this.cache.dptA = a;
+          this.dptA.style.transform = 'rotate(' + a + 'rad)';
+        }
+      }
+    }
+    if (this.cache.dpt !== show) {
+      this.cache.dpt = show;
+      this.dpt.classList.toggle('hide', !show);
     }
   }
 

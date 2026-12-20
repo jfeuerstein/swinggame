@@ -532,6 +532,55 @@ export class Game {
   hitStop(sec) {
     this.stop = sec;
   }
+  /** A photo finish: the world runs at `k` for `secs` (real time) and eases back over the last fifth. */
+  slowmo(k, secs) {
+    this.slowK = k;
+    this.slowT = this.slowT0 = secs;
+  }
+  /**
+   * A comic inset of a door across the city: a frame drawn from a camera near `at` looking at the spot, taken on the
+   * next render a beat from now (so the drone is in it, landing) and shown in the corner with the caption.
+   */
+  doorShot(at, caption, delay = 0.25) {
+    if (!this.run || this.run.roam) return;
+    this._doorReq = { at: { x: at.x, y: at.y, z: at.z }, caption, when: performance.now() + delay * 1000 };
+  }
+  _takeDoorShot() {
+    const r = this._doorReq;
+    this._doorReq = null;
+    const cam = (this._doorCam ||= new THREE.PerspectiveCamera(50, 1, 0.5, 3000)),
+      main = this.camera,
+      a = r.at;
+    // from the hero's side of the door, a little above it and off to one side, looking across the roof at the pin
+    const p = this.player.pos,
+      dx = p.x - a.x,
+      dz = p.z - a.z,
+      d = Math.hypot(dx, dz) || 1,
+      ux = dx / d,
+      uz = dz / d;
+    cam.aspect = main.aspect;
+    cam.fov = 42;
+    cam.position.set(a.x + ux * 22 - uz * 8, a.y + 9, a.z + uz * 22 + ux * 8);
+    cam.lookAt(a.x, a.y + 3, a.z);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    const R = this.renderer,
+      src = R.domElement;
+    try {
+      R.setRenderTarget(null);
+      R.render(this.scene, cam);
+      // the middle of the frame, square-ish, into a small canvas
+      const sw = Math.min(src.width, src.height * 1.2),
+        sh = sw / 1.2,
+        c = document.createElement('canvas');
+      c.width = 240;
+      c.height = 200;
+      c.getContext('2d').drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, 240, 200);
+      this.hud.inset(c, r.caption);
+    } catch (e) {
+      /* no inset: the frame could not be drawn */
+    }
+  }
   /** Ask for a highlight frame for the end-of-shift comic page; it is taken a beat later, once the moment has
    *  its lettering on it.  The best few (by weight) are kept, a couple of seconds apart at least. */
   snap(caption, weight = 1) {
@@ -589,6 +638,8 @@ export class Game {
     // the hero's outline at night: paper against the dark comic city and Halcyon's grey, ink where a district's own
     // medium prints the night pale (src/player/avatar.js inkOutline)
     if (this.avatar && this.player) this.avatar.setPaperAtNight(!(this.misprint.print && this.mediumIdAt(this.player.pos.x, this.player.pos.z)));
+    // the door a drone just beat you to: drawn first, copied out, then the frame proper draws over it
+    if (this._doorReq && performance.now() >= this._doorReq.when) this._takeDoorShot();
     this.sunShadow.render(this.renderer, this.scene, this.camera);
     this.misprint.render(this.scene, this.camera, dt);
     // a highlight frame is copied straight after it is drawn (the canvas is not kept between frames)
@@ -1221,6 +1272,11 @@ export class Game {
     if (this.stop > 0) {
       this.stop -= rawDt;
       dt = rawDt * 0.08;
+    }
+    if (this.slowT > 0) {
+      this.slowT -= rawDt;
+      const ease = clamp(this.slowT / (this.slowT0 * 0.2), 0, 1);
+      dt *= 1 + (this.slowK - 1) * ease;
     }
     const playing = this.state === 'play';
     if (playing) {
