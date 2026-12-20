@@ -1,8 +1,8 @@
-// The shift's structure, end to end and every time: intro, travel, each call, the mod draft after it, the boss
-// fight and the summary page.  shift.js plays a shift with a bot, which tells you whether a bot can win; this
-// scripts the player instead (it is carried to each call's start and each call is finished for it), so a broken
-// hand-over anywhere between dispatch and the summary fails here whatever the movement or the call tuning does.
-// The boss is fought for real: its shield drones are shot down and its core is struck while it is open.
+// The dispatch shift's structure, end to end and every time: the opening panels, the board, collecting and stacking
+// orders, the mod draft after every third delivery, the clock running out into overtime and the shift report with the
+// district's share.  shift.js plays a shift with a bot, which tells you how a bot does; this scripts the courier
+// instead (it is carried to each pin), so a broken hand-over anywhere between the board and the report fails here
+// whatever the movement or the tuning does.  The race itself is measured in dispatch.js.
 //   node tools/test/shiftflow.js
 const { open } = require('./harness');
 
@@ -15,83 +15,102 @@ const ok = (cond, name, info) => {
 (async () => {
   const { browser, page, errors } = await open();
   for (const [label, opts] of [
-    ['district 1 (Financial District)', { i: 0 }],
+    ['district 1 (Midtown)', { i: 0 }],
     ['daily shift', { daily: '2026-12-18' }],
   ]) {
     await page.evaluate((o) => {
       game.save.data.settings.tutorialDone = true;
       if (o.daily) game.startShift(null, { daily: o.daily });
       else game.startShift(o.i, {});
-      window.__flow = { states: [], drafts: 0, picks: [], t: 0, calls: 0, boss: false };
+      window.__flow = { states: [], drafts: 0, t: 0, before: game.save.data.chapters[game.run.chapter.id]?.H };
     }, opts);
-    // step the shift until it wants the player (a draft or the summary), driving the player through each call
-    const until = () =>
-      page.evaluate(() => {
+    // carry the courier to pins: `want` deliveries in all, collecting two at a time where the bag allows
+    const work = (want) =>
+      page.evaluate((want) => {
         const g = game,
           r = g.run,
           p = g.player,
           f = window.__flow,
+          D = r.dispatch,
           dt = 1 / 60;
-        for (let n = 0; n < 60 * 40 && !r.over && g.state === 'play'; n++, f.t += dt) {
+        const go = (q) => {
+          p.reset(q.x, q.y + 3, q.z, p.heading);
+          p.mode = 'air';
+        };
+        for (let n = 0; n < 60 * 120 && !r.over && g.state === 'play' && D.tally.delivered < want; n++, f.t += dt) {
           if (f.states[f.states.length - 1] !== r.state) f.states.push(r.state);
-          if (r.state === 'travel' && r.call && r.call.start) {
-            const s = r.call.start;
-            p.reset(s.x, s.y + 2, s.z, p.heading);
-            p.mode = 'air'; // carried to the call
-          } else if (r.state === 'call' && r.call) {
-            const c = r.call;
-            if (c.isBoss) {
-              f.boss = true;
-              const b = c.boss;
-              if (b && !b.dead) {
-                p.pos.set(b.pos.x, b.pos.y - 8, b.pos.z + 14);
-                p.vel.set(0, 0, 0);
-                p.mode = 'air';
-                for (const s of b.shields) if (!s.dead) g.entities.damage(s, 99, 'test');
-                if (b.vulnerable > 0 && (f.hit = (f.hit || 0) + dt) > 0.15) {
-                  f.hit = 0;
-                  g.entities.damage(b, 1, 'test');
-                }
-              }
-            } else if ((c.elapsed || 0) > 0.5 || (f.ct = (f.ct || 0) + dt) > 0.5) {
-              f.ct = 0;
-              f.calls++;
-              r.finishCall(true, 500, 'Scripted');
-            }
+          if (r.state === 'shift') {
+            if (D.bag.length < 2 && D.board.length && n % 30 === 0) go(D.board[0].pick);
+            else if (D.bag.length && (D.bag.length >= 2 || !D.board.length) && n % 30 === 0) go(D.bag[0].drop);
+            D.clock = Math.max(D.clock, 60); // the clock is run out on purpose below, not here
           }
           g.step(dt, { hold: false, steer: 0, lift: 0, events: [] });
         }
-        return { state: g.state, run: r.state, over: r.over, t: +f.t.toFixed(1) };
-      });
-    let s = await until(),
-      guard = 0;
-    while (s.state === 'draft' && guard++ < 12) {
-      const shown = await page.evaluate(() => document.querySelectorAll('.draft .mod').length);
-      if (!shown) break;
+        return { state: g.state, run: r.state, over: r.over, tally: { ...D.tally }, bag: D.bag.length };
+      }, want);
+    let s = await work(3);
+    ok(s.tally.delivered >= 3 && s.state === 'draft', label + ': three deliveries bring up a mod draft', s);
+    const shown = await page.evaluate(() => document.querySelectorAll('.draft .mod').length);
+    if (shown) {
       await page.waitForTimeout(520); // the cards ignore taps until they have risen
-      await page.evaluate(() => document.querySelector('.draft .mod').click()); // a click on the first card (its own handler)
-      await page.evaluate(() => {
-        window.__flow.drafts++;
-      });
-      s = await until();
+      await page.evaluate(() => document.querySelector('.draft .mod').click());
     }
-    // the summary page follows the boss's fall after a beat (1.8 s). Wait for it rather than for a fixed time: in a
-    // software-rendered headless browser every frame is a long task of a few hundred ms, so the beat's timer fires
-    // late by up to a frame, and later still on a slow CI runner
+    const after = await page.evaluate(() => {
+      game.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] }); // 'between' hands back to the board
+      return { state: game.state, run: game.run.state, held: Object.keys(game.run.held).length };
+    });
+    ok(after.state === 'play' && after.run === 'shift' && after.held >= 1, label + ': a picked mod is held and the shift goes on', after);
+    s = await work(4);
+    ok(s.tally.stacked >= 2, label + ': two orders in the bag at once are stacked', s.tally);
+    // pick something up and run the clock out: the board closes, the bag goes out in overtime, then the report
+    const ot = await page.evaluate(() => {
+      const g = game,
+        r = g.run,
+        D = r.dispatch,
+        p = g.player;
+      const o = D.board[0] || D._newOrder();
+      p.reset(o.pick.x, o.pick.y + 3, o.pick.z, p.heading);
+      p.mode = 'air';
+      for (let i = 0; i < 20; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+      D.clock = 0.05;
+      for (let i = 0; i < 20; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+      const mid = { overtime: D.overtime, board: D.board.length, bag: D.bag.length, over: r.over };
+      const q = D.bag[0] && D.bag[0].drop;
+      if (q) {
+        p.reset(q.x, q.y + 3, q.z, p.heading);
+        p.mode = 'air';
+      }
+      for (let i = 0; i < 60 && !r.over; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+      return { mid, over: r.over };
+    });
+    ok(ot.mid.overtime && ot.mid.board === 0 && ot.mid.bag === 1 && !ot.mid.over, label + ': time up closes the board but the bag still goes out', ot.mid);
+    ok(ot.over, label + ': the shift ends when the bag is empty in overtime', ot);
+    // the report follows the outro after a beat: wait for it rather than for a fixed time (software WebGL is slow)
     await page.waitForFunction(() => !!document.querySelector('.res'), null, { timeout: 12000 }).catch(() => {});
-    const f = await page.evaluate(() => ({
-      ...window.__flow,
-      result: game.run.result && { victory: game.run.result.victory, calls: game.run.result.calls, score: game.run.result.score },
-      held: Object.keys(game.run.held).length,
-      summary: !!document.querySelector('.res'),
-      state: game.state,
-    }));
-    const ch = await page.evaluate((o) => (o.daily ? null : game.run.chapter.calls), opts);
-    ok(f.states.includes('travel') && f.states.includes('call'), label + ': calls are dispatched, travelled to and started', f.states.slice(0, 6));
-    ok(f.drafts >= 1 && f.held >= 1, label + ': a draft follows a finished call and a picked mod is held', { drafts: f.drafts, held: f.held });
-    ok(f.boss, label + ': the boss call comes after the last call', { calls: f.calls, chapterCalls: ch });
-    ok(f.result && f.result.victory, label + ': beating the boss wins the shift', f.result);
-    ok(f.state === 'summary' && f.summary, label + ': the summary page is shown', { state: f.state, summaryDom: f.summary, t: f.t });
+    const res = await page.evaluate(() => {
+      const r = game.run.result;
+      return {
+        state: game.state,
+        dom: !!document.querySelector('.res'),
+        victory: r && r.victory,
+        stars: r && r.stars,
+        delivered: r && r.dispatch && r.dispatch.delivered,
+        market: r && r.market,
+        text: document.body.textContent,
+      };
+    });
+    ok(res.state === 'summary' && res.dom && res.victory && res.delivered >= 5 && res.stars >= 2, label + ': the shift report is shown', {
+      state: res.state,
+      delivered: res.delivered,
+      stars: res.stars,
+    });
+    if (opts.daily) ok(!res.market, label + ': a daily does not move any district’s share', res.market);
+    else
+      ok(
+        res.market && res.market.after > res.market.before && /Market share/.test(res.text),
+        label + ': the district’s share goes up and the report says so',
+        res.market,
+      );
     await page.evaluate(() => game.toHub());
   }
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3));

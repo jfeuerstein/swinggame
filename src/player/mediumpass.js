@@ -8,6 +8,9 @@
 // The alpha channel of the scene target says what is city: the hero, the markers and the hero's motion graphics
 // write 0 (keepComic in src/core/toon.js) and stay in the comic print; the media get a knock-out ring round the
 // hero so the figure always reads against the page.
+//
+// The same pass prints the districts the Halcyon network holds (HELD_GLSL below, world.media.setHeld in
+// src/world/media.js): machine-made, cool and drained of warmth, until a liberation wave floods the colour back.
 import { MEDIA_GLSL, mediaInksGLSL } from '../world/media.js';
 
 export const MEDIUM_GLSL = /* glsl */ `
@@ -242,6 +245,49 @@ vec3 mediumPaper(int i, float night){
   vec3 d = i == 0 ? M0_P0 : i == 1 ? M1_P0 : i == 2 ? M2_P0 : i == 3 ? M3_P0 : i == 4 ? M4_P0 : M5_P0;
   vec3 n = i == 0 ? M0_I1 : i == 1 ? M1_I1 : i == 2 ? M2_I1 : i == 3 ? M3_S1 : i == 4 ? M4_I1 : M5_I1;
   return mix(d, n, night);
+}
+`;
+
+/**
+ * GLSL for the held districts (needs MEDIUM_GLSL first).  The held map (src/world/media.js) is read at the pixel's
+ * world position: red is every held district, green the one being freed.  Held ground is graded by heldGrade; the
+ * liberation wave frees the green from a point out to a growing radius, through a ragged front (ink bleeding into
+ * the paper) where the colour comes back as halftone dots that grow and merge, with fresh ink just behind it.
+ */
+export const HELD_GLSL = /* glsl */ `
+uniform sampler2D uHeldMap; uniform vec4 uHeldBox, uHeldWave; uniform float uHeldOn;
+// Halcyon's print, run off an office printer: the shade and middle tones cast in steel, the light in a cool paper
+const vec3 HELD_STEEL = vec3(.9, 1.0, 1.16), HELD_PAPER = vec3(.98, 1.0, 1.03);
+// how held a world point is (0 free, 1 held); front: the fresh ink just behind the liberation wave
+float heldAt(vec3 wp, vec2 sp, out float front){
+  vec2 hm = texture2D(uHeldMap, (wp.xz - uHeldBox.xy) * uHeldBox.zw).rg;
+  // the border wanders a few metres either way, so the map's 15 m cells never show along a diagonal
+  float h = clamp(hm.r + (mn(wp.xz * .045) - .5) * .36 * hm.r * (1.0 - hm.r), 0.0, 1.0);
+  front = 0.0;
+  if (hm.g < .002) return h;
+  float free = uHeldWave.w;                                         // reduced motion: the district fades back
+  if (uHeldWave.z > 0.0) {
+    float r = uHeldWave.z, band = 16.0 + r * .07;                     // waveBand() in media.js
+    float s = r - length(wp.xz - uHeldWave.xy);                      // metres behind the front
+    s += (mn(wp.xz * .03) * .6 + mn(wp.xz * .1 + 7.0) * .4 - .5) * band * 1.2;   // ink bleeding into the paper
+    float k = clamp(s / band, 0.0, 1.0);
+    vec2 q = sp / 6.0; q = vec2(q.x + q.y, q.x - q.y) * .7071;
+    float dots = 1.0 - smoothstep(-.07, .07, length(fract(q) - .5) - .75 * sqrt(k));
+    free = max(free, k > .995 ? 1.0 : dots);
+    front = smoothstep(0.0, band * .4, s) * (1.0 - smoothstep(band, band * 4.0, s)) * hm.g;
+  }
+  return clamp(h - hm.g * free, 0.0, 1.0);
+}
+// The held print: most of the colour drained and the rest cast cool, the fills lifted a step toward the paper
+// (flatter), the ink lines and solid blacks kept at their weight (crisper).  Brightness is kept or raised, never
+// lowered, so a held district stays light and readable; a trace of each material's own colour is left in.
+vec3 heldGrade(vec3 c){
+  float L = luma(c), P = sqrt(max(L, 0.0));
+  float ink = 1.0 - smoothstep(.12, .26, P);
+  float Pf = mix(.08 + .92 * P, P, ink);
+  vec3 g = Pf * Pf * mix(HELD_STEEL, HELD_PAPER, smoothstep(.45, 1.0, Pf));
+  g *= 1.0 + clamp(c / max(L, .002) - 1.0, -1.0, 2.0) * .1;
+  return clamp(g, 0.0, 1.0);
 }
 `;
 

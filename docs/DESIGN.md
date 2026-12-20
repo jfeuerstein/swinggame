@@ -2,7 +2,7 @@
 
 ## Goal
 
-Make swinging through a real New York feel great with one thumb on a phone held upright, and wrap it in a run-based structure with enough build variety that the tenth shift plays differently from the first.
+Make swinging through a real New York feel great with one thumb on a phone held upright, and make it a game: every shift asks for the best line across a real district against an opponent that flies the straight one, and the city is won back a district at a time.
 
 The reference points were the traversal of open-city web-swinging games, and the run / draft / meta-progression shape of current mobile roguelites (Dicero!: every fight feeds a build of stacking skills; Lumi Master: a large collection where everything you find has a use, two-tap actions, portrait play).
 
@@ -10,12 +10,12 @@ The reference points were the traversal of open-city web-swinging games, and the
 
 1. **Honest swinging.** Lines attach to real buildings. No anchor in reach, no swing. That single rule makes the city itself the level design: avenues are highways, low-rise blocks force wall-runs and boosts, parks are a hazard you plan around.
 2. **One thumb.** Hold, drag, flick, tap. No virtual buttons. Everything contextual hangs off those four gestures.
-3. **Short runs, long builds.** A shift is 4–7 calls and a boss, about 6–12 minutes. Each success offers one of three mods. Mods stack, combine, and unlock into the pool gradually.
+3. **Short shifts, long campaign.** A shift is five minutes on one district's order board. Every third delivery offers one of three mods; every freed district adds a courier, a perk and gear that opens routes.
 4. **The map is the collection.** Postcards are real landmarks at their real coordinates. Collecting them teaches the actual city and pays out permanent perks.
 
 ## The open city
 
-The first version was shifts only, with free roam as an afterthought. The second brief was "a GTA without the crime": a dense city you live in, with lots to do, collect and explore. That is now the front door, and shifts are one of the things you can do from it.
+The first version was shifts only, with free roam as an afterthought. The second brief was "a GTA without the crime": a dense city you live in, with lots to do, collect and explore. The third turned the toy into a game (see "Core loop" below): dispatch shifts are the game now, and the open city is where a courier scouts the routes they will use in them.
 
 What that genre gets right, and how it is answered here:
 
@@ -23,7 +23,7 @@ What that genre gets right, and how it is answered here:
 | --- | --- |
 | The map itself is the reward | 38 real neighbourhoods fog-of-war'd on the map until you enter them; names appear as you go |
 | Something to do every 30 seconds of travel | 132 job markers on street corners, 267 parcels, 60 summits, 119 stations, 67 carts, 76 postcards (the counts the map legend shows): roughly one point of interest per block and a half |
-| Activities with replay value | Jobs reuse the six call types at a fixed site with a fixed seed, so a route can be learned; bronze / silver / gold against target times shown on the marker, with your best time kept. Named courses (Laundry Day, the Crown Tour, Awning Alley) and sky routes keep a ghost of your best run to race |
+| Activities with replay value | Jobs reuse five call types at a fixed site with a fixed seed, so a route can be learned; bronze / silver / gold against target times shown on the marker, with your best time kept. Named courses (Laundry Day, the Crown Tour, Awning Alley) and sky routes keep a ghost of your best run to race |
 | A living street | Up to 110 pedestrians streaming around you who hop and turn when you land beside them, cabs you can ride on, a clock that takes the city from morning to midnight |
 | Things that happen *to* you | Street requests appear a block ahead while you travel: balloon, hat, cat, lunch orders |
 | A city that shrinks as you learn it | Find a subway station once, fast travel to it forever |
@@ -40,56 +40,85 @@ Rules that keep it honest:
 
 Code: `src/game/openworld.js` owns all of it; `Run.startJob(site)` borrows the shift machinery for a single call; `src/ui/map.js` is the map; `src/world/crowd.js` the people and carts.
 
-## Core loop (dispatch shifts)
+## Core loop: couriers against the drone network
+
+### Why
+
+By the movement pass the city was a great toy: everything to swing on, everything to find, and nothing that made one way through it better than another. Collectables were easter eggs, jobs were six unrelated mini-games, and the shift was a chain of them. The fix was to make the one thing the game is about (getting across a real Manhattan faster and better than the obvious way) the thing every shift is scored on, and to give it an opponent that makes "better" measurable: Halcyon's delivery drones, which fly the straight line at a steady speed. A courier only beats one by reading the city: which avenue to swing up, where the tall anchors are, which street the wind is blowing down, when to stack a second order on the way.
 
 ```
-Hub ─► pick a district ─► SHIFT
-                           │  travel to call marker   (free traversal, Flow building, tip trail)
-                           │  call                    (timed objective, 6 types)
-                           │  success → draft 1 of 3 mods      fail → strike (3 = shift over)
-                           │  … repeat N times …
-                           │  boss                    (shield drones → exposed core → repeat)
-                           ▼
-                        Summary: score, stars, tips, XP, unlocks ─► Hub (spend tips on gear)
+Hub (City tab) ─► pick a district ─► SHIFT (5 minutes)
+                                      │  board: up to 3 orders, each with its drone       (leave one: the drone takes it)
+                                      │  collect (gold pin) ─► bag of 2 ─► drop (teal pin) (stack two: both pay 20% more)
+                                      │  every 3rd delivery → draft 1 of 3 mods
+                                      │  late or broken → strike (3 = off shift)
+                                      │  clock out → overtime: the bag still goes out, the board closes
+                                      ▼
+                                   Shift report: pay, tips, lead, left to Halcyon, the district's share ─► Hub
+share ≥ 50% ─► SHOWDOWN: the flagship, head to head over 5–7 stops ─► won: the district is free
 ```
 
-### Flow
+### The race
 
-A 0–100 meter in five tiers (x1…x5). It multiplies all score. It rises from staying airborne at speed, perfect releases, dive catches, wall-runs, vaults, strikes and kills; it drains slowly always, quickly while standing in the street, and takes a hit when you are shot. Flow is the reason to play well between objectives and the main lever mods pull on.
+Each order's drone is timed from where the courier is when the order comes up (`_fly` in `src/game/dispatch.js`), so every race on the board can be won and none is won by luck of position:
 
-### Calls
+- A *good route* is the crow-flies distance (plus half the climb) at `V_REF` = 20 m/s, with two seconds to read the card. The drone reaches the drop a margin after that route would: 25% of its time in the first district down to 10% in the last, measured with a kinematic courier in `tools/test/dispatch.js`. A first-time courier gets 15 points more for their first two shifts.
+- The drone never reaches the pickup before a courier who set off straight away could, so an order is only lost by leaving it.
+- It leaves one of the district's three depots (its tallest roofs) or, when none is close enough, is already out on patrol; its speed is steady and visible, so the card's ETA is honest.
+- Targets, as measured: a good route wins every order; one fall (about ten seconds lost getting back up to speed) eats the whole lead in the first district and loses after that; three quarters of the good pace loses. The shift autopilot (`tools/test/shift.js`), which steers straight at the pin, manages 10–16 m/s and loses most races, which is the right side of the line for a bot that never plans a route.
+- An order left on the board costs nothing but goes to Halcyon (a quarter of a delivery in the share). A late one, or one broken or spilled on the way, pays nothing and is a strike.
 
-| Call | What it asks of the player |
-| --- | --- |
-| Express Delivery | Point-to-point speed across 350–850 m. "Fragile" variant penalises hits. |
-| Ring Rush | Precision line following along a real street path; each ring adds time. |
-| Signal Sweep | Local 3D search: rooftops and mid-air above streets. |
-| Drone Sweep | Combat: tap-to-strike under fire from homing bolts. |
-| Hot Pursuit | Chase a fleeing drone down real streets; three strikes to down it. |
-| High Ground | Vertical: wall-run to the roof of the tallest tower nearby. |
-| Boss | Multi-phase: clear shield drones, strike the core during the window, survive volleys. |
+### Packages change the swing
 
-The first call of a shift is always a gentle one, the same type never repeats back to back, and difficulty scales with district level (distances, counts, drone fire rate, boss health).
+| Package | District | What it does |
+| --- | --- | --- |
+| Parcel | everywhere | nothing: the easy one |
+| Hot food | Midtown | pays less every second it cools (a third of its price after a minute and a half) |
+| Fragile | Chelsea | hard landings and wall slaps crack it; every trick is a gamble (one in three cracks it; three cracks break it); a roll on landing soaks most of a hard one |
+| Coffee tray | Downtown | spills when the line snaps tight (over about four g on a line, two and a half off one): an ordinary swing runs about three, so a courier with coffee flies longer, rounder arcs |
+| Express docs | Financial District | light and urgent: its drone is a fifth faster |
+| Balloons | Uptown | floaty (gravity × 0.6, more air control) and the wind shoves you about |
+| Bulky box | Harlem & The Heights | heavy and low (gravity × 1.2, less air control), a slower pump, and no tricks at all |
 
-### Mods (20)
+Each district brings its own kind on top of what the earlier ones brought (`packagePool` in `src/game/packages.js`), so the bag gets harder to fly as the city is won back. The bag flies as its heaviest item: a box sinks a bag of balloons. Calibration of the coffee threshold came from measuring line tension across a minute of bot swinging (median 2.9 g, 75th percentile 4.1 g, 90th 5.5 g); the crack odds and spill are checked in `tools/test/unit.mjs`.
 
-Four families so drafts read at a glance:
+### The city resists
 
-- **Traversal** — pumping a swing chain, boosts refilled by perfect releases, extra boosts, air jumps, wingsuit, dive bursts.
-- **Combat** — damage, lock-on range, chain lightning, shockwave landings, static field, wingman drone.
-- **Survival** — plating, healing on perfects, one revive, invulnerable boosts.
-- **Flow** — high-roller scoring, hot streaks, adrenaline, tailwind, jackpots.
+- **Wind lanes.** One-way streets blow the way their traffic runs, steady (a courier can plan on it), stronger down a wide avenue than a side street, and only below the roofs; two-way streets and avenues off the grid get the old gusting wind. The HUD shows *» Tailwind* or *« Headwind* when it is pushing. Fifth and Seventh blow downtown, Madison and Sixth uptown, even-numbered streets east and odd ones west, as in the real city (checked in `tools/test/dispatch.js`).
+- **Gridlock.** On foot in the street during a shift the courier wades at half speed, so a fall costs real seconds.
+- **Parks** have no high anchors, as before: a route across Central Park is a decision.
+- **Rain shifts** (once Gecko Grips are earned) pay half again and make every wall slick.
 
-Rarity (common / rare / epic) weights the roll; holding a mod slightly raises the odds of seeing it again so builds can deepen; clean calls raise the odds of rarer offers. The pool grows with courier level (8 mods at level 1, all 20 by level 13).
+### Flow and tips
+
+Flow (0–100, five tiers) still multiplies score and rises from staying airborne at speed, perfect releases, tricks and catches. It now also pays: a delivery's tip is the Flow tier (style) plus up to 20 for how far ahead of the drone it arrived (lead). Every trick with glass in the bag is a gamble against that.
+
+### The campaign
+
+Each district keeps a tally of who delivered there (`src/game/campaign.js`): the crew's deliveries against Halcyon's (orders left at a quarter, late and broken in full), halved before each shift is added so it follows recent form rather than time played. A district starts at 10%. Three typical shifts (five delivered, fifteen left) or one great one (eight delivered) bring it past half, and then its flagship comes out for a **showdown**: a run of five to seven stops, one live at a time, each claimed by whoever gets there first; the flagship flies like the couriers' drones and loses a layer of its disguise for every stop the courier takes. Win, and:
+
+- the district is **free**: its colour comes back (Halcyon's districts are drawn greyed and cold until then);
+- the next district opens;
+- a **recruit** joins, each with one movement perk (Rosa a wider perfect window, Kenji drones a beat later, Sol a stronger tailwind and weaker headwind, June a faster reel, Nico a bag of three, Imani higher bounces; Tobi, the first, has steady hands for glass and coffee);
+- a piece of **gear** opens routes: a longer line (sky drops on supertall roofs, which pay 60% more), grip on wet walls (rain shifts), a quicker reel.
+
+### The open city: scouting
+
+The open city is where routes are learned. Every crown, washing line, climb and crane found there is pinned on the shift's minimap, and with Ari (or the Shortcut Sense perk) the unfound ones show too. The courses are route training (`train` in `src/game/courses.js`, shown on their markers and map cards): Laundry Day teaches the low lines across the yards, the Crown Tour Midtown over its crowns, Awning Alley a block clear of the gridlock and the sky routes square to square without touching the street, and everything touched on one is pinned like any other find. Its other jobs and collections stay, optional. The Drone Sweep job was cut: drones are racers now, not targets.
+
+### Mods (18)
+
+Four families, each tied to the loop: **swing** (pumping, boosts, air jumps, dive bursts), **flow** (In the Zone, tips from style), **package** (insulated bag, foam, lids, trim weights: only drafted where their package comes in) and **route** (head start on the drones, a pocket for a third order, slipstream in a drone's wake, streetwise in gridlock, drafting). A draft comes after every third delivery.
 
 A mod changes what you do, not how big a number is. The flat percentages there used to be (+reach, +tips, +Flow gain, +pickup radius) made a draft a spreadsheet and, stacked, pushed the movement past what it was tuned for, so they were cut (`src/game/mods.js`). Gear is the only place a stat grows.
 
 ### Meta-progression
 
-- **Courier level** (XP from score and calls): unlocks mods into the pool, four gear items and three suits.
-- **Gear**: 4 slots × 4 items, each with a distinct identity and 3 levels bought with tips. Three steps you can feel beat ten you cannot; the top level of a movement item is capped at +25% (checked in `tools/test/unit.mjs`). Older saves are moved onto the three levels once (`migrateGearLevel` in `src/game/gear.js`). Sources are spread over district clears, levels and postcards so every system feeds another.
-- **Postcards**: 76 landmarks in 6 sets. Each set grants a permanent perk; totals unlock gear and suits.
-- **Stars**: up to 3 per district from score thresholds; the third also requires zero strikes.
+- **Courier level** (XP from score and deliveries): unlocks mods into the pool.
+- **Gear**: 4 slots × 4 items, each with a distinct identity and 3 levels bought with tips; the top level of a movement item is capped at +25% (checked in `tools/test/unit.mjs`). Each district's reward is a piece of gear that opens routes.
+- **Crew**: one recruit per freed district, each with a perk.
+- **Postcards**: 76 landmarks in 6 sets, each set granting a permanent perk.
+- **Stars**: two for five deliveries, three for eight with no strikes or for a won showdown.
 
 ## Movement model (the part that had to be right)
 
@@ -310,6 +339,12 @@ Every frame should read as a still from an animated comic-book film: a printed p
 | Harlem & The Heights | Midnight Edition | indigo on indigo, gold windows, paper-cut hero |
 
 Adding a district means adding one palette; adding an object means picking from the spot inks; adding a screen means paper, ink, a lettered heading and a glyph, with its text in the two faces and its panels from the three kinds above (the tokens are at the top of `css/style.css`).
+
+### Held and freed districts
+
+The Halcyon drone network holds districts and the player frees them one by one, so the page shows which is which. A **held** district is printed machine-made, as if run off an office printer: most of its colour drained and the rest cast in cool steel, the fills lifted a step toward the paper (flatter, and never darker, so it stays light and readable), the ink lines and solid blacks kept at their weight (crisper), the plates in perfect register and no Ben-Day dots; it never shows its medium. A **freed** district is the full comic print, with its medium when *A medium each* is on. The hero, the markers and the hero's motion graphics keep their colour (the comic layer the pass leaves alone), and the sky is not graded. Held and free ground meet along a soft band of about 40 m drawn from the same neighbourhood outlines as the media; the rivers and the other shores are never held. **Liberating** a district floods the colour back from a point over about three seconds: a ragged ink-bleed front that covers a few blocks in the first second and the far side of the district by the end, where the colour returns as halftone dots that grow and merge, with the ink just behind it briefly richer; with reduced motion it is a quick fade. It is one more stage of the print pass (one texture read, no draw calls), which also runs in the clean look while anything is held. `world.media.setHeld`, `liberate` and `isHeld` are in `src/world/media.js`, the grade in `src/player/mediumpass.js`, and `?held=all` or `?held=midtown,fidi` holds districts from the start.
+
+![The same Midtown view held, mid-way through its liberation wave and freed, by day and by night: the held print drained and cool in steel, the wave's halftone front crossing the street below the hero, the hero in full colour throughout](img/held-districts.jpg)
 
 ### A medium per district
 

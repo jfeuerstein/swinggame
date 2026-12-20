@@ -94,6 +94,9 @@ const { open } = require('./harness');
     // --- in the picture
     game.save.data.settings.tutorialDone = true;
     game.startRoam();
+    // every district free: a medium only prints where Halcyon has gone (a new save holds all six; the held look is
+    // checked in its own section below)
+    map.setHeld([]);
     game.state = 'draft';
     const p = game.player,
       r = game.renderer,
@@ -223,6 +226,32 @@ const { open } = require('./harness');
         if (!(c.median >= 3)) low.push(d + '@' + hn + ':' + (c.median || 0).toFixed(2) + (c.n < 60 ? '(hero not on screen)' : ''));
       }
     ok('the hero reads at 3:1 or better against every medium at four hours', low.length === 0, { worstByDistrict: worst, low });
+    // a held district at night: Halcyon's grade is dark, so the outline goes back to paper (src/player/avatar.js
+    // inkOutline: ink only where a district's own medium prints the night pale)
+    map.setHeld(Object.keys(SPOTS));
+    const heldNight = {},
+      heldInks = new Set();
+    for (const [d, [lat, lon, hd]] of Object.entries(SPOTS)) {
+      clock(HOURS.night);
+      place(lat, lon, 70, hd);
+      run(0.8, HOLD);
+      quietFx();
+      heldNight[d] = +(heroContrast(frame()).median || 0).toFixed(2);
+      heldInks.add(game.avatar.rig.outline.uniforms.uColor.value.getHexString());
+    }
+    const freeInk = (() => {
+      map.setHeld([]);
+      clock(HOURS.night);
+      place(SPOTS.harlem[0], SPOTS.harlem[1], 70, SPOTS.harlem[2]);
+      run(0.3, HOLD);
+      frame();
+      return game.avatar.rig.outline.uniforms.uColor.value.getHexString();
+    })();
+    ok(
+      'at night the hero reads at 3:1 in every held district (a paper outline), and a freed medium gets the ink one',
+      Object.values(heldNight).every((v) => v >= 3) && heldInks.size === 1 && !heldInks.has(freeInk),
+      { heldNight, heldInk: [...heldInks], freeInk },
+    );
     // the mask: the hero and the markers are left alone, the city is reprinted
     clock(0.3);
     place(...SPOTS.midtown.slice(0, 2), 60, 0.2);
@@ -347,6 +376,280 @@ const { open } = require('./harness');
       },
     });
     ok('no sound words are lettered over quiet ground', L.live.length === before);
+
+    // ---------------------------------------------------------------- held districts (the campaign)
+    // world.media.setHeld / liberate / isHeld: a held district is printed machine-made (cool, drained, light) and
+    // never shows its medium; the hero and the markers keep their colour; a liberation wave frees it in about three
+    // seconds; held and free ground follow the district map, and nothing off the six districts is ever held
+    {
+      const { DISTRICTS, MEDIUM_BY_HOOD, heldFromQuery } = await import('./src/world/media.js');
+      // the district map, sampled every 97 m over the whole island and the water round it (points within 25 m of an
+      // outline are left out: that is where the soft border is)
+      const rings = places.hoods.flatMap((h) => h.p.map((r) => ({ r, h })));
+      const inRing = (x, z, r) => {
+        let c = false;
+        for (let i = 0, j = r.length / 2 - 1; i < r.length / 2; j = i++) {
+          const xi = r[i * 2],
+            zi = r[i * 2 + 1],
+            xj = r[j * 2],
+            zj = r[j * 2 + 1];
+          if (zi > z !== zj > z && x < xi + ((z - zi) / (zj - zi)) * (xj - xi)) c = !c;
+        }
+        return c;
+      };
+      const nearEdge = (x, z, r, d) => {
+        for (let i = 0, j = r.length / 2 - 1; i < r.length / 2; j = i++) {
+          const ax = r[j * 2],
+            az = r[j * 2 + 1],
+            bx = r[i * 2] - ax,
+            bz = r[i * 2 + 1] - az,
+            t = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1)));
+          if (Math.hypot(x - ax - bx * t, z - az - bz * t) < d) return true;
+        }
+        return false;
+      };
+      const pts = [];
+      for (let x = map.hx0 + 40; x < map.hx0 + map.HW * 15; x += 97)
+        for (let z = map.hz0 + 40; z < map.hz0 + map.HH * 15; z += 97) {
+          if (rings.some(({ r }) => nearEdge(x, z, r, 25))) continue;
+          const hood = places.hoods.find((h) => h.p.reduce((a, r) => (inRing(x, z, r) ? !a : a), false));
+          pts.push({ x, z, d: hood ? DISTRICTS[MEDIUM_BY_HOOD[hood.id]] : null });
+        }
+      const agree = (set) => pts.filter((q) => map.isHeld(q.x, q.z) !== (!!q.d && set.includes(q.d)) || map.districtAt(q.x, q.z) !== q.d);
+      map.setHeld(['midtown', 'fidi']);
+      const bad2 = agree(['midtown', 'fidi']);
+      map.setHeld(DISTRICTS);
+      const badAll = agree(DISTRICTS),
+        water = pts.filter((q) => !q.d),
+        land = pts.filter((q) => q.d);
+      map.setHeld([]);
+      const badNone = pts.filter((q) => map.isHeld(q.x, q.z));
+      const hudson = world.project(40.75, -74.018),
+        eastR = world.project(40.73, -73.966);
+      map.setHeld(DISTRICTS);
+      const waterHeld = map.isHeld(hudson.x, hudson.z) || map.isHeld(eastR.x, eastR.z);
+      // the 15 m held map and the 30 m media map name the same district on land
+      const mediaAgree = land.filter((q) => MEDIA[map.mediumAt(q.x, q.z)].district !== q.d).length;
+      map.setHeld([]);
+      ok(
+        'isHeld agrees with the district map (held districts only, never the rivers or the other shores); setHeld replaces the set',
+        land.length > 1500 && water.length > 1000 && !bad2.length && !badAll.length && !badNone.length && !waterHeld && mediaAgree <= land.length * 0.01,
+        { land: land.length, water: water.length, wrong: bad2.length + badAll.length + badNone.length, waterHeld, mediaMapDisagrees: mediaAgree },
+      );
+      const q1 = heldFromQuery('?held=all'),
+        q2 = heldFromQuery('?autostart&held=midtown,fidi'),
+        q3 = heldFromQuery('?held=none'),
+        q4 = heldFromQuery('?autostart');
+      ok(
+        '?held=all, ?held=midtown,fidi, ?held=none and no parameter',
+        q1.join() === DISTRICTS.join() && q2.join() === 'midtown,fidi' && !q3.length && !q4.length,
+        {
+          q1,
+          q2,
+        },
+      );
+
+      // in the picture: the same Midtown view freed and held, in all four looks (comic print or clean, media on or off)
+      const grab = () => {
+        game.render(1 / 60);
+        const W = gl.drawingBufferWidth,
+          H = gl.drawingBufferHeight,
+          px = new Uint8Array(W * H * 4),
+          mask = new Uint8Array(mp.rt.width * mp.rt.height * 4);
+        gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        r.readRenderTargetPixels(mp.rt, 0, 0, mp.rt.width, mp.rt.height, mask);
+        return { W, H, px, mask };
+      };
+      // the comic layer's mask from a comic-print frame: the clean look draws straight to the screen when nothing is held
+      let mask0 = null;
+      const stats = (f) => {
+        const [rx0, ry0, rx1, ry1] = heroRect(f.W, f.H),
+          mask = mask0 || f.mask;
+        let cs = 0,
+          cl = 0,
+          cr = 0,
+          cb = 0,
+          cn = 0,
+          hs = 0,
+          hn = 0;
+        for (let y = 0; y < f.H; y++)
+          for (let x = 0; x < f.W; x++) {
+            const i = y * f.W + x,
+              a = mask[i * 4 + 3],
+              R = f.px[i * 4],
+              G = f.px[i * 4 + 1],
+              B = f.px[i * 4 + 2],
+              s = (Math.max(R, G, B) - Math.min(R, G, B)) / 255; // chroma: how much colour, whatever the brightness
+            // the city: the lower two thirds of the frame (the sky above is never graded)
+            if (a > 250 && y < f.H * 0.66) {
+              cs += s;
+              cl += lumAt(f, i);
+              cr += R;
+              cb += B;
+              cn++;
+            } else if (a < 100 && x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1) {
+              hs += s;
+              hn++;
+            }
+          }
+        return { city: cs / cn, lum: cl / cn, cool: cb / cn - cr / cn, hero: hs / (hn || 1), heroPx: hn };
+      };
+      const diff = (a, b) => {
+        let d = 0;
+        for (let i = 0; i < a.px.length; i += 4) d += Math.abs(a.px[i] - b.px[i]) + Math.abs(a.px[i + 1] - b.px[i + 1]) + Math.abs(a.px[i + 2] - b.px[i + 2]);
+        return d / (a.px.length * 0.75);
+      };
+      const set = (print, media) => {
+        game.save.data.settings.print = print;
+        game.save.data.settings.media = media;
+        game.applySettings();
+      };
+      clock(0.3);
+      env.set('day');
+      set(true, false);
+      place(...SPOTS.midtown.slice(0, 2), 62, 0.2);
+      run(1.0, HOLD);
+      quietFx();
+      game.update(1 / 60);
+      game.state = 'draft';
+      // (the clean look's first frames compile two canvas variants of their own, held or not)
+      for (const [print, media] of [
+        [false, false],
+        [false, true],
+        [true, true],
+        [true, false],
+      ]) {
+        set(print, media);
+        grab();
+      }
+      const progs = r.info.programs.length;
+      map.setHeld([]);
+      mask0 = grab().mask;
+      const callsFree = mp.sceneInfo.calls;
+      // frames drawn only to move the wave on (20 a second of wave time each)
+      const tickFrames = (n) => {
+        for (let k = 0; k < n; k++) game.render(1 / 20);
+      };
+      const looks = {};
+      for (const [print, media] of [
+        [true, false],
+        [true, true],
+        [false, false],
+        [false, true],
+      ]) {
+        set(print, media);
+        map.setHeld([]);
+        grab();
+        const f0 = grab();
+        map.setHeld(['midtown']);
+        grab();
+        const f1 = grab();
+        map.setHeld([]);
+        grab();
+        const f2 = grab();
+        const a = stats(f0),
+          b = stats(f1);
+        looks[(print ? 'print' : 'clean') + (media ? '+media' : '')] = {
+          sat: +a.city.toFixed(3),
+          heldSat: +b.city.toFixed(3),
+          heldCool: +b.cool.toFixed(1),
+          lum: +a.lum.toFixed(3),
+          heldLum: +b.lum.toFixed(3),
+          hero: +a.hero.toFixed(3),
+          heldHero: +b.hero.toFixed(3),
+          heroPx: b.heroPx,
+          freedAgain: +diff(f0, f2).toFixed(2),
+          f1,
+        };
+      }
+      const L0 = Object.values(looks);
+      ok(
+        'a held Midtown is printed drained and cool in all four looks (the comic print at half its colour or less; elsewhere at most 60% of it, or near-grey where the freed inks are already muted; a steel cast; never darker), the hero keeps its colour, and freeing it gives back the same picture',
+        looks['print'].heldSat <= looks['print'].sat * 0.5 &&
+          L0.every(
+            (q) =>
+              q.heldSat <= Math.max(q.sat * 0.6, 0.08) &&
+              q.heldCool > 2 &&
+              q.heldLum >= q.lum * 0.97 &&
+              q.heroPx > 150 &&
+              Math.abs(q.heldHero - q.hero) <= q.hero * 0.05 &&
+              q.freedAgain < 0.5,
+          ),
+        Object.fromEntries(Object.entries(looks).map(([k, { f1, ...v }]) => [k, v])),
+      );
+      // with the media on, a freed Midtown is printed in Neon & Deco; a held one never is
+      const medOff = diff(looks['print'].f1, looks['print+media'].f1);
+      ok('a held district never shows its medium (held with the media on prints as held with them off)', medOff < 1.5, { meanDiff: +medOff.toFixed(2) });
+      set(true, false);
+      map.setHeld(['midtown']);
+      grab();
+      const callsHeld = mp.sceneInfo.calls;
+      // the liberation wave, from the hero: the ground under the hero frees first, the far side of the district last
+      const hp = p.pos.clone(),
+        un = world.project(40.7489, -73.968);
+      let freed = null;
+      const wave = map.liberate('midtown', hp.x, hp.z).then((v) => (freed = v));
+      const sat = () => stats(grab()).city;
+      tickFrames(17);
+      const mid = {
+        at: map.liberating,
+        hero: map.isHeld(hp.x, hp.z),
+        far: map.isHeld(un.x, un.z),
+        radius: Math.round(map.waveRadius()),
+        sat: +sat().toFixed(3),
+      };
+      tickFrames(50);
+      await wave;
+      const after = { at: map.liberating, held: map.held, far: map.isHeld(un.x, un.z), on: map.heldUniforms.uHeldOn.value, freed, sat: +sat().toFixed(3) };
+      ok(
+        'liberate: colour floods out from the point over about three seconds, then the district is free (and setHeld still works after it)',
+        mid.at === 'midtown' &&
+          !mid.hero &&
+          mid.far &&
+          mid.radius > 50 &&
+          mid.radius < 2000 &&
+          after.at === null &&
+          !after.held.length &&
+          !after.far &&
+          after.on === 0 &&
+          freed === true &&
+          mid.sat > looks['print'].heldSat * 1.5 &&
+          Math.abs(after.sat - looks['print'].sat) <= looks['print'].sat * 0.02,
+        { mid, after: { ...after, freeSat: looks['print'].sat } },
+      );
+      map.setHeld(['midtown']);
+      const again = map.isHeld(hp.x, hp.z);
+      // setHeld drops a wave mid-flight; with reduced motion the wave is a quick fade
+      let cut = null;
+      map.liberate('midtown', hp.x, hp.z).then((v) => (cut = v));
+      tickFrames(8);
+      map.setHeld(['fidi']);
+      await null;
+      const dropped = { cut, at: map.liberating, held: map.held.join() };
+      game.save.data.settings.motion = 'reduced';
+      game.applySettings();
+      map.setHeld(['midtown']);
+      let fast = null;
+      map.liberate('midtown', un.x, un.z).then((v) => (fast = v));
+      const fade = map.heldUniforms.uHeldWave.value.z < 0;
+      tickFrames(14);
+      await null;
+      game.save.data.settings.motion = 'full';
+      game.applySettings();
+      ok(
+        'setHeld cuts a wave short; with reduced motion the wave is a quick fade (done in under a second)',
+        again && cut === false && dropped.at === null && dropped.held === 'fidi' && fade && fast === true && !map.held.length,
+        { again, dropped, fade, fast },
+      );
+      map.setHeld([]);
+      grab();
+      ok('held districts and the wave add no draw calls and compile no new shaders', callsHeld === callsFree && r.info.programs.length === progs, {
+        calls: callsFree,
+        held: callsHeld,
+        programs: r.info.programs.length - progs,
+      });
+      set(true, true);
+    }
 
     // ---------------------------------------------------------------- the finished districts, end to end
     // Downtown (the Photocopy), the Financial District (the Engraved Note), Midtown (Neon & Deco), Chelsea (the
@@ -695,10 +998,10 @@ const { open } = require('./harness');
     // HALCYON PRIME wears none: it stays glossy, out of the print, until its gloss cracks at half strength
     const disg = {};
     for (const [ci, mid, lat, lon] of [
-      [1, 'photocopy', 40.725, -73.996],
-      [0, 'engraved', 40.7074, -74.0113],
-      [3, 'neon', 40.758, -73.9855],
-      [2, 'silkscreen', 40.7465, -74.0014],
+      [2, 'photocopy', 40.725, -73.996],
+      [3, 'engraved', 40.7074, -74.0113],
+      [0, 'neon', 40.758, -73.9855],
+      [1, 'silkscreen', 40.7465, -74.0014],
       [4, 'picture', 40.7812, -73.9665],
       [5, 'relief', 40.81, -73.95],
     ]) {
@@ -721,7 +1024,7 @@ const { open } = require('./harness');
     }
     // the marquee's bulbs chase two and a half times a second, and hold still with reduced motion
     const mq = world.project(40.758, -73.9855),
-      mb = game.entities.spawnBoss(CHAPTERS[3].boss, mq.x, 70, mq.z, 2);
+      mb = game.entities.spawnBoss(CHAPTERS[0].boss, mq.x, 70, mq.z, 2);
     const chase = (still) => {
       const d = new Disguise(mb, 'neon', still),
         seen = new Set();
@@ -736,7 +1039,7 @@ const { open } = require('./harness');
       held = chase(true);
     // SKYLARK's plates wander off register, and hold their places with reduced motion
     const cq = world.project(40.7465, -74.0014),
-      cb = game.entities.spawnBoss(CHAPTERS[2].boss, cq.x, 70, cq.z, 2);
+      cb = game.entities.spawnBoss(CHAPTERS[1].boss, cq.x, 70, cq.z, 2);
     const wander = (still) => {
       const d = new Disguise(cb, 'silkscreen', still);
       d.update(0.5);

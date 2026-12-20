@@ -110,6 +110,42 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 #objective .time:empty{display:none}
 #objective .time.low{color:var(--redt);animation:pulse .5s infinite}
 #objective .p{font:700 13px/1.25 var(--text);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the dispatch card (src/ui/dispatchhud.js): the clock and the share, the order being worked, the rest as chips */
+#dispatch{align-self:stretch;background:var(--paper);color:var(--ink);border:var(--line);box-shadow:var(--shadow);padding:5px 8px 6px}
+#dispatch .hd{display:flex;align-items:center;gap:8px}
+#dispatch .clock{font:400 24px/1 var(--display);letter-spacing:.04em;min-width:58px}
+#dispatch .clock.low{color:var(--redt)}
+#dispatch .share{flex:1;display:flex;align-items:center;gap:5px;min-width:0}
+#dispatch .share .k{font-size:9.5px;color:var(--redt)}#dispatch .share .k.you{color:var(--teal);white-space:nowrap}
+#dispatch .sb{flex:1;height:8px;background:var(--red);border:2px solid var(--ink);position:relative;transform:skewX(-14deg)}
+#dispatch .sb i{position:absolute;right:0;top:0;bottom:0;background:var(--tealb);transition:width .6s}
+#dispatch .focus{display:flex;align-items:center;gap:8px;margin-top:5px;padding-top:5px;border-top:1.5px solid rgba(22,28,54,.25)}
+#dispatch .pi{--pc:var(--gold);width:34px;height:34px;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;background:var(--pc);color:var(--ink);border:2px solid var(--ink)}
+#dispatch .focus.carried .pi{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--tealb)}
+#dispatch .grow{flex:1;min-width:0}
+#dispatch .l1{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+#dispatch .l1 b{font:400 17px/1 var(--display);letter-spacing:.04em;text-transform:uppercase}
+#dispatch .l1 .k{font-size:9.5px;color:var(--ink2)}
+#dispatch .focus.carried .l1 .k{color:var(--teal)}
+#dispatch .addr{font:700 12.5px/1.25 var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dispatch .cond{height:5px;margin-top:3px;background:rgba(22,28,54,.18)}#dispatch .cond i{display:block;height:100%;background:var(--mint)}
+#dispatch .cond.low i{background:var(--red)}
+#dispatch .nav{display:flex;flex-direction:column;align-items:center;width:44px;flex:none}
+#dispatch .needle{width:26px;height:26px;will-change:transform}
+#dispatch .needle svg{display:block;width:26px;height:26px}
+#dispatch .needle circle{fill:var(--ink)}#dispatch .needle path{fill:var(--yel);stroke:var(--ink);stroke-width:1}
+#dispatch .dist{font:700 11px/1.1 var(--text);white-space:nowrap;margin-top:1px}
+#dispatch .eta{display:flex;flex-direction:column;align-items:center;width:34px;flex:none;color:var(--redt);font-size:17px}
+#dispatch .eta b{font:400 17px/1 var(--display);letter-spacing:.03em}
+#dispatch .focus.behind .eta{animation:pulse .6s infinite}
+#dispatch .chips{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
+#dispatch .chips:empty{display:none}
+#dispatch .chip{--pc:var(--gold);pointer-events:auto;display:flex;align-items:center;gap:4px;padding:3px 7px 3px 4px;border:2px solid var(--ink);background:var(--paper2);font:700 11px var(--text);color:var(--ink)}
+#dispatch .chip .ic{font-size:15px;color:var(--ink);background:var(--pc);padding:1px;border-radius:2px}
+#dispatch .chip span{color:var(--redt)}
+#dispatch .chip.carried{background:var(--tealb)}
+#wind{position:absolute;right:10px;bottom:calc(var(--sab) + 66px);padding:3px 9px 3px;font:700 10.5px var(--text);letter-spacing:.16em;text-transform:uppercase;color:var(--mint)}
+#wind.head{color:#ff9a86}
 #bossbar{text-align:center}
 #bossbar .n{font:400 18px var(--display);letter-spacing:.06em;margin-bottom:4px;text-shadow:var(--stroke)}
 #bossbar .bar{height:14px;transform:skewX(-14deg)}#bossbar .bar i{background:var(--red)}
@@ -167,7 +203,7 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 #chain.bail .link{text-decoration:line-through 3px var(--red);opacity:.85}
 /* ink plates: readouts printed over the city */
 .plate,#hint,#loc,#speed,#way .m,#ret b{background:var(--ink);color:var(--paper);border:2px solid var(--paper);box-shadow:2px 2px 0 rgba(22,28,54,.55)}
-#hint{position:absolute;left:50%;top:60%;transform:translateX(-50%);white-space:nowrap;padding:6px 12px 5px;font:700 12px var(--text);letter-spacing:.14em;text-transform:uppercase;opacity:0;transition:opacity .2s}
+#hint{position:absolute;left:50%;top:60%;transform:translateX(-50%);width:max-content;max-width:min(330px,calc(100vw - 40px));text-align:center;line-height:1.35;padding:6px 12px 5px;font:700 12px var(--text);letter-spacing:.14em;text-transform:uppercase;opacity:0;transition:opacity .2s}
 #hint.on{opacity:1}
 #loc{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--sab) + 9px);text-align:center;white-space:nowrap;max-width:62%;overflow:hidden;text-overflow:ellipsis;padding:4px 11px 4px;
   font:700 12.5px/1.25 var(--text);letter-spacing:.02em;transition:background .3s}
@@ -268,6 +304,19 @@ body.reduced #way .a svg{animation:none}
 .card h3{font-size:24px;line-height:1.02;letter-spacing:.03em}
 .card .s{font:400 13.5px/1.35 var(--text);color:var(--ink2);margin-top:3px}
 .card.sel{box-shadow:5px 5px 0 var(--red)}
+/* the campaign board (the City tab): who holds the district, and what it brings into the bag */
+.suit .perk{font:400 12px/1.3 var(--text);margin-top:3px;color:var(--ink2)}.suit .perk b{font-weight:700;color:var(--teal)}
+.district .mkt{display:flex;align-items:center;gap:7px;margin-top:9px}
+.district .mkt .st{font:700 10.5px var(--text);letter-spacing:.14em;text-transform:uppercase;padding:2px 6px;background:var(--ink2);color:var(--paper);white-space:nowrap}
+.district.ready .mkt .st{background:var(--red)}.district.freed .mkt .st{background:var(--teal)}
+.district .mkt .sb{flex:1;height:10px;background:var(--red);border:2px solid var(--ink);position:relative;transform:skewX(-14deg)}
+.district .mkt .sb i{position:absolute;left:0;top:0;bottom:0;background:var(--tealb)}
+.district .mkt .sb b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.district .mkt .k{font:700 11px var(--text);white-space:nowrap;color:var(--teal)}
+.district .brings{display:flex;gap:9px;align-items:center;margin-top:8px;text-align:left}
+.district .brings .pk{--pc:var(--gold);width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--pc);border:2px solid var(--ink)}
+.district .brings b{display:block;font:700 12px var(--text);letter-spacing:.08em;text-transform:uppercase}
+.district .brings span{font:400 12.5px/1.3 var(--text)}
 .card.lock{background:var(--paper2);box-shadow:none;border-style:dashed}
 .card.lock h3,.card.lock .s{opacity:.6}
 .row{display:flex;align-items:center;gap:10px}.grow{flex:1;min-width:0}

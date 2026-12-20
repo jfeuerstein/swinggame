@@ -4,6 +4,7 @@ import { fmtNum, fmtTime, clamp } from '../core/util.js';
 import { MAX_STRIKES } from '../game/run.js';
 import { LANDMARKS } from '../game/landmarks.js';
 import { icon } from './icons.js';
+import { DispatchHud } from './dispatchhud.js';
 
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -123,6 +124,7 @@ export class Hud {
       (this.dmg = h('div', { id: 'dmg' })),
     );
     root.append(el);
+    this.dsp = new DispatchHud(this); // the dispatch card, at the top of the stack (src/ui/dispatchhud.js)
     this.mctx = this.mini.getContext('2d');
     this.t = 0;
     this.slow = 0;
@@ -411,11 +413,27 @@ export class Hud {
       for (let i = 0; i < MAX_STRIKES; i++) this.strikes.children[i].className = i < run.strikes ? 'on' : '';
     }
 
+    // --- the dispatch card
+    if (run.dispatch) this.dsp.update(dt, run);
+    else this.dsp.hide();
+
     // --- objective
-    const call = run.call;
-    const showObj = call && (run.state === 'call' || run.state === 'travel');
+    const call = run.call,
+      sd = run.showdown && run.state === 'race' ? run.showdown : null;
+    const showObj = (call && (run.state === 'call' || run.state === 'travel')) || !!sd;
     this.objective.classList.toggle('hide', !showObj);
-    if (showObj) {
+    if (sd) {
+      // a showdown: the race's score
+      if (this.cache.objI !== 'boss') {
+        this.cache.objI = 'boss';
+        this.objI.innerHTML = '';
+        this.objI.append(icon('boss'));
+      }
+      this.set('objT', this.objT, run.chapter.boss.name + ' · showdown');
+      this.set('objTime', this.objTime, sd.mine + ' – ' + sd.theirs);
+      this.objTime.classList.remove('low');
+      this.set('objP', this.objP, sd.count > 0 ? 'Get ready' : sd.progress());
+    } else if (showObj) {
       if (this.cache.objI !== call.type) {
         this.cache.objI = call.type;
         this.objI.innerHTML = '';
@@ -469,6 +487,8 @@ export class Hud {
         x = W - x;
         y = H * 2;
       }
+      // in a dispatch shift the edge arrow is the Assist setting: by default you go by the bearing and the address
+      const bearing = run.dispatch && g.save.data.settings.nav !== 'arrow';
       if (x < m || x > W - m || y < top || y > H - m - 70) {
         edge = true;
         const cx = W / 2,
@@ -485,7 +505,7 @@ export class Hud {
           this.wayA.style.transform = 'rotate(' + a + 'rad)';
         }
       }
-      this.way.classList.remove('hide');
+      this.way.classList.toggle('hide', edge && bearing);
       this.way.classList.toggle('edge', edge);
       // a banner is being read: the waypoint steps back rather than printing across it
       this.way.classList.toggle('dim', this.bannerT > 0 && this.banBottom > 0 && y > this.banTop - 24 && y < this.banBottom + 34);
@@ -559,6 +579,34 @@ export class Hud {
       }
       this.speed.innerHTML = Math.round(p.speed * 2.237) + '<small>MPH</small><em>' + Math.round(Math.max(0, p.pos.y - 0.55) * 3.281) + ' FT</em>';
       this._minimap(wp);
+    }
+  }
+
+  /**
+   * Scouting: the shortcuts found in the open city (perches, washing lines, climbs) are pinned on a shift's minimap,
+   * and with Ari on the line (Shortcut Sense) every crown and crane cab in reach is.
+   */
+  _scout(c, p, R, run) {
+    const found = this.game.save.data.world.found || {};
+    c.fillStyle = 'rgba(246,234,208,.85)';
+    for (const f of Object.values(found)) {
+      if (Math.abs(f[1] - p.pos.x) > R || Math.abs(f[2] - p.pos.z) > R) continue;
+      c.beginPath();
+      c.moveTo(f[1], f[2] - 8);
+      c.lineTo(f[1] + 7, f[2] + 5);
+      c.lineTo(f[1] - 7, f[2] + 5);
+      c.closePath();
+      c.fill();
+    }
+    const S = this.game.surfaces;
+    if (run.mods && run.mods.scout && S) {
+      c.fillStyle = 'rgba(127,232,255,.8)';
+      for (const t of [...S.tops, ...S.cranes]) {
+        if ((t.kind && t.kind !== 'crown' && t.kind !== 'pyramid') || Math.abs(t.x - p.pos.x) > R || Math.abs(t.z - p.pos.z) > R) continue;
+        c.beginPath();
+        c.arc(t.x, t.z, 5, 0, 7);
+        c.fill();
+      }
     }
   }
 
@@ -648,12 +696,52 @@ export class Hud {
           c.fill();
         }
       }
+    const run = g.run,
+      D = run && run.dispatch;
+    if (run && !run.roam) this._scout(c, p, R, run);
+    if (D) {
+      // the board: pickups (gold diamonds), drops (teal rings), each drone's line to where it is going
+      c.lineWidth = 3;
+      for (const o of [...D.board, ...D.bag]) {
+        const s = o.state === 'carried' ? o.drop : o.pick,
+          dr = o.drone;
+        if (dr && dr.e && !dr.e.dead && dr.phase !== 'leave') {
+          c.strokeStyle = 'rgba(232,69,44,.55)';
+          c.setLineDash([10, 9]);
+          c.beginPath();
+          c.moveTo(dr.pos.x, dr.pos.z);
+          if (dr.phase === 'wait' || dr.phase === 'fly1') c.lineTo(o.pick.x, o.pick.z);
+          c.lineTo(o.drop.x, o.drop.z);
+          c.stroke();
+          c.setLineDash([]);
+        }
+        const focus = D.focused === o;
+        c.fillStyle = o.state === 'carried' ? '#39c9bd' : '#f5b83d';
+        c.strokeStyle = '#161c36';
+        c.lineWidth = focus ? 5 : 3;
+        c.beginPath();
+        if (o.state === 'carried') c.arc(s.x, s.z, focus ? 15 : 11, 0, 7);
+        else {
+          const r = focus ? 15 : 11;
+          c.moveTo(s.x, s.z - r);
+          c.lineTo(s.x + r, s.z);
+          c.lineTo(s.x, s.z + r);
+          c.lineTo(s.x - r, s.z);
+          c.closePath();
+        }
+        c.fill();
+        c.stroke();
+      }
+    }
     for (const e of g.entities.enemies) {
       if (e.dead) continue;
-      c.fillStyle = '#e8452c';
+      c.fillStyle = e.kind === 'courier' ? '#f6ead0' : '#e8452c';
+      c.strokeStyle = '#e8452c';
+      c.lineWidth = 4;
       c.beginPath();
-      c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : 9, 0, 7);
+      c.arc(e.pos.x, e.pos.z, e.type === 'boss' ? 18 : e.kind === 'courier' ? 7 : 9, 0, 7);
       c.fill();
+      if (e.kind === 'courier') c.stroke();
     }
     if (wp) {
       let dx = wp.x - p.pos.x,

@@ -150,6 +150,8 @@ export class OpenWorld {
     const flat = (x, z, h) =>
       city.heightAt(x + 2, z + 2) === h && city.heightAt(x - 2, z - 2) === h && city.heightAt(x + 2, z - 2) === h && city.heightAt(x - 2, z + 2) === h;
     const out = { parcels: [], jobs: [], cartSpots: [], summits: [] };
+    // 'hunt' (Drone Sweep) was cut when drones became racers rather than targets.  It stays in the shuffle so the
+    // seeded sequence, and with it every job's place and id (saved medals), is unchanged; it is filtered out after.
     const types = ['delivery', 'rings', 'signals', 'hunt', 'chase', 'climb'];
     const startPt = w.project(ROAM_START[0], ROAM_START[1]); // where a new courier starts: jobs get harder further from here
     this.hoods.forEach((h, hi) => {
@@ -184,7 +186,7 @@ export class OpenWorld {
       if (h.park && h.name !== 'Central Park') return;
       // --- street jobs
       const nJobs = h.park ? 2 : clamp(Math.round(h.area / 330000), 2, 4);
-      const order = rnd.shuffle([...types]);
+      const order = rnd.shuffle([...types]).filter((t) => t !== 'hunt');
       guard = 0;
       for (let k = 0; k < nJobs && guard < 200; guard++) {
         const q = inHood();
@@ -602,7 +604,9 @@ export class OpenWorld {
                     ? rec && rec.medal
                       ? this._rematchLine(rival, rec)
                       : 'Win the ' + rival.tool + ' and the ' + rival.plate + ' plate'
-                    : targets,
+                    : info.train && !(rec && rec.par)
+                      ? info.train
+                      : targets,
           k: on ? this.standT / 0.8 : 0,
           icon: rival ? 'rings' : best.type,
         };

@@ -222,15 +222,15 @@ export class SwingMoves {
       prevVy = v.y;
     // A pendulum that gains energy the way a playground swing does: it falls
     // heavy into the arc and rises light out of it.
-    v.y -= G * (v.y < 0 ? 1.22 : 0.84) * h;
-    v.x += this.ext.x * h;
+    v.y -= G * this.carry.g * (v.y < 0 ? 1.22 : 0.84) * h;
+    v.x += this.ext.x * this.carry.wind * h;
     v.y += this.ext.y * h * 0.5;
-    v.z += this.ext.z * h;
+    v.z += this.ext.z * this.carry.wind * h;
     // drag up on a held line to reel in (a tighter, faster swing), down to let it out (a deeper dip)
     const ride = this.ride;
     if (this.taut && this.swingTime > 0.15 && Math.abs(inp.lift) > 0.42 && (!ride || ride.kind !== 'spire')) {
       const k = (Math.abs(inp.lift) - 0.42) / 0.58,
-        rate = (7 + 11 * k) * h;
+        rate = (7 + 11 * k) * (st.reel || 1) * h;
       const dir = inp.lift > 0 ? 1 : -1;
       if (dir > 0) this.ropeTarget = Math.max(9, this.ropeTarget - rate);
       else this.ropeTarget = Math.min(this.maxRope || this.ropeTarget, this.ropeTarget + rate);

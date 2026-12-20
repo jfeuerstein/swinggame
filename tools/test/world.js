@@ -44,13 +44,14 @@ const { open } = require('./harness');
     const types = {};
     for (const j of o.jobs) types[j.type] = (types[j.type] || 0) + 1;
     ok(
-      'all six job types are placed, one rival per district medium that has one, the Broadway Line, the three surface courses and every sky route',
-      ['delivery', 'climb', 'signals', 'rings', 'chase', 'hunt'].every((t) => types[t] > 5) &&
+      'all five job types are placed (no Drone Sweep), one rival per district medium that has one, the Broadway Line, the three surface courses and every sky route',
+      ['delivery', 'climb', 'signals', 'rings', 'chase'].every((t) => types[t] > 5) &&
+        !types.hunt &&
         types.rival === 6 &&
         types.broadway === 1 &&
         ['laundry', 'crowns', 'awnings'].every((t) => types[t] === 1) &&
         types.sky === 6 &&
-        Object.keys(types).length === 12,
+        Object.keys(types).length === 11,
       { types },
     );
     ok(
@@ -111,7 +112,7 @@ const { open } = require('./harness');
     ok('fast travel moves the hero', Math.hypot(p.pos.x - far.x, p.pos.z - far.z) < 5, { to: far.name });
 
     // --- every job type: stand on the marker to start, then finish it
-    for (const type of ['delivery', 'rings', 'signals', 'hunt', 'chase', 'climb']) {
+    for (const type of ['delivery', 'rings', 'signals', 'chase', 'climb']) {
       const j = o.jobs.find((x) => x.type === type);
       put(j.x, 0.56, j.z);
       tick(1.6);

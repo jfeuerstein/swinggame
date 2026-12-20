@@ -601,6 +601,7 @@ export class CityMap {
       card.append(
         h('h3', {}, JOB_INFO[r.type].name),
         h('div', { class: 's' }, (r.where || r.hood.name) + ' · ' + (rec ? 'best: ' + MEDALS[rec.medal] : 'not attempted')),
+        JOB_INFO[r.type].train ? h('div', { class: 's' }, JOB_INFO[r.type].train) : null,
         h('div', { class: 'btnrow' }, pin(r.x, 2, r.z)),
       );
     } else if (it.kind === 'summit')

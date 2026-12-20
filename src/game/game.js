@@ -31,6 +31,7 @@ import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
 import { CityMap } from '../ui/map.js';
 import { MEDIA } from '../world/media.js';
+import { heldIds } from './campaign.js';
 import { applyPlate } from './plates.js';
 
 const WIPES = new Set(['photocopy', 'engraved', 'neon', 'silkscreen', 'picture', 'relief']); // media with a wipe of their own in css/style.css (#wipe[data-m=...])
@@ -166,9 +167,16 @@ export class Game {
     this._wireAudio();
     this.applySettings();
     this.applyLoadout();
+    this.syncHeld();
     onProgress(0.97, 'Mixing inks');
     await this.warmShaders();
     onProgress(1, 'Ready');
+  }
+
+  /** The districts Halcyon still holds wear its grade (src/world/media.js); a `?held=` in the address overrides it. */
+  syncHeld() {
+    if (typeof location !== 'undefined' && /[?&]held=/.test(location.search)) return;
+    this.world.media.setHeld?.(heldIds(this.save));
   }
 
   /**
@@ -578,6 +586,9 @@ export class Game {
     else if (this._tinted !== false) env.tintMedia(null);
     this._tinted = !this.misprint.print && st.media !== false;
     outlineUniforms.uBoilO.value = this.world.env.uniforms.uBoil.value;
+    // the hero's outline at night: paper against the dark comic city and Halcyon's grey, ink where a district's own
+    // medium prints the night pale (src/player/avatar.js inkOutline)
+    if (this.avatar && this.player) this.avatar.setPaperAtNight(!(this.misprint.print && this.mediumIdAt(this.player.pos.x, this.player.pos.z)));
     this.sunShadow.render(this.renderer, this.scene, this.camera);
     this.misprint.render(this.scene, this.camera, dt);
     // a highlight frame is copied straight after it is drawn (the canvas is not kept between frames)
@@ -744,7 +755,7 @@ export class Game {
   }
   /** The id of the medium a point is printed in, or null with the district media switched off. */
   mediumIdAt(x, z) {
-    return this.save.data.settings.media !== false ? MEDIA[this.world.media.mediumAt(x, z)]?.id || null : null;
+    return this.save.data.settings.media !== false && !this.world.media.isHeld(x, z) ? MEDIA[this.world.media.mediumAt(x, z)]?.id || null : null;
   }
   /** The medium of the place the open city resumes at. */
   roamMedium() {
@@ -1262,7 +1273,12 @@ export class Game {
       this.life.update(playing ? dt : 0, this.camera.position, h);
     }
     if (this.fx) {
-      this.fx.enabled = !!(this.open && this.open.active);
+      // the wind lanes and the weather: the open city's, and every shift's (a rain shift brings its own downpour)
+      const r = this.run,
+        shift = !!(r && !r.roam && !r.over);
+      this.fx.enabled = !!(this.open && this.open.active) || shift;
+      this.fx.showers = !shift;
+      this.fx.forceRain = this.fx.urlRain || !!(r && r.dispatch && r.dispatch.rain);
       this.fx.update(playing ? dt : 0, this.camera.position, p);
       this.audio.rain(this.fx.rain);
     }

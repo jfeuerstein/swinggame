@@ -13,6 +13,11 @@
 // The district map is built at load from the real neighbourhood outlines (assets/data/places.json): one weight per
 // medium, blurred so that districts meet along a band about 150 m wide, packed into two textures the shaders read
 // by world position.  Where two media meet, the print pass tears the page along that band (a collage edge).
+//
+// Held districts (the campaign): the Halcyon drone network holds districts and the player frees them one by one.
+// A held district is printed machine-made (cool, flat, drained of warmth; the print pass grades it, see heldGrade in
+// src/player/mediumpass.js) and never shows its medium; a freed one is the comic print, with its medium if the media
+// are on.  world.media.setHeld(ids), liberate(id, x, z) and isHeld(x, z) below; ?held=all or ?held=midtown,fidi at boot.
 import * as THREE from 'three';
 
 export const MEDIA = [
@@ -200,6 +205,19 @@ export const MEDIUM_BY_HOOD = {};
 MEDIA.forEach((m, i) => {
   for (const h of m.hoods) MEDIUM_BY_HOOD[h] = i;
 });
+/** The six districts the campaign can hold, in the order of MEDIA (one medium each). */
+export const DISTRICTS = MEDIA.map((m) => m.district);
+
+/** The districts named by ?held= (all, none, or a comma list of district ids), for screenshots and tests. */
+export function heldFromQuery(search) {
+  const q = new URLSearchParams(search).get('held');
+  if (!q || q === 'none') return [];
+  if (q === 'all') return DISTRICTS.slice();
+  return q
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 // Quiet ground: memorials and burial grounds.  The medium there is calm (no boil, no spot inks), nothing is placed
 // there to find or race through, and no sound words are lettered over it.  r in metres.
@@ -220,6 +238,41 @@ export const QUIET = [
 // --------------------------------------------------------------------------------------------- the district map
 const CELL = 30; // metres per texel
 const BLUR = 2; // box radius in cells; three passes come close to a Gaussian (about 150 m of blend)
+// the held map is finer: held and free ground meet along a band of about 40 m (two passes of a three-cell box)
+const HCELL = 15;
+const WAVE_T = 3; // seconds for the colour to flood back across a district
+const FADE_T = 0.6; // with reduced motion the district fades back instead
+const WAVE_R0 = 60; // the wave's radius grows as r0 (e^kt - 1): a few blocks in the first second, the whole district by the end
+/** The liberation wave's soft front, in metres, at radius r (wider as it travels, so it still reads far off). */
+export const waveBand = (r) => 16 + r * 0.07;
+
+// even-odd scanline fill of one neighbourhood's rings into a grid (so islands and holes come out right)
+function rasterize(h, out, m, x0, z0, cell, W, H) {
+  const xs = [];
+  for (let row = 0; row < H; row++) {
+    const z = z0 + (row + 0.5) * cell;
+    xs.length = 0;
+    for (const r of h.p) {
+      const n = r.length / 2;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const zi = r[i * 2 + 1],
+          zj = r[j * 2 + 1];
+        if (zi > z !== zj > z) xs.push(r[i * 2] + ((z - zi) / (zj - zi)) * (r[j * 2] - r[i * 2]));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const c0 = Math.max(0, Math.ceil((xs[k] - x0) / cell - 0.5)),
+        c1 = Math.min(W - 1, Math.floor((xs[k + 1] - x0) / cell - 0.5));
+      for (let c = c0; c <= c1; c++) out[row * W + c] = m;
+    }
+  }
+}
+function emptyTexture() {
+  const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
+  t.needsUpdate = true;
+  return t;
+}
 
 /** The district map: which medium every point of the island is printed in. */
 export class MediaMap {
@@ -243,27 +296,7 @@ export class MediaMap {
       H = (this.H = Math.ceil((maxz - minz + 2 * pad) / CELL));
     // 1. paint every neighbourhood's medium into a label grid (even-odd scanline fill, so islands and holes come out right)
     const label = new Int8Array(W * H).fill(-1);
-    const fill = (h, out, m) => {
-      const xs = [];
-      for (let row = 0; row < H; row++) {
-        const z = this.z0 + (row + 0.5) * CELL;
-        xs.length = 0;
-        for (const r of h.p) {
-          const n = r.length / 2;
-          for (let i = 0, j = n - 1; i < n; j = i++) {
-            const zi = r[i * 2 + 1],
-              zj = r[j * 2 + 1];
-            if (zi > z !== zj > z) xs.push(r[i * 2] + ((z - zi) / (zj - zi)) * (r[j * 2] - r[i * 2]));
-          }
-        }
-        xs.sort((a, b) => a - b);
-        for (let k = 0; k + 1 < xs.length; k += 2) {
-          const c0 = Math.max(0, Math.ceil((xs[k] - this.x0) / CELL - 0.5)),
-            c1 = Math.min(W - 1, Math.floor((xs[k + 1] - this.x0) / CELL - 0.5));
-          for (let c = c0; c <= c1; c++) out[row * W + c] = m;
-        }
-      }
-    };
+    const fill = (h, out, m) => rasterize(h, out, m, this.x0, this.z0, CELL, W, H);
     this.unmapped = [];
     for (const h of hoods) {
       const m = MEDIUM_BY_HOOD[h.id];
@@ -350,6 +383,213 @@ export class MediaMap {
     this.texA = tex(A);
     this.texB = tex(B);
     this.box = new THREE.Vector4(this.x0, this.z0, 1 / (W * CELL), 1 / (H * CELL));
+    // 6. the held map's districts: the same outlines at 15 m and unblurred; the rivers and the other shores are in none
+    const hp = 150;
+    this.hx0 = minx - hp;
+    this.hz0 = minz - hp;
+    const HW = (this.HW = Math.ceil((maxx - minx + 2 * hp) / HCELL)),
+      HH = (this.HH = Math.ceil((maxz - minz + 2 * hp) / HCELL));
+    this.dlabel = new Int8Array(HW * HH).fill(-1);
+    for (const h of hoods) if (MEDIUM_BY_HOOD[h.id] !== undefined) rasterize(h, this.dlabel, MEDIUM_BY_HOOD[h.id], this.hx0, this.hz0, HCELL, HW, HH);
+    this.heldSet = new Set();
+    this.wave = null;
+    this._dw = []; // each district's soft mask at 15 m, built the first time it is held
+    // what the print pass reads (src/player/motionfx.js shares these objects): the held map (red: every held
+    // district, green: the one being freed), its box, the wave (x, z, radius, fade) and whether anything is held
+    this.heldUniforms = {
+      uHeldMap: { value: emptyTexture() },
+      uHeldBox: { value: new THREE.Vector4(this.hx0, this.hz0, 1 / (HW * HCELL), 1 / (HH * HCELL)) },
+      uHeldWave: { value: new THREE.Vector4(0, 0, -1, 0) },
+      uHeldOn: { value: 0 },
+    };
+  }
+
+  // ------------------------------------------------------------------------------------------- held districts
+  /** The district a point lies in ('fidi', 'downtown', 'chelsea', 'midtown', 'uptown', 'harlem'), or null off the six. */
+  districtAt(x, z) {
+    const cx = Math.floor((x - this.hx0) / HCELL),
+      cz = Math.floor((z - this.hz0) / HCELL);
+    if (cx < 0 || cz < 0 || cx >= this.HW || cz >= this.HH) return null;
+    const m = this.dlabel[cz * this.HW + cx];
+    return m >= 0 ? DISTRICTS[m] : null;
+  }
+  /** The districts held now (a wave's district stays in the list until its wave completes). */
+  get held() {
+    return [...this.heldSet];
+  }
+  /** The district whose liberation wave is playing, or null. */
+  get liberating() {
+    return this.wave ? this.wave.id : null;
+  }
+  /** Anything held, or a wave playing: the print pass then runs in every look. */
+  get heldActive() {
+    return this.heldSet.size > 0;
+  }
+  /** Replace the held districts at once, with no animation (a wave in progress is dropped). ids: district ids. */
+  setHeld(ids) {
+    const next = new Set();
+    for (const id of ids || [])
+      if (DISTRICTS.includes(id)) next.add(id);
+      else console.warn('setHeld: no district called', id);
+    this._endWave(false, false);
+    this.heldSet = next;
+    this._compose();
+  }
+  /**
+   * Free a held district: colour floods back across it from the world point (x, z) over about three seconds (a quick
+   * fade with reduced motion), then it is no longer held.  One wave at a time: a wave still playing in another
+   * district finishes at once (asking again for the district already being freed just waits for its wave).
+   * Resolves true when the district is free, false if it was not held or setHeld cut the wave short.
+   */
+  liberate(id, x, z) {
+    if (this.wave && this.wave.id === id) return this.wave.promise;
+    if (!this.heldSet.has(id) || !Number.isFinite(x) || !Number.isFinite(z)) return Promise.resolve(false);
+    if (this.wave) this._endWave(true, false);
+    // how far the colour has to travel: to the district's farthest cell, plus the front and the soft border
+    const mi = DISTRICTS.indexOf(id),
+      W = this.HW,
+      lab = this.dlabel;
+    let far = 0;
+    for (let i = 0; i < lab.length; i++)
+      if (lab[i] === mi) {
+        const dx = this.hx0 + ((i % W) + 0.5) * HCELL - x,
+          dz = this.hz0 + (((i / W) | 0) + 0.5) * HCELL - z;
+        far = Math.max(far, dx * dx + dz * dz);
+      }
+    far = Math.sqrt(far) + 90;
+    far += waveBand(far) * 1.8;
+    const reduced = typeof document !== 'undefined' && !!document.body && document.body.classList.contains('reduced');
+    let done;
+    const p = new Promise((r) => (done = r));
+    this.wave = { id, x, z, t: 0, far, reduced, T: reduced ? FADE_T : WAVE_T, done, promise: p };
+    this._compose();
+    return p;
+  }
+  /** Is this point in a held district?  During a wave, ground the colour has already reached is free. */
+  isHeld(x, z) {
+    const id = this.districtAt(x, z);
+    if (!id || !this.heldSet.has(id)) return false;
+    const w = this.wave;
+    if (w && w.id === id) {
+      if (w.reduced) return w.t < w.T * 0.5;
+      const r = this.waveRadius();
+      return Math.hypot(x - w.x, z - w.z) > r - waveBand(r) * 0.5;
+    }
+    return true;
+  }
+  /** The wave's radius in metres now (0 with none, or with reduced motion). */
+  waveRadius() {
+    const w = this.wave;
+    if (!w || w.reduced) return 0;
+    const k = Math.log(1 + w.far / WAVE_R0) / w.T;
+    return WAVE_R0 * (Math.exp(k * Math.min(w.t, w.T)) - 1);
+  }
+  /** Moves the wave on (the print pass calls it every drawn frame, so a wave waits while a paper screen covers the city). */
+  tick(dt) {
+    const w = this.wave;
+    if (!w) return;
+    w.t += Math.max(0, dt || 0);
+    if (w.t >= w.T) this._endWave(true);
+    else this._waveUniform();
+  }
+  /** weights(), with the media of held districts taken out (a held district never shows its medium). */
+  liveWeights(x, z, out) {
+    out = this.weights(x, z, out);
+    if (!this.heldSet.size) return out;
+    const w = this.wave;
+    for (let m = 0; m < out.length; m++) {
+      const id = DISTRICTS[m];
+      if (!this.heldSet.has(id)) continue;
+      if (w && w.id === id) {
+        // the medium comes back with the colour: once the wave has passed this point
+        if (w.reduced) out[m] *= Math.min(1, w.t / w.T);
+        else {
+          const r = this.waveRadius(),
+            b = waveBand(r);
+          out[m] *= clamp01((r - Math.hypot(x - w.x, z - w.z)) / b + 0.5);
+        }
+      } else out[m] = 0;
+    }
+    return out;
+  }
+  /** A copy of a weights array with the media of held districts scaled out (a wave's district by its progress). */
+  liveScale(w, out = []) {
+    for (let m = 0; m < w.length; m++) {
+      const id = DISTRICTS[m],
+        wv = this.wave;
+      out[m] = !this.heldSet.has(id) ? w[m] : wv && wv.id === id ? w[m] * Math.min(1, wv.t / wv.T) : 0;
+    }
+    return out;
+  }
+
+  _endWave(done, compose = true) {
+    const w = this.wave;
+    if (!w) return;
+    this.wave = null;
+    if (done) this.heldSet.delete(w.id);
+    if (compose) this._compose();
+    w.done(done);
+  }
+  _waveUniform() {
+    const w = this.wave,
+      u = this.heldUniforms.uHeldWave.value;
+    if (!w) u.set(0, 0, -1, 0);
+    else if (w.reduced) {
+      const k = Math.min(1, w.t / w.T);
+      u.set(w.x, w.z, -1, k * k * (3 - 2 * k));
+    } else u.set(w.x, w.z, Math.max(0.01, this.waveRadius()), 0);
+  }
+  // one district's soft mask at 15 m: the land, reaching two cells out over the water so the land keeps its colour
+  // (or its grey) right to the waterline, then blurred into a band of about 40 m
+  _maskOf(mi) {
+    if (this._dw[mi]) return this._dw[mi];
+    const W = this.HW,
+      H = this.HH,
+      lab = this.dlabel;
+    let a = new Float32Array(W * H);
+    for (let i = 0; i < a.length; i++) a[i] = lab[i] === mi ? 1 : 0;
+    for (let it = 0; it < 2; it++) {
+      const b = a.slice();
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] || lab[i] >= 0) continue;
+        const x = i % W;
+        if ((x > 0 && a[i - 1]) || (x < W - 1 && a[i + 1]) || (i >= W && a[i - W]) || (i + W < a.length && a[i + W])) b[i] = 1;
+      }
+      a = b;
+    }
+    for (let pass = 0; pass < 2; pass++) a = blur(a, W, H, 1);
+    const out = new Uint8Array(W * H);
+    for (let i = 0; i < out.length; i++) out[i] = Math.round(a[i] * 255);
+    return (this._dw[mi] = out);
+  }
+  // the held map: red is every held district, green the district being freed
+  _compose() {
+    const u = this.heldUniforms;
+    u.uHeldOn.value = this.heldSet.size ? 1 : 0;
+    this._waveUniform();
+    if (!this.heldSet.size) return;
+    const N = this.HW * this.HH,
+      data = (this._hdata ||= new Uint8Array(N * 2)),
+      wi = this.wave ? DISTRICTS.indexOf(this.wave.id) : -1;
+    data.fill(0);
+    for (const id of this.heldSet) {
+      const mi = DISTRICTS.indexOf(id),
+        a = this._maskOf(mi);
+      for (let i = 0; i < N; i++) {
+        const v = data[i * 2] + a[i];
+        data[i * 2] = v > 255 ? 255 : v;
+      }
+      if (mi === wi) for (let i = 0; i < N; i++) data[i * 2 + 1] = a[i];
+    }
+    if (!this.heldTex) {
+      const t = (this.heldTex = new THREE.DataTexture(data, this.HW, this.HH, THREE.RGFormat, THREE.UnsignedByteType));
+      t.unpackAlignment = 1;
+      t.magFilter = t.minFilter = THREE.LinearFilter;
+      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+      t.generateMipmaps = false;
+      u.uHeldMap.value = t;
+    }
+    this.heldTex.needsUpdate = true;
   }
 
   /** Bilinear weights of every medium at a world point (what the shaders see). */

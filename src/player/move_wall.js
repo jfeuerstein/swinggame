@@ -67,7 +67,7 @@ export class WallMoves {
       pr = this.wallPrism;
     const tx = -n.z,
       tz = n.x,
-      wet = this.wet || 0;
+      wet = (this.wet || 0) * (this.stats.grip ? 0.2 : 1); // Gecko Soles grip a wet wall
     // a scaffold or a fire escape up this wall is a ladder: much faster, zig-zagging up the flights
     const S = this.surfaces;
     if (S && S.on && this.wallKind === 'up' && (this.climbChk -= h) <= 0) {

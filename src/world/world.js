@@ -5,7 +5,7 @@ import { makeZones } from './buildinglook.js';
 import { Environment } from './sky.js';
 import { Ground } from './ground.js';
 import { Streets } from './streets.js';
-import { MediaMap } from './media.js';
+import { MediaMap, heldFromQuery } from './media.js';
 import { signAtlas, wordAtlas } from './signs.js';
 import { parseGround } from './groundplan.js';
 import { LandUse } from './landuse.js';
@@ -94,6 +94,9 @@ export class World {
     // which medium each district is printed in, from the real neighbourhood outlines
     w.media = new MediaMap(places.hoods, w.project);
     w.env.useMedia(w.media);
+    // the districts the Halcyon network holds: ?held=all or ?held=midtown,fidi for screenshots and tests (none by default)
+    const held = typeof location !== 'undefined' ? heldFromQuery(location.search) : [];
+    if (held.length) w.media.setHeld(held);
     w.env.uniforms.uSigns.value = signAtlas();
     // the generic words on the storefront signs (tools/lots.py)
     if (shops) {

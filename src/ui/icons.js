@@ -30,7 +30,21 @@ const G = {
   awnings: '<path d="M3 6h18l-2 6H5zM5 12c0 2 2.3 2 2.3 0 0 2 2.4 2 2.4 0 0 2 2.3 2 2.3 0 0 2 2.4 2 2.4 0 0 2 2.3 2 2.3 0 0 2 2.3 2 2.3 0M5 12v9M19 12v9"/>',
   sky: '<path d="M3 20h4M17 20h4M5 20c1-9 13-9 14 0" stroke-dasharray="2.4 2.2"/><circle cx="5" cy="20" r="1.6" class="f"/><circle cx="19" cy="20" r="1.6" class="f"/>',
   boss: '<path d="M12 2.5l9.5 9.5-9.5 9.5L2.5 12z"/><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="1.1" class="f"/>',
+  // packages (src/game/packages.js)
+  parcel: '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
+  hot: '<path d="M3.5 12h17a8.5 7 0 0 1-17 0zM8 20h8"/><path d="M8.5 3.5c-1 1.5 1 2.5 0 4.5M12 3c-1 1.5 1 2.5 0 4.5M15.5 3.5c-1 1.5 1 2.5 0 4.5"/>',
+  fragile: '<path d="M7 3h10c0 6-2 8.5-5 8.5S7 9 7 3zM12 11.5V20M8 20.5h8"/><path d="M9.5 5.5l1.5 2-1 1.5"/>',
+  coffee: '<path d="M5 8h12l-1.3 12H6.3zM4 8h14M7 8l1-4h6l1 4M17.5 11h1.5a2 2 0 0 1 0 4h-1.9"/>',
+  express: '<rect x="7" y="6" width="14" height="12" rx="1"/><path d="M7 7l7 6 7-6M2 9h3M1 12.5h4M2 16h3"/>',
+  balloons: '<ellipse cx="9" cy="8" rx="4" ry="5"/><ellipse cx="16" cy="9.5" rx="3.5" ry="4.5"/><path d="M9 13c0 3 3 4 3 8M16 14c0 3-4 3-4 7"/>',
+  bulky: '<rect x="2.5" y="7" width="19" height="13" rx="1"/><path d="M2.5 11.5h19M9 7V4h6v3M10 15h4"/>',
+  drone: '<path d="M7 12h10M12 12v3M9.5 15h5"/><circle cx="5" cy="9" r="2.6"/><circle cx="19" cy="9" r="2.6"/><path d="M7 10.5l2 1.5M17 10.5l-2 1.5"/>',
+  clock: '<circle cx="12" cy="13" r="8"/><path d="M12 8.5V13l3 2M9.5 2.5h5"/>',
+  rain: '<path d="M6 13a4 4 0 0 1 .8-7.9A5.5 5.5 0 0 1 17.5 6 3.5 3.5 0 0 1 18 13zM8 16l-1.5 4M12.5 16L11 20M17 16l-1.5 4"/>',
   // mod families
+  pack: '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
+  route:
+    '<circle cx="6" cy="18" r="2.2" class="f"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h5a3.5 3.5 0 0 0 0-7h-2a3.5 3.5 0 0 1 0-7h5" stroke-dasharray="2.6 2"/>',
   swing: '<path d="M4.5 4.5c7 0 12.5 4 14 11"/><circle cx="4.5" cy="4.5" r="1.7" class="f"/><path d="M18.5 15.5a3 3 0 1 1-4.2 3.2"/>',
   strike: '<path d="M13.5 2.5L5 14h6l-1.5 7.5L19 10h-6z"/>',
   guard: '<path d="M12 3l8 3v6c0 5-3.4 8-8 9.2C7.4 20 4 17 4 12V6z"/><path d="M12 8v8"/>',

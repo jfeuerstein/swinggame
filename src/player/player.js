@@ -10,6 +10,7 @@ import { WallMoves } from './move_wall.js';
 import { TrickMoves } from './move_tricks.js';
 import { ReachMoves } from './move_reach.js';
 import { SurfaceMoves } from './move_surface.js';
+import { CARRY_NONE } from '../game/packages.js';
 export { TRICKS, trickCurve, WIND_END, WHIP_END } from './physics.js';
 
 export const BASE_STATS = {
@@ -38,7 +39,13 @@ export const BASE_STATS = {
   nightSweet: 0, // how much wider the release window is at night
   diveKeep: 0.86,
   catchCap: 46, // a line caught out of a dive keeps at least this share of its speed, up to this cap (m/s)
+  reel: 1, // how fast a held line reels in and out
+  sweet: 0, // how much wider the release window is (a crew member's knack)
+  bounce: 1, // how high an awning sends you
+  bag: 2, // how many orders the courier can carry at once
 };
+
+export { CARRY_NONE }; // what a hero carrying nothing handles like (a package in the bag swaps in its own)
 
 export class Player extends Emitter {
   constructor(world) {
@@ -56,6 +63,7 @@ export class Player extends Emitter {
     this.cars = null; // the traffic, for skimming its roofs
     this.ext = new THREE.Vector3(); // outside pushes on a hero in the air, in m/s^2 (the wind down an avenue, a steam vent)
     this.wet = 0; // 0..1: rain on the walls
+    this.carry = CARRY_NONE; // how the bag handles: gravity, air control, how hard the wind pushes, whether tricks are on
     this.reset(0, 40, 0, 0);
   }
 
@@ -339,7 +347,7 @@ export class Player extends Emitter {
 
   /** Inside the release timing window (the gold rope and the PERFECT test share this). */
   _inSweet(up, sp) {
-    const w = this.night ? this.stats.nightSweet : 0;
+    const w = (this.night ? this.stats.nightSweet : 0) + (this.stats.sweet || 0);
     return up > SWEET_LO - w && up < SWEET_HI + w && this.swingTime > 0.35 && sp > 14;
   }
 
@@ -414,7 +422,7 @@ export class Player extends Emitter {
     const m = this.mode,
       ghs = Math.hypot(this.vel.x, this.vel.z);
     const groundTurn = this.sliding ? 1.3 : 5.2 - 2.5 * clamp((ghs - 3) / 10.5, 0, 1) + (Math.abs(inp.steer) > 0.85 && ghs > 9 ? 0.9 : 0);
-    const turn = m === 'ground' ? groundTurn : m === 'swing' ? 1.55 : m === 'air' ? 1.25 * this.stats.airControl : 0;
+    const turn = m === 'ground' ? groundTurn : m === 'swing' ? 1.55 : m === 'air' ? 1.25 * this.stats.airControl * this.carry.air : 0;
     // a turn eases in and out over a few frames (a body has to lean into it) instead of stepping with the thumb
     this.turnRate += (-inp.steer * turn - this.turnRate) * (1 - Math.exp(-(m === 'ground' ? 24 : 13) * dt));
     this.heading += this.turnRate * dt;
@@ -580,6 +588,8 @@ export class Player extends Emitter {
           this._enterWall(_res.nx, _res.nz, pr, vn);
           return;
         }
+        // a wall taken hard and not caught as a wall-run: a package in the bag feels it (src/game/packages.js)
+        if (vn < -12 && this.mode !== 'ground') this.emit('wallHit', -vn);
         v.x -= vn * _res.nx * 1.15;
         v.z -= vn * _res.nz * 1.15;
         if (into <= minInto && hsp > 6) {
@@ -630,11 +640,12 @@ export class Player extends Emitter {
       p = this.pos,
       prevVy = v.y,
       fy0 = p.y - R;
-    // the wind down an avenue, the lift over a steam vent
-    v.x += this.ext.x * h;
+    // the wind down an avenue (a bunch of balloons catches it), the lift over a steam vent
+    const cw = this.carry.wind;
+    v.x += this.ext.x * cw * h;
     v.y += this.ext.y * h;
-    v.z += this.ext.z * h;
-    let g = G;
+    v.z += this.ext.z * cw * h;
+    let g = G * this.carry.g;
     if (this.diving) g *= this.stats.diveGravity;
     if (this.gliding) {
       // wingsuit: trade fall speed for forward speed
@@ -669,7 +680,7 @@ export class Player extends Emitter {
       v.x *= k;
       v.z *= k;
     }
-    this._alignVelToHeading(h, 1.4 * this.stats.airControl);
+    this._alignVelToHeading(h, 1.4 * this.stats.airControl * this.carry.air);
     // light drag at very high horizontal speed
     const hs = Math.hypot(v.x, v.z);
     if (hs > 36) {

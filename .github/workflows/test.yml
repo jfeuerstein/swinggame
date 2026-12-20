@@ -20,12 +20,12 @@ jobs:
       matrix:
         include:
           # world data and jobs, movement regressions, controls, facing, performance guards, audio, platform (errors,
-          # saves, WebGL loss), offline and updates, shift flow (dispatch to summary)
+          # saves, WebGL loss), offline and updates, shift flow (the board to the report)
           - group: core
             suites: world moves surfaces control facing perf audio platform offline shiftflow
-          # art systems, flat colour, accessibility
+          # art systems, flat colour, accessibility, the dispatch race
           - group: art
-            suites: art clutter a11y
+            suites: art clutter a11y dispatch
           # district media
           - group: media
             suites: media

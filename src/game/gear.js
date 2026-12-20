@@ -17,7 +17,7 @@ export const GEAR = [
     slot: 'gauntlet',
     name: 'Standard Issue Reel',
     rarity: 'common',
-    desc: (l) => `+${4 + 3 * l}% tether reach.`,
+    desc: (l) => `+${4 + 3 * l}% tether reach.${l >= 3 ? ' Long enough for sky drops on the supertalls.' : ''}`,
     apply: (s, m, l) => {
       s.tether *= 1.04 + 0.03 * l;
     },
@@ -33,26 +33,26 @@ export const GEAR = [
       s.swingAccel *= 1.08 + 0.03 * l;
       s.swingSpeed += 1 + Math.floor(l / 2);
     },
-    source: 'Clear the Financial District',
+    source: 'Free the Financial District',
   },
   {
     id: 'g_arc',
     slot: 'gauntlet',
-    name: 'Arc Lasher',
+    name: 'Arc Reel',
     rarity: 'epic',
-    desc: (l) => `+1 strike damage, +${10 + 3 * l}% lock-on range.`,
+    desc: (l) => `Reels ${30 + 5 * l}% faster, +${12 + l}% tether reach (sky drops on the supertalls).`,
     apply: (s, m, l) => {
-      s.strikeDamage += 1;
-      s.strikeRange *= 1.1 + 0.03 * l;
+      s.reel *= 1.3 + 0.05 * l;
+      s.tether *= 1.12 + 0.01 * l;
     },
-    source: 'Clear Harlem & The Heights',
+    source: 'Free Harlem & The Heights',
   },
   {
     id: 'g_longshot',
     slot: 'gauntlet',
     name: 'Longshot',
     rarity: 'epic',
-    desc: (l) => `+${20 + l}% tether reach, +30% zip range.`,
+    desc: (l) => `+${20 + l}% tether reach (sky drops on the supertalls), +30% zip range.`,
     apply: (s, m, l) => {
       s.tether *= 1.2 + 0.01 * l;
       s.zipRange *= 1.3;
@@ -76,11 +76,12 @@ export const GEAR = [
     slot: 'boots',
     name: 'Gecko Soles',
     rarity: 'rare',
-    desc: (l) => `+${13 + 2 * l}% wall-run speed.`,
+    desc: (l) => `Grip on wet walls: opens rain shifts. +${13 + 2 * l}% wall-run speed.`,
     apply: (s, m, l) => {
       s.climbSpeed *= 1.13 + 0.02 * l;
+      s.grip = 1;
     },
-    source: 'Clear the Downtown Loop',
+    source: 'Free the Downtown Loop',
   },
   {
     id: 'b_spring',
@@ -92,7 +93,7 @@ export const GEAR = [
       s.doubleJump += 1;
       s.jump *= 1 + 0.03 * l;
     },
-    source: 'Clear Midtown',
+    source: 'Free Midtown',
   },
   {
     id: 'b_rocket',
@@ -121,14 +122,14 @@ export const GEAR = [
   {
     id: 'c_plate',
     slot: 'core',
-    name: 'Kevlar Weave',
+    name: 'Padded Weave',
     rarity: 'rare',
-    desc: (l) => `Take ${10 + 2 * l}% less damage, +${3 * l} integrity.`,
+    desc: (l) => `Fragile packages take ${20 + 3 * l}% less from knocks; you take ${10 + 2 * l}% less damage.`,
     apply: (s, m, l) => {
+      m.care *= 0.8 - 0.03 * l;
       s.armor += 0.1 + 0.02 * l;
-      s.maxHp += 3 * l;
     },
-    source: 'Clear Chelsea & Flatiron',
+    source: 'Free Chelsea & Flatiron',
   },
   {
     id: 'c_regen',
@@ -171,11 +172,11 @@ export const GEAR = [
     slot: 'gadget',
     name: "Dispatcher's Watch",
     rarity: 'rare',
-    desc: (l) => `+${6 + l}% time on every call.`,
+    desc: (l) => `Halcyon's drones launch ${2 + l} s later.`,
     apply: (s, m, l) => {
-      m.timeMult *= 1.06 + 0.01 * l;
+      m.droneDelay += 2 + l;
     },
-    source: 'Clear Uptown',
+    source: 'Free Uptown',
   },
   {
     id: 'x_wing',
@@ -192,12 +193,12 @@ export const GEAR = [
   {
     id: 'x_buddy',
     slot: 'gadget',
-    name: 'Sidekick Drone',
+    name: 'Insulated Bag',
     rarity: 'epic',
-    desc: (l) => `A drone zaps the nearest enemy every ${(4.6 - 0.2 * l).toFixed(1)} s.`,
+    desc: (l) => `Hot food cools ${40 + 4 * l}% slower, coffee spills ${30 + 4 * l}% less.`,
     apply: (s, m, l) => {
-      m.wingman += 1;
-      m.wingmanRate = Math.min(m.wingmanRate, 4.6 - 0.2 * l);
+      m.cool *= 0.6 - 0.04 * l;
+      m.spill *= 0.7 - 0.04 * l;
     },
     source: 'Reach courier level 20',
   },
