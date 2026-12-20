@@ -9,6 +9,11 @@
 // write 0 (keepComic in src/core/toon.js) and stay in the comic print; the media get a knock-out ring round the
 // hero so the figure always reads against the page.
 //
+// A medium is laid over the city, not printed in place of it (calmed below): on its own each one redraws every pixel
+// from a few inks in two or three tones, which reads as a print but hides what is near or far, lit or in shade,
+// road or roof.  So part of the scene's own light and colour is laid back under the medium's marks, and no ink
+// prints at full chroma; the place reads first and the medium second.
+//
 // The same pass prints the districts the Halcyon network holds (HELD_GLSL below, world.media.setHeld in
 // src/world/media.js): machine-made, cool and drained of warmth, until a liberation wave floods the colour back.
 import { MEDIA_GLSL, mediaInksGLSL } from '../world/media.js';
@@ -67,8 +72,9 @@ vec3 sEngraved(Px p){
   vec3 paper = mix(M0_P0, M0_P1, p.night);
   // stock-certificate inks: the green carries the greys, saturated colour prints vermilion, gold or chart blue
   vec3 ink = mix(M0_I0, byHue(p.hue, M0_S0, M0_S1, M0_I0, M0_S2), smoothstep(.42, .62, p.sat) * (1.0 - p.quiet) * (1.0 - p.sky));
-  ink = mix(ink, M0_I1, p.night);                                  // night: gold lines on green-black paper
-  float cover = mix(1.0 - p.L, p.Ln * .78 + .24, p.night);         // night keeps a floor of faint rules: shape, not black
+  // night: gold lines on green-black paper, bright where there is light and dim in the dark, so the lit faces lead
+  ink = mix(ink, mix(mix(M0_P1, M0_I1, .45), M0_I1, smoothstep(.2, .8, p.Ln)), p.night);
+  float cover = mix(1.0 - p.L, p.Ln * .8 + .14, p.night);          // night keeps a floor of faint rules: shape, not black
   cover = clamp((cover - .12) / .82, 0.0, 1.0);
   float m;
   if (p.sky > .5) {
@@ -102,9 +108,10 @@ vec3 sPhotocopy(Px p){
   // toner grain: a coarse threshold dither (specks and clumps), redrawn on threes
   float b = p.boil * 7.31;
   float dz = mh(floor(p.sp / 2.0) + b) * .5 + mn(p.sp / 6.0 + b * 3.0) * .5;
-  dz = mix(dz, bayer4(floor(p.sp / 2.0)) + .03, gnd);             // the road copies as an even screen of grey, not salt or clumps
+  // half the grain is an even screen, so a middle tone copies as grey rather than salt; the road is all screen
+  dz = mix(dz, bayer4(floor(p.sp / 2.0)) + .03, max(gnd, .5));
   float mark = step(dz, t);
-  mark = t > .93 ? 1.0 : t < .07 ? step(.994, mh(floor(p.sp / 2.0) + 7.0 + b)) : mark;
+  mark = t > .93 ? 1.0 : t < .07 ? step(.998, mh(floor(p.sp / 2.0) + 7.0 + b)) : mark;
   mark = max(mark, p.edge);                                        // generation loss: every edge thickens into toner
   // spot inks: reds, oranges and magentas print fluoro pink, yellows and greens safety yellow, blues ballpoint blue
   float sp = smoothstep(.5, .7, p.sat) * smoothstep(.15, .4, p.L) * (1.0 - p.quiet) * (1.0 - p.sky);
@@ -121,6 +128,7 @@ vec3 sSilkscreen(Px p, float Lk){
   // the colour plate: the hue picks magenta, yellow or cyan (greens overprint cyan on yellow); greys print silver
   vec3 plate = byHue6(p.hue, M2_S0 * M2_S2 * 1.3, M2_S0 * mix(vec3(1.0), M2_S2, .6) * 1.2, M2_S2, M2_S1 * M2_S2 * 1.6, M2_S1, M2_S0);
   plate = mix(M2_X, plate, smoothstep(.18, .4, p.sat));
+  plate = mix(plate, p.c / max(luma(p.c), .05) * luma(plate), .3);   // a plate mixed toward the thing's own colour
   // flat colour almost everywhere, a dot screen in the light, clean paper in the highlights
   vec2 q = p.sp / 4.5; q = vec2(q.x + q.y, q.x - q.y) * .7071;
   float cov = 1.0 - smoothstep(.62, .9, p.L);
@@ -130,11 +138,11 @@ vec3 sSilkscreen(Px p, float Lk){
   dots = 1.0 - smoothstep(-.06, .06, length(fract(q) - .5) - .7 * sqrt(cov));
   float cc = cov > .97 ? 1.0 : dots;                                // a roof filling the frame is a screen tint, not a slab
   // the black key plate, printed a little off register (Lk is the brightness a few pixels away)
-  float key = 1.0 - smoothstep(.2, .26, Lk);
+  float key = 1.0 - smoothstep(.09, .15, Lk);                         // only the deepest shade: a road stays a road
   vec3 day = mix(mix(paper, plate, cc), M2_K0, key);
   // night: black stock, the colour plates in fluorescent ink where there is light
   float nc = smoothstep(.15, .7, p.Ln);
-  vec3 night = mix(paper, plate * 1.25, nc * (nc > .97 ? 1.0 : dots));
+  vec3 night = mix(paper, plate, nc * (nc > .97 ? 1.0 : dots));
   night = mix(night, M2_I1, smoothstep(.75, .95, p.Ln));
   return mix(day, night, p.night);
 }
@@ -146,7 +154,7 @@ vec3 sNeon(Px p, float wide){
   vec3 slate = mix(M3_I0, M3_P0, .45);
   float warm = smoothstep(.18, .42, p.sat) * (1.0 - smoothstep(.12, .2, circ(p.hue, .09)));
   vec3 lime = mix(M3_P0, M3_X, warm * .8);
-  vec3 day = mix(M3_I0, slate, smoothstep(.16, .24, L));
+  vec3 day = mix(M3_I0, slate, smoothstep(.07, .15, L));              // only the deepest shade goes navy: streets stay slate
   day = mix(day, lime, smoothstep(.4, .5, L));
   day = mix(day, mix(M3_P0, vec3(1.0), .25), smoothstep(.78, .9, L) * (1.0 - p.sky));
   day = mix(day, M3_I0, p.edge * .85);
@@ -154,15 +162,15 @@ vec3 sNeon(Px p, float wide){
   // night: the city sinks into navy, every silhouette burns as a tube (each block its own colour), windows are bulbs
   float id = mh(floor(p.wp.xz / 46.0) + 11.0);
   vec3 tube = id < .38 ? M3_S0 : id < .74 ? M3_S1 : M3_S2;
-  vec3 night = mix(M3_K1, M3_P1 * 1.8, smoothstep(.0, .6, p.Ln));
+  vec3 night = mix(mix(M3_K1, M3_P1, .6), M3_P1 * 2.2, smoothstep(.0, .6, p.Ln));   // navy, never black: the blocks keep their shape
   // lit windows are marquee bulbs: a grid of amber dots, locked to the page
   vec2 bq = fract(p.sp / 4.0) - .5;
   float bulb = 1.0 - smoothstep(.22, .34, length(bq));
   float lit = smoothstep(.7, .9, p.Ln) * (1.0 - p.sky);
   night = mix(night, mix(M3_S2 * .35, M3_S2 * 1.25, bulb), lit);
   float core = p.edge * (1.0 - p.sky), halo = wide * (1.0 - p.sky);
-  night += tube * halo * .45;
-  night = mix(night, mix(tube, vec3(1.0), .45), core);
+  night += tube * halo * .3;
+  night = mix(night, mix(tube, vec3(1.0), .35), core * .7);
   if (p.sky > .5) night = mix(M3_P1, M3_K1, smoothstep(.2, .9, p.uv.y)) + M3_S0 * .08 * (1.0 - smoothstep(.0, .35, p.uv.y));
   return mix(day, night, p.night);
 }
@@ -195,7 +203,7 @@ vec3 sPicture(Px p, vec3 cw){
 float gougeAt(vec2 uv, float s){
   vec2 q = uv / s;
   float row = floor(q.y), along = q.x * .22 + mh(vec2(row, 1.0)) * 7.0, seg = floor(along);
-  float on = step(.42, mh(vec2(row, seg)));
+  float on = step(.6, mh(vec2(row, seg)));
   float taper = sin(clamp(fract(along), 0.0, 1.0) * 3.1416);
   float d = abs(fract(q.y) - .5), fw = fwidth(q.y);
   return on * (1.0 - smoothstep(.16 * taper - fw, .16 * taper + fw, d));
@@ -206,13 +214,14 @@ vec3 sRelief(Px p){
   // the colour block: poster red, brass, mural green, teal by hue; greys take dusk violet
   vec3 blk = byHue(p.hue, M5_S0, M5_S2, M5_X, M5_S1);
   blk = mix(mix(M5_P1, M5_P0, .25), blk, smoothstep(.14, .34, p.sat));
+  blk = mix(blk, p.c / max(luma(p.c), .05) * luma(blk), .3);         // a block mixed toward the thing's own colour
   vec2 uv = p.sky > .5 ? p.sp * .05 : surfUV(p.wp, p.n);
   float k, s = octave(p.sky > .5 ? 600.0 : p.z, .16, k);
   float chew = (mn(uv / (s * 6.0)) - .5) * .16;                    // the block's edge is chewed by the gouge
-  float t = (1.0 - p.L) * (1.0 - step(.65, p.n.y) * (1.0 - p.sky) * .18) + chew;   // a dark road keeps some linen
+  float t = (1.0 - p.L) * (1.0 - step(.65, p.n.y) * (1.0 - p.sky) * .3) + chew;    // a dark road prints in the colour block, not the key
   float cut = mix(gougeAt(uv, s), gougeAt(uv + 13.0, s * 2.0), k);
   vec3 col = mix(paper, blk, smoothstep(.4, .43, t));
-  float keyM = smoothstep(.66, .69, t);
+  float keyM = smoothstep(.74, .77, t);
   keyM *= 1.0 - cut * (1.0 - smoothstep(.8, 1.05, t));             // white cuts carry the light into the dark
   col = mix(col, key, max(keyM, p.edge));
   // night: violet stock, the lights printed in brass
@@ -235,6 +244,13 @@ vec3 mediumStyle(int i, Px p, float Lk, vec3 cw, float wide){
   if (i == 3) return sNeon(p, wide);
   if (i == 4) return sPicture(p, cw);
   return sRelief(p);
+}
+// How much of the scene's own colour and light comes back under each medium (the Picture Book is a wash already),
+// and the most chroma any ink prints at
+float mediumCalm(int i){ return i == 0 ? .42 : i == 1 ? .45 : i == 2 ? .42 : i == 3 ? .35 : i == 4 ? .15 : .4; }
+vec3 calmed(int i, Px p, vec3 m){
+  m = mix(vec3(luma(m)), m, .82);
+  return mix(m, p.c, mediumCalm(i));
 }
 vec3 mediumStock(int i, float night){
   vec3 d = i == 0 ? M0_P0 : i == 1 ? M1_P0 : i == 2 ? M2_P0 : i == 3 ? M3_P0 : i == 4 ? M4_P0 : M5_P0;
@@ -358,12 +374,16 @@ vec3 printMedium(vec2 uv, vec3 g, float d, float z, float alpha){
     float wl = linZ(uv - vec2(q.x, 0.0)), wr = linZ(uv + vec2(q.x, 0.0)), wd = linZ(uv - vec2(0.0, q.y)), wu = linZ(uv + vec2(0.0, q.y));
     wide = smoothstep(.03, .12, max(max(wl - z, wr - z), max(wu - z, wd - z)) / z) * smoothstep(2600.0, 900.0, z);
   }
+  // a variant cover prints at full strength; the city is calmed (see the top of this file)
+  bool calm = uForceM < -.5;
   vec3 col = mediumStyle(i0, p, Lk, cw, wide);
+  if (calm) col = calmed(i0, p, col);
   if (need2) {
     // where two media meet the page is torn: a ragged edge through the blend band, with the paper's white fibre showing
     float k = (w[i0] - w[i1]) + (mn(p.wp.xz * .03) * .65 + mn(p.wp.xz * .11) * .35 - .5) * .55;
     if (p.sky > .5) k = w[i0] - w[i1];
     vec3 col2 = mediumStyle(i1, p, Lk, cw, wide);
+    if (calm) col2 = calmed(i1, p, col2);
     float fw = fwidth(k) + 1e-4;
     col = mix(col2, col, smoothstep(-fw, fw, k));
     col = mix(col, mix(M1_P0, vec3(1.0), .4), (1.0 - smoothstep(fw * 1.2, fw * 2.6, abs(k))) * (1.0 - p.sky) * .85);

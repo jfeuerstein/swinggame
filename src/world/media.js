@@ -56,9 +56,9 @@ export const MEDIA = [
     district: 'downtown',
     rate: 8,
     hoods: ['MN0201', 'MN0202', 'MN0203', 'MN0301', 'MN0302', 'MN0303'],
-    // bond paper and toner; spots: fluoro pink, safety yellow, ballpoint blue; kraft for pasted-down ground.  Night: a reversed copy
+    // bond paper and toner; spots: fluoro pink, safety yellow, ballpoint blue; kraft for pasted-down ground.  Night: a reversed copy on charcoal
     day: { paper: '#F4F1EA', ink: '#111111', key: '#111111' },
-    night: { paper: '#141414', ink: '#ECE8DD', key: '#000000' },
+    night: { paper: '#1E2129', ink: '#ECE8DD', key: '#000000' },
     spots: ['#FF3EA5', '#F5E10A', '#2B59C3'],
     extra: '#C8B48A',
     debug: '#ff3ea5',
@@ -85,9 +85,9 @@ export const MEDIA = [
     district: 'chelsea',
     rate: 12,
     hoods: ['MN0401', 'MN0501', 'MN0602', 'MN0601'],
-    // gallery white, black key; plates: magenta, cyan, yellow; silver for greys.  Night: black stock, fluorescent inks
+    // gallery white, black key; plates: magenta, cyan, yellow; silver for greys.  Night: a blue-black stock, the plates printed where there is light
     day: { paper: '#FAFAF7', ink: '#1A1A1A', key: '#1A1A1A' },
-    night: { paper: '#111113', ink: '#FAFAF7', key: '#000000' },
+    night: { paper: '#1A1D2A', ink: '#FAFAF7', key: '#000000' },
     spots: ['#E6007E', '#00A7E1', '#FFE600'],
     extra: '#BFC3C7',
     debug: '#00a7e1',

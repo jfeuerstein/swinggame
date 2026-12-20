@@ -1,6 +1,7 @@
 // A medium per district (src/world/media.js, src/player/mediumpass.js): the district map covers every
 // neighbourhood once, districts meet in soft bands, the hero reads at 3:1 or better against every medium at
-// four hours of the day, nothing flashes more than three times a second, quiet ground stays quiet, and what
+// four hours of the day, every medium keeps the city's light (laid over the scene, not in place of it), nothing
+// flashes more than three times a second, quiet ground stays quiet, and what
 // belongs to the comic (the hero, markers, lettering) is left in the comic print.  Then each finished district end
 // to end: Downtown's Photocopy, the Financial District's Engraved Note and Midtown's Neon & Deco, with their
 // lettering, wipes, wardrobes, drifts, portfolio sets, rivals and boss disguises; then the systems over all six:
@@ -226,6 +227,57 @@ const { open } = require('./harness');
         if (!(c.median >= 3)) low.push(d + '@' + hn + ':' + (c.median || 0).toFixed(2) + (c.n < 60 ? '(hero not on screen)' : ''));
       }
     ok('the hero reads at 3:1 or better against every medium at four hours', low.length === 0, { worstByDistrict: worst, low });
+    // a medium is laid over the city, not printed in place of it (calmed in src/player/mediumpass.js): in every
+    // district, by day and at night, the picture's light (its brightness in 8 px blocks, the band between the HUD
+    // rows) follows the comic print's closely, so near and far, lit and shaded, road and roof read the same with
+    // the media on.  Without the calm step this fails: the Picture Book at night keeps 0.48 of it, the Photocopy by
+    // day and Neon at night barely half; with it, every district keeps 0.6 or more.
+    const coarse = (f) => {
+      const B = 8,
+        nx = Math.floor(f.W / B),
+        y0 = Math.floor((f.H * 0.17) / B),
+        y1 = Math.floor((f.H * 0.83) / B),
+        out = [];
+      for (let by = y0; by < y1; by++)
+        for (let bx = 0; bx < nx; bx++) {
+          let sum = 0;
+          for (let y = 0; y < B; y += 2) for (let x = 0; x < B; x += 2) sum += lumAt(f, (by * B + y) * f.W + bx * B + x);
+          out.push(sum / 16);
+        }
+      return out;
+    };
+    const corr = (a, b) => {
+      const n = a.length,
+        ma = a.reduce((s, v) => s + v, 0) / n,
+        mb = b.reduce((s, v) => s + v, 0) / n;
+      let ab = 0,
+        aa = 0,
+        bb = 0;
+      for (let i = 0; i < n; i++) {
+        ab += (a[i] - ma) * (b[i] - mb);
+        aa += (a[i] - ma) ** 2;
+        bb += (b[i] - mb) ** 2;
+      }
+      return ab / Math.sqrt(aa * bb + 1e-12);
+    };
+    const kept = {};
+    for (const [d, [lat, lon, hd]] of Object.entries(SPOTS))
+      for (const hn of ['day', 'night']) {
+        clock(HOURS[hn]);
+        place(lat, lon, 70, hd);
+        run(0.8, HOLD);
+        quietFx();
+        const on = coarse(frame());
+        game.save.data.settings.media = false;
+        game.applySettings();
+        const off = coarse(frame());
+        game.save.data.settings.media = true;
+        game.applySettings();
+        map.setHeld([]);
+        kept[d + '@' + hn] = +corr(on, off).toFixed(2);
+      }
+    const weak = Object.entries(kept).filter(([, v]) => !(v >= 0.55));
+    ok("every medium keeps the city's light: by day and at night its picture follows the comic print's (0.55 or better)", weak.length === 0, { kept, weak });
     // a held district at night: Halcyon's grade is dark, so the outline goes back to paper (src/player/avatar.js
     // inkOutline: ink only where a district's own medium prints the night pale)
     map.setHeld(Object.keys(SPOTS));
