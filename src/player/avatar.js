@@ -16,6 +16,7 @@ import { trickCurve } from './player.js';
 import { toonMaterial, addOutline, keepComic, keepHero, INK } from '../core/toon.js';
 import { CREW, CREW_START } from './crew.js';
 import { applyCrewLook, restScale } from './crewlook.js';
+import { BodyMotion, logQ, turnWorld } from './motion.js';
 
 const crewUrl = (id) => `assets/models/crew/${id}.glb`;
 const HERO_SCALE = 0.91; // the crew are fitted with the pelvis 0.917 m up; this makes the hero ~1.58 m, a touch under the
@@ -66,13 +67,45 @@ const COM_BONES = [
   ['upperarm_l', 0.025],
   ['upperarm_r', 0.025],
 ];
-// a trick's shape opens while the body is still turning (from this far through the trick: about three quarters of the
-// way round), so the hit shape arrives with the turn rather than after it
-const OPEN_K = 0.42;
+// A trick is driven by how far through it is (spin.k), not by the clock: tight through the wind-up and the first of
+// the whip, then opening into the hit shape while the body is still turning (the whip carries most of the turn
+// early: the shape starts to open about a third of the way round, is half open at three quarters and open as the
+// turn comes round), so the slowing turn reads as the body opening out, as a diver's does.
+const openness = (k) => {
+  const x = clamp((k - 0.26) / 0.3, 0, 1);
+  return x * x * x * (x * (6 * x - 15) + 10);
+};
+const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+// the wind-up (the chest turns against the trick, the hips a little with it) and the whip's overlap (the chest
+// leads, the legs trail), as a fraction of their full amount at k
+const windUp = (k) => (k < 0.1 ? ease(k / 0.1) : 1 - ease((k - 0.1) / 0.12));
+const lead = (k) => (k < 0.1 ? 0 : k < 0.24 ? ease((k - 0.1) / 0.14) : 1 - ease((k - 0.24) / 0.26));
+const WIND_A = 0.35,
+  LEAD_A = 0.32; // radians, at the chest
+const CHEST = [
+  ['spine_01', 0.25],
+  ['spine_02', 0.3],
+  ['spine_03', 0.3],
+  ['neck_01', 0.15],
+];
+// A corkscrew turns about an axis tilted off the body's own (about 18 degrees), so it wobbles like a real cork rather
+// than spinning true like a drill; a flat spin is a touch off-axis too.  A whole turn about any axis is no turn, so
+// the body still lands each turn square.
+const AXES = {
+  roll: new THREE.Vector3(0, Math.sin(0.31), Math.cos(0.31)),
+  yaw: new THREE.Vector3(0, Math.cos(0.14), Math.sin(0.14)),
+  pitch: new THREE.Vector3(1, 0, 0),
+};
 const _pq = new THREE.Quaternion(),
   _wq = new THREE.Quaternion(),
   _dq = new THREE.Quaternion(),
-  _v3 = new THREE.Vector3();
+  _v3 = new THREE.Vector3(),
+  _A = new THREE.Vector3(),
+  _B = new THREE.Vector3(),
+  _C = new THREE.Vector3(),
+  _T = new THREE.Vector3(),
+  _J = new THREE.Vector3(),
+  _h = new THREE.Vector3();
 const _hit = {};
 
 export class Avatar {
@@ -204,13 +237,31 @@ export class Avatar {
     this.hitPose = null;
     this.whip = 0;
     this.com = COM.clone(); // the centre of mass the tricks turn about (measured from the bones, see _measureCom)
-    // secondary motion on top of the clips (see _secondary): where the head looks, and the legs trailing the swing
+    // procedural motion on top of the clips (see _layers and src/player/motion.js)
+    this.partner = null; // a trick's open shape, weighted against its tight one by how far through the trick it is
     this.lookDir = new THREE.Vector3(0, 0, -1);
     this.lookW = 0;
     this.legA = 0; // the legs' lag behind the body on the line (radians), an underdamped spring
     this.legV = 0;
     this.arcPrev = null;
     this.posed = false;
+    this.layDt = 0;
+    this.spinW = new THREE.Vector3(); // the body's angular velocity (world, rad/s)
+    this.dW = new THREE.Vector3(); // ...and the change in it, and in the velocity, since the layers last ran
+    this.dV = new THREE.Vector3();
+    this.rootPrev = null;
+    this.velPrev = new THREE.Vector3();
+    this.accAvg = new THREE.Vector3(); // the steady part of the acceleration (gravity, a long swing's pull)
+    this.posPrev = new THREE.Vector3();
+    this.loose = 0;
+    this.legsLag = 0;
+    this.trickId = 0;
+    this.ropeW = 0;
+    this.reachW = 0;
+    this.landW = 0;
+    this.dropY = 0;
+    this.dropV = 0; // the hips sinking into a landing (metres), an underdamped spring
+    this.hgt = 99; // height of the feet above whatever is below, last frame
   }
 
   async load(url = 'assets/models/hero.glb') {
@@ -291,6 +342,7 @@ export class Avatar {
           model.updateMatrixWorld(true);
           rig.face = new THREE.Vector3(0, 0, 1).applyQuaternion(model.quaternion).applyQuaternion(rig.head.getWorldQuaternion(_q).invert());
         }
+        rig.motion = new BodyMotion(rig.bones);
         rig.mixer = new THREE.AnimationMixer(model);
         for (const clip of this.clips) rig.actions[clip.name] = rig.mixer.clipAction(clip);
         for (const n of ONCE) {
@@ -372,6 +424,8 @@ export class Avatar {
     this.neck = rig.neck;
     this.tilt.add(rig.model);
     this.current = null;
+    this.partner = null;
+    rig.motion.reset();
     if (name && this.actions[name]) {
       this.play(name, 0, ts);
       this.current.time = t;
@@ -394,32 +448,49 @@ export class Avatar {
     return !!this.actions[name];
   }
 
+  /**
+   * Changes clip.  The new clip takes over at once and alone; `fade` is how long the old pose is carried on and eased
+   * into it (a dead blend, src/player/motion.js), so a change of clip keeps the body's motion going instead of
+   * cross-fading two clips (which starts and stops abruptly, and pops when interrupted).
+   */
   play(name, fade = 0.16, timeScale = 1) {
     const a = this.actions[name];
     if (!a) return;
     a.timeScale = timeScale;
     if (this.current === a) return;
-    // A blend fades each clip from the weight it has now.  (three.js's crossFadeTo starts the outgoing clip from full
-    // weight, so changing clips mid-blend made the old one jump back in for a frame; and a clip still fading out is
-    // picked up where it is, not restarted from its first frame.)
-    const old = this.current,
-      live = a.isScheduled() && a.getEffectiveWeight() > 0.02,
-      w0 = live ? a.getEffectiveWeight() : 0;
-    if (!live) a.reset();
+    if (fade > 0 && this.rig) this.rig.motion.start(fade);
+    else if (this.rig) this.rig.motion.T = 0;
+    const adopt = a === this.partner; // a trick's open shape, already showing, becomes the clip
+    if (this.current) this.current.stop();
+    if (this.partner && !adopt) this.partner.stop();
+    this.partner = null;
+    if (!adopt) a.reset();
     a.enabled = true;
+    a.setEffectiveWeight(1);
     a.play();
-    if (old && fade > 0) {
-      old._scheduleFading(fade, old.getEffectiveWeight(), 0);
-      a.stopFading();
-      a._scheduleFading(fade, w0, 1);
-    } else {
-      if (old) old.stop();
-      a.stopFading();
-      a.setEffectiveWeight(1);
-    }
     this.current = a;
     this.currentName = name;
     this.poseFresh = true;
+  }
+
+  /** Shows a second clip with the current one, at weight `w` (0..1) against it: a trick's open shape. */
+  _blendWith(name, w) {
+    let b = name ? this.actions[name] : null;
+    if (b === this.current) b = null;
+    if (this.partner !== b) {
+      if (this.partner) this.partner.stop();
+      this.partner = b;
+      if (b) {
+        b.reset();
+        b.enabled = true;
+        b.play();
+      }
+    }
+    if (!this.current) return;
+    if (b) {
+      b.setEffectiveWeight(w);
+      this.current.setEffectiveWeight(1 - w);
+    } else this.current.setEffectiveWeight(1);
   }
 
   once(name, dur, fade = 0.08, timeScale = 1) {
@@ -583,7 +654,12 @@ export class Avatar {
       this.ringT = 0;
     }); // the line rings when it takes the weight
     p.on('land', (impact) => {
-      this.squash = clamp(impact * 0.011, 0, 0.28);
+      // the hips sink into the landing and the legs take it (see _layers); the squash is only a touch on top
+      this.squash = clamp(impact * 0.004, 0, 0.1);
+      if (impact > 3 && impact <= 22 && !p.sliding) {
+        const k = this.currentName === 'Jump_Land' && this.oneShot > 0 ? 0.5 : 1; // the landing clip crouches too
+        this.dropV = Math.min(this.dropV, -impact * 0.2 * k);
+      }
       this.trickHold = 0;
       if (impact > 22) this.freeze = Math.max(this.freeze, 0.06);
     });
@@ -733,51 +809,133 @@ export class Avatar {
     this.com.lerp(_v3, 1 - Math.exp(-18 * dt));
   }
 
+  /** A trick's shape: the tight one, opening into the hit shape by how far through the trick it is (openness). */
+  _trickShape(sp, tight) {
+    if (sp.id !== this.trickId) {
+      // a new trick, perhaps on the same shapes as the last: ease in from wherever the body is
+      this.trickId = sp.id;
+      if (this.current === this.actions[tight] && this.rig) this.rig.motion.start(0.1);
+    }
+    this.play(tight, 0.1);
+    this._blendWith(this.has(sp.hit) ? sp.hit : null, openness(sp.k));
+  }
+
   /**
-   * Secondary motion on top of the clips.  The head turns to look where the hero is going (down the line of a swing,
-   * along a fall, at the ground coming up in a dive), the neck taking two fifths of the turn; and on a line the legs
-   * trail the body like a second pendulum, swinging through and settling after each change of direction.  The
-   * mixer's pose for these bones is kept (it only changes when the mixer runs: twelve times a second on twos) and
-   * the offsets go on top of it, so nothing accumulates; on twos and in a held frame the offsets hold too.
+   * The procedural layers on top of the clips (src/player/motion.js), in order: limbs that follow the clip a little
+   * loosely; a trick's wind-up and overlap; bones lagging the body's turns and jolts; the legs' own swing on a line;
+   * the head looking where the hero is going; then the reaches (the gripping arm along the rope, the free hand for
+   * the next line, the legs for the ground, the hips sinking into a landing over planted feet).  Each pass starts
+   * again from the clip's pose, so nothing accumulates.  When the mixer has not posed this frame (on twos, a held
+   * frame) the last result is held, and the body's turns and jolts are saved up for the next pose.
    */
-  _secondary(dt, p, v, stepped) {
+  _layers(dt, p, v) {
     const r = this.rig;
     if (!r || !r.bones.pelvis) return;
-    const b = r.bones;
-    const sec = (r.sec ||= {
-      bones: [b.neck_01, b.Head, b.thigh_l, b.thigh_r],
-      base: [0, 1, 2, 3].map(() => new THREE.Quaternion()),
-      out: [0, 1, 2, 3].map(() => new THREE.Quaternion()),
-      ready: false,
-    });
-    if (sec.bones.some((o) => !o)) return;
+    const m = r.motion,
+      b = r.bones;
     const posed = this.posed;
     this.posed = false;
-    if (posed || !sec.ready) for (let i = 0; i < 4; i++) sec.base[i].copy(sec.bones[i].quaternion);
-    if (!sec.ready) for (let i = 0; i < 4; i++) sec.out[i].copy(sec.base[i]);
-    sec.ready = true;
-    if ((stepped && !posed) || this.freeze > 0) {
-      for (let i = 0; i < 4; i++) sec.bones[i].quaternion.copy(sec.out[i]);
+    if (dt > 0) {
+      // a jump of the body (a respawn, a reset) is no jolt: let everything settle where it is
+      if (this.rootPrev && p.pos.distanceTo(this.posPrev) > Math.max(3, 90 * dt)) {
+        m.lagReset();
+        this.rootPrev = null;
+        this.dropY = this.dropV = this.legA = this.legV = 0;
+      }
+      this.posPrev.copy(p.pos);
+      // how the body's turning changed (world rad/s), and its velocity, less any steady pull (gravity, a long swing):
+      // the springs feel the jolts, not the weight
+      const rq = this.root.quaternion;
+      if (this.rootPrev) {
+        logQ(_q.copy(rq).multiply(_q2.copy(this.rootPrev).invert()), _w)
+          .divideScalar(dt)
+          .clampLength(0, 40);
+        this.dW.add(_v.copy(_w).sub(this.spinW));
+        this.spinW.copy(_w);
+        _v.copy(v).sub(this.velPrev);
+        _v2.copy(_v).addScaledVector(this.accAvg, -dt);
+        this.accAvg.lerp(_v.divideScalar(dt), 1 - Math.exp(-3 * dt));
+        this.dV.add(_v2.clampLength(0, 18));
+      } else {
+        this.rootPrev = new THREE.Quaternion();
+        this.spinW.set(0, 0, 0);
+        this.accAvg.set(0, 0, 0);
+      }
+      this.rootPrev.copy(rq);
+      this.velPrev.copy(v);
+    }
+    this.layDt += dt;
+    if (!posed) {
+      m.hold();
       return;
     }
-    for (let i = 0; i < 4; i++) sec.bones[i].quaternion.copy(sec.base[i]);
-    // where to look, and how much
-    const sp = v.length(),
+    const h = Math.min(this.layDt, 0.1);
+    this.layDt = 0;
+    m.restore();
+    if (this.debugClip) {
+      // a pinned pose for inspection is the clip as authored
+      m.lagReset();
+      this.dW.set(0, 0, 0);
+      this.dV.set(0, 0, 0);
+      m.keep();
+      return;
+    }
+    const air = p.mode === 'air',
+      swing = p.mode === 'swing' || p.mode === 'whip',
+      sp = p.spin;
+    // 1. the limbs follow the clip a little loosely, so a shape flung open arrives late and overshoots (not on the
+    // ground, where the feet must land where the clip puts them)
+    this.loose = damp(this.loose, air && !p.diving ? 1 : swing ? 0.7 : 0, air || swing ? 6 : 12, h);
+    m.follow(h, this.loose);
+    // 2. a trick's wind-up and overlap, about the axis it turns on: the chest turns against the trick as it winds
+    // (the hips a little with it), then leads it round while the legs trail
+    if (sp) {
+      _v3.copy(AXES[sp.axis] || AXES.roll).applyQuaternion(this.root.quaternion);
+      const sense = Math.sign((sp.turns || 1) * (sp.dir || 1)) || 1,
+        sc = sense * (sp.axis === 'pitch' ? 0.8 : 1),
+        chest = sc * (LEAD_A * lead(sp.k) - WIND_A * windUp(sp.k)),
+        legs = sc * (0.17 * windUp(sp.k) - 0.24 * lead(sp.k));
+      for (const [n, w] of CHEST) if (b[n]) turnWorld(b[n], _q.setFromAxisAngle(_v3, chest * w));
+      for (const n of ['thigh_l', 'thigh_r']) if (b[n]) turnWorld(b[n], _q.setFromAxisAngle(_v3, legs));
+    }
+    // 3. bones lag the body's turns and swing against its jolts (the legs join in when nothing holds them)
+    this.legsLag = damp(this.legsLag, air ? 1 : swing ? 0.3 : 0, air ? 6 : 14, h);
+    m.lagStep(h, this.dW, this.dV, this.legsLag);
+    m.lagApply();
+    this.dW.set(0, 0, 0);
+    this.dV.set(0, 0, 0);
+    // 4. on a line the legs keep their own swing while the body turns, and a spring brings them back into line
+    let dA = 0;
+    if (p.mode === 'swing') {
+      const a = this._arcAngle();
+      if (this.arcPrev !== null) dA = clamp(a - this.arcPrev, -0.3, 0.3);
+      this.arcPrev = a;
+    } else this.arcPrev = null;
+    this.legA -= dA * 0.55; // not wholly their own: the hips carry the legs most of the way round
+    this.legV += (-81 * this.legA - 2 * 0.3 * 9 * this.legV) * h; // 9 rad/s, damped to about a third
+    this.legA = clamp(this.legA + this.legV * h, -0.5, 0.5);
+    if (Math.abs(this.legA) > 0.002) {
+      _dq.setFromAxisAngle(_v.set(-p.fz, 0, p.fx), this.legA);
+      for (const n of ['thigh_l', 'thigh_r']) if (b[n]) turnWorld(b[n], _dq);
+    }
+    // 5. the head looks where the hero is going: down the line of a swing, along a fall, at the ground coming up in
+    // a dive (the neck taking two fifths of the turn)
+    const spd = v.length(),
       hs = Math.hypot(v.x, v.z);
     let wT = 0;
-    if (p.spin || this.debugClip || this.oneShot > 0) wT = 0;
-    else if (p.mode === 'swing' || p.mode === 'whip') {
-      if (sp > 3) {
+    if (sp || this.oneShot > 0) wT = 0;
+    else if (swing) {
+      if (spd > 3) {
         _v3.copy(v).normalize();
         _v.copy(p.anchor).sub(p.pos).normalize();
         _v3.lerp(_v, 0.25).normalize();
         wT = 0.75;
       }
-    } else if (p.mode === 'air') {
+    } else if (air) {
       if (p.diving) {
         _v3.set(v.x * 0.25, -1, v.z * 0.25).normalize();
         wT = 0.85;
-      } else if (sp > 4) {
+      } else if (spd > 4) {
         _v3.set(v.x, v.y * 0.6, v.z).normalize();
         wT = 0.65;
       }
@@ -785,21 +943,11 @@ export class Avatar {
       _v3.set(v.x, 0, v.z).normalize();
       wT = 0.45;
     }
-    if (wT > 0) this.lookDir.lerp(_v3, 1 - Math.exp(-7 * dt)).normalize();
-    this.lookW = damp(this.lookW, wT, 5, dt);
-    // the legs: they keep their own swing while the body turns on the line, and a spring brings them back into line
-    let dA = 0;
-    if (p.mode === 'swing' && !this.debugClip) {
-      const a = this._arcAngle();
-      if (this.arcPrev !== null) dA = clamp(a - this.arcPrev, -0.3, 0.3);
-      this.arcPrev = a;
-    } else this.arcPrev = null;
-    this.legA -= dA * 0.55; // not wholly their own: the hips carry the legs most of the way round
-    this.legV += (-81 * this.legA - 2 * 0.3 * 9 * this.legV) * dt; // 9 rad/s, damped to about a third
-    this.legA = clamp(this.legA + this.legV * dt, -0.5, 0.5);
-    this.root.updateMatrixWorld(true);
-    const [neck, head, thL, thR] = sec.bones;
-    if (this.lookW > 0.01 && r.face) {
+    if (wT > 0) this.lookDir.lerp(_v3, 1 - Math.exp(-7 * h)).normalize();
+    this.lookW = damp(this.lookW, wT, 5, h);
+    const neck = b.neck_01,
+      head = b.Head;
+    if (this.lookW > 0.01 && r.face && neck && head) {
       const Wh = head.getWorldQuaternion(new THREE.Quaternion()),
         Wn = neck.getWorldQuaternion(new THREE.Quaternion()),
         Pn = neck.parent.getWorldQuaternion(new THREE.Quaternion());
@@ -814,16 +962,92 @@ export class Avatar {
       neck.quaternion.copy(Pn).invert().multiply(dn).multiply(Wn);
       head.quaternion.copy(dn).multiply(Wn).invert().multiply(d).multiply(Wh);
     }
-    if (Math.abs(this.legA) > 0.002) {
-      const P = thL.parent.getWorldQuaternion(new THREE.Quaternion()),
-        Pi = P.clone().invert();
-      _dq.setFromAxisAngle(_v.set(-p.fz, 0, p.fx), this.legA);
-      for (const t of [thL, thR]) {
-        const W = t.getWorldQuaternion(new THREE.Quaternion());
-        t.quaternion.copy(Pi).multiply(_dq).multiply(W);
-      }
+    // 6. the reaches
+    this._reaches(h, p, v, m, b, swing, air);
+    m.keep();
+  }
+
+  /** Two-bone IK on top of the clip: the gripping arm, the free hand, the legs for the ground, the hips on landing. */
+  _reaches(h, p, v, m, b, swing, air) {
+    const fwd = this._fwd,
+      R = this.grip !== 'L',
+      arm = (right) => (right ? [b.upperarm_r, b.lowerarm_r, b.hand_r] : [b.upperarm_l, b.lowerarm_l, b.hand_l]),
+      len = (a, c, e) => a.getWorldPosition(_A).distanceTo(c.getWorldPosition(_B)) + _B.distanceTo(e.getWorldPosition(_C));
+    const back = _h.copy(fwd).negate();
+    // the gripping arm straightens along the line as it takes the weight
+    const [ga, gb, gc] = arm(R);
+    this.ropeW = damp(this.ropeW, swing && this.oneShot <= 0 ? 0.35 + 0.45 * clamp((p.gForce - 0.8) / 1.5, 0, 1) : 0, 10, h);
+    if (this.ropeW > 0.01 && ga && gb && gc) {
+      const l = len(ga, gb, gc);
+      _T.copy(p.anchor)
+        .sub(_A)
+        .normalize()
+        .multiplyScalar(l * 0.97)
+        .add(_A);
+      m.reach(ga, gb, gc, _T, this.ropeW, back);
     }
-    for (let i = 0; i < 4; i++) sec.out[i].copy(sec.bones[i].quaternion);
+    // the free hand reaches ahead and up for the next line as the swing comes round to letting go
+    const [fa, fb, fc] = arm(!R);
+    const reachT = swing && this.oneShot <= 0 ? 0.7 * clamp((this.swingPhase - 0.62) / 0.2, 0, 1) : 0;
+    this.reachW = damp(this.reachW, reachT, swing ? 8 : p.spin ? 12 : 4, h);
+    if (this.reachW > 0.01 && fa && fb && fc && ga) {
+      const l = len(fa, fb, fc);
+      ga.getWorldPosition(_B);
+      _J.copy(_A).sub(_B).setY(0).normalize(); // out to the free hand's side
+      _T.copy(fwd).multiplyScalar(0.6).add(_J.multiplyScalar(0.4));
+      _T.y += 0.7;
+      _T.normalize()
+        .multiplyScalar(l * 0.95)
+        .add(_A);
+      m.reach(fa, fb, fc, _T, this.reachW, back);
+    }
+    // the legs reach for the ground in the last moments of a fall
+    const legs = [
+      [b.thigh_l, b.calf_l, b.foot_l, 0],
+      [b.thigh_r, b.calf_r, b.foot_r, 1],
+    ];
+    const fall = air && !p.diving && !p.spin && this.oneShot <= 0 && v.y < -2,
+      tImp = fall ? Math.max(0, this.hgt) / -v.y : 9;
+    this.landW = damp(this.landW, tImp < 0.25 ? 0.25 + 0.5 * clamp(1 - tImp / 0.25, 0, 1) : 0, 14, h);
+    if (this.landW > 0.01)
+      for (const [a, c, e] of legs) {
+        if (!a || !c || !e) continue;
+        const l = len(a, c, e);
+        _T.copy(_A).lerp(_C, 0.6);
+        _T.x += clamp(v.x * 0.03, -0.25, 0.25);
+        _T.z += clamp(v.z * 0.03, -0.25, 0.25);
+        _T.y = _A.y - l * 0.97;
+        m.reach(a, c, e, _T, this.landW, fwd);
+      }
+    // the hips sink into a landing on a spring the impact pushes down (14 rad/s, damping 0.55), the feet staying
+    // where the clip has them and the knees taking it
+    if (p.mode !== 'ground') {
+      this.dropY = 0;
+      this.dropV = 0;
+      return;
+    }
+    const n = Math.max(1, Math.ceil(h * 120)),
+      s = h / n;
+    for (let i = 0; i < n; i++) {
+      this.dropV += (-196 * this.dropY - 2 * 0.55 * 14 * this.dropV) * s;
+      this.dropY += this.dropV * s;
+    }
+    this.dropY = clamp(this.dropY, -0.2, 0.02);
+    if (Math.abs(this.dropY) < 0.002 || !b.pelvis) return;
+    const feet = (this._feet ||= [0, 1].map(() => ({ p: new THREE.Vector3(), q: new THREE.Quaternion() })));
+    for (const [, , e, i] of legs) {
+      if (!e) continue;
+      e.getWorldPosition(feet[i].p);
+      e.getWorldQuaternion(feet[i].q);
+    }
+    b.pelvis.getWorldPosition(_v3);
+    _v3.y += this.dropY;
+    b.pelvis.position.copy(b.pelvis.parent.worldToLocal(_v3));
+    for (const [a, c, e, i] of legs) {
+      if (!a || !c || !e) continue;
+      m.reach(a, c, e, feet[i].p, 1, fwd);
+      e.quaternion.copy(e.parent.getWorldQuaternion(_pq).invert().multiply(feet[i].q));
+    }
   }
 
   _arcAngle() {
@@ -869,10 +1093,8 @@ export class Avatar {
           break;
         // riding a washing line: low on it like a board, or turning a spin on it
         case 'rail':
-          if (p.spin && this.has(p.spin.pose)) {
-            const open = p.spin.k > OPEN_K && this.has(p.spin.hit);
-            this.play(open ? p.spin.hit : p.spin.pose, open ? 0.14 : 0.06);
-          } else this.play(this.has('Slide_Loop') ? 'Slide_Loop' : 'Crouch_Idle_Loop', 0.12);
+          if (p.spin && this.has(p.spin.pose)) this._trickShape(p.spin, p.spin.pose);
+          else this.play(this.has('Slide_Loop') ? 'Slide_Loop' : 'Crouch_Idle_Loop', 0.12);
           break;
         case 'pad':
           this.play(this.has('Crouch_Idle_Loop') ? 'Crouch_Idle_Loop' : 'Jump_Land', 0.05);
@@ -882,12 +1104,8 @@ export class Avatar {
           break;
         default:
           if (p.spin) {
-            // tight through the wind-up and the first of the whip, then opening into the hit shape over the last
-            // quarter turn, so the shape lands with the turn
-            const sp = p.spin,
-              hit = sp.k > OPEN_K,
-              pose = hit ? sp.hit : sp.pose;
-            this.play(this.has(pose) ? pose : 'NinjaJump_Idle_Loop', hit ? 0.14 : 0.06);
+            const sp = p.spin;
+            this._trickShape(sp, this.has(sp.pose) ? sp.pose : 'NinjaJump_Idle_Loop');
             this.hitPose = this.has(sp.hit) ? sp.hit : null;
             this.trickHold = 0.16;
           } else if (this.trickHold > 0 && this.hitPose && !p.diving)
@@ -940,6 +1158,11 @@ export class Avatar {
       this.poseAcc += dt;
       if (!stepped || this.poseAcc >= 1 / 12 || this.poseFresh) {
         this.mixer.update(this.poseAcc);
+        if (this.rig) {
+          this.rig.motion.sync();
+          this.rig.motion.blend(this.poseAcc);
+          this.rig.motion.capture(this.poseAcc);
+        }
         this.poseAcc = 0;
         this.poseFresh = false;
         this.posed = true;
@@ -1016,8 +1239,7 @@ export class Avatar {
       this.spinId = id;
     }
     if (sp) {
-      const ax = sp.axis === 'pitch' ? _v.set(1, 0, 0) : sp.axis === 'yaw' ? _v.set(0, 1, 0) : _v.set(0, 0, 1);
-      this.spinQ.setFromAxisAngle(ax, sp.angle);
+      this.spinQ.setFromAxisAngle(AXES[sp.axis] || AXES.roll, sp.angle);
       this.spinAng = sp.angle;
       if (sp.phase === 'hold' && this.trickPhase === 'whip') this.freeze = Math.max(this.freeze, 0.05); // the pose lands: hold it a beat
       this.trickPhase = sp.phase;
@@ -1034,7 +1256,8 @@ export class Avatar {
     _v.copy(this.com).applyQuaternion(this.quat);
     _v2.copy(this.com).applyQuaternion(this.root.quaternion);
     this.root.position.add(_v.sub(_v2));
-    this._secondary(dt, p, v, stepped);
+    this._layers(dt, p, v);
+    if (this.rig) this.rig.motion.seal();
     if (p.hurtT > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1; // a blink just after a knock (and only then: others hide the hero too)
     this._updateGhosts(dt);
 
@@ -1069,6 +1292,7 @@ export class Avatar {
     const city = this.world.city;
     const gy = city.raycast(p.pos.x, p.pos.y, p.pos.z, 0, -1, 0, 400, _hit, true) ? _hit.y : 0;
     const hgt = p.pos.y - p.radius - gy;
+    this.hgt = hgt;
     this.shadow.visible = hgt < 120;
     this.shadow.position.set(p.pos.x, gy + 0.06, p.pos.z);
     const ss = 0.55 + Math.min(hgt, 60) * 0.035;

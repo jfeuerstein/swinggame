@@ -163,7 +163,7 @@ src/world/                  the city
   media.js                  a medium per district: the six media, the district map built from the neighbourhood outlines, quiet ground, each medium's wardrobe; the districts Halcyon holds and the liberation wave
   signs.js                  Chinatown's shop signs: the bilingual signboard atlas and the facade shader's lookup
   billboards.js             Halcyon's grey billboards on a held district's towers, peeled off by the liberation wave
-src/player/                 player.js (the movement state machine), physics.js (its constants), move_swing / move_ground / move_wall / move_tricks / move_reach / move_surface.js (each mode's update, mixed into Player; move_surface is the city's surfaces: rails, awnings, climbs, perches, jibs, whips, skims), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
+src/player/                 player.js (the movement state machine), physics.js (its constants), move_swing / move_ground / move_wall / move_tricks / move_reach / move_surface.js (each mode's update, mixed into Player; move_surface is the city's surfaces: rails, awnings, climbs, perches, jibs, whips, skims), avatar.js (the crew member being played, clip choice, inked line), motion.js (dead blending, springs and IK on top of the clips), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
   motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass, colour grade, impact frames and misprint flash
   mediumpass.js             the district media, drawn in the print pass: each pixel put back in the world and reprinted in its district's medium; the held districts' machine print
 src/game/
@@ -315,7 +315,7 @@ node tools/test/shift.js 0 [seed] [vet] # an autopilot plays a whole dispatch sh
 node tools/test/shiftflow.js            # a scripted shift and a daily: the board, collecting, stacking, the draft, overtime and the report with the district's share
 node tools/test/dispatch.js             # the race against the drones (a good route wins by 25% in the first district and 10% in the last; a fall or a slow route loses), an order left to its drone, a box in the bag, the wind lanes on the real one-way streets, gridlock, a showdown won and lost
 node tools/test/unit.mjs                # no browser: the gesture classifier, the economy (the kit, mod pool, drafts, XP), the packages (a fragile package cracks on one trick in three, coffee spill, cooling, each district's own, the bag's combos), customers' notes and the regulars, and the campaign's share
-node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
+node tools/test/facing.js               # the hero faces the way he travels; no bone jolts, tricks open while turning, hands and hips reach
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 34 camera set-ups every run (every district by day and night too) (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles

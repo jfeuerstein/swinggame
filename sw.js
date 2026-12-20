@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = '44eb1616';
+const VERSION = '19ecd914';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -130,12 +130,13 @@ const PRECACHE = {
   './src/game/save.js': '4cefc1776c7b',
   './src/game/showdown.js': '591b31710b0e',
   './src/main.js': '6bef0a76ebce',
-  './src/player/avatar.js': '10041311133b',
+  './src/player/avatar.js': 'b213315daf90',
   './src/player/camera.js': 'fd1d37b709f5',
   './src/player/crew.js': 'ffaa9ffd27d1',
   './src/player/crewlook.js': '44920d2c1c4f',
   './src/player/input.js': 'cb5864c7a170',
   './src/player/mediumpass.js': '960ab5c9ae2d',
+  './src/player/motion.js': '8701f6a05f20',
   './src/player/motionfx.js': 'c4e9068a39b2',
   './src/player/move_ground.js': '988f0de1846a',
   './src/player/move_reach.js': 'eb055a7889cc',
@@ -144,7 +145,7 @@ const PRECACHE = {
   './src/player/move_tricks.js': '7dae92e53774',
   './src/player/move_wall.js': '1d0be1fd7f3d',
   './src/player/physics.js': 'acd57f346627',
-  './src/player/player.js': 'ffaf9edb3bae',
+  './src/player/player.js': '0a3fea3d20c8',
   './src/ui/dispatchhud.js': 'be2740094113',
   './src/ui/hud.js': '50e9069ea50d',
   './src/ui/icons.js': 'e1b95f410cfd',
@@ -154,7 +155,7 @@ const PRECACHE = {
   './src/ui/notice.js': '9f1ff2d53307',
   './src/ui/playtest.js': '7f10843cb746',
   './src/ui/stats.js': '56a71436ee68',
-  './src/version.js': '01d2c2dbe99f',
+  './src/version.js': '15d820344315',
   './src/world/archparts.js': '196c032be95e',
   './src/world/billboards.js': 'e98e122ef9f8',
   './src/world/boats.js': '1f4a9c2004ab',
