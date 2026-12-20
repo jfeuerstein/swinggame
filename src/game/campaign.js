@@ -4,9 +4,10 @@
 // deliveries to H and the orders Halcyon got (the ones left on the board, the ones its drone beat you to, the ones
 // broken on the way) to A, after halving what was there before, so the share follows how you have been doing lately
 // rather than how long you have played.  Out-deliver Halcyon (a share of half or more) and the district's flagship
-// comes out for a showdown; beat it and the district is free: its colour comes back, a new courier joins the crew and
-// the next district opens.
+// comes out for a showdown; beat it and the district is free: its colour comes back, a new courier joins the crew, its
+// route tool goes in the kit (src/game/gear.js) and the next district opens.
 import { CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
+import { TOOLS, TOOL_BY_ID } from './gear.js';
 
 /** The order the districts are won back in (CHAPTERS is kept in the same order). */
 export const ORDER = CHAPTERS.map((c) => c.id);
@@ -52,6 +53,15 @@ export function showdownReady(save, id) {
   return !r.freed && share(save, id) >= SHOWDOWN_SHARE;
 }
 
+/** The route tools in the kit: one for each freed district (so an old save that freed a district has its tool). */
+export function ownedTools(save) {
+  return TOOLS.filter((t) => isFreed(save, t.district));
+}
+export function hasTool(save, id) {
+  const t = TOOL_BY_ID[id];
+  return !!t && isFreed(save, t.district);
+}
+
 /** The districts Halcyon still holds (for the city's look: src/world/media.js). */
 export function heldIds(save) {
   return ORDER.filter((id) => !isFreed(save, id));
@@ -81,7 +91,7 @@ export function recordShift(save, id, got, lost) {
   return { before, after: share(save, id), opened: !wasReady && showdownReady(save, id) };
 }
 
-/** The flagship is down: the district is free.  Returns what that unlocked (a recruit, gear, the next district). */
+/** The flagship is down: the district is free.  Returns what that unlocked (its route tool, a recruit, the next district). */
 export function free(save, id) {
   const r = district(save, id),
     out = [];
@@ -89,7 +99,7 @@ export function free(save, id) {
   r.freed = true;
   r.clears = (r.clears || 0) + 1;
   const ch = CHAPTER_BY_ID[id];
-  if (ch && ch.reward) save.grantGear(ch.reward, out);
+  if (ch && TOOL_BY_ID[ch.reward]) out.push({ type: 'gear', gear: TOOL_BY_ID[ch.reward] }); // in the kit from now on: ownedTools()
   const who = RECRUIT[id];
   if (who && !save.data.suits[who]) {
     save.data.suits[who] = 1;

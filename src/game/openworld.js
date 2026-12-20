@@ -8,7 +8,7 @@
 //   parcels         lost packages on roofs, in yards and up towers
 //   summits         the roofs of the tallest towers on the island
 //   jobs            repeatable street jobs with bronze / silver / gold medals
-//   carts           hot-dog carts: a bite restores integrity
+//   carts           hot-dog carts on the pavements (street life: there is no health to restore)
 //   requests        people in the street who need a hand (short, unlisted errands)
 //   portfolio       each district's own sets of things to find, drawn in its medium (src/game/portfolio.js)
 //
@@ -34,7 +34,6 @@ export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' },
   rings: { name: 'Ring Rush', verb: 'Race' },
   signals: { name: 'Signal Sweep', verb: 'Collect' },
-  hunt: { name: 'Drone Sweep', verb: 'Fight' },
   chase: { name: 'Hot Pursuit', verb: 'Chase' },
   climb: { name: 'High Ground', verb: 'Climb' },
   rival: { name: 'Rival race', verb: 'Race' },
@@ -114,7 +113,6 @@ export class OpenWorld {
     this.saveT = 0;
     this.standT = 0;
     this.standJob = null;
-    this.cartCd = 0;
     this.clockT = 0;
     this.hood = null;
     this.request = null;
@@ -422,20 +420,19 @@ export class OpenWorld {
     this._flushStats();
   }
 
-  /** Time in the open city counts toward the career totals (distance, perfects, drones, play time, records). */
+  /** Time in the open city counts toward the career totals (distance, perfects, play time, records). */
   _flushStats() {
     const run = this.game.run;
     if (!run || !run.roam) return;
     const st = run.stat,
-      last = (this._statMark ||= { distance: 0, perfects: 0, drones: 0, time: 0 }),
+      last = (this._statMark ||= { distance: 0, perfects: 0, time: 0 }),
       s = this.save.data.stats;
     s.distance += st.distance - last.distance;
     s.perfects += st.perfects - last.perfects;
-    s.drones += st.drones - last.drones;
     s.playTime += st.time - last.time;
     s.topSpeed = Math.max(s.topSpeed, st.topSpeed);
     s.bestFlow = Math.max(s.bestFlow, st.maxFlow);
-    this._statMark = { distance: st.distance, perfects: st.perfects, drones: st.drones, time: st.time };
+    this._statMark = { distance: st.distance, perfects: st.perfects, time: st.time };
   }
 
   _clock(dt, force = false) {
@@ -455,13 +452,11 @@ export class OpenWorld {
     const g = this.game;
     g.audio.play('zip', 0.6, 0.7);
     const ride = () => {
-      const p = g.player,
-        hp = p.hp;
+      const p = g.player;
       if (this.request) this._endRequest(false, true); // the person waiting for help goes home
       p.reset(station.x, 0.56, station.z, p.heading);
       p.mode = 'ground';
       p.onRoof = false;
-      p.hp = hp;
       this.save.data.world.clock = (this.save.data.world.clock + 0.03) % 1; // the ride takes a little while
       this.world.render.warm(station.x, station.z, 600);
       g.cam.dcur = undefined;
@@ -494,7 +489,6 @@ export class OpenWorld {
     this._clock(dt);
     this.crowd.update(dt, x, p.pos.y, z, p.speed);
     this.t -= dt;
-    this.cartCd -= dt;
     const busy = run.state === 'call';
 
     // --- which neighbourhood is this?
@@ -619,27 +613,6 @@ export class OpenWorld {
       } else {
         this.standT = 0;
         this.standJob = null;
-      }
-    }
-    // --- hot-dog carts
-    if (p.mode === 'ground' && feet < 2 && p.speed < 2.5 && this.cartCd <= 0) {
-      for (const c of this.cartSpots) {
-        if (Math.abs(c.x - x) > 4 || Math.abs(c.z - z) > 4) continue;
-        if (p.hp >= p.stats.maxHp - 1) {
-          prompt = prompt || { title: 'Hot dog cart', sub: 'Come back hungry: a bite patches you up', k: 0, icon: 'plus' };
-          break;
-        }
-        if (this.save.data.coins < 8) {
-          prompt = prompt || { title: 'Hot dog cart', sub: 'A dog is 8 tips', k: 0, icon: 'plus' };
-          break;
-        }
-        this.save.addCoins(-8);
-        run.heal(40);
-        this.cartCd = 6;
-        g.hud.pop('+40 INTEGRITY', INK.mint);
-        g.hud.toast('Hot dog!', 'With everything. -8 tips');
-        g.audio.play('heal');
-        break;
       }
     }
     this._requests(dt, busy);
@@ -1236,7 +1209,6 @@ export class OpenWorld {
       if (this.surfT > 1.5) {
         this.surfT = 0;
         g.run.addFlow(3);
-        g.run.addScore(25, null);
       }
       // the driver is not pleased
       if ((this.honkT -= dt) <= 0) {

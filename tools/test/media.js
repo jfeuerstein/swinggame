@@ -675,7 +675,7 @@ const { open } = require('./harness');
       L.cache.clear();
       L.cd = 0;
       L.wordCd = {};
-      L.sfx('strike', V(q));
+      L.sfx('slam', V(q));
       return [...L.cache.keys()].find((k) => k.startsWith('sfx:')) || '';
     };
     clock(0.3);
@@ -696,15 +696,15 @@ const { open } = require('./harness');
     game.save.data.settings.media = mediaOn;
     ok(
       "sound words are lettered in each district's own hand (marker on tape, banknote, Deco by day and tubes by night, plates off register, brush and wash, wood type in umber by day and brass by night); with the media off, the comic's",
-      keys.downtown === 'sfx:strike:photocopy' &&
-        keys.fidi === 'sfx:strike:engraved' &&
-        keys.midtown === 'sfx:strike:neon' &&
-        keys.midnight === 'sfx:strike:neon:n' &&
-        keys.chelsea === 'sfx:strike:silkscreen' &&
-        keys.uptown === 'sfx:strike:picture' &&
-        keys.harlem === 'sfx:strike:relief' &&
-        keys.harlemNight === 'sfx:strike:relief:n' &&
-        keys.off === 'sfx:strike',
+      keys.downtown === 'sfx:slam:photocopy' &&
+        keys.fidi === 'sfx:slam:engraved' &&
+        keys.midtown === 'sfx:slam:neon' &&
+        keys.midnight === 'sfx:slam:neon:n' &&
+        keys.chelsea === 'sfx:slam:silkscreen' &&
+        keys.uptown === 'sfx:slam:picture' &&
+        keys.harlem === 'sfx:slam:relief' &&
+        keys.harlemNight === 'sfx:slam:relief:n' &&
+        keys.off === 'sfx:slam',
       keys,
     );
     // the wipe: the photocopier's scan bar, ticker tape, a marquee lighting up, a squeegee pull, a picture book's page,

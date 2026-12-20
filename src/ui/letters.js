@@ -1,6 +1,6 @@
 // Lettering in the world, the way a comic film letters its frames:
 //   sound effects   a hand-lettered word that stamps in beside the hero on a big moment (a hard catch, a perfect
-//                   release, a strike, a heavy landing) and hangs for a beat
+//                   release, a heavy landing) and hangs for a beat
 //   title cards     a neighbourhood's name lettered huge across the skyline when the hero first reaches it
 // The words are drawn once into canvas textures and kept.  Where the city is printed in a district's medium the
 // lettering is that medium's too: banknote capitals in a cartouche in FiDi, marker on packing tape Downtown, the
@@ -852,7 +852,6 @@ export const SFX = {
   catch: { text: 'TWANG!', fill: '#ffe14a', shade: '#e8452c', cd: 9 },
   release: { text: 'FWOOSH!', fill: '#7fe8ff', shade: '#ff3d7f', cd: 8 },
   dash: { text: 'VWOOM!', fill: '#ff8fc8', shade: '#3fd0c9', cd: 6 },
-  strike: { text: 'KRAK!', fill: '#ffe14a', shade: '#ff3d7f', cd: 0.8 },
   slam: { text: 'THOOM!', fill: '#f6ead0', shade: '#e8452c', cd: 3 },
   boss: { text: 'KA-BLAM!', fill: '#ffb02e', shade: '#e8452c', cd: 0 },
   bail: { text: 'OOF!', fill: '#f6ead0', shade: '#7a8aa8', cd: 2 },

@@ -1,6 +1,7 @@
 // A run: a dispatch shift in a district (src/game/dispatch.js), a showdown with its flagship (src/game/showdown.js),
-// or the open city.  Keeps the Flow meter, score and strikes, hands out mod drafts, applies the bag's handling and
+// or the open city.  Keeps the Flow meter, the pay and strikes, hands out mod drafts, applies the bag's handling and
 // the street's gridlock to the hero, and resolves into a summary (and the district's share: src/game/campaign.js).
+// There is no points score: a shift is measured in what it paid, and the moves feed Flow, which raises the tips.
 import * as THREE from 'three';
 import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
 import { CALLS } from './calls.js';
@@ -15,6 +16,13 @@ const _UP = new THREE.Vector3(0, 1, 0);
 
 export const FLOW_TIERS = [0, 20, 40, 60, 80];
 export const MAX_STRIKES = 3;
+/** XP per tip of a shift's pay.  Calibrated with tools/test/shift.js against the points a shift used to score: over
+ * the finished shifts of eight seeds, points/90 came to about 2.6 per tip of delivery pay, so a finished shift gives
+ * about the XP it did (a poor one a little less: its points came from swinging about, not from deliveries). */
+export const XP_PER_TIP = 2.6;
+
+/** The Flow a banked trick chain adds: more for a longer, richer chain (src/player/move_tricks.js values each link). */
+export const bankFlow = (pts, mult = 1) => Math.round(Math.min(20, 2 + pts / 100) * mult);
 
 export class Run {
   constructor(game, chapter, opts = {}) {
@@ -33,8 +41,7 @@ export class Run {
     this.center = chapter ? game.world.project(chapter.lat, chapter.lon) : { x: 0, z: 0 };
     this.areaRadius = chapter && !opts.roam ? chapter.radius : 1e9; // where calls may place things
     this.held = {};
-    this.score = 0;
-    this.coins = 0;
+    this.coins = 0; // what this run has paid so far (in the open city tips go straight to the wallet instead)
     this.flow = 0;
     this.tier = 1;
     this.strikes = 0;
@@ -44,10 +51,7 @@ export class Run {
     this.state = 'intro';
     this.stateT = 0;
     this.lastType = null;
-    this.cleanCalls = 0;
-    this.hpAtCall = 0;
-    this.usedRevive = false;
-    this.stat = { perfects: 0, drones: 0, maxFlow: 0, topSpeed: 0, distance: 0, time: 0, swings: 0, tricks: 0, bestChain: 0 };
+    this.stat = { perfects: 0, maxFlow: 0, topSpeed: 0, distance: 0, time: 0, swings: 0, tricks: 0, bestChain: 0 };
     this.groundT = 0;
     this.lastSafe = this.player.pos.clone();
     this.safeT = 0;
@@ -72,13 +76,10 @@ export class Run {
   // ------------------------------------------------------------------ build
   rebuild(full = false) {
     const { stats, mods } = this.save.build(this.held);
-    const p = this.player,
-      hpPct = p.stats ? p.hp / p.stats.maxHp : 1;
+    const p = this.player;
     this.mods = mods;
     p.stats = stats;
-    p.hp = full ? stats.maxHp : Math.min(stats.maxHp, Math.max(p.hp, 1));
     if (full) p.dash = stats.dashCharges;
-    this.ents.staticField = mods.staticField;
     this.baseSwingSpeed = stats.swingSpeed;
     this.baseRunSpeed = stats.runSpeed;
     const fx = this.game.fx;
@@ -93,13 +94,13 @@ export class Run {
       e = this.ents,
       g = this.game,
       on = (em, ev, fn) => this._hooks.push(em.on(ev, fn));
+    // a move is a word in the air and some Flow; a run of the same one folds into a single word ("PERFECT ×3")
     on(p, 'release', (perfect, auto) => {
       this.stat.swings++;
       if (perfect) {
         this.stat.perfects++;
         this.addFlow(9);
-        this.addScore(110, 'PERFECT', '#39c9bd');
-        if (this.mods.perfectHeal) this.heal(this.mods.perfectHeal);
+        g.hud.pop('PERFECT', '#39c9bd', true);
         if (this.mods.whiplash && p.dash < p.stats.dashCharges) {
           p.dash++;
           g.audio.play('tab', 0.3, 1.5);
@@ -113,7 +114,7 @@ export class Run {
       if (this.mods.pump) this.pumpN = Math.min(5 * this.mods.pump, (this.pumpN || 0) + 1); // Pump Action: speed for swings in a row
       if (diveTime > 0.7) {
         this.addFlow(4 + Math.min(8, diveTime * 3));
-        this.addScore(60 + Math.round(diveTime * 70), 'DIVE CATCH', '#f5b83d');
+        g.hud.pop('DIVE CATCH', '#f5b83d', true);
         if (this.mods.meteor) {
           const v = p.vel,
             s = 1 + 0.12 * this.mods.meteor;
@@ -122,27 +123,18 @@ export class Run {
         }
       }
     });
-    on(p, 'wallrun', () => {
-      this.addFlow(3);
-      this.addScore(40, null);
-    });
+    on(p, 'wallrun', () => this.addFlow(3));
     on(p, 'nearmiss', () => {
       this.addFlow(3);
-      this.addScore(35, 'CLOSE', '#f6ead0');
+      g.hud.pop('CLOSE', '#f6ead0', true);
     });
-    on(p, 'vault', () => {
-      this.addFlow(3);
-      this.addScore(50, null);
-    }); // a vault is part of a run: it counts, quietly
+    on(p, 'vault', () => this.addFlow(3)); // a vault is part of a run: it counts, quietly
     on(p, 'launch', () => {
       this.addFlow(5);
-      this.addScore(80, 'POINT LAUNCH', '#f6ead0');
+      g.hud.pop('POINT LAUNCH', '#f6ead0', true);
     });
-    on(p, 'mantle', () => {
-      this.addFlow(1.5);
-      this.addScore(20, null);
-    });
-    // the city's own surfaces: their points ride on the trick chain, and each keeps the Flow up
+    on(p, 'mantle', () => this.addFlow(1.5));
+    // the city's own surfaces: they ride on the trick chain, and each keeps the Flow up
     for (const [ev, f] of [
       ['rail', 3],
       ['bounce', 2.5],
@@ -154,11 +146,11 @@ export class Run {
       ['stick', 3],
     ])
       on(p, ev, () => this.addFlow(f));
-    // tricks: the chain is shown as it builds and paid out when the hero catches something
+    // tricks: the chain is shown as it builds, with the Flow it will bank when the hero catches something
     const chainShow = () =>
       g.hud.trickChain(
         p.chain.map((c) => c.name),
-        Math.round(p.chainPts * p.chain.length * this.tier),
+        Math.round(bankFlow(p.chainPts * p.chain.length, this.mods.bankMult) * this.mods.flowGain),
         'open',
       );
     on(p, 'trick', (name, kind) => {
@@ -170,11 +162,9 @@ export class Run {
     on(p, 'trickBank', (b) => {
       this.stat.tricks += b.names.length;
       this.stat.bestChain = Math.max(this.stat.bestChain, b.links);
-      this.addFlow(Math.min(18, 2 + b.links * 3));
-      const pts = Math.round(b.pts * this.mods.bankMult);
-      const v = this.addScore(pts, null);
-      if (pts >= 150) this.addCoins(Math.floor(pts / 150));
-      g.hud.trickChain(b.names, v, 'bank');
+      // a banked chain is Flow, and Flow is the tier: bigger tips, a faster swing
+      const v = this.addFlow(bankFlow(b.pts, this.mods.bankMult));
+      g.hud.trickChain(b.names, Math.round(v), 'bank');
       g.audio.play(b.links >= 3 ? 'perfect' : 'tierUp', 0.45, 1 + Math.min(0.4, b.links * 0.06));
       g.haptic(10);
       if (b.links >= 3) {
@@ -199,20 +189,8 @@ export class Run {
       g.haptic(30);
       g.letters.sfx('bail', p.pos);
     });
-    on(p, 'dash', () => {
-      if (this.mods.dashInvuln) p.invuln = Math.max(p.invuln, this.mods.dashInvuln);
-    });
-    on(p, 'strikeHit', (t) => {
-      if (!t || t.dead) return;
-      e.damage(t, p.stats.strikeDamage, 'strike');
-      this.addFlow(8);
-      this.addScore(140, 'STRIKE', '#f5b83d');
-      g.cam.addShake(0.5);
-      g.haptic(20);
-      g.hitStop(0.07);
-    });
-    on(p, 'hurt', (amount) => {
-      this.hurtThisCall = true;
+    // a knock (a splash, a clip): no health to lose, so the package takes the hit, and the Flow
+    on(p, 'hurt', () => {
       this.dispatch?.onKnock(1);
       this.addFlow(-22, true);
       g.cam.addShake(0.8);
@@ -220,36 +198,11 @@ export class Run {
       g.audio.play('hurt');
       g.haptic(40);
     });
-    on(e, 'enemyDown', (en, why) => {
-      if (why === 'boss' || why === 'cleanup') return;
-      this.stat.drones++;
-      if (this.mods.droneBounty) this.addCoins(this.mods.droneBounty);
-      this.addFlow(6);
-      this.addScore(en.type === 'boss' ? 1500 : 260, en.type === 'boss' ? 'BOSS DOWN' : 'DRONE DOWN', '#f08a3c');
-      g.audio.play('explode');
-      g.cam.addShake(en.type === 'boss' ? 1.2 : 0.4);
-      if (en.type === 'boss') {
-        g.impact(1);
-        g.hitStop(0.12);
-        g.letters.sfx('boss', en.pos || p.pos, 1.6);
-        g.snap(this.chapter.boss.name + ' goes down!', 5000);
-      }
-    });
     on(e, 'pickup', (k) => {
       if (k.type === 'coin') {
         this.addCoins(k.loose !== undefined ? k.value * this.mods.dropMult : k.value);
         g.audio.play('coin', 0.5, 0.95 + Math.random() * 0.15);
-      } else if (k.type === 'health') {
-        this.heal(22);
-        g.audio.play('heal');
-        this.pop('+22 INTEGRITY', '#7fdca4');
       } else if (k.type === 'signal') g.audio.play('signal', 0.7);
-      if (this.mods.pickupHeal && k.type !== 'health') this.heal(this.mods.pickupHeal * 0.5);
-    });
-    on(e, 'shot', () => g.audio.play('shot', 0.35));
-    on(e, 'blocked', () => {
-      this.pop('SHIELDED', '#39c9bd');
-      g.audio.play('deny');
     });
   }
 
@@ -295,6 +248,7 @@ export class Run {
     return this.tier;
   }
 
+  /** Adds to the Flow meter (gains scaled by the build's Flow gain unless `raw`); returns what was added. */
   addFlow(n, raw = false) {
     if (n > 0 && !raw) n *= this.mods.flowGain;
     this.flow = clamp(this.flow + n, 0, 100);
@@ -307,27 +261,15 @@ export class Run {
       this.tier = t;
     }
     if (this.flow > this.stat.maxFlow) this.stat.maxFlow = this.flow;
+    return n;
   }
 
-  addScore(n, label, color) {
-    let k = this.tier;
-    if (this.mods.highRoller && this.tier >= 5) k *= 1.5;
-    if (this.mods.hotStreak) k *= 1 + 0.1 * this.cleanCalls;
-    const v = Math.round(n * k);
-    this.score += v;
-    if (label) this.game.hud.pop(label, color, v);
-    return v;
-  }
   addCoins(n) {
     const v = n * this.mods.coinMult;
     if (this.roam) this.save.addCoins(v);
     else this.coins += v;
     return v;
   } // in the open city tips go straight to the wallet
-  heal(n) {
-    const p = this.player;
-    p.hp = Math.min(p.stats.maxHp, p.hp + n);
-  }
   pop(text, color = '#fff') {
     this.game.hud.pop(text, color);
   }
@@ -465,8 +407,6 @@ export class Run {
     if (!c.instant) c.start = { x: site.x, y: site.y, z: site.z };
     c.site = site;
     this.call = c;
-    this.hpAtCall = this.player.hp;
-    this.hurtThisCall = false;
     this.state = 'call';
     c.begin(this);
     this.game.hud.banner(c.title.toUpperCase(), c.brief);
@@ -485,8 +425,9 @@ export class Run {
     this._roamCtx = null;
   }
 
-  /** A street job in the open city is over: medal it by the time it took, then straight back to roaming. */
-  finishCall(ok, bonus = 0, label = '') {
+  /** A street job in the open city is over: medal it by the time it took, then straight back to roaming.  A job done
+   * well (`flow`: its bonus, mostly the time it had left) tops up the Flow. */
+  finishCall(ok, flow = 0, label = '') {
     if (this.state !== 'call' || !this.roam) return;
     const c = this.call,
       g = this.game;
@@ -500,8 +441,7 @@ export class Run {
       par = c.par || { gold: 1e9, silver: 1e9 };
     const medal = !ok ? 0 : t <= par.gold ? 3 : t <= par.silver ? 2 : 1;
     if (ok) {
-      this.addScore(bonus, null);
-      this.addFlow(10);
+      this.addFlow(10 + clamp(flow, 0, 30));
       this.save.data.stats.calls++;
     } else this.addFlow(-20, true);
     this.lastJob = c;
@@ -540,8 +480,6 @@ export class Run {
     } else this.groundT = 0;
     if (this.state === 'draft' || this.state === 'outro') decay = 0;
     this.addFlow(-decay * this.mods.flowDecay * (p.chain.length ? this.mods.chainDrain : 1) * dt, true);
-    if (moving) this.score += p.speed * dt * 0.35 * this.tier;
-    if (this.mods.regen && this.tier >= 3) this.heal(this.mods.regen * dt);
     if (p.mode === 'ground' || p.mode === 'wall') this.pumpN = 0;
     p.stats.swingSpeed = this.baseSwingSpeed + (this.tier - 1) * 1.2 + (this.pumpN || 0);
     if (this.dispatch) {
@@ -625,34 +563,10 @@ export class Run {
       p.airTime = 0;
       p.heading = heading;
       g.avatar.quat.setFromAxisAngle(_UP, heading);
-      if (!again) p.hurt(12);
+      if (!again) p.hurt();
       p.invuln = 1.5;
       this.toast('Splash!', again ? 'Set down inland' : 'Fished out — stay over the island');
       g.cam.snap();
-    }
-
-    // --- death
-    if (p.hp <= 0) {
-      if (this.mods.revive && !this.usedRevive) {
-        this.usedRevive = true;
-        p.hp = p.stats.maxHp * 0.5;
-        p.invuln = 2.5;
-        this.toast('Second Wind', 'Back in the fight');
-        g.audio.play('heal');
-      } else if (this.roam) {
-        // a knock-out in the city costs a little: the medics want paying (a hot dog beforehand is cheaper)
-        const fee = Math.min(60, Math.floor(this.save.data.coins * 0.1));
-        if (fee > 0) this.save.addCoins(-fee);
-        p.hp = p.stats.maxHp;
-        p.invuln = 2;
-        if (this.state === 'call') this.finishCall(false, 0, 'Knocked out of the sky');
-        this.toast('Patched up', fee > 0 ? 'The medics charged ' + fee + ' tips' : 'Back on your feet');
-      } else if (this.dispatch) {
-        // knocked down on a shift: patched up where you fell (the clock does not stop for it)
-        p.hp = p.stats.maxHp;
-        p.invuln = 2;
-        this.toast('Patched up', 'The clock kept running');
-      } else return this.end(false, 'Suit integrity failed');
     }
 
     // --- shift state machine
@@ -699,7 +613,7 @@ export class Run {
   end(victory, reason = '') {
     if (this.over) return;
     this.over = true;
-    // the run is finished: nothing left in it may keep shooting, scoring or failing behind the summary
+    // the run is finished: nothing left in it may keep paying or failing behind the summary
     if (this.call) {
       this.call.cleanup(this);
       this.call = null;
@@ -712,9 +626,10 @@ export class Run {
     this.state = 'over';
     const d = this.save.data,
       ch = this.chapter;
-    const score = Math.round(this.score);
+    // what the run paid is its measure: the summary's big number, the district's best and the XP
+    const pay = Math.round(this.coins);
     const coins = Math.round(this.coins + (victory ? (60 + this.level * 30) * this.mods.coinMult : 0));
-    const xp = Math.round(score / 90 + this.callsDone * 40 + (victory ? 200 + this.level * 60 : 0));
+    const xp = Math.round(pay * XP_PER_TIP + this.callsDone * 40 + (victory ? 200 + this.level * 60 : 0));
     // stars: a shift seen through to the end, a good one (five delivered), a clean great one (eight, no strikes);
     // a showdown won is three
     let stars = 0;
@@ -723,13 +638,15 @@ export class Run {
       if (this.showdown) stars = 3;
       else if (report && report.delivered >= QUOTA[0]) stars = report.delivered >= QUOTA[1] && this.strikes === 0 ? 3 : 2;
     }
-    // work on a copy: the daily shift must never change a district's record
+    // work on a copy: the daily shift must never change a district's record.  Best pay is a shift's; a showdown
+    // only adds its stars
     const rec = { stars: 0, best: 0, clears: 0, ...(d.chapters[ch.id] || {}) };
-    const newBest = this.daily ? score > (d.daily[this.daily] || 0) : score > rec.best;
-    rec.best = Math.max(rec.best, score);
+    const shift = !!report,
+      newBest = shift && (this.daily ? pay > (d.daily[this.daily] || 0) : pay > rec.best);
+    if (shift) rec.best = Math.max(rec.best, pay);
     rec.stars = Math.max(rec.stars, stars);
     if (!this.daily) d.chapters[ch.id] = { ...(d.chapters[ch.id] || {}), best: rec.best, stars: rec.stars };
-    else d.daily[this.daily] = Math.max(d.daily[this.daily] || 0, score);
+    else d.daily[this.daily] = Math.max(d.daily[this.daily] || 0, pay);
     this.save.addCoins(coins);
     const unlocked = this.save.addXp(xp);
     // the district's share of deliveries, and freeing it
@@ -744,7 +661,6 @@ export class Run {
     const s = d.stats;
     s.shifts++;
     s.calls += this.callsDone;
-    s.drones += this.stat.drones;
     s.distance += this.stat.distance;
     s.perfects += this.stat.perfects;
     s.bestFlow = Math.max(s.bestFlow, this.stat.maxFlow);
@@ -754,7 +670,8 @@ export class Run {
     this.result = {
       victory,
       reason,
-      score,
+      pay,
+      best: this.daily ? d.daily[this.daily] : rec.best,
       coins,
       xp,
       stars,

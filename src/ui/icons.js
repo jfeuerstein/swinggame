@@ -22,7 +22,6 @@ const G = {
   rings: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2"/>',
   broadway: '<path d="M7 21L10.5 3M17 21L13.5 3M9.7 7h4.6M8.8 12h6.4M7.9 17h8.2"/>',
   signals: '<path d="M12 21V11.5M8 21h8"/><circle cx="12" cy="9" r="2" class="f"/><path d="M7.3 4.8a6.5 6.5 0 0 0 0 8.4M16.7 4.8a6.5 6.5 0 0 1 0 8.4"/>',
-  hunt: '<circle cx="12" cy="13" r="4.5"/><circle cx="12" cy="13" r="1.4" class="f"/><path d="M3 6h6M15 6h6M6 6l3.2 3.6M18 6l-3.2 3.6"/>',
   chase: '<path d="M2.5 12h10M8.5 7l5 5-5 5M17 6v12M21 6v12"/>',
   climb: '<path d="M8 21V8l4-5 4 5v13M4.5 21h15M12 17.5v-6M9.6 13.6L12 11.2l2.4 2.4"/>',
   laundry: '<path d="M2.5 5.5c6 4 13 4 19 0"/><path d="M6 8v6h3.5V8.6M13.5 8.8V16l2.2-1.5 2.3 1.5V8.2"/>',
@@ -46,10 +45,8 @@ const G = {
   route:
     '<circle cx="6" cy="18" r="2.2" class="f"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h5a3.5 3.5 0 0 0 0-7h-2a3.5 3.5 0 0 1 0-7h5" stroke-dasharray="2.6 2"/>',
   swing: '<path d="M4.5 4.5c7 0 12.5 4 14 11"/><circle cx="4.5" cy="4.5" r="1.7" class="f"/><path d="M18.5 15.5a3 3 0 1 1-4.2 3.2"/>',
-  strike: '<path d="M13.5 2.5L5 14h6l-1.5 7.5L19 10h-6z"/>',
-  guard: '<path d="M12 3l8 3v6c0 5-3.4 8-8 9.2C7.4 20 4 17 4 12V6z"/><path d="M12 8v8"/>',
   flow: '<path d="M3 9c3-3.2 6 3.2 9 0s6 3.2 9 0M3 15.5c3-3.2 6 3.2 9 0s6 3.2 9 0"/>',
-  // gear slots
+  // the kit's tools
   gauntlet: '<circle cx="10" cy="12" r="6"/><circle cx="10" cy="12" r="1.6" class="f"/><path d="M16 10h3.5a2.5 2.5 0 0 1 0 5H18"/>',
   boots: '<path d="M8 3.5v9.5l-3.5 3.5v3.5h15v-3L13 13.5V3.5z"/><path d="M4.5 17h15"/>',
   core: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><circle cx="12" cy="12" r="3"/>',

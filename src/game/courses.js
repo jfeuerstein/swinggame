@@ -251,15 +251,14 @@ class CourseCall extends Call {
   }
   _next(run) {
     this.i++;
-    run.addScore(80, null);
-    run.addFlow(4);
+    run.addFlow(5);
     run.game.audio.play('ring', 0.8, 1 + Math.min(0.5, this.i * 0.05));
     if (this.i >= this.points.length) return this._done(run);
     this._show(run);
   }
   _done(run) {
     this.ghostData = this.tapeRec.encode();
-    run.finishCall(true, 1500, this.title + ' complete');
+    run.finishCall(true, 15, this.title + ' complete');
   }
   update(run, dt) {
     this.tick(run, dt);

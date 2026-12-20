@@ -2,14 +2,12 @@
 //   title / brief            strings for the HUD
 //   prepare(run) -> bool     choose a start location (this.start = {x,y,z})
 //   begin(run)               player arrived at the start beacon
-//   update(run, dt)          per-frame logic; call run.finishCall(ok, bonus)
+//   update(run, dt)          per-frame logic; call run.finishCall(ok, flow) (flow: a bonus on top of the job's own)
 //   cleanup(run)             remove anything spawned
 //   target                   {x,y,z} the HUD waypoint should point at (or null)
 //   progress()               short status string
 // To add a call type, write a class with this shape and register it in CALLS.
 import { TAU, clamp } from '../core/util.js';
-import { MEDIA } from '../world/media.js';
-import { DISGUISES, Disguise } from './disguise.js';
 
 /** Walk the real street graph and return a polyline of roughly `length` metres. */
 export function streetPath(streets, x, z, length, rnd, dirX = 0, dirZ = 0) {
@@ -155,26 +153,30 @@ export class DeliveryCall extends Call {
     this.fragile = lvl >= 2 && run.rnd() < 0.4;
     if (this.fragile) {
       this.title = 'Fragile Delivery';
-      this.brief = 'Handle with care — every hit costs you 6 seconds.';
+      this.brief = 'Handle with care — every knock costs you 6 seconds.';
     }
     this.setTimer(run, d / (15 + lvl * 0.6) + 15 + dest.y / 9);
     this.beacons = [run.ents.spawnBeacon(dest.x, dest.y, dest.z, 0x7fdca4, 7)];
     this.target = { x: dest.x, y: dest.y + 1.5, z: dest.z };
     this.where = run.game.world.streets.describe(dest.x, dest.z);
-    this.hp0 = run.player.hp;
+    // a knock (a splash, a clip: src/player/player.js hurt) rattles a fragile package
+    if (this.fragile)
+      this.offKnock = run.player.on('hurt', () => {
+        this.timer -= 6;
+        run.toast('Package rattled', '-6 s');
+      });
     run.toast('Package secured', 'Deliver to ' + (this.where || 'the drop point'));
   }
   update(run, dt) {
     if (this.tick(run, dt)) return;
     const p = run.player;
-    if (this.fragile && p.hp < this.hp0) {
-      this.timer -= 6;
-      run.toast('Package rattled', '-6 s');
-    }
-    this.hp0 = p.hp;
     const d = Math.hypot(p.pos.x - this.dest.x, p.pos.z - this.dest.z),
       dy = p.pos.y - 0.55 - this.dest.y;
-    if (d < 11 && dy > -4 && dy < 40) run.finishCall(true, 900 + Math.round(this.timer * 55), 'Delivered');
+    if (d < 11 && dy > -4 && dy < 40) run.finishCall(true, 9 + this.timer * 0.55, 'Delivered');
+  }
+  cleanup(run) {
+    this.offKnock?.();
+    super.cleanup(run);
   }
   progress() {
     return this.where ? 'To ' + this.where : 'Deliver the package';
@@ -226,8 +228,7 @@ export class RingsCall extends Call {
       run.ents.removeRing(r);
       this.i++;
       this.timer = Math.min(this.timer + 3.4 * run.mods.timeMult, 20 * run.mods.timeMult);
-      run.addScore(120, null);
-      run.addFlow(4);
+      run.addFlow(5);
       run.game.audio.play('ring', 1, 1 + this.i * 0.04);
       if (this.rings[this.i]) this.rings[this.i].active = true;
     });
@@ -235,7 +236,7 @@ export class RingsCall extends Call {
   update(run, dt) {
     if (this.tick(run, dt)) return;
     const r = this.rings[this.i];
-    if (!r) return run.finishCall(true, 700 + this.total * 40 + Math.round(this.timer * 40), 'Clean run');
+    if (!r) return run.finishCall(true, 7 + this.total * 0.4 + this.timer * 0.4, 'Clean run');
     this.target = { x: r.pos.x, y: r.pos.y, z: r.pos.z };
   }
   cleanup(run) {
@@ -290,14 +291,13 @@ export class SignalsCall extends Call {
     this.off = run.ents.on('pickup', (k) => {
       if (k.type === 'signal') {
         this.got++;
-        run.addScore(90, null);
-        run.addFlow(3);
+        run.addFlow(4);
       }
     });
   }
   update(run, dt) {
     if (this.tick(run, dt)) return;
-    if (this.got >= this.total) return run.finishCall(true, 600 + this.total * 45 + Math.round(this.timer * 30), 'Area swept');
+    if (this.got >= this.total) return run.finishCall(true, 6 + this.total * 0.45 + this.timer * 0.3, 'Area swept');
     // waypoint: nearest remaining signal
     let best = null,
       bd = 1e9;
@@ -320,70 +320,17 @@ export class SignalsCall extends Call {
   }
 }
 
-// ---------------------------------------------------------------- drone sweep
-export class HuntCall extends Call {
-  constructor() {
-    super();
-    this.type = 'hunt';
-    this.title = 'Drone Sweep';
-    this.brief = 'A Halcyon patrol is shaking down the block. Tap to strike them out of the sky.';
-  }
-  begin(run) {
-    const n = 3 + Math.ceil(run.level * 0.9),
-      city = run.game.world.city;
-    this.drones = [];
-    let guard = 0;
-    while (this.drones.length < n && guard++ < 200) {
-      const a = run.rnd() * TAU,
-        r = 15 + run.rnd() * 70;
-      const x = this.start.x + Math.cos(a) * r,
-        z = this.start.z + Math.sin(a) * r;
-      const h = city.heightAt(x, z);
-      if (h > 90) continue;
-      const y = Math.max(h + 7 + run.rnd() * 10, 16 + run.rnd() * 26);
-      if (this.drones.some((d) => Math.hypot(d.pos.x - x, d.pos.z - z) < 12)) continue;
-      this.drones.push(
-        run.ents.spawnDrone(x, y, z, {
-          hp: run.level >= 3 && run.rnd() < 0.2 + run.level * 0.08 ? 2 : 1,
-          fireRate: Math.max(1.7, 3.6 - run.level * 0.28),
-          coins: 3,
-        }),
-      );
-    }
-    this.total = this.drones.length;
-    this.setTimer(run, 40 + this.total * 9);
-  }
-  update(run, dt) {
-    if (this.tick(run, dt)) return;
-    const alive = this.drones.filter((d) => !d.dead);
-    this.left = alive.length;
-    if (!alive.length) return run.finishCall(true, 800 + this.total * 120 + Math.round(this.timer * 25), 'Airspace clear');
-    let best = alive[0],
-      bd = 1e9;
-    for (const d of alive) {
-      const k = d.pos.distanceTo(run.player.pos);
-      if (k < bd) {
-        bd = k;
-        best = d;
-      }
-    }
-    this.target = best.pos;
-  }
-  cleanup(run) {
-    for (const d of this.drones || []) if (!d.dead) run.ents.removeEnemy(d);
-  }
-  progress() {
-    return `Drones ${this.total - (this.left ?? this.total)}/${this.total}`;
-  }
-}
-
 // ---------------------------------------------------------------- hot pursuit
+const TAGS = 3,
+  TAG_R = 3.5, // how close a pass has to come to the thief to count (m)
+  TAG_CD = 1; // one pass is one tag, however long it takes to clear the thief
+
 export class ChaseCall extends Call {
   constructor() {
     super();
     this.type = 'chase';
     this.title = 'Hot Pursuit';
-    this.brief = 'A courier drone just lifted a package. Run it down and strike it three times.';
+    this.brief = 'A courier drone just lifted a package. Run it down and tag it three times: swing right through it.';
   }
   prepare(run, site) {
     for (let i = 0; i < 12; i++) {
@@ -413,7 +360,6 @@ export class ChaseCall extends Call {
     const speed = Math.min(19.5 + run.level * 1.3, 25);
     this.thief = run.ents.spawnDrone(pts[0].x, pts[0].y, pts[0].z, {
       kind: 'thief',
-      hp: 3,
       path: pts,
       speed,
       maxSpeed: 29,
@@ -421,29 +367,44 @@ export class ChaseCall extends Call {
       coins: 8,
       scale: 1.25,
     });
+    this.tags = 0;
+    this.tagCd = 0;
     this.setTimer(run, this.path.length / speed - 3);
     this.off = run.ents.on('pathEnd', (e) => {
       if (e === this.thief) run.finishCall(false, 0, 'It got away');
     });
-    this.off2 = run.ents.on('enemyHit', (e) => {
-      if (e === this.thief && !e.dead) {
-        e.speed = Math.min(e.speed * 1.05, e.maxSpeed || 29);
-        run.ents.dropCoins(e.pos.x, e.pos.y, e.pos.z, 3);
-      }
-    });
   }
   update(run, dt) {
-    if (this.thief.dead) return run.finishCall(true, 1300 + Math.round(this.timer * 45), 'Package recovered');
     if (this.tick(run, dt)) return;
-    this.target = this.thief.pos;
+    const p = run.player,
+      e = this.thief;
+    this.tagCd -= dt;
+    if (this.tagCd <= 0 && p.mode !== 'ground' && p.pos.distanceTo(e.pos) < TAG_R) this._tag(run);
+    if (this.tags >= TAGS) return run.finishCall(true, 13 + this.timer * 0.45, 'Package recovered');
+    this.target = e.pos;
+  }
+  /** A pass through the thief: it spills some tips and spurts away, and the third brings it down. */
+  _tag(run) {
+    const e = this.thief,
+      g = run.game;
+    this.tags++;
+    this.tagCd = TAG_CD;
+    e.flash = 0.25;
+    e.speed = Math.min(e.speed * 1.05, e.maxSpeed || 29);
+    run.ents.dropCoins(e.pos.x, e.pos.y, e.pos.z, 3);
+    run.addFlow(8);
+    run.pop('TAG ' + this.tags + '/' + TAGS, '#f5b83d');
+    g.audio.play('impact', 0.7);
+    g.cam.addShake(0.4);
+    g.haptic(20);
+    if (this.tags >= TAGS) run.ents.kill(e);
   }
   cleanup(run) {
     this.off && this.off();
-    this.off2 && this.off2();
     if (this.thief && !this.thief.dead) run.ents.removeEnemy(this.thief);
   }
   progress() {
-    return this.thief ? `Hits ${this.thief.maxHp - Math.max(0, this.thief.hp)}/${this.thief.maxHp}` : '';
+    return this.thief ? `Tags ${this.tags}/${TAGS}` : '';
   }
 }
 
@@ -511,83 +472,11 @@ export class ClimbCall extends Call {
     const p = run.player,
       t = this.top;
     if (Math.hypot(p.pos.x - t.x, p.pos.z - t.z) < 9 && Math.abs(p.pos.y - 0.55 - t.y) < 4)
-      run.finishCall(true, 900 + Math.round(t.y * 3) + Math.round(this.timer * 40), 'Relay planted');
+      run.finishCall(true, 9 + t.y * 0.03 + this.timer * 0.4, 'Relay planted');
   }
   progress() {
     return (this.name ? this.name : 'Rooftop') + ' · ' + this.h + ' m';
   }
 }
 
-// ---------------------------------------------------------------- boss
-export class BossCall extends Call {
-  constructor() {
-    super();
-    this.type = 'boss';
-    this.title = 'District Boss';
-    this.brief = 'Break its shield drones, then strike the core while it is exposed.';
-    this.isBoss = true;
-  }
-  prepare(run) {
-    const spec = run.chapter.boss;
-    this.title = spec.name;
-    this.brief = spec.title + ' — break the shield drones, then strike the core.';
-    for (let i = 0; i < 30; i++) {
-      const s = run.pickSpot(200, 420, 'street');
-      if (s) {
-        this.start = s;
-        return true;
-      }
-    }
-    const p = run.player.pos;
-    this.start = { x: p.x, y: 0, z: p.z };
-    return true;
-  }
-  begin(run) {
-    const city = run.game.world.city,
-      s = this.start;
-    const y = clamp(city.maxHeightNear(s.x, s.z, 45) + 22, 55, 190);
-    this.boss = run.ents.spawnBoss(run.chapter.boss, s.x, y, s.z, run.level);
-    // a boss in a district with a medium of its own goes about in that medium's disguise (src/game/disguise.js)
-    const medium = run.game.save.data.settings.media !== false && MEDIA.find((m) => m.district === run.chapter.id); // only with the district looks on
-    if (medium && DISGUISES[medium.id]) this.disguise = new Disguise(this.boss, medium.id, !!run.game.reducedMotion);
-    run.game.hud.showBoss(this.boss);
-    run.game.audio.music('boss');
-    this.off = run.ents.on('bossShield', (b, up) =>
-      run.toast(up ? 'Shields restored' : 'Core exposed!', up ? 'Take out the shield drones again' : 'Strike it now'),
-    );
-    // the boss will not hang around forever: a generous clock, so a stalled fight ends instead of dragging on
-    this.setTimer(run, 150 + run.level * 15);
-  }
-  update(run, dt) {
-    this.disguise?.update(dt);
-    if (this.boss.dead) return run.finishCall(true, 2500 + run.level * 400 + Math.round(this.timer * 20), 'District liberated');
-    if (this.tick(run, dt)) return;
-    const b = this.boss;
-    if (b.vulnerable > 0) this.target = b.pos;
-    else {
-      let best = null,
-        bd = 1e9;
-      for (const sdr of b.shields) {
-        if (sdr.dead) continue;
-        const d = sdr.pos.distanceTo(run.player.pos);
-        if (d < bd) {
-          bd = d;
-          best = sdr;
-        }
-      }
-      this.target = best ? best.pos : b.pos;
-    }
-  }
-  cleanup(run) {
-    this.off && this.off();
-    this.disguise?.dispose();
-    this.disguise = null;
-    run.game.hud.showBoss(null);
-  }
-  progress() {
-    const b = this.boss;
-    return !b ? '' : b.vulnerable > 0 ? `Core exposed ${Math.ceil(b.vulnerable)}s` : `Shield drones ${b.shields.filter((s) => !s.dead).length}`;
-  }
-}
-
-export const CALLS = { delivery: DeliveryCall, rings: RingsCall, signals: SignalsCall, hunt: HuntCall, chase: ChaseCall, climb: ClimbCall, boss: BossCall };
+export const CALLS = { delivery: DeliveryCall, rings: RingsCall, signals: SignalsCall, chase: ChaseCall, climb: ClimbCall };

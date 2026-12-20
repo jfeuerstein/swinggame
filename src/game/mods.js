@@ -4,8 +4,8 @@
 //
 // A mod changes what you do, not how big a number is: flat percentages (reach, tips,
 // Flow gain, pickup radius) made a draft a spreadsheet and crept the movement past
-// what it was tuned for, so they are gone.  Gear (src/game/gear.js) is the only
-// place stats grow, and only a little.
+// what it was tuned for, so they are gone.  The route tools (src/game/gear.js) are
+// the only lasting change to how the courier moves.
 //
 // To add a mod: append an entry here.  `apply(stats, mod, n)` receives the
 // player stats object, the run modifier bag and the stack count.
@@ -16,7 +16,7 @@ export const RARITY = {
   epic: { name: 'Epic', color: '#b97d08', weight: 10 },
 };
 
-export const TAGS = { swing: 'Traversal', pack: 'Package', route: 'Route', flow: 'Flow', strike: 'Combat', guard: 'Survival' };
+export const TAGS = { swing: 'Traversal', pack: 'Package', route: 'Route', flow: 'Flow' };
 
 /** Fresh run modifier bag (anything that is not a movement stat). */
 export function baseRunMods() {
@@ -25,14 +25,7 @@ export function baseRunMods() {
     flowGain: 1,
     flowDecay: 1,
     timeMult: 1,
-    perfectHeal: 0,
-    pickupHeal: 0,
-    revive: 0,
-    dashInvuln: 0,
-    regen: 0,
-    staticField: 0,
     highRoller: 0,
-    hotStreak: 0,
     dropMult: 1,
     tailwind: 0,
     meteor: 0,
@@ -132,7 +125,7 @@ export const MODS = [
     tag: 'flow',
     rarity: 'rare',
     max: 1,
-    desc: 'At max Flow, all score is worth 50% more.',
+    desc: 'At max Flow (x5), every tip is half as much again.',
     apply: (s, m) => {
       m.highRoller = 1;
     },
@@ -292,7 +285,8 @@ export const MOD_UNLOCK_LEVEL = {
 };
 
 /**
- * Mods on offer at this level; anything the equipped gear already does (a wingsuit, a double jump) is left out, and
+ * Mods on offer at this level; anything the courier's kit already does (the wingsuit, the springs' mid-air jump: the
+ * route tools in src/game/gear.js, through the stats they set) is left out, and
  * so is anything for a package the shift will not hand out (`packages`: the shift's package pool, or null for any).
  */
 export function modPool(level, stats = null, packages = null) {

@@ -3,7 +3,7 @@
 //   drag sideways   -> steer (virtual stick anchored where the thumb landed)
 //   flick up        -> BOOST (air dash / jump)
 //   flick down      -> DIVE
-//   quick tap       -> ACTION (strike a target, or zip to a ledge)
+//   quick tap       -> ACTION (zip to a ledge)
 //   swipe sideways  -> TRICK (in the air: a corkscrew that way; a quick stroke that lifts while still moving)
 // Keyboard mirrors it for desktop testing: Space, A/D or arrows, W, S, E, and Q / R for tricks.
 export class Input {
