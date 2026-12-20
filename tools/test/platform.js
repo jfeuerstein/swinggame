@@ -1,6 +1,6 @@
 // Platform guards: a crash gets a card (and the game keeps going), a crash every frame offers a restart,
-// storage failures and a second copy of the game are explained, leaving the app saves, and a lost WebGL
-// context comes back.
+// storage failures and a second copy of the game are explained, leaving the app saves, a lost WebGL
+// context comes back, and an iPhone home-screen app fills the screen to the bottom edge.
 //   node tools/test/platform.js
 const { open } = require('./harness');
 (async () => {
@@ -108,6 +108,48 @@ const { open } = require('./harness');
     console.log((p ? 'ok   ' : 'FAIL ') + check + '  ' + JSON.stringify(info));
   }
   if (real.length) console.log('PAGE ERRORS:', real.slice(0, 5));
-  process.exitCode = pass ? 0 : 1;
   await browser.close();
+
+  // An iPhone home-screen app: WebKit reports a window 47 px (a status bar) shorter than the screen, which left a
+  // strip along the bottom.  The canvas, the HUD layer and the drawing size must reach the screen's bottom edge,
+  // and a plain browser window must be left as it is.
+  const fit = async (standalone) => {
+    const o = await open('autostart&noquality', {
+      h: 797,
+      screen: { width: 390, height: 844 },
+      init: standalone ? () => Object.defineProperty(navigator, 'standalone', { get: () => true }) : undefined,
+    });
+    const r = await o.page.evaluate(() => {
+      const box = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height);
+      return {
+        inner: innerHeight,
+        canvas: box('#gl'),
+        ui: box('#ui'),
+        buffer: game.renderer.domElement.height / game.renderer.getPixelRatio(),
+        aspect: +(game.camera.view && game.camera.view.enabled ? game.camera.view.width / game.camera.view.height : game.camera.aspect).toFixed(3),
+      };
+    });
+    const errs = o.errors.slice();
+    await o.browser.close();
+    return { ...r, errs };
+  };
+  const app = await fit(true),
+    tab = await fit(false);
+  const fits = [
+    [
+      'an iPhone home-screen app fills the screen to the bottom edge',
+      app.canvas === 844 && app.ui === 844 && app.buffer === 844 && app.aspect === +(390 / 844).toFixed(3) && !app.errs.length,
+      app,
+    ],
+    [
+      'a browser window is sized to the window',
+      tab.canvas === 797 && tab.ui === 797 && tab.buffer === 797 && tab.aspect === +(390 / 797).toFixed(3) && !tab.errs.length,
+      tab,
+    ],
+  ];
+  for (const [check, p, info] of fits) {
+    pass = pass && p;
+    console.log((p ? 'ok   ' : 'FAIL ') + check + '  ' + JSON.stringify(info));
+  }
+  process.exitCode = pass ? 0 : 1;
 })();
