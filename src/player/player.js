@@ -159,6 +159,7 @@ export class Player extends Emitter {
       hit: m.hit,
       kind: m.kind,
       dir: m.dir,
+      turns: m.turns,
     };
   }
 

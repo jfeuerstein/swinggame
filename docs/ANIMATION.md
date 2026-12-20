@@ -4,27 +4,58 @@ Why the hero's tricks and moves can read as stiff, what film and game animators 
 
 ## Where this stands
 
-The first pass took the cheap, low-risk parts of recommendations 1, 4, 5 and 7 (`src/player/avatar.js`):
+Two passes are built. Most of the second pass's procedural motion lives in `src/player/motion.js`. `src/player/avatar.js` decides when each layer runs and how strongly.
+
+**First pass** (the cheap parts of recommendations 1, 4, 5 and 7):
 
 | Done | What it changed |
 | --- | --- |
-| Blends from the current weight (4, quick fix) | `play()` fades the outgoing clip from the weight it has now and does not restart a clip that is still fading, so an interrupted blend no longer jumps |
-| The shape opens during the turn (1, part) | a trick switches to its open shape at 42% of the turn with a softer 0.14 s fade, so the body unfolds while it is still spinning and the slowdown reads as coming from it |
 | A measured centre of mass (1) | the spin pivot is the weighted position of the pelvis, spine, head and legs each frame (smoothed), not a fixed point, so a tuck spins about the ball the body has made |
 | Head and neck look-at (5, part) | ahead along the arc on a swing (a little toward the anchor), along the fall, at the ground in a dive, along the run on the ground; clamped to about 55° and smoothed, the neck taking 40% of it; off during tricks and one-shots |
 | Legs as a second pendulum (7) | as the body turns on the line the thighs keep some of their own swing, so they trail, and an underdamped spring brings them through past the line and back |
 
-Each offset is applied after the mixer and re-applied on held frames, so it holds with the comic's held frames and the on-twos setting. Before/after filmstrips of a trick and a swing showed the shape opening about a frame earlier and the legs trailing the catch; facing, feel and moves pass unchanged.
+Its fade-from-current-weight fix and its switch to the open shape at 42% of the turn are superseded by the second pass.
 
-**Next**, in the order they pay off:
+**Second pass** (the rest of 1, 2 done in code, 3, 4, 5 and 6):
 
-1. Run the tight and open trick shapes together, weighted by an openness curve, instead of switching (the rest of 1).
-2. Re-author the trick clips as single 0→1 clips scrubbed by the spin, with overlap and a corkscrew axis tilted 15–25° (2).
-3. The spring layer on spine, clavicles and arms (3), then the hood on the unused scarf chain as a Verlet chain.
-4. Two-bone IK: the gripping hand on the rope and the free hand reaching for the next anchor (5), and the legs reaching for the ground with a pelvis drop on landing (6).
-5. Inertialization in place of cross-fades (4).
-6. Decide whether on twos should step the body's turn too (8): an art call.
+| Done | What it changed |
+| --- | --- |
+| Dead blending in place of cross-fades (4) | `play()` switches clip at once. For the fade time, the old pose carries on with each bone's own velocity, decaying with a half-life of half the blend, and is slerped into the new clip on a smoothstep. Only one clip is evaluated. The blend is smooth in velocity as well as position, and an interrupted blend starts again from what is on screen. |
+| The mixer's pose kept straight | three.js's mixer only writes a bone when its clip value changes. Under a one-frame pose (every trick shape) a bone kept whatever was drawn last, so the layers read their own output back as the clip and built up until the next change snapped them back. `BodyMotion.sync()` puts the mixer's last value back on the bones it skipped. This also affected the first pass's look-at and leg swing under held poses. |
+| Tricks driven by progress (1, and 2 in code) | The tight and open shapes run together, weighted by an openness curve on `spin.k`. It starts at 26% of the trick (about a third of the way round), is half open at 41% (three quarters round) and fully open at 56%, as the turn comes round. So the slowing turn reads as the body opening out. The wind-up turns the chest up to 20° against the trick and the hips with it; through the whip the chest leads by up to 18° and the legs trail. A corkscrew turns about an axis tilted 18° off the body's long axis, so it wobbles like a cork; a flat spin is tilted 8°. |
+| Springs (3) | In the air (and at 70% on a line), the upper arms, forearms, hands, thighs and calves follow the clip on underdamped springs (16–22 rad/s), so a shape flung open arrives a moment late and overshoots. The spine, neck, head, clavicles and arms lag the body's turns and swing against its jolts. The legs join in when nothing holds them. A jolt is the change in velocity less its steady part, so gravity and a long swing's pull don't bend anything. |
+| Reaches (5, 6) | Two-bone analytic IK. The gripping arm straightens along the rope as it takes the weight (35–80%, by g-force). The free hand reaches ahead and up for the next line over the last fifth of the arc. The legs reach down in the last quarter second of a fall. On landing the hips sink on a spring pushed by the impact (14 rad/s, damping 0.55): about 7–9 cm for a 10 m/s drop into a run, half that under the landing clip, none for a roll. Meanwhile the feet are held where the clip had them and the knees take it. The whole-body squash is down to a touch (at most 10%). |
 
+**Why the trick arc is in code rather than re-keyed in Blender (2):**
+- The rig that `tools/blender/make_swing_anims.py` builds on is not in the repo; `assets/models/hero.glb` carries the clips alone.
+- Each trick shape is a single held pose.
+- Layering the wind-up, overlap and opening in code keeps them on every crew body.
+- It turns them the trick's way: a left cork winds the opposite way to a right one.
+- It follows a trick that the next one cuts short.
+
+**Measured** with a scripted run, jump, corkscrew, switch flip, line, release and landing. The unit is the change in a bone's turn from one frame to the next, in degrees per frame per frame; a pop shows as a spike.
+
+| | after the first pass | now |
+| --- | --- | --- |
+| worst bone in the ten frames after a clip change, mean over changes | 30.8 | 13.8 |
+| ...and the worst change | 159 (the pelvis, from a roll into a sprint) | 28 |
+| worst frame of the run | 159 | 41 (the sprint clip's own foot strike: the same with the layers off) |
+| median frame | 0.6 | 2.4 |
+
+- The worst frames now come from the clips themselves (the sprint's foot strike) and from a hit-stop letting go.
+- The median rises because the springs keep the limbs moving: follow-through, not popping.
+- `tools/test/facing.js` checks the results:
+  - no bone jolts (under 70) through that run;
+  - a trick is half open while still less than 0.9 of the way round;
+  - the gripping arm comes within 30° of the rope;
+  - the free hand reaches above its shoulder;
+  - a landing sinks the hips at least 4 cm with the feet above the ground, and settles.
+
+**Not done:**
+
+1. **The hood on the scarf chain (3, follow-up).** No vertex in any crew model is weighted to the scarf bones. It needs each crew GLB re-weighted in `tools/blender/fit_tripo_crew.py`, and the Tripo source meshes are not in the repo.
+2. **Spin rate following shape (1, optional).** The physics owns the trick's timing: chaining, queueing and the bail window depend on it, and viewers read the link between shape and speed rather than the exact physics.
+3. **On twos for the body's turn (8).** This is an art call. On twos the limbs step at 12 poses a second (with the layers held between them) while the body's turn, spin and stretch glide.
 
 ## Diagnosis: why it read as stiff (from the code)
 
