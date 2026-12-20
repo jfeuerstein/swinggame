@@ -473,6 +473,22 @@ export class Avatar {
       if (impact > 22) this.once('Roll', 0.55);
       else if (impact > 6 && hs < 4) this.once('Jump_Land', 0.25);
     });
+    // the city's surfaces: a roll out of a landing, a stuck landing held for the photo, kicks and bounces
+    p.on('roll', () => this.once('Roll', 0.5, 0.05, 1.15));
+    p.on('stick', () => {
+      this.once('Jump_Land', 0.75, 0.04, 0.6);
+      this.freeze = Math.max(this.freeze, 0.12);
+    });
+    p.on('wallKick', () => this.once('Jump_Start', 0.24, 0.04, 1.3));
+    p.on('railOff', (how) => {
+      if (how !== 'drop') this.once('Jump_Start', 0.22, 0.05, 1.2);
+    });
+    p.on('perch', () => {
+      this.perch = true;
+    });
+    p.on('jump', () => {
+      this.perch = false;
+    });
     p.on('bail', () => {
       if (p.mode === 'ground') this.once('Hit_Knockback', 0.55, 0.04);
       this.resRate = 34;
@@ -688,12 +704,22 @@ export class Avatar {
           break;
         // optional clips (WallRun_*) come from the paid UAL2 Source tier and are used when present
         case 'wall':
-          if (p.wallKind === 'side' && this.has(p.wallDir > 0 ? 'WallRun_R' : 'WallRun_L')) this.play(p.wallDir > 0 ? 'WallRun_R' : 'WallRun_L', 0.1, 1.2);
+          if (p.clinging && this.has('Crouch_Idle_Loop')) this.play('Crouch_Idle_Loop', 0.12);
+          else if (p.wallKind === 'side' && this.has(p.wallDir > 0 ? 'WallRun_R' : 'WallRun_L')) this.play(p.wallDir > 0 ? 'WallRun_R' : 'WallRun_L', 0.1, 1.2);
           else this.play('Sprint_Loop', 0.1, 1.6);
           break;
         case 'swing':
+        case 'whip':
           if (this.has('Swing_' + this.grip)) this.play('Swing_' + this.grip, 0.14, 0);
           else this.play('Jump_Loop', 0.18, 0.7);
+          break;
+        // riding a washing line: low on it like a board, or turning a spin on it
+        case 'rail':
+          if (p.spin && this.has(p.spin.pose)) this.play(p.spin.phase === 'hold' && this.has(p.spin.hit) ? p.spin.hit : p.spin.pose, 0.06);
+          else this.play(this.has('Slide_Loop') ? 'Slide_Loop' : 'Crouch_Idle_Loop', 0.12);
+          break;
+        case 'pad':
+          this.play(this.has('Crouch_Idle_Loop') ? 'Crouch_Idle_Loop' : 'Jump_Land', 0.05);
           break;
         case 'zip':
         case 'strike':
@@ -720,6 +746,7 @@ export class Avatar {
       }
     }
     if (p.mode !== 'ground') this.stillT = 0;
+    if (p.mode !== 'ground' || !p.platform) this.perch = false;
     if (!p.spin) this.trickHold -= dt;
     if (p.mode !== 'air') this.trickHold = 0;
     // The swing clip is scrubbed by position on the arc instead of by time:
@@ -780,7 +807,7 @@ export class Avatar {
     let pitch = 0,
       roll = 0;
     _q.setFromAxisAngle(UP, yaw);
-    if (p.mode === 'swing') {
+    if (p.mode === 'swing' || p.mode === 'whip') {
       // hang from the line: body "up" leans toward the anchor, and twists a little into a steered arc
       _v.copy(p.anchor).sub(p.pos).normalize();
       _v2.set(0, 1, 0).lerp(_v, 0.86).normalize();
@@ -804,7 +831,7 @@ export class Avatar {
       if (p.mode !== 'air') pitch = clamp(Math.asin(clamp(v.y / sp, -1, 1)) - 0.6, -1.4, 0.4);
       roll = clamp(this.yawRate * hs * (0.55 / 27), -0.55, 0.55);
       _q.multiply(_q2.setFromEuler(_e.set(pitch, 0, roll, 'YXZ')));
-    } else if (p.mode === 'ground') {
+    } else if (p.mode === 'ground' || p.mode === 'rail' || p.mode === 'pad') {
       roll = clamp(this.yawRate * hs * (0.35 / 27), -0.3, 0.3);
       _q.multiply(_q2.setFromEuler(_e.set(clamp(hs * 0.012, 0, 0.2) * -1, 0, roll, 'YXZ')));
     }
@@ -858,7 +885,7 @@ export class Avatar {
     if (gripBone) gripBone.getWorldPosition(this.handPos);
     else this.handPos.copy(p.pos).y += 0.6;
     let show = false;
-    if (p.mode === 'swing') {
+    if (p.mode === 'swing' || p.mode === 'whip') {
       this.ropeTo.copy(p.anchor);
       show = true;
     } else if (p.mode === 'zip') {

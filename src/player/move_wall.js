@@ -44,6 +44,8 @@ export class WallMoves {
     v.z -= vn * nz;
     this.mode = 'wall';
     this.modeTime = 0;
+    this.climb = null;
+    this.climbChk = 0;
     this.diving = false;
     this.wallFromGround = false;
     this._bank('wall');
@@ -64,12 +66,40 @@ export class WallMoves {
       st = this.stats,
       pr = this.wallPrism;
     const tx = -n.z,
-      tz = n.x;
+      tz = n.x,
+      wet = this.wet || 0;
+    // a scaffold or a fire escape up this wall is a ladder: much faster, zig-zagging up the flights
+    const S = this.surfaces;
+    if (S && S.on && this.wallKind === 'up' && (this.climbChk -= h) <= 0) {
+      this.climbChk = 0.12;
+      const c = S.climbAt(p.x, p.y, p.z, n.x, n.z);
+      if (c && c !== this.climb) {
+        this._link('climb', c.kind === 'escape' ? 'ESCAPE RUN' : 'SCAFFOLD RUN');
+        this.emit('climb', c);
+      }
+      this.climb = c;
+    }
+    this.clinging = false;
     if (this.wallKind === 'up') {
-      if (hold) {
-        const k = 1 - Math.exp(-6 * h);
-        v.y += (st.climbSpeed - v.y) * k;
-        const lat = -inp.steer * 7; // steer right moves to the climber's right
+      if (hold && inp.lift < -0.45) {
+        // dragging down while holding: cling where you are (a wet wall lets you slip)
+        this.clinging = true;
+        const k = 1 - Math.exp(-14 * h);
+        v.y += (-2.2 * wet - v.y) * k;
+        v.x *= 1 - k;
+        v.z *= 1 - k;
+        this.modeTime = Math.min(this.modeTime, 0.5);
+      } else if (hold) {
+        const k = 1 - Math.exp(-6 * h),
+          c = this.climb,
+          up = st.climbSpeed * (c ? 1.75 : 1) * (1 - 0.25 * wet);
+        v.y += (up - v.y) * k;
+        let lat = -inp.steer * 7; // steer right moves to the climber's right
+        if (c) {
+          // up the flights: a zig-zag across the ladder, and never off its side
+          const u = (p.x - c.x) * c.tx + (p.z - c.z) * c.tz;
+          lat = lat * 0.4 + Math.sin(this.modeTime * 7.5) * Math.min(4, c.half * 2.2) - u * 2;
+        }
         v.x += (tx * lat - v.x) * k;
         v.z += (tz * lat - v.z) * k;
       } else {
@@ -87,7 +117,7 @@ export class WallMoves {
         }
       }
     } else {
-      if (!hold || this.modeTime > 2.2) {
+      if (!hold || this.modeTime > 2.2 - 0.9 * wet) {
         this.mode = 'air';
         this.airTime = 0;
         this.wallCooldown = 0.45;
@@ -128,6 +158,15 @@ export class WallMoves {
       this._exitSurface(hold); // a climb that tops out lands you on the roof; a fast run along the wall keeps its line
       this.blockedHinted = true; // and topping out still holding is the climb, not a missed line: no hint
       this.wallFromGround = false;
+      if (this.climb) {
+        // off the top of a ladder you vault out high and long
+        v.x = -n.x * 9;
+        v.z = -n.z * 9;
+        v.y = 14.5;
+        this.floatT = 0.5;
+        this._link('vault');
+        this.climb = null;
+      }
       this.emit('vault');
       return;
     }

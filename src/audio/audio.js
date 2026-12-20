@@ -152,7 +152,113 @@ export class AudioEngine {
     this.strainGain.connect(this.sfxGain);
     this.strainOsc.start();
     this._cityBed();
+    // white noise for the synthesised hits below (cloth, wings, steam, rain, the tempo's hats)
+    const wn = c.createBuffer(1, c.sampleRate, c.sampleRate),
+      wd = wn.getChannelData(0);
+    for (let i = 0; i < wd.length; i++) wd[i] = Math.random() * 2 - 1;
+    this.noise = wn;
+    // rain: a hiss whose level follows the shower
+    const rs = c.createBufferSource();
+    rs.buffer = wn;
+    rs.loop = true;
+    const rf = c.createBiquadFilter();
+    rf.type = 'highpass';
+    rf.frequency.value = 2400;
+    this.rainGain = c.createGain();
+    this.rainGain.gain.value = 0;
+    rs.connect(rf);
+    rf.connect(this.rainGain);
+    this.rainGain.connect(this.sfxGain);
+    rs.start();
+    // the tempo layer: what back-to-back perfect releases add over the music, a bus that swells with the level
+    this.tempoBus = c.createGain();
+    this.tempoBus.gain.value = 0;
+    this.tempoBus.connect(this.musicGain);
     if (this.wantMusic) this.music(this.wantMusic, this.wantOpts);
+  }
+
+  /** A burst of filtered noise: cloth slapping, wings, a hiss. */
+  _noise(vol, f, q, dur, type = 'bandpass', out = null, at = 0) {
+    const c = this.ctx;
+    if (!c || !this.noise || c.state !== 'running') return;
+    const t = c.currentTime + at,
+      src = c.createBufferSource(),
+      fl = c.createBiquadFilter(),
+      g = c.createGain();
+    src.buffer = this.noise;
+    fl.type = type;
+    fl.frequency.value = f;
+    fl.Q.value = q;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.01, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(fl);
+    fl.connect(g);
+    g.connect(out || this.sfxGain);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.05);
+  }
+  /** A short pitched hit (sine or triangle with a fast drop): the tempo's kick and bass. */
+  _tone(vol, f0, f1, dur, type = 'sine', out = null) {
+    const c = this.ctx;
+    if (!c || c.state !== 'running') return;
+    const t = c.currentTime,
+      o = c.createOscillator(),
+      g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g);
+    g.connect(out || this.sfxGain);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  /** A cab you have landed on leans on its horn. */
+  honk(level = 0.09) {
+    if (this.live && this.hornBus) this._horn(level);
+  }
+  /** Washing slapping past on a line. */
+  slap(k = 1) {
+    if (this.live) this._noise(0.16 * k, 900 + Math.random() * 500, 0.9, 0.07);
+  }
+  /** A flock going up: a ripple of wing claps. */
+  flap(n = 6) {
+    if (!this.live) return;
+    for (let i = 0; i < n; i++)
+      this._noise(0.1 + Math.random() * 0.06, 1500 + Math.random() * 900, 1.4, 0.05, 'bandpass', null, i * (0.035 + Math.random() * 0.03));
+  }
+  /** Steam under you. */
+  steam() {
+    if (this.live) this._noise(0.12, 3200, 0.5, 0.5, 'highpass');
+  }
+  /** 0..1: how hard it is raining. */
+  rain(k) {
+    if (this.live && this.rainGain) this.rainGain.gain.setTargetAtTime(k * 0.13, this.ctx.currentTime, 0.8);
+  }
+  /** The tempo (0..4): the layer over the music grows with it. */
+  tempo(level) {
+    this.tempoLevel = level;
+    if (this.live && this.tempoBus) this.tempoBus.gain.setTargetAtTime(level ? 0.5 + level * 0.25 : 0, this.ctx.currentTime, 0.2);
+  }
+  /**
+   * The tempo's hits, played on the hero's own rhythm rather than the track's: a hat on every release from the first
+   * beat, a kick on every catch from the second, a bass note at the bottom of the arc from the third, a stab on every
+   * perfect release at the top.
+   */
+  beat(kind) {
+    const L = this.tempoLevel || 0,
+      out = this.tempoBus;
+    if (!this.live || !L || !out) return;
+    if (kind === 'release') this._noise(0.35, 8000, 0.8, 0.06, 'highpass', out);
+    if (kind === 'catch' && L >= 2) this._tone(0.7, 140, 45, 0.22, 'sine', out);
+    if (kind === 'bottom' && L >= 3) this._tone(0.35, 98 * (1 + (L > 3 ? 0.5 : 0)), 96, 0.3, 'triangle', out);
+    if (kind === 'perfect' && L >= 4) {
+      for (const f of [392, 494, 587]) this._tone(0.12, f, f * 0.99, 0.32, 'sawtooth', out);
+      this._noise(0.3, 1800, 0.7, 0.14, 'bandpass', out);
+    }
   }
 
   /** The city underneath you: a deep traffic rumble plus a thin distant hiss, and a bus for the odd horn. */

@@ -12,6 +12,7 @@ import { LandUse } from './landuse.js';
 import { Furniture } from './furniture.js';
 import { NearTrees } from './trees.js';
 import { RoofTanks } from './roofs.js';
+import { RoofPlant } from './roofspace.js';
 import { parseStreet } from './streetdata.js';
 
 async function fetchProgress(url, onProgress) {
@@ -73,6 +74,8 @@ export class World {
     await tick();
     // the ground plan: every park, court, plaza, pier and yard, the trees and the furniture
     w.plan = groundBuf ? parseGround(groundBuf) : { tile: 512, tiles: [] };
+    // the surveyed cooling towers, which the roofs' other plant keeps clear of (and furniture.js draws)
+    w.city.roofPlant = new RoofPlant(w.city, w.plan);
     w.ground = new Ground(worldJson, w.streets, scene, w.env, w.city, w.plan);
     w.landuse = new LandUse(w.plan, w.env, scene, (x, z) => !w.ground.isIsland(x, z));
     onProgress(0.82, 'Lighting the skyline');

@@ -1,5 +1,5 @@
 // Dynamic world objects: Halcyon drones, the district boss, projectiles,
-// pickups, fly-through rings, light-pillar beacons and particle bursts.
+// pickups, fly-through rings, waypoint pins and particle bursts.
 // Models: Quaternius Sci-Fi Essentials Kit (CC0).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -160,19 +160,32 @@ export class Entities extends Emitter {
     this.crateMat = toonMaterial({ color: 0xd9a25a });
     this._late();
     this.pickupOutline = outlineMaterial(INK.ink, 0, true);
-    // printed markers: a camera-facing card for poles and toppers, a flat disc for the ground mark
+    // waypoint pins: one mesh holds the hairline thread (part 0, a strip from the spot up to the head) and the
+    // camera-facing head (part 1, a card the emblem is drawn on), so a marker is one draw call; a flat quad on
+    // the ground carries the ring, drawn only close by
     const q = new THREE.BufferGeometry();
-    q.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
-    q.setIndex([0, 1, 2, 0, 2, 3]);
-    this.cardGeo = q;
-    this.markGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
+    q.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0, -1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    q.setAttribute('aPart', new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 1, 1, 1], 1));
+    q.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    this.pinGeo = q;
+    this.markGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     this.markerMats = new Map();
+    this.markerU = { uStill: { value: 0 } }; // reduced motion: no bob, no pulse, no pop
+  }
+
+  /** Reduced motion holds the markers still (set from the comfort settings). */
+  set still(v) {
+    this.markerU.uStill.value = v ? 1 : 0;
+  }
+  get still() {
+    return this.markerU.uStill.value > 0.5;
   }
 
   /**
-   * Materials for a printed marker in one spot ink: a striped pole, a topper and a ground ring.  The topper's
-   * shape says what it is, so nothing depends on telling the inks apart: 0 diamond (jobs, calls), 1 circle
-   * (people asking for help), 2 triangle (summits), 3 square (postcard landmarks), 4 ring (subway stations).
+   * Materials for a waypoint pin in one spot ink: the pin (hairline thread and emblem head, one mesh) and the
+   * ground ring.  The emblem's shape says what it is, so nothing depends on telling the inks apart: 0 diamond
+   * (jobs, calls), 1 circle (people asking for help), 2 triangle (summits), 3 square (postcard landmarks), 4 ring
+   * (subway stations).  The shape is a uniform, so every marker shares one shader program.
    */
   _markerMats(color, shape = 0) {
     const key = color + ':' + shape;
@@ -180,76 +193,133 @@ export class Entities extends Emitter {
     const uniforms = {
       ...this.world.env.uniforms,
       ...lineUniforms,
+      ...this.markerU,
       uColor: { value: new THREE.Color(color) },
+      uShape: { value: shape },
       uPaper: { value: new THREE.Color(INK.paper) },
       uInk: { value: new THREE.Color(INK.ink) },
     };
-    const card = (frag, topper) =>
-      new THREE.ShaderMaterial({
-        uniforms,
-        fog: false,
+    const blend = { uniforms, fog: false, transparent: true, depthWrite: false };
+    const mats = {
+      pin: new THREE.ShaderMaterial({
+        ...blend,
         vertexShader: /* glsl */ `
-        uniform vec2 uRes; uniform float uPx;
-        varying vec2 vQ; varying float vDepth; varying float vH;
+        attribute float aPart;
+        uniform vec2 uRes; uniform float uPx, uTime, uStill;
+        varying vec2 vQ; varying float vPart, vA, vDepth, vRp, vPing;
         void main(){
           vec3 root = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-          float H = length(modelMatrix[1].xyz), W = length(modelMatrix[0].xyz);
-          vec3 toCam = cameraPosition - root;
-          vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + vec3(1e-4, 0.0, 0.0));
-          ${
-            topper
-              ? `vec3 c = root + vec3(0.0, H, 0.0); vec4 mv = viewMatrix * vec4(c, 1.0);
-          // the topper keeps a minimum size on screen so a job reads from blocks away
-          float k = mv.z > -1.0 ? 1.0 : min(40.0, max(1.0, 16.0 * uPx / max(1e-3, W * projectionMatrix[1][1] / -mv.z * uRes.y * .5)));
-          mv.xy += vec2(position.x, position.y * 2.0 - 1.0) * W * k; vQ = vec2(position.x, position.y * 2.0 - 1.0); vH = 0.0;`
-              : `vec3 p = root + vec3(0.0, position.y * H, 0.0); vec4 mv = viewMatrix * vec4(p, 1.0);
-          float k = mv.z > -1.0 ? 1.0 : min(30.0, max(1.0, 3.5 * uPx / max(1e-3, W * projectionMatrix[1][1] / -mv.z * uRes.y * .5)));
-          mv = viewMatrix * vec4(p + right * position.x * W * k, 1.0); vQ = position.xy; vH = position.y * H;`
+          // each marker's settings ride in its scale: x the height it settles to close by, y the height it rides at
+          // from afar, z its birth time (+1)
+          float hN = length(modelMatrix[0].xyz), hF = max(hN, length(modelMatrix[1].xyz)), born = length(modelMatrix[2].xyz) - 1.0;
+          float d = distance(cameraPosition, root);
+          // the pin rides over the rooftops from afar and settles onto its spot as you come in
+          float hE = mix(hN, hF, smoothstep(30.0, 240.0, d));
+          vec4 mc = viewMatrix * vec4(root + vec3(0.0, hE, 0.0), 1.0);
+          float ppm = projectionMatrix[1][1] * uRes.y * .5; // pixels per metre, one metre from the lens
+          float ph = fract(sin(dot(root.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          vPart = aPart; vRp = 0.0; vPing = 0.0;
+          if (aPart > .5) {
+            if (mc.z > -.5) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); vA = 0.0; vDepth = 0.0; vQ = vec2(0.0); return; }
+            float px = ppm / -mc.z;
+            // the head is a pip on screen: 9.5 px (half size) far off, growing to 13 px close by and no bigger.  Its
+            // card is twice that, for the ping
+            float s = clamp(px * 1.05, 9.5 * uPx, 13.0 * uPx);
+            float t = clamp((uTime - born) / .4, 0.0, 1.0) - 1.0;
+            float pop = uStill > .5 ? 1.0 : 1.0 + 2.70158 * t * t * t + 1.70158 * t * t; // springs in when it appears
+            float bob = (1.0 - uStill) * sin(uTime * 1.9 + ph * 6.2832) * 1.5 * uPx;
+            vec4 mv = mc;
+            mv.xy += (position.xy * 2.0 * s * pop + vec2(0.0, bob)) / px;
+            vQ = position.xy * 2.0;
+            // from afar its outline pings out every few seconds, which catches the eye without adding any mass
+            float k = fract(uTime / 3.2 + ph) / .45;
+            vRp = 1.08 + .8 * k;
+            vPing = k < 1.0 ? (1.0 - smoothstep(.3, 1.0, k)) * .9 * smoothstep(50.0, 110.0, d) * (1.0 - uStill) : 0.0;
+            // close by it gets out of the way: gone by the time you stand on the spot, the ring takes over
+            vA = smoothstep(7.0, 16.0, d);
+            vDepth = -mv.z;
+            gl_Position = projectionMatrix * mv;
+          } else {
+            vec3 p = root + vec3(0.0, position.y * hE, 0.0);
+            vec4 mv = viewMatrix * vec4(p, 1.0);
+            vec3 toCam = cameraPosition - p;
+            vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x) + vec3(1e-4, 0.0, 0.0));
+            mv = viewMatrix * vec4(p + right * position.x * 1.5 * uPx * max(.05, -mv.z) / ppm, 1.0); // a hairline at any distance
+            vQ = position.xy;
+            // only where it helps: while the head rides high (not once it has settled over the ring), and not so
+            // far off that it is a stray line
+            float t = clamp((uTime - born) / .6, 0.0, 1.0);
+            vA = smoothstep(40.0, 75.0, d) * (1.0 - smoothstep(320.0, 480.0, d)) * (uStill > .5 ? 1.0 : t);
+            vDepth = -mv.z;
+            gl_Position = projectionMatrix * mv;
           }
-          vDepth = -mv.z; gl_Position = projectionMatrix * mv;
         }`,
-        fragmentShader: `precision highp float; uniform vec3 uColor, uPaper, uInk; varying vec2 vQ; varying float vDepth; varying float vH;
+        fragmentShader: /* glsl */ `precision highp float; uniform vec3 uColor, uPaper, uInk; uniform float uShape;
+        varying vec2 vQ; varying float vPart, vA, vDepth, vRp, vPing;
         ${INK_GLSL}
+        float shapeD(vec2 q){
+          if (uShape < .5) return abs(q.x) + abs(q.y);
+          if (uShape < 1.5 || uShape > 3.5) return length(q);
+          if (uShape < 2.5) { q.y += .15; return max(-q.y / .7, abs(q.x) * 1.7 + q.y); }
+          return max(abs(q.x), abs(q.y)) * 1.22;
+        }
         void main(){
-          // close to the camera the pole and topper dissolve instead of filling the screen
-          float near = 1.0 - smoothstep(3.0, 8.0, vDepth);
-          if (vDepth < 3.0 || (near > 0.0 && halftone(1.0 - near) < .5)) discard;
-          ${frag}
-          gl_FragColor = vec4(mix(c, uHaze, hazeAmount(vDepth) * .45), 1.0);
+          vec3 c = uColor;
+          float a;
+          if (vPart < .5) {
+            // the thread: a soft hairline in the spot ink, strongest under the head, fading toward the street
+            a = (1.0 - smoothstep(.2, 1.0, abs(vQ.x))) * mix(.12, .85, smoothstep(0.0, .85, vQ.y)) * vA;
+          } else {
+            // the head: spot ink, an ink rim and a paper keyline round it, in pixels so every shape wears the same line
+            float dd = shapeD(vQ), fw = max(fwidth(dd), 1e-4);
+            float e = (1.0 - dd) / fw;
+            float h = clamp(e + .5, 0.0, 1.0);
+            float ink = clamp(e - 1.2 * uPx + .5, 0.0, 1.0), fill = clamp(e - 3.0 * uPx + .5, 0.0, 1.0);
+            vec3 hc = mix(mix(uPaper, uInk, ink), uColor, fill);
+            if (uShape > 3.5) {
+              float o = (dd - .3) / fw; // a station is a roundel: hollow, its inner edge inked
+              h *= clamp(o + .5, 0.0, 1.0);
+              hc = mix(hc, uInk, 1.0 - clamp(o - 1.3 * uPx + .5, 0.0, 1.0));
+            }
+            // the ping: the same outline, thin, running outward and fading
+            float ping = clamp(1.1 * uPx - abs(dd - vRp) / fw + .5, 0.0, 1.0) * vPing;
+            a = (h + ping * (1.0 - h)) * vA;
+            c = mix(uColor, hc, h);
+          }
+          if (a < .02) discard;
+          gl_FragColor = vec4(mix(c, uHaze, hazeAmount(vDepth) * .3), a);
           #include <colorspace_fragment>
         }`,
-      });
-    const mats = {
-      // pole: bands of spot ink and paper climbing slowly, inked edges, fading out at the top
-      pole: card(
-        `if (vQ.y > .985) discard; float band = step(.5, fract((vH - uTime * 2.5) / 4.0)); vec3 c = mix(uColor, uPaper, band * .85); c = mix(c, uInk, step(.62, abs(vQ.x)));`,
-        false,
-      ),
-      // topper: a diamond with an ink rim and a paper eye
-      top: card(
-        `${['float d = abs(vQ.x) + abs(vQ.y);', 'float d = length(vQ);', 'float d = max(-vQ.y / .7, abs(vQ.x) * 1.7 + vQ.y);', 'float d = max(abs(vQ.x), abs(vQ.y)) * 1.06;', 'float d = length(vQ);'][shape]}
-        if (d > 1.0) discard; vec3 c = mix(uColor, uInk, step(.8, d)); c = mix(c, uPaper, step(d, ${shape === 4 ? '.5' : '.26'}));${shape === 4 ? ' c = mix(c, uInk, step(d, .3));' : ''}`,
-        true,
-      ),
+      }),
       ring: new THREE.ShaderMaterial({
-        uniforms,
-        fog: false,
+        ...blend,
         polygonOffset: true,
         polygonOffsetFactor: -6,
         polygonOffsetUnits: -6,
-        vertexShader: `varying vec2 vP; varying float vDepth; void main(){ vP = position.xz; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-        fragmentShader: `precision highp float; uniform vec3 uColor, uPaper, uInk; varying vec2 vP; varying float vDepth;
+        vertexShader: /* glsl */ `varying vec2 vP; varying float vDepth, vA, vPh;
+        void main(){
+          vP = position.xz;
+          vec3 root = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          vA = 1.0 - smoothstep(46.0, 80.0, distance(cameraPosition, root)); // only close by
+          vPh = fract(sin(dot(root.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+        }`,
+        fragmentShader: /* glsl */ `precision highp float; uniform vec3 uColor, uPaper, uInk; uniform float uStill;
+          varying vec2 vP; varying float vDepth, vA, vPh;
           ${INK_GLSL}
           void main(){
             float r = length(vP), aa = fwidth(r) * 1.2;
-            float pulse = fract(uTime * .6);
-            float band = smoothstep(.78 - aa, .78, r) - smoothstep(.95, .95 + aa, r);
-            float inner = smoothstep(.5 - aa, .5, r) - smoothstep(.6, .6 + aa, r);
-            float wave = (smoothstep(pulse - .05 - aa, pulse - .05, r) - smoothstep(pulse, pulse + aa, r)) * step(.25, pulse);
-            float rim = smoothstep(.95, .95 + aa, r) - smoothstep(1.0 - aa, 1.0, r);
-            if (band + inner + wave + rim < .5) discard;
-            vec3 c = rim > .5 ? uInk : inner > .5 ? uPaper : uColor;
-            gl_FragColor = vec4(mix(c, uHaze, hazeAmount(vDepth) * .5), 1.0);
+            // a thin band of spot ink between two ink keylines, a halftone shading in toward it, and now and then
+            // a ripple running out to the band
+            float band = smoothstep(.87 - aa, .87, r) - smoothstep(.94, .94 + aa, r);
+            float keys = smoothstep(.84 - aa, .84, r) - smoothstep(.87, .87 + aa, r) + smoothstep(.94, .94 + aa, r) - smoothstep(1.0 - aa, 1.0, r);
+            float k = fract(uTime * .4 + vPh), w = mix(.18, .84, k);
+            float wave = (1.0 - uStill) * (smoothstep(w - .04 - aa, w - .04, r) - smoothstep(w, w + aa, r)) * (1.0 - k) * .8;
+            float wash = halftone(smoothstep(.45, .84, r) * .2) * (1.0 - smoothstep(.8, .84, r)) * .45;
+            float a = max(max(band, keys), max(wave, wash)) * vA;
+            if (a < .02) discard;
+            vec3 c = keys > band ? uInk : uColor;
+            gl_FragColor = vec4(mix(c, uHaze, hazeAmount(vDepth) * .4), a);
             #include <colorspace_fragment>
           }`,
       }),
@@ -282,9 +352,8 @@ export class Entities extends Emitter {
     }
     g.add(new THREE.Mesh(this.ringGeo, keepComic(new THREE.MeshBasicMaterial({ color: 0xf5b83d, fog: false }))));
     g.add(new THREE.Mesh(this.shotGeo, this.shotMat));
-    const mats = this._markerMats(0x39c9bd);
-    g.add(new THREE.Mesh(this.cardGeo, mats.pole), new THREE.Mesh(this.cardGeo, mats.top), new THREE.Mesh(this.markGeo, mats.ring));
-    for (let sh = 1; sh <= 4; sh++) g.add(new THREE.Mesh(this.cardGeo, this._markerMats(0x39c9bd, sh).top));
+    const mats = this._markerMats(0x39c9bd); // one program for every ink and shape
+    g.add(new THREE.Mesh(this.pinGeo, mats.pin), new THREE.Mesh(this.markGeo, mats.ring));
     g.add(this._instance('drone').holder);
     if (this.models.boss) g.add(this._instance('boss').holder);
     g.traverse((o) => {
@@ -466,25 +535,30 @@ export class Entities extends Emitter {
   }
 
   spawnBeacon(x, y, z, color = 0x39c9bd, radius = 6, height = 220, shape = 0) {
-    // a printed marker: striped pole, a shaped topper and a ground ring, all flat ink with inked edges
+    // a waypoint pin: a small inked emblem whose shape says what it is, on a hairline thread down to its spot, and
+    // a thin ring on the ground that only shows close by.  `height` is how high it rides from afar (it settles
+    // to a few metres over its spot as you come in); see _markerMats for the look
     const g = new THREE.Group(),
       mats = this._markerMats(color, shape);
-    const h = Math.min(height, 120);
-    const beam = new THREE.Mesh(this.cardGeo, mats.pole);
-    beam.scale.set(0.32, h, 1);
+    const beam = new THREE.Mesh(this.pinGeo, mats.pin);
+    // the shader reads its settings from the scale: settled height, height from afar, birth time (+1)
+    beam.scale.set(3.2 + radius * 0.3, Math.min(height, 120) * 0.55, this.world.env.uniforms.uTime.value + 1);
     beam.frustumCulled = false;
-    const top = new THREE.Mesh(this.cardGeo, mats.top);
-    top.scale.set(1.4, h + 1.6, 1);
-    top.frustumCulled = false;
     const disc = new THREE.Mesh(this.markGeo, mats.ring);
     disc.scale.setScalar(radius);
     disc.position.y = 0.06;
-    g.add(beam, top, disc);
+    g.add(beam, disc);
     g.position.set(x, y, z);
     this.group.add(g);
     const b = { group: g, pos: g.position, radius, disc, beam, color, t: 0, removed: false };
+    this._ringNear(b);
     this.beacons.push(b);
     return b;
+  }
+  /** The ground ring only costs a draw call close by (its shader fades it out by 80 m from the camera). */
+  _ringNear(b) {
+    const pp = this.player.pos;
+    b.disc.visible = Math.abs(b.pos.x - pp.x) < 100 && Math.abs(b.pos.z - pp.z) < 100 && Math.abs(b.pos.y - pp.y) < 100;
   }
 
   removeBeacon(b) {
@@ -791,8 +865,11 @@ export class Entities extends Emitter {
         this.emit('ring', r);
       }
     }
-    // --- beacons
-    for (const b of this.beacons) b.t += dt;
+    // --- beacons (they animate in their shaders)
+    for (const b of this.beacons) {
+      b.t += dt;
+      this._ringNear(b);
+    }
     this.fx.update(dt);
   }
 

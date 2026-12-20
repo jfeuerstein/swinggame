@@ -63,7 +63,13 @@ python3 -m http.server 8080        # then open http://localhost:8080
 | **Flick up** | Air boost · jump from ground or wall |
 | **Flick down** | Drop straight down onto the gold marker (hold on the way down to catch a line for a speed burst) · on the ground, a power slide (jump out of it for a long jump) |
 | **Swipe sideways** (in the air, quick stroke and lift) | A trick: a corkscrew that way, a switch flip the other way (swiped off a line, it lets go into the trick). Chain them, then catch a line, a wall or the ground to bank the chain; land mid-whip and you bail |
-| **Tap** | Strike the marked drone · otherwise zip to a ledge · on the ground, jump |
+| **Tap** | Strike the marked drone · otherwise zip to a ledge · on the ground, jump · just before touching down, roll out of the landing with your speed · on a washing line, hop off |
+| **Drag up / down on a held line** | Reel in (a tighter, faster arc) / let out (lower, down to cab-roof height) |
+| **Hold hard over past a corner** | Corner whip: the line wraps the building's corner and slings you onto the cross street |
+| **Drag down on a wall** | Cling where you are · then swipe to kick off that way |
+| **Press as you land on an awning** | Sink into it for a higher bounce |
+
+The city's own surfaces are things to move on: ride the sag of a washing line, bounce off awnings and canopies, run up scaffolds and fire escapes like ladders, catch a crane's jib (it slews round with you) or a spire's tip (it whips you round), stand on a crown, skim bus and cab roofs. Perfect releases back to back build a tempo that adds your own beat over the music.
 
 On the ground a hold never fires a line by itself: tap (or flick up) to jump, then hold. The one exception is a committed sprint off a roof edge, which carries straight into a swing. A short press is a single careful step; pull the thumb down while holding to stay at a walk. Kerbs and steps are stepped up without a jump, and low walls are vaulted at a run.
 
@@ -78,7 +84,9 @@ On the ground a hold never fires a line by itself: tap (or flick up) to jump, th
 | **Gold square marker on a landmark** | A postcard. Touch the landmark to add it to your Album. |
 | **Someone waving under a gold circle** | A street request: a runaway balloon, a hat in the wind, a cat on a roof, lunch orders to drop off. Stand by them to help. |
 | **Hot dog cart** | Stand next to it: 8 tips patches you up. |
-| **A yellow cab** | Land on its roof and ride it. Jump off and you keep its speed. |
+| **A yellow cab or a bus** | Land on its roof and ride it (the driver honks). Jump off and you keep its speed. |
+| **A course on the job list** | *Laundry Day* (ride six washing lines in the Lower East Side), the *Crown Tour* (stand on five Midtown crowns), *Awning Alley* (five awnings down a block, never touching the street) and six *sky routes* from square to square without touching the street. A pale printed ghost races you with your best run. |
+| **Crowns, washing lines, climbs, crane cabs** | Hidden perches and shortcuts: each goes on your map once found. A long chain that ends on a crown at golden hour or sunset becomes a cover in the Album. |
 | **The minimap** | Tap it for the full city map: pan, pinch, tap anything to pin a waypoint or ride the subway. |
 
 Markers differ by shape as well as ink (diamond, triangle, ring, square, circle), on the street, the minimap and the map. Every quarter of a collection found pays a milestone bonus.
@@ -96,6 +104,7 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap, `Q`/
 - **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the bars, pharmacies, laundromats, hotels and theatres the city lists, painted wall ads, graffiti and wheat-pasted bills, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
 - **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line. On the ground: a walk that builds to a sprint and carves its turns, power slides, long jumps, step-ups and mantles.
 - **Tricks.** Swipe in the air for corkscrews (doubles, triples), switch flips and each crew member's own signature move; perfect releases, dashes and drops join the chain, and catching anything banks it, multiplied by its length.
+- **The city as a playground.** Washing lines to ride, awnings to bounce on, scaffolds and fire escapes to run up, crane jibs that slew round with you, spires to whip round, crowns to stand on, corner whips onto the cross street, reeling, wall clings and kicks, rolls, skims over the traffic and a tempo that builds over the music. The city answers: pigeons going up off ledges and water tanks, washing flapping in your wake, people stopping to film you, cabs honking, wind down the avenues, steam stacks that lift you, and showers that make the walls slick. Named courses with ghosts of your best run.
 - **Shifts (roguelite runs).** 6 districts, 6 call types + a multi-phase boss per district, Flow multiplier, three-strikes failure, star ratings.
 - **Builds.** 30 mods in four families drafted during a run; 16 gear items in 4 slots with 10 upgrade levels each.
 - **Collection.** 76 real landmarks to find as postcards, in six sets that grant permanent perks; 7 designed suits, each with its own pattern and modelled headgear.
@@ -127,7 +136,9 @@ src/world/                  the city
   streets.js                street graph, names, spatial lookup
   traffic.js                instanced cars on the street graph (re-inked by part: paint, glass, tyres; cabs always gold)
   crowd.js                  pedestrians in four builds on the pavements (dissolving in and out), hot dog carts
-  streetlife.js             Times Square billboards, neon blade signs, wall art, steam stacks, pigeons
+  streetlife.js             Times Square billboards, neon blade signs, wall art, steam stacks, pigeons in the street and on ledges and tanks (they scatter as a flock)
+  surfaces.js               the city read as a playground: washing-line rails, awning pads, scaffold and fire-escape climbs, crowns and cabs to perch on, crane jibs and spires, derived from the modelled parts
+  cityfx.js                 the reactive city: avenue wind with paper and streaks, steam lifts from the vents, passing rain
   ticker.js                 things drifting down: ticker tape in the Financial District's canyons, leaves uptown
   wallart.js                the wall-art atlas painted at load: ads for invented brands, graffiti pieces, wheat-pasted bills
   inklines.js               the ink linework: roof edges, building corners, shoreline and park edges
@@ -138,7 +149,7 @@ src/world/                  the city
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
   media.js                  a medium per district: the six media, the district map built from the neighbourhood outlines, quiet ground, each medium's wardrobe
   signs.js                  Chinatown's shop signs: the bilingual signboard atlas and the facade shader's lookup
-src/player/                 player.js (the movement state machine), physics.js (its constants), move_swing / move_ground / move_wall / move_tricks / move_reach.js (each mode's update, mixed into Player), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
+src/player/                 player.js (the movement state machine), physics.js (its constants), move_swing / move_ground / move_wall / move_tricks / move_reach / move_surface.js (each mode's update, mixed into Player; move_surface is the city's surfaces: rails, awnings, climbs, perches, jibs, whips, skims), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
   motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass, colour grade, impact frames and misprint flash
   mediumpass.js             the district media, drawn in the print pass: each pixel put back in the world and reprinted in its district's medium
 src/game/
@@ -149,10 +160,11 @@ src/game/
   portfolio.js              each medium's collectable sets (Downtown: zine, flyers; FiDi: bonds, parade plaques; Chelsea: artist's proofs, opening invitations; Midtown: a sign's letters, show cards; Uptown: pressed leaves, bird sketches; Harlem: linocut blocks, record labels, bird plates), placed by neighbourhood
   rival.js                  each medium's rival and their ring race (PASTE, BURIN, PROOF, HEADLINER, FIELD NOTES, SUGAR), with rematches that get faster
   perks.js                  the perk each district's finished main set grants
+  courses.js                the timed courses (Laundry Day, Crown Tour, Awning Alley, the no-ground Sky Routes): routes from the surfaces, ghost tapes and the ghost figure
   broadway.js               the Broadway Line: the route traced up the real Broadway, its beacons, legs and splits
   plates.js                 the hero's plate: a won medium worn by choice
   disguise.js               each medium's boss disguise, one layer per shield (notices, certificates, colour separations, bulbs, umbrellas; HALCYON PRIME's gloss cracks into print)
-  entities.js               drones, boss, shots, pickups, rings, beacons, particles
+  entities.js               drones, boss, shots, pickups, rings, waypoint pins, particles
   mods.js gear.js           in-run mods / permanent gear   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
   save.js                   localStorage profile + stat builder
@@ -286,6 +298,7 @@ node tools/test/control.js              # precise movement: dives land under the
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 34 camera set-ups every run (every district by day and night too) (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock
+node tools/test/surfaces.js             # the city's surfaces: washing lines, awnings, crowns, jibs, spires, corner whips, reeling, clinging and kicking, rolls, the tempo, steam, the courses and their ghosts
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap, the scene budget over Bryant Park
 node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, decoded-track eviction, suspended contexts
@@ -296,7 +309,7 @@ node tools/test/media.js                # the district map covers every neighbou
 node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 
-`.github/workflows/test.yml` runs unit, world, moves, control, facing, perf, audio, platform, offline, art, media, shiftflow, clutter and a11y on every pull request, as three jobs side by side (core, art and media), since some hosted runners draw software WebGL several times slower than others. The bots are blunt (the shift autopilot cannot thread rings, so `shiftflow.js` scripts the calls instead), so read them as regression checks, not balance verdicts.
+`.github/workflows/test.yml` runs unit, world, moves, surfaces, control, facing, perf, audio, platform, offline, art, media, shiftflow, clutter and a11y on every pull request, as three jobs side by side (core, art and media), since some hosted runners draw software WebGL several times slower than others. The bots are blunt (the shift autopilot cannot thread rings, so `shiftflow.js` scripts the calls instead), so read them as regression checks, not balance verdicts.
 
 ### Formatting
 

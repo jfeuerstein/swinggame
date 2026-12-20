@@ -8,7 +8,9 @@ export class TrickMoves {
   _trick(dir) {
     if (this.frozen) return;
     // swiping off a line lets go of it into the trick (the lift is the release, timed like any other)
+    let from = null;
     if (this.mode === 'swing' && this.taut && this.swingTime > 0.3) {
+      from = this.ride ? this.ride.kind : null;
       this.trickRelease = true;
       this._release(false);
       this.trickRelease = false;
@@ -18,7 +20,10 @@ export class TrickMoves {
     const last = this.moves[this.moves.length - 1] || null;
     const tricks = this.chain.filter((c) => c.move).length;
     let kind = 'cork';
-    if (this.signature && !this.sigUsed && tricks >= 3) kind = 'sig';
+    // each surface has its own: off a spire a spin, just off an awning a flip
+    if (from === 'spire') kind = 'spirespin';
+    else if ((this.clock || 0) - (this.bounceT || -9) < 0.6 && !last) kind = 'bflip';
+    else if (this.signature && !this.sigUsed && tricks >= 3) kind = 'sig';
     else if (last && last.kind === 'cork' && last.dir !== dir) kind = 'switch';
     const def = kind === 'sig' ? this.signature : TRICKS[kind];
     let name = def.name;
@@ -43,7 +48,7 @@ export class TrickMoves {
   /** Adds a link to the open trick chain (dashes and drops only count once a chain is open). */
   _link(kind, name, move = false) {
     const def = TRICKS[kind] || this.signature || { pts: 100 };
-    if (!move && !this.chain.length && kind !== 'flip') return;
+    if (!move && !this.chain.length && kind !== 'flip' && !def.opens) return;
     name = name || def.name;
     const seen = this.chain.filter((c) => c.name === name).length;
     const pts = Math.round((kind === 'sig' ? def.pts || 600 : def.pts) * Math.pow(0.6, seen)); // repeats are worth less

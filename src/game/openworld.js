@@ -27,6 +27,8 @@ import { CREW } from '../player/crew.js';
 import { MEDIA } from '../world/media.js';
 import { PERKS, mainSet } from './perks.js';
 import { ROAM_START } from './chapters.js';
+import { CAR_TOP } from '../player/move_surface.js';
+import { COURSE_INFO } from './courses.js';
 
 export const JOB_INFO = {
   delivery: { name: 'Express Delivery', verb: 'Deliver' },
@@ -37,6 +39,7 @@ export const JOB_INFO = {
   climb: { name: 'High Ground', verb: 'Climb' },
   rival: { name: 'Rival race', verb: 'Race' },
   broadway: { name: 'The Broadway Line', verb: 'Deliver' },
+  ...COURSE_INFO,
 };
 export const MEDALS = ['', 'Bronze', 'Silver', 'Gold'];
 const QUARTERS = ['A quarter', 'Half', 'Three quarters'];
@@ -589,15 +592,17 @@ export class OpenWorld {
             ? 'Hold still to start'
             : this.jobLock
               ? 'Step off the marker to go again'
-              : best.type === 'broadway'
-                ? (this.broadway.length / 1000).toFixed(1) +
-                  ' km up Broadway to Inwood · ' +
-                  (rec && rec.best ? 'best ' + fmtSecs(rec.best) : 'all six districts')
-                : rival
-                  ? rec && rec.medal
-                    ? this._rematchLine(rival, rec)
-                    : 'Win the ' + rival.tool + ' and the ' + rival.plate + ' plate'
-                  : targets,
+              : best.type === 'sky'
+                ? best.name + (rec && rec.best ? ' · best ' + fmtSecs(rec.best) : ' · stay off the street')
+                : best.type === 'broadway'
+                  ? (this.broadway.length / 1000).toFixed(1) +
+                    ' km up Broadway to Inwood · ' +
+                    (rec && rec.best ? 'best ' + fmtSecs(rec.best) : 'all six districts')
+                  : rival
+                    ? rec && rec.medal
+                      ? this._rematchLine(rival, rec)
+                      : 'Win the ' + rival.tool + ' and the ' + rival.plate + ' plate'
+                    : targets,
           k: on ? this.standT / 0.8 : 0,
           icon: rival ? 'rings' : best.type,
         };
@@ -976,6 +981,7 @@ export class OpenWorld {
     rec.runs++;
     if (faster) rec.best = Math.round(time * 10) / 10;
     if (faster && call && call.splits) rec.splits = call.splits; // the Broadway Line's time in each district
+    if (faster && call && call.ghostData) (d.courses ||= {})[site.id] = { ghost: call.ghostData, t: rec.best }; // a course's best run, to race next time
     d.jobs[site.id] = rec;
     this._pay(pay, xp);
     const sub = info.name + ' · ' + fmtSecs(time) + (faster && rec.runs > 1 ? ' · best time' : '');
@@ -1209,6 +1215,7 @@ export class OpenWorld {
       cars = g.traffic.cars;
     if (p.platform) {
       const c = p.platform.car;
+      if (!c) return; // standing on a tower top, not a cab
       if (p.mode !== 'ground' || !cars.includes(c)) {
         p.platform = null;
         return;
@@ -1227,15 +1234,27 @@ export class OpenWorld {
         g.run.addFlow(3);
         g.run.addScore(25, null);
       }
+      // the driver is not pleased
+      if ((this.honkT -= dt) <= 0) {
+        this.honkT = 3 + Math.random() * 4;
+        g.audio.honk(0.1);
+        g.letters.sfx('honk', p.pos, 0.8);
+      }
       return;
     }
-    if (p.mode !== 'air' || p.vel.y > 0 || p.pos.y > 3.4 || p.pos.y < 1.4) return;
+    if (p.mode !== 'air' || p.vel.y > 0 || p.pos.y > 6.5 || p.pos.y < 1.4) return;
     for (const c of cars) {
       if (Math.abs(c.x - p.pos.x) > 1.7 || Math.abs(c.z - p.pos.z) > 1.7) continue;
-      p.land(1.5 + 0.56, true);
-      p.platform = { car: c, x: c.x, z: c.z, dx: 0, dz: 0, top: 1.5, r: 2.3 };
-      g.hud.pop('CAB SURF', INK.gold);
+      const top = CAR_TOP[c.type] || 1.5,
+        fy = p.pos.y - p.radius;
+      if (fy < top - 0.1 || fy > top + 1.9) continue;
+      p.land(top + p.radius, true);
+      p.platform = { car: c, x: c.x, z: c.z, dx: 0, dz: 0, top, r: c.bus ? 4.5 : 2.3 };
+      g.hud.pop(c.bus ? 'BUS SURF' : 'CAB SURF', INK.gold);
       g.audio.play('land', 0.6);
+      g.audio.honk(0.12);
+      g.letters.sfx('honk', p.pos);
+      this.honkT = 2.5 + Math.random() * 2;
       break;
     }
   }

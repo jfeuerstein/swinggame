@@ -857,6 +857,12 @@ export const SFX = {
   boss: { text: 'KA-BLAM!', fill: '#ffb02e', shade: '#e8452c', cd: 0 },
   bail: { text: 'OOF!', fill: '#f6ead0', shade: '#7a8aa8', cd: 2 },
   chain: { text: 'SNAP!', fill: '#7fdca4', shade: '#2f6be0', cd: 2.5 },
+  bounce: { text: 'BWOMP!', fill: '#ffb02e', shade: '#2f6be0', cd: 2.5 },
+  whip: { text: 'SHHWIP!', fill: '#7fe8ff', shade: '#e8452c', cd: 4 },
+  honk: { text: 'HONK!', fill: '#ffe14a', shade: '#1b1b2a', cd: 5 },
+  flap: { text: 'FLAP-FLAP!', fill: '#f6ead0', shade: '#7a8aa8', cd: 6 },
+  stick: { text: 'KTHUNK!', fill: '#f6ead0', shade: '#e8452c', cd: 3 },
+  jib: { text: 'CREEAK!', fill: '#ffb02e', shade: '#1b1b2a', cd: 6 },
 };
 const GAP = 2;
 

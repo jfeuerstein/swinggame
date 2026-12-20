@@ -12,6 +12,7 @@ import { SIGNS_GLSL, WORDS_GLSL, WORD_W, WORD_H } from './signs.js';
 import { makeLineMaterial, buildLineGeometry } from './inklines.js';
 import { lookFor, D, cellOf, gridOf, escapeFace } from './buildinglook.js';
 import { CASTER_LAYER } from './shadows.js';
+import { RoofSpace } from './roofspace.js';
 
 export const GRADE_GLSL = /* glsl */ `
 // a real material, graded into the print: the light band sets the value, the print's inks set the mood
@@ -1457,66 +1458,58 @@ function _oct(x, z, r, y0, y1, style, seed) {
 /**
  * Decorative rooftop furniture for a tile: stair bulkheads, the wooden water tanks
  * that define the New York roofscape, air-handling units, skylights and masts.
- * Deterministic per building, and only placed where the roof is really flat.  Given a `tanks` list, the water
- * tanks go into it as (x, z, roof height, seed) for src/world/roofs.js to draw modelled, instead of as prisms.
+ * Deterministic per building, and each thing stands wholly on its own building's roof, back from the parapet, clear of
+ * anything taller over it and of the other things up there (RoofSpace in roofspace.js), the cooling towers the survey
+ * puts there included.  Given a `tanks` list, the water tanks go into it as (x, z, roof height, seed) for
+ * src/world/roofs.js to draw modelled, instead of as prisms.
  * Given a `parts` list, the bulkheads, plant and skylights go into it too (as ROOF_PART kind, x, z, roof height,
  * angle, width, height, depth, seed and the building's prism id) for src/world/archparts.js to model near the camera: their boxes stay for the
  * distance and fold away within its reach; and the chimney stacks and vent pipes, which only it draws, go in as well.
+ * The list carries each roof's space (`parts.spaces`, by prism id), so what archparts.js adds keeps clear of it all.
  */
 export const ROOF_PART = { bulkhead: 0, hvac: 1, skylight: 2, chimney: 3, vent: 4 };
+// the modelled parts' footprints (arch_kit.py), per unit of the stand-in box's width (local x) and depth (local z): the
+// detailed ones run a little past it (a bulkhead's door hood, a chimney's cap); a vent pipe is as modelled, in metres
+const PART_FOOT = [
+  [-0.5, 0.5, -0.5, 0.63],
+  [-0.5, 0.5, -0.52, 0.52],
+  [-0.5, 0.5, -0.5, 0.5],
+  [-0.58, 0.58, -0.62, 0.62],
+  [-0.6, 0.6, -0.4, 0.4],
+];
+const TANK_R = 1.95; // a water tower's half width on its roof (roof_kit.py's 1.87 m at the largest it is drawn, roofs.js)
+const ROOF_M = 0.5; // how far the plant stands in from the roof's edges (a parapet's inner face is 0.3 m in)
 export function roofClutter(prisms, city, tanks = null, parts = null) {
   const out = [];
   let pid = 0;
   const add = (kind, x, z, y, ang, w, h, d, s) => parts && parts.push(kind, x, z, y, ang, w, h, d, s, pid);
+  const spaces = parts ? (parts.spaces ||= new Map()) : null;
   for (const p of prisms) {
     pid = p.id === undefined ? -1 : p.id;
     if (p.style > 3 || p.y0 > 0) continue;
     const w = p.maxx - p.minx,
       d = p.maxz - p.minz,
       y = p.y1,
-      s = p.seed;
+      s = p.seed,
+      low = parts && y < 30 && y > 6 && w > 4 && d > 4,
+      plant = !(p.y1 < 10 || p.y1 > 170 || w < 8 || d < 8);
+    if (!low && !plant) continue;
     let r = s * 9301 + 49297;
     const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
-    const flat = (x, z, e) =>
-      city.heightAt(x - e, z - e) === y && city.heightAt(x + e, z + e) === y && city.heightAt(x + e, z - e) === y && city.heightAt(x - e, z + e) === y;
-    const spot = (e) => {
-      for (let k = 0; k < 6; k++) {
-        const x = p.minx + w * (0.15 + 0.7 * rnd()),
-          z = p.minz + d * (0.15 + 0.7 * rnd());
-        if (flat(x, z, e)) return { x, z };
-      }
-      return null;
-    };
+    const R = new RoofSpace(p, city);
+    if (city.roofPlant) city.roofPlant.takeOn(p, R);
+    if (spaces) spaces.set(pid, R);
     // everything on a roof lines up with the building: the way its longest wall runs
-    let ang = 0,
-      best = 0;
-    for (let a = 0; a < p.n; a++) {
-      const b = (a + 1) % p.n,
-        ex = p.pts[b * 2] - p.pts[a * 2],
-        ez = p.pts[b * 2 + 1] - p.pts[a * 2 + 1],
-        l = ex * ex + ez * ez;
-      if (l > best) {
-        best = l;
-        ang = Math.atan2(ez, ex);
-      }
-    }
-    // chimney stacks along the party walls of the old walk-ups and row houses, a vent pipe or two on any low roof
-    // (only modelled, near the camera: under a metre or two across, they need no stand-in in the distance)
-    if (parts && y < 30 && y > 6 && w > 4 && d > 4) {
-      const old = (p.year && p.year < 1935) || (!p.year && p.style <= 1);
-      if (old && rnd() < 0.7) {
-        for (let k = 0, nC = rnd() < 0.4 ? 2 : 1; k < nC; k++) {
-          const c = spot(0.8);
-          if (c) add(ROOF_PART.chimney, c.x, c.z, y, ang, 0.9 + rnd() * 0.5, 1.4 + rnd() * 1.2, 0.6 + rnd() * 0.25, s + k);
-        }
-      }
-      for (let k = 0, nV = 1 + Math.floor(rnd() * 2.4); k < nV; k++) {
-        const v = spot(0.4);
-        if (v) add(ROOF_PART.vent, v.x, v.z, y, ang + rnd() * 6.28, 1, 0.8 + rnd() * 0.9, 1, s + 7 + k);
-      }
-    }
-    if (p.y1 < 10 || p.y1 > 170 || w < 8 || d < 8) continue;
-    const box = (kind, c, hw, hd, h, style, k) => {
+    const yaw = R.yaw,
+      ang = -yaw;
+    const fit = (kind, w2, d2, tries) => {
+      const f = PART_FOOT[kind];
+      return R.spot(rnd, yaw, f[0] * w2, f[1] * w2, f[2] * d2, f[3] * d2, ROOF_M, tries);
+    };
+    // a piece of plant with its stand-in box for the distance
+    const box = (kind, hw, hd, h, style, k, tries = 10) => {
+      const c = fit(kind, hw * 2, hd * 2, tries);
+      if (!c) return;
       const b = _rrect(c.x, c.z, hw, hd, ang, y, y + h, style, s + k);
       if (parts) {
         b.fold = true;
@@ -1524,37 +1517,68 @@ export function roofClutter(prisms, city, tanks = null, parts = null) {
       }
       out.push(b);
     };
-    // stair bulkhead
-    const bh = spot(2.6);
-    if (bh) box(ROOF_PART.bulkhead, bh, 1.3, 1.7, 2.8, 7, 0);
-    // cedar water tank on a steel stand: pre-war and mid-century roofs
-    // (where the lot data is known: on every building of six storeys or more from before 1990, two on a big roof)
-    const tankN = p.spans ? (p.feat & D.TANK && y < 130 ? (w * d > 1400 ? 2 : 1) : 0) : p.style <= 1 && y > 17 && y < 90 && s % 5 < 3 ? 1 : 0;
-    for (let k = 0; k < tankN; k++) {
-      const t = spot(2.0);
-      if (t && tanks) tanks.push(t.x, t.z, y, s + k);
-      else if (t) {
-        out.push(_rect(t.x, t.z, 1.25, 1.25, y, y + 3.0, 4, s));
-        out.push(_oct(t.x, t.z, 1.75, y + 3.0, y + 6.4, 6, s));
-        out.push(_oct(t.x, t.z, 1.15, y + 6.4, y + 7.0, 6, s));
+    if (plant) {
+      // stair bulkhead
+      box(ROOF_PART.bulkhead, 1.3, 1.7, 2.8, 7, 0);
+      // cedar water tank on a steel stand: pre-war and mid-century roofs
+      // (where the lot data is known: on every building of six storeys or more from before 1990, two on a big roof)
+      const tankN = p.spans ? (p.feat & D.TANK && y < 130 ? (w * d > 1400 ? 2 : 1) : 0) : p.style <= 1 && y > 17 && y < 90 && s % 5 < 3 ? 1 : 0;
+      for (let k = 0; k < tankN; k++) {
+        const t = R.spot(rnd, yaw, -TANK_R, TANK_R, -TANK_R, TANK_R, ROOF_M, 10);
+        if (t && tanks) tanks.push(t.x, t.z, y, s + k);
+        else if (t) {
+          out.push(_rect(t.x, t.z, 1.25, 1.25, y, y + 3.0, 4, s));
+          out.push(_oct(t.x, t.z, 1.75, y + 3.0, y + 6.4, 6, s));
+          out.push(_oct(t.x, t.z, 1.15, y + 6.4, y + 7.0, 6, s));
+        }
       }
     }
-    // air-handling units, more of them on bigger roofs
-    const units = Math.min(4, Math.floor((w * d) / 260));
-    for (let k = 0; k < units; k++) {
-      const u = spot(1.4);
-      if (u) box(ROOF_PART.hvac, u, 0.9 + rnd() * 0.6, 0.7 + rnd() * 0.4, 1.0 + rnd() * 0.5, 7, 1 + k);
+    // chimney stacks along the party walls of the old walk-ups and row houses, a vent pipe or two on any low roof
+    // (only modelled, near the camera: under a metre or two across, they need no stand-in in the distance)
+    const old = low && ((p.year && p.year < 1935) || (!p.year && p.style <= 1));
+    if (old && rnd() < 0.7) {
+      // the walls a neighbour stands against, no taller than this roof: flush to it, or in behind the parapet where
+      // the neighbour is lower
+      const probe = edgeProbe(p, city),
+        walls = [];
+      for (let a = 0; a < p.n; a++) {
+        const b = (a + 1) % p.n;
+        if (Math.hypot(p.pts[b * 2] - p.pts[a * 2], p.pts[b * 2 + 1] - p.pts[a * 2 + 1]) < 2.5) continue;
+        if (probe[a * 3] > p.y0 + 3 && probe[a * 3 + 1] <= y + 0.3) walls.push(a);
+      }
+      for (let k = 0, nC = rnd() < 0.4 ? 2 : 1; k < nC; k++) {
+        const cw = 0.9 + rnd() * 0.5,
+          ch = 1.4 + rnd() * 1.2,
+          cd = 0.6 + rnd() * 0.25,
+          f = PART_FOOT[ROOF_PART.chimney],
+          a = walls.length ? walls[Math.floor(rnd() * walls.length)] : -1;
+        let c = null;
+        if (a >= 0) c = R.against(rnd, a, f[0] * cw, f[1] * cw, f[2] * cd, f[3] * cd, probe[a * 3 + 1] < y - 0.4 ? 0.42 : 0.06);
+        else {
+          const q = fit(ROOF_PART.chimney, cw, cd, 6);
+          if (q) c = { x: q.x, z: q.z, yaw };
+        }
+        if (c) add(ROOF_PART.chimney, c.x, c.z, y, -c.yaw, cw, ch, cd, s + k);
+      }
     }
-    // skylights on older roofs
-    if (p.style <= 1 && rnd() < 0.5) {
-      const k = spot(1.6);
-      if (k) box(ROOF_PART.skylight, k, 1.3, 0.8, 0.45, 8, 9);
+    if (plant) {
+      // air-handling units, more of them on bigger roofs
+      const units = Math.min(4, Math.floor((w * d) / 260));
+      for (let k = 0; k < units; k++) box(ROOF_PART.hvac, 0.9 + rnd() * 0.6, 0.7 + rnd() * 0.4, 1.0 + rnd() * 0.5, 7, 1 + k);
+      // skylights on older roofs
+      if (p.style <= 1 && rnd() < 0.5) box(ROOF_PART.skylight, 1.3, 0.8, 0.45, 8, 9);
+      // a mast on taller buildings
+      if (y > 55 && rnd() < 0.45) {
+        const m = R.spot(rnd, yaw, -0.12, 0.12, -0.12, 0.12, ROOF_M, 6);
+        if (m) out.push(_rect(m.x, m.z, 0.12, 0.12, y, y + 5 + rnd() * 6, 4, s));
+      }
     }
-    // a mast on taller buildings
-    if (y > 55 && rnd() < 0.45) {
-      const m = spot(0.4);
-      if (m) out.push(_rect(m.x, m.z, 0.12, 0.12, y, y + 5 + rnd() * 6, 4, s));
-    }
+    if (low)
+      for (let k = 0, nV = 1 + Math.floor(rnd() * 2.4); k < nV; k++) {
+        const vy = yaw - rnd() * 6.28,
+          v = R.spot(rnd, vy, -0.6, 0.6, -0.4, 0.4, ROOF_M, 6);
+        if (v) add(ROOF_PART.vent, v.x, v.z, y, -vy, 1, 0.8 + rnd() * 0.9, 1, s + 7 + k);
+      }
   }
   return out;
 }

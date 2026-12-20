@@ -25,6 +25,10 @@ const G = {
   hunt: '<circle cx="12" cy="13" r="4.5"/><circle cx="12" cy="13" r="1.4" class="f"/><path d="M3 6h6M15 6h6M6 6l3.2 3.6M18 6l-3.2 3.6"/>',
   chase: '<path d="M2.5 12h10M8.5 7l5 5-5 5M17 6v12M21 6v12"/>',
   climb: '<path d="M8 21V8l4-5 4 5v13M4.5 21h15M12 17.5v-6M9.6 13.6L12 11.2l2.4 2.4"/>',
+  laundry: '<path d="M2.5 5.5c6 4 13 4 19 0"/><path d="M6 8v6h3.5V8.6M13.5 8.8V16l2.2-1.5 2.3 1.5V8.2"/>',
+  crowns: '<path d="M4 20h16M6 20V12l3 2 3-6 3 6 3-2v8M12 8V3"/>',
+  awnings: '<path d="M3 6h18l-2 6H5zM5 12c0 2 2.3 2 2.3 0 0 2 2.4 2 2.4 0 0 2 2.3 2 2.3 0 0 2 2.4 2 2.4 0 0 2 2.3 2 2.3 0 0 2 2.3 2 2.3 0M5 12v9M19 12v9"/>',
+  sky: '<path d="M3 20h4M17 20h4M5 20c1-9 13-9 14 0" stroke-dasharray="2.4 2.2"/><circle cx="5" cy="20" r="1.6" class="f"/><circle cx="19" cy="20" r="1.6" class="f"/>',
   boss: '<path d="M12 2.5l9.5 9.5-9.5 9.5L2.5 12z"/><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="1.1" class="f"/>',
   // mod families
   swing: '<path d="M4.5 4.5c7 0 12.5 4 14 11"/><circle cx="4.5" cy="4.5" r="1.7" class="f"/><path d="M18.5 15.5a3 3 0 1 1-4.2 3.2"/>',

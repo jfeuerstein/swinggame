@@ -14,7 +14,7 @@ export class GroundMoves {
       dz = hs > 1 ? v.z / hs : this.fz;
     v.x = dx * sp;
     v.z = dz * sp;
-    this.slideT = this.stats.slideTime;
+    this.slideT = this.stats.slideTime * (1 + 0.6 * (this.wet || 0)); // a wet street slides further
     this.sliding = true;
     this.emit('slide', 'power');
   }
@@ -47,7 +47,7 @@ export class GroundMoves {
     if (this.sliding && this.slideT <= 0 && hold) this.sliding = false;
     if (this.sliding) {
       // low to the ground: little friction while the flick lasts, then a scrubbing stop; steering only bends it
-      const nhs = Math.max(0, hs - (this.slideT > 0 ? 4.5 : 14 + 0.3 * hs) * h);
+      const nhs = Math.max(0, hs - (this.slideT > 0 ? 4.5 : 14 + 0.3 * hs) * (1 - 0.45 * (this.wet || 0)) * h);
       if (hs > 0.1) {
         const k = 1 - Math.exp(-2.5 * h);
         v.x += (this.fx * hs - v.x) * k;
@@ -83,6 +83,14 @@ export class GroundMoves {
       const cur = Math.hypot(v.x, v.z) || 1;
       v.x *= nhs / cur;
       v.z *= nhs / cur;
+    }
+    // rolling out of a landing loses nothing for a moment
+    if (this.rollT > 0) {
+      const now = Math.hypot(v.x, v.z);
+      if (now > 0.1 && now < hs) {
+        v.x *= hs / now;
+        v.z *= hs / now;
+      }
     }
     v.y = 0;
     if (this.platform) {

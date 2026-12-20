@@ -20,7 +20,10 @@ import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
 import { setLineViewport, lineUniforms } from '../world/inklines.js';
 import { Fixtures } from '../world/fixtures.js';
 import { ArchParts } from '../world/archparts.js';
+import { Surfaces } from '../world/surfaces.js';
 import { StreetLife } from '../world/streetlife.js';
+import { CityFX } from '../world/cityfx.js';
+import { addCourses } from './courses.js';
 import { Boats } from '../world/boats.js';
 import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
 import { SunShadow } from '../world/shadows.js';
@@ -148,7 +151,14 @@ export class Game {
     this.arch = new ArchParts(this.scene, this.world, { multiDraw: this.renderer.extensions.has('WEBGL_multi_draw') });
     await this.arch.load();
     this.world.arch = this.arch;
+    // the washing lines, awnings, scaffolds, cranes and tower tops the hero can use, read from the same layout
+    this.surfaces = new Surfaces(this.world);
+    this.surfaces.init(this.arch);
+    this.world.surfaces = this.player.surfaces = this.surfaces;
+    addCourses(this.open, this.surfaces); // Laundry Day, the Crown Tour, Awning Alley and the sky routes
     this.life = new StreetLife(this.scene, this.world);
+    // the wind down the avenues, the steam stacks and the showers
+    this.fx = new CityFX(this.scene, this.world, this.life.vents);
     this.boats = new Boats(this.scene, this.world);
     this.map = new CityMap(ui, this);
     this.entities.on('pickup', (k) => this.open.onPickup(k));
@@ -217,10 +227,16 @@ export class Game {
       a = this.audio,
       t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, strike: 0, time: 0, step: -1 });
     const hp = this.haptics;
-    p.on('attach', () => {
+    p.on('attach', (dive, kind) => {
       a.play('attach', 0.5, 0.9 + Math.random() * 0.25);
       t.attach++;
       this.decals.star(p.anchor, 1.1);
+      // a crane's jib groans as it takes the weight; a spire rings
+      if (kind === 'jib') {
+        a.play('twang', 0.45, 0.55);
+        this.letters.sfx('jib', p.pos);
+        this.hud.hintOnce('The jib turns with you: swing hard to slew it, let go for the sling', 2.4, 90, 2);
+      } else if (kind === 'spire') a.play('tab', 0.35, 0.7);
     });
     // the catch: the line takes the hero's weight.  A long line sounds lower, a hard catch hits harder.
     p.on('taut', (load, len) => {
@@ -228,8 +244,10 @@ export class Game {
       hp.tick(load > 0.55 ? 'heavy' : 'medium');
       if (load > 0.6) this.hitStop(0.04);
       if (load > 0.85) this.letters.sfx('catch', p.pos);
+      a.beat('catch');
     });
     p.on('bottom', (load) => {
+      a.beat('bottom');
       if (load > 1.6) {
         a.play('dive', clamp((load - 1.2) * 0.12, 0, 0.4), 1.6);
         hp.tick('light');
@@ -246,8 +264,10 @@ export class Game {
     });
     p.on('release', (perfect) => {
       a.play('release', 0.35, 0.9 + Math.random() * 0.2);
+      a.beat('release');
       t.release++;
       if (perfect) {
+        a.beat('perfect');
         t.perfect++;
         this.misprint.hit(1);
         this.speedLines.burst = 0.55;
@@ -329,6 +349,161 @@ export class Game {
     });
     p.on('denied', () => a.play('deny', 0.3));
     p.on('dashReady', () => a.play('tab', 0.3, 1.5));
+    this._wireSurfaces();
+  }
+
+  /** The city's own surfaces and the moves that use them: what they sound like, how the camera and the page answer. */
+  _wireSurfaces() {
+    const p = this.player,
+      a = this.audio,
+      hp = this.haptics;
+    p.on('rail', (rl) => {
+      a.play('land', 0.4, 1.5);
+      a.slap(1);
+      hp.tick('light');
+      this.find('line', rl);
+      this.hud.hintOnce('On the line: tap to hop off, flick up to jump', 2.2, 90, 2);
+    });
+    p.on('slap', (sp) => a.slap(Math.min(1, sp / 28)));
+    p.on('railOff', (how, t) => {
+      a.play('jump', 0.45, 1.25);
+      if (how === 'end' && t > 0.6) this.speedLines.burst = Math.max(this.speedLines.burst, 0.5);
+    });
+    p.on('bounce', (pd, deep, n) => {
+      a.play('land', 0.45, 0.6);
+      a.play('tab', 0.3, 0.75 + Math.min(n, 4) * 0.12);
+      hp.tick(deep ? 'heavy' : 'medium');
+      this.cam.kick = deep ? 7 : 4;
+      if (deep || n >= 2) this.letters.sfx('bounce', p.pos);
+      this.hud.hintOnce('Hold as you land on an awning to sink in and go higher', 2.2, 120, 2);
+    });
+    p.on('perch', (top) => this._perch(top));
+    p.on('whipStart', (corner, side) => {
+      a.play('zip', 0.55, 1.1);
+      hp.tick('medium');
+      this.cam.cut(side);
+    });
+    p.on('whip', () => {
+      a.play('release', 0.55, 1.3);
+      this.letters.sfx('whip', p.pos);
+      this.speedLines.burst = Math.max(this.speedLines.burst, 0.7);
+      this.misprint.hit(0.4, 0.2);
+    });
+    p.on('wallKick', () => {
+      a.play('jump', 0.5, 1.1);
+      this.cam.kick = 5;
+      hp.tick('medium');
+    });
+    p.on('climb', (c) => {
+      a.play('tab', 0.25, 1.2);
+      this.find('climb', c);
+    });
+    p.on('skim', (what) => {
+      a.play('land', 0.3, 1.6);
+      hp.tick('light');
+      // a cab or a bus you tag leans on its horn
+      if (what && what.seg) {
+        a.honk(0.1);
+        this.letters.sfx('honk', p.pos, 0.8);
+      }
+    });
+    p.on('roll', () => {
+      a.play('land', 0.35, 1.4);
+      hp.tick('light');
+    });
+    // a hard landing held still: the frame freezes on it
+    p.on('stick', (impact, links) => {
+      this.letters.sfx('stick', p.pos, 1.1);
+      this.cam.addShake(0.3);
+      this.hitStop(0.07);
+      this.hud.pop('STUCK IT', '#f6ead0', 50 + links * 25);
+      this.snap('Stuck the landing', 400 + links * 120);
+    });
+    p.on('reel', (dir) => {
+      a.play('zip', 0.18, dir < 0 ? 1.5 : 0.85);
+      this.hud.hintOnce(dir < 0 ? 'Reeling in: a tighter, faster arc' : 'Paying out: a longer, lower arc', 1.6, 120, 1);
+    });
+    p.on('tempo', (level, before) => {
+      a.tempo(level);
+      if (level > before && level >= 2) this.hud.pop('TEMPO ' + '●'.repeat(level) + '○'.repeat(4 - level), '#7fe8ff');
+    });
+    p.on('trickBank', (b) => {
+      this._lastBank = { links: b.links, at: performance.now() };
+    });
+    // the city answers: pigeons going up, steam under you, the weather turning
+    this.life.onScatter = (flock) => {
+      const n = flock.birds.length;
+      a.flap(Math.min(10, 3 + n));
+      if (n >= 6 && flock.ledge) this.letters.sfx('flap', p.pos, 0.8);
+    };
+    this.fx.onSteam = () => {
+      a.steam();
+      this.cam.kick = 3;
+    };
+    this.fx.onRain = (on) => {
+      if (on) this.hud.toast('Rain', 'The walls are slick: shorter wall-runs, longer slides.');
+    };
+  }
+
+  /** Standing on a crown, a pyramid or a crane's cab: the camera pulls out for the view, and a long run up to it at sunset makes a cover. */
+  _perch(top) {
+    const ft = Math.round(top.top * 3.281);
+    this.audio.play('perfect', 0.35, 0.8);
+    this.cam.vista(3.2);
+    const fresh = this.find(top.kind === 'crane' ? 'crane' : 'perch', top);
+    const label = top.kind === 'crane' ? 'CRANE CAB' : top.kind === 'pyramid' ? 'PYRAMID TOP' : 'CROWN';
+    this.hud.banner(label, ft + ' ft' + (fresh ? ' · new perch' : ''), 'summit');
+    if (this.run) this.run.addFlow(fresh ? 12 : 4);
+    // a summit cover: golden hour or sunset, and a chain of four or more that ended on the crown
+    const b = this._lastBank,
+      golden = ['golden', 'sunset', 'dusk'].includes(this.world.env.name);
+    if (golden && b && b.links >= 4 && performance.now() - b.at < 1500 && top.kind !== 'crane')
+      this._cover(label + ' · ' + ft + ' ft · ' + b.links + '-link chain');
+    this._lastBank = null;
+  }
+
+  /**
+   * Somewhere found for the first time (a perch, a washing line, a climb): kept in the save so the city map can show it.
+   * Returns true the first time.
+   */
+  find(kind, it) {
+    const w = this.save.data.world,
+      f = (w.found ||= {}),
+      x = it.cx ?? it.x,
+      z = it.cz ?? it.z,
+      id = it.id || kind[0] + Math.round(x) + ',' + Math.round(z);
+    if (f[id]) return false;
+    f[id] = [kind, Math.round(x), Math.round(z)];
+    this.save.commit();
+    if (this.map && this.map.invalidate) this.map.invalidate();
+    return true;
+  }
+
+  /** A comic cover from the frame a beat from now: kept (six at most) in the save for the Album's Covers. */
+  _cover(caption) {
+    this._coverReq = { caption, at: performance.now() + 900 };
+  }
+  _takeCover() {
+    const r = this._coverReq;
+    this._coverReq = null;
+    const src = this.renderer.domElement,
+      w = 300,
+      h = Math.round((300 * src.height) / Math.max(1, src.width));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    let url;
+    try {
+      c.getContext('2d').drawImage(src, 0, 0, w, h);
+      url = c.toDataURL('image/jpeg', 0.72);
+    } catch (e) {
+      return;
+    }
+    const list = (this.save.data.world.covers ||= []);
+    list.push({ img: url, caption: r.caption, at: Date.now() });
+    while (list.length > 6) list.shift();
+    this.save.commit();
+    this.hud.toast('Cover shot', r.caption + ' · in the Album');
   }
 
   _dust(impact) {
@@ -407,6 +582,7 @@ export class Game {
     this.misprint.render(this.scene, this.camera, dt);
     // a highlight frame is copied straight after it is drawn (the canvas is not kept between frames)
     if (this._snapReq && performance.now() >= this._snapReq.at) this._takeSnap();
+    if (this._coverReq && performance.now() >= this._coverReq.at) this._takeCover();
   }
   /** Tells the world shaders where the hero is on screen, so trees in front of the hero can open up. */
   _heroOnScreen() {
@@ -437,6 +613,7 @@ export class Game {
     if (this.cam) this.cam.motionScale = reduced ? 0.25 : 1; // camera kick, FOV punch and shake
     this.misprint.scale = reduced ? 0 : 1; // no print slip at all
     this.speedLines.scale = reduced ? 0.35 : 1;
+    if (this.entities) this.entities.still = reduced; // waypoint pins hold still: no bob, no ripple, no spring
     document.body.classList.toggle('reduced', reduced);
     document.body.classList.toggle('lefty', !!st.lefty);
     if (this.input) this.input.stickRadius = 70 / (st.sensitivity || 1);
@@ -931,7 +1108,8 @@ export class Game {
         if (!lb.removed) this.entities.removeBeacon(lb);
         this.lmBeacons.delete(l.id);
       }
-      if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xf5b83d, 5, 120, 3));
+      // (the landmark is the thing to look for, so its pin rides only a little way over its top)
+      if (roam && d < 650 && !this.lmBeacons.has(l.id)) this.lmBeacons.set(l.id, this.entities.spawnBeacon(l.x, l.top, l.z, 0xf5b83d, 5, 60, 3));
       const py = p.y - 0.55;
       const near = d < 34 || (d < 62 && Math.abs(py - l.top) < 70) || (d < 90 && l.top > 150 && py > l.top * 0.5);
       if (!near || settle) continue;
@@ -1019,6 +1197,9 @@ export class Game {
   /** Fixed-input simulation step (also used by headless tests). */
   step(dt, inp) {
     this.strikeTarget = this.entities.targetFor(this.player);
+    this.player.cars = this.traffic.cars;
+    if (this.surfaces) this.surfaces.update(dt, this.player);
+    if (this.fx) this.fx.apply(dt, this.player);
     this.player.step(dt, inp);
     this.entities.update(dt);
     if (this.run) this.run.update(dt);
@@ -1057,6 +1238,17 @@ export class Game {
     this.letters.update(dt);
     const fu = this.world.env.uniforms.uFlow;
     fu.value += ((tier >= 3 ? (tier - 2) / 3 : 0) - fu.value) * Math.min(1, rawDt * 2);
+    // a big gap: off a roof at a run with the street dropping away ahead gets the low, wide cut once in a while
+    if (playing) {
+      if (p.mode === 'air' && this._wasGround && p.speed > 15 && (this._gapCd || 0) <= 0) {
+        const ahead = this.world.city.heightAt(p.pos.x + p.vel.x * 0.7, p.pos.z + p.vel.z * 0.7);
+        if (p.pos.y - ahead > 14 && this.cam.cut(Math.random() < 0.5 ? 1 : -1, 0.5)) this._gapCd = 8;
+      }
+      this._wasGround = p.mode === 'ground';
+      this._gapCd = (this._gapCd || 0) - rawDt;
+    }
+    const tu = this.world.env.uniforms.uTempo;
+    tu.value += ((playing ? p.tempo / 4 : 0) - tu.value) * Math.min(1, rawDt * 3);
     this.avatar.flowTier = tier;
     if (this.props) this.props.update(this.camera.position);
     if (this.arch) this.arch.update(this.camera.position);
@@ -1068,6 +1260,11 @@ export class Game {
       h.z = p.pos.z;
       h.speed = p.speed;
       this.life.update(playing ? dt : 0, this.camera.position, h);
+    }
+    if (this.fx) {
+      this.fx.enabled = !!(this.open && this.open.active);
+      this.fx.update(playing ? dt : 0, this.camera.position, p);
+      this.audio.rain(this.fx.rain);
     }
     if (this.boats) this.boats.update(rawDt, this.world.env.uniforms.uTime.value);
     this._heroOnScreen();
