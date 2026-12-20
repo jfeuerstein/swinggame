@@ -440,6 +440,10 @@ export class Crowd {
     }
     const fill = this.groups.map(() => 0);
     const cam = this.camera ? this.camera.position : null;
+    // a liberation wave in progress (src/world/media.js liberate): its centre and how far the colour has got
+    const md = this.world && this.world.media,
+      wv = md && md.wave && !md.wave.reduced ? md.wave : null,
+      wr = wv ? md.waveRadius() : 0;
     for (let pass = 0; pass < 2; pass++)
       for (let k = this.people.length - 1; k >= 0; k--) {
         const c = this.people[k];
@@ -514,6 +518,15 @@ export class Crowd {
             c.gaze -= dt;
             c.yaw = Math.atan2(px - c.x, pz - c.z);
           } else if (!c.fixed && d < 26 && py > 5 && py < 50 && heroSpeed > 12 && this.rnd() < dt * 2.5) c.gaze = 2.2 + this.rnd() * 2.5;
+          // the colour wave of a freed district rolling down the block: people jump and cheer as it reaches them
+          if (wv && !c.cheered && Math.abs(Math.hypot(c.x - wv.x, c.z - wv.z) - wr) < 14) {
+            c.cheered = true;
+            c.cheer = 3 + this.rnd() * 2;
+          }
+          if (c.cheer > 0) {
+            c.cheer -= dt;
+            if (c.hop <= 0 && this.rnd() < dt * 3.5) c.hop = 0.35;
+          }
           if (c.hop > 0) c.hop -= dt;
         }
         if (pass === 0 || !this.groups.length) continue;

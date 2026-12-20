@@ -62,8 +62,8 @@ function fresh() {
       sensitivity: 1,
       fpsCap: 0,
       print: true,
-      media: false,
-      looksV: 2,
+      media: true,
+      looksV: 3,
       anim: 'smooth',
       nav: 'bearing', // a shift's waypoint: 'bearing' (the needle and the address) or 'arrow' (Assist: the full arrow)
     },
@@ -142,11 +142,12 @@ export class Save extends Emitter {
     out.suits[CREW_START] = 1;
     out.suit = OLD_SUIT[out.suit] || out.suit;
     if (!out.suits[out.suit]) out.suit = CREW_START;
-    // the district media were the default until they proved harder to read than the comic: every save moves to
-    // the all-comic look once, and anyone who wants a medium each turns it back on in Settings
-    if (out.settings.looksV !== 2) {
-      out.settings.media = false;
-      out.settings.looksV = 2;
+    // the district media were the default until they proved harder to read than the comic; now a district prints in
+    // its medium only once the crew has freed it (Halcyon's grey everywhere else), so every save moves to that once,
+    // and the plain comic stays a choice in Settings
+    if (out.settings.looksV !== 3) {
+      out.settings.media = true;
+      out.settings.looksV = 3;
     }
     // gear went from ten levels to three
     if (d.gearV !== 2) {

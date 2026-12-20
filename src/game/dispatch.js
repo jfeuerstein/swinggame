@@ -12,8 +12,9 @@
 // fall to the street or a wrong turn loses it.  V_REF is how fast a good courier covers the city as the crow flies; the
 // dispatch test (tools/test/dispatch.js) measures a bot against it.
 import { TAU, clamp, hashStr, mulberry32 } from '../core/util.js';
-import { PACKAGES, Parcel, packagePool, pickPackage, bagCarry, bagSpeed } from './packages.js';
-import { ORDER } from './campaign.js';
+import { PACKAGES, Parcel, packagePool, pickPackage, bagCarry, bagSpeed, applyCombos } from './packages.js';
+import { ORDER, isFreed } from './campaign.js';
+import { noteFor, pickRegular } from './customers.js';
 
 export const SHIFT_TIME = 300;
 export const V_REF = 20; // m/s, crow-flies, for a courier who swings well (tools/test/dispatch.js)
@@ -87,7 +88,9 @@ export class Dispatch {
     this.spawnT = 0;
     this.pool = packagePool(this.district, ORDER);
     this.rnd = mulberry32(run.seed ^ 0x2c1b3c6d);
-    this.tally = { delivered: 0, late: 0, broken: 0, lost: 0, pay: 0, tips: 0, lead: 0, stacked: 0, photo: 0, best: null, byType: {} };
+    this.crnd = mulberry32(run.seed ^ 0x51a7e5); // customers' notes and regulars: their own stream, so the orders stay as tuned
+    this.tally = { delivered: 0, late: 0, broken: 0, lost: 0, pay: 0, tips: 0, lead: 0, stacked: 0, photo: 0, combos: 0, best: null, byType: {} };
+    this.combos = []; // what the packages in the bag are doing together (packages.js bagCombos)
     // a courier's first shift is coached: one line the first time each idea comes up (see _coach)
     this.coaching = run.save.data.stats.shifts < 1 && !run.daily;
     this.said = {};
@@ -164,6 +167,12 @@ export class Dispatch {
         sky = !!drop;
       }
       if (!drop) drop = r.pickSpot(320 + 40 * L, 600 + 60 * L, 'any', pick);
+      // not over a supertall: a drone that has to climb three hundred metres and come back down for a short hop
+      // cannot be timed fairly (it would be late however fast it flew), so that drop is drawn again
+      if (drop && !sky) {
+        const lp = legPath(this.world.city, { ...pick, y: pick.y + 4 }, { ...drop, y: drop.y + 4 });
+        if (lp.len > 1.9 * courierDist(pick, drop) + 120) drop = null;
+      }
     }
     if (!pick || !drop) return null;
     const streets = this.world.streets;
@@ -180,6 +189,14 @@ export class Dispatch {
       stacked: false,
     };
     o.dist = Math.hypot(drop.x - pick.x, drop.z - pick.z);
+    // who it is for: a note from the customer, and now and then one of the district's regulars with the next line of
+    // their story (customers.js; the last line waits for the district to be free)
+    const save = this.run.save.data;
+    o.note = noteFor(type, this.crnd);
+    if (!this.run.daily) {
+      const busy = [...this.board, ...this.bag].map((q) => q.regular && q.regular.id).filter(Boolean);
+      o.regular = pickRegular(this.district, (save.regulars ||= {}), isFreed(this.run.save, this.district), this.crnd, busy);
+    }
     o.pay = (def.pay + 0.06 * o.dist) * (1 + 0.08 * (L - 1)) * (sky ? 1.6 : 1) * (this.rain ? 1.5 : 1);
     this._fly(o);
     o.pin = this.ents.spawnBeacon(pick.x, pick.y, pick.z, hex(PICK_COLOR), 7, 120, 0);
@@ -248,12 +265,21 @@ export class Dispatch {
         dx = d.x - o.pick.x,
         dz = d.z - o.pick.z,
         dl = Math.hypot(dx, dz) || 1;
-      // cruising height over the pickup's neighbourhood, and as far off as it can fly in the time
-      const alt = legPath(city, d, o.pick).alt;
-      const reach = Math.max(10, v * atPick - (alt - o.pick.y - 4));
-      const k = Math.min(1, reach / dl),
+      // cruising height over the pickup's neighbourhood, and as far off as it can fly in the time.  The path it
+      // actually flies climbs over whatever is in the way, so the first guess can be too far out (and the drone late,
+      // which hands a short order a lead of half its time): pull the start in until the path fits
+      const alt = legPath(city, d, o.pick).alt,
+        to = { ...o.pick, y: o.pick.y + 4 };
+      let k = Math.min(1, Math.max(10, v * atPick - (alt - o.pick.y - 4)) / dl),
+        start = null,
+        leg1 = null;
+      for (let i = 0; i < 5; i++) {
         start = { x: o.pick.x + dx * k, y: alt, z: o.pick.z + dz * k };
-      const leg1 = legPath(city, start, { ...o.pick, y: o.pick.y + 4 });
+        leg1 = legPath(city, start, to);
+        const over = leg1.len - v * atPick;
+        if (over <= 2 || k < 0.01) break;
+        k = Math.max(0, k - over / dl);
+      }
       best = { d: start, leg1, wait: Math.max(0, atPick - leg1.len / v) };
     }
     o.drone = {
@@ -315,6 +341,7 @@ export class Dispatch {
       }
     }
     // the packages in the bag: cooling, spilling, and how the bag flies
+    this._combos(applyCombos(this.bag));
     for (const o of [...this.bag]) {
       o.parcel.update(dt, p);
       if (o.parcel.broken) this._fail(o, 'broken');
@@ -457,6 +484,22 @@ export class Dispatch {
     }
   }
 
+  /** Combos forming and breaking as the bag changes: a caption when one forms, and the Pair bonus marked on its orders. */
+  _combos(list) {
+    const had = this.combos.map((c) => c.id);
+    for (const c of list)
+      if (!had.includes(c.id)) {
+        this.tally.combos++;
+        this.game.hud.toast('Combo · ' + c.name, c.text);
+        this.game.audio.play('signal', 0.5, 1.3);
+      }
+    this.combos = list;
+    if (list.some((c) => c.id === 'pair')) {
+      const types = this.bag.map((o) => o.type);
+      for (const o of this.bag) if (types.filter((t) => t === o.type).length > 1) o.pair = true;
+    }
+  }
+
   _collect(o) {
     const g = this.game,
       r = this.run;
@@ -473,6 +516,9 @@ export class Dispatch {
     o.state = 'carried';
     o.parcel = new Parcel(o.type, r.mods, this.rnd);
     o.got = o.t;
+    // theatre tickets lose most of their worth once the curtain is up, at four fifths of the drone's time to the door:
+    // a good route makes it, a fall on the way does not
+    if (o.parcel.def.curtain) o.parcel.deadline = o.parcel.def.curtain * Math.max(8, (o.drone ? o.drone.atDrop : o.t + 40) - o.t);
     if (this.bag.length) {
       o.stacked = true;
       for (const b of this.bag) b.stacked = true;
@@ -520,6 +566,7 @@ export class Dispatch {
     const worth = o.parcel.worth;
     let pay = o.pay * worth;
     if (o.stacked) pay *= 1.2; // two at once: the stack bonus
+    if (o.pair) pay *= 1.1; // two of a kind (the Pair combo)
     const tip = Math.max(0, r.tier - 1) * 6 * (1 + (r.mods.styleTip || 0)) + Math.min(20, lead * 0.5);
     const paid = r.addCoins(pay + tip);
     t.delivered++;
@@ -552,6 +599,13 @@ export class Dispatch {
     );
     g.audio.play('success');
     g.haptic(25);
+    // a regular's story moves on a line, told as a caption once the banner has had its moment
+    if (o.regular) {
+      const got = (r.save.data.regulars ||= {});
+      got[o.regular.id] = Math.max(got[o.regular.id] || 0, o.regular.beat + 1);
+      t.regulars = (t.regulars || 0) + 1;
+      g.hud.toast(o.regular.name + (o.regular.last ? ' · the last word' : ''), '“' + o.regular.line + '”');
+    }
     this.focusId = this._urgent()?.id ?? null;
     this.lastEvent = { kind: 'deliver', o, paid, pts };
     // a mod draft after every third delivery
@@ -719,6 +773,8 @@ export class Dispatch {
       lead: t.delivered ? t.lead / t.delivered : 0,
       stacked: t.stacked,
       photo: t.photo,
+      combos: t.combos,
+      regulars: t.regulars || 0,
       best: t.best,
       byType: { ...t.byType },
       rain: this.rain,

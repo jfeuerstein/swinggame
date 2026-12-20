@@ -69,6 +69,27 @@ const { open } = require('./harness');
     const playing = a.current ? a.current.name : null;
     ok('rapid music requests settle on the newest', playing === 'action2' && a.currentName === 'action2', { playing });
     ok('only the tracks in use stay decoded', Object.keys(a.musicBuffers).length <= 2, { decoded: Object.keys(a.musicBuffers) });
+    // a shift plays its district's track in the district's colour, and builds with the multiplier
+    a.setScene('shift', { district: 'downtown' });
+    await until(() => a.current && a.current.name === 'action2');
+    a.flow(1);
+    await sleep(2500);
+    const held = { top: a.musicTop.frequency.value, low: a.musicLow.frequency.value, rate: a.current.src.playbackRate.value, L: a.tempoLevel };
+    a.flow(5);
+    await sleep(4500);
+    const hot = { top: a.musicTop.frequency.value, rate: a.current.src.playbackRate.value, L: a.tempoLevel };
+    ok('a district shift has its own track, speed and colour', a.currentName === 'action2' && held.low > 150 && held.rate > 1.04, held);
+    ok(
+      'the music opens up and pushes on as the multiplier climbs',
+      held.top < 2000 && hot.top > 5000 && hot.rate > held.rate + 0.02 && hot.L === 4 && !held.L,
+      { held, hot },
+    );
+    a.setScene('roam');
+    await sleep(1500);
+    ok('the open city plays as recorded', a.musicLow.frequency.value < 40 && a.musicTop.frequency.value > 15000 && !a.tempoLevel, {
+      low: a.musicLow.frequency.value,
+      top: a.musicTop.frequency.value,
+    });
     // suspended: per-frame automation is skipped (nothing piles up on the timeline)
     await a.ctx.suspend();
     let threw = null;

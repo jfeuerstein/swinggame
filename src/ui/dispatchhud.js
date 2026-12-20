@@ -10,6 +10,7 @@ import { icon } from './icons.js';
 import { fmtTime, clamp } from '../core/util.js';
 import { share } from '../game/campaign.js';
 import { V_REF } from '../game/dispatch.js';
+import { CONDITION } from '../game/packages.js';
 
 /** How long a courier who swings well takes from p to a spot: across, plus a little for the climb or the drop. */
 const paceTo = (p, s) => (Math.hypot(s.x - p.x, s.z - p.z) + Math.abs(s.y - p.y) * 0.5) / V_REF;
@@ -43,6 +44,7 @@ export class DispatchHud {
           { class: 'grow' },
           h('div', { class: 'l1' }, (this.fName = h('b')), (this.fWhat = h('span', { class: 'k' }))),
           (this.fAddr = h('div', { class: 'addr' })),
+          (this.fNote = h('div', { class: 'note' })),
           (this.fCond = h('div', { class: 'cond' }, h('i'))),
         ),
         h(
@@ -64,6 +66,8 @@ export class DispatchHud {
         (this.fEta = h('b', { class: 'eta' })),
       )),
       (this.chips = h('div', { class: 'chips', 'data-ui': true })),
+      // what the packages in the bag are doing together (Lift, Warm, Padded, Pair)
+      (this.combo = h('div', { class: 'combo hide' })),
     );
     hud.stack.prepend(this.el);
     // the focused order's drone when it is off screen: a red tick at the edge of the screen turned toward it
@@ -125,8 +129,22 @@ export class DispatchHud {
         this.fIcon.style.setProperty('--pc', o.def.ink);
         this.fName.textContent = o.def.name;
         this.fWhat.textContent = carried ? (o.sky ? 'Sky drop' : 'Drop off') : 'Pick up';
+        delete this.hud.cache.dFWhat;
         this.fAddr.textContent = s.addr;
+        // the customer: a regular's name and the next line of their story, or a one-off's note
+        const rg = o.regular;
+        this.fNote.textContent = rg ? rg.name + ', ' + rg.where + ': “' + rg.line + '”' : o.note ? '“' + o.note + '”' : '';
+        this.fNote.classList.toggle('reg', !!rg);
+        this.fNote.classList.toggle('hide', !this.fNote.textContent);
         this.card.classList.toggle('carried', carried);
+      }
+      // curtain tickets count down to the curtain; a sealed bid owns up once it has touched the street
+      if (carried && o.parcel) {
+        const pc = o.parcel;
+        let what = o.sky ? 'Sky drop' : 'Drop off';
+        if (pc.def.curtain) what = pc.t > pc.deadline ? 'Curtain up' : 'Curtain ' + fmtTime(pc.deadline - pc.t + 0.99);
+        else if (pc.def.clean) what = pc.street ? 'Scuffed' : 'Sealed';
+        this.hud.set('dFWhat', this.fWhat, what);
       }
       const dx = s.x - p.pos.x,
         dz = s.z - p.pos.z,
@@ -161,14 +179,20 @@ export class DispatchHud {
       // how the package is holding up
       let k = -1;
       if (carried && o.parcel) {
-        if (o.type === 'hot') k = o.parcel.temp;
-        else if (o.type === 'fragile' || o.type === 'coffee') k = Math.max(0, o.parcel.cond);
+        if (o.parcel.def.cool) k = o.parcel.temp;
+        else if (CONDITION.has(o.type)) k = Math.max(0, o.parcel.cond);
       }
       this.fCond.classList.toggle('hide', k < 0);
       if (k >= 0) {
         this.fCond.firstChild.style.width = (k * 100).toFixed(0) + '%';
         this.fCond.classList.toggle('low', k < 0.4);
       }
+    }
+    const cn = D.combos.map((q) => q.name).join(' · ');
+    if (c.combo !== cn) {
+      c.combo = cn;
+      this.combo.textContent = cn ? 'Combo · ' + cn : '';
+      this.combo.classList.toggle('hide', !cn);
     }
     // the chips: everything else on the board and in the bag
     const others = [...D.bag, ...D.board].filter((q) => q !== o);

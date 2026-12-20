@@ -15,7 +15,7 @@ import { LANDMARKS, placeLandmarks } from './landmarks.js';
 import { Hud } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
-import { clamp, hashStr } from '../core/util.js';
+import { clamp } from '../core/util.js';
 import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
 import { setLineViewport, lineUniforms } from '../world/inklines.js';
 import { Fixtures } from '../world/fixtures.js';
@@ -25,6 +25,8 @@ import { StreetLife } from '../world/streetlife.js';
 import { CityFX } from '../world/cityfx.js';
 import { addCourses } from './courses.js';
 import { Boats } from '../world/boats.js';
+import { HalcyonBoards } from '../world/billboards.js';
+import { Recruits } from './recruits.js';
 import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
 import { SunShadow } from '../world/shadows.js';
 import { Haptics } from '../core/haptics.js';
@@ -33,6 +35,7 @@ import { CityMap } from '../ui/map.js';
 import { MEDIA } from '../world/media.js';
 import { heldIds } from './campaign.js';
 import { applyPlate } from './plates.js';
+import { Playtest } from '../ui/playtest.js';
 
 const WIPES = new Set(['photocopy', 'engraved', 'neon', 'silkscreen', 'picture', 'relief']); // media with a wipe of their own in css/style.css (#wipe[data-m=...])
 
@@ -157,6 +160,14 @@ export class Game {
     this.surfaces.init(this.arch);
     this.world.surfaces = this.player.surfaces = this.surfaces;
     addCourses(this.open, this.surfaces); // Laundry Day, the Crown Tour, Awning Alley and the sky routes
+    this.recruits = new Recruits(this);
+    this.playtest = new Playtest(this); // docs/PLAYTEST.md
+    // Halcyon's billboards on the held districts' roofs, torn down by the colour wave when one is freed
+    this.boards = new HalcyonBoards(
+      this.scene,
+      world,
+      CHAPTERS.map((c) => ({ id: c.id, ...world.project(c.lat, c.lon), r: c.radius })),
+    );
     this.life = new StreetLife(this.scene, this.world);
     // the wind down the avenues, the steam stacks and the showers
     this.fx = new CityFX(this.scene, this.world, this.life.vents);
@@ -175,8 +186,8 @@ export class Game {
 
   /** The districts Halcyon still holds wear its grade (src/world/media.js); a `?held=` in the address overrides it. */
   syncHeld() {
-    if (typeof location !== 'undefined' && /[?&]held=/.test(location.search)) return;
-    this.world.media.setHeld?.(heldIds(this.save));
+    if (!(typeof location !== 'undefined' && /[?&]held=/.test(location.search))) this.world.media.setHeld?.(heldIds(this.save));
+    this.boards?.setHeld(this.world.media.held || []);
   }
 
   /**
@@ -798,6 +809,7 @@ export class Game {
   toHub() {
     this.letters.clear();
     if (this.open.active) this.open.leave();
+    this.recruits?.leave();
     this.map.close();
     if (this.run) {
       this.run.dispose();
@@ -996,7 +1008,7 @@ export class Game {
     this.entities.level = ch.level;
     this.run.start();
     if (opts.roam) this.audio.setScene('roam');
-    else this.audio.setScene('shift', { track: hashStr(ch.id) % 2 ? 'action1' : 'action2' });
+    else this.audio.setScene('shift', { district: ch.id });
     // training picks up where it was left (a run that ends mid-tutorial does not start it over)
     this.tut.step = this.save.data.settings.tutorialDone ? 99 : Math.min(TUTORIAL.length - 1, this.save.data.settings.tutorialStep || 0);
     this._tutReset();
@@ -1032,6 +1044,7 @@ export class Game {
       this.cam.snap();
     }
     this.open.enter();
+    this.recruits.enter(); // a freed district's courier, waiting on a roof to meet the crew
     // first time, the training card does the talking; the welcome note comes when training is done
     if (this.save.data.settings.tutorialDone)
       this.hud.toast(
@@ -1136,6 +1149,7 @@ export class Game {
   }
 
   onRunEnd(run) {
+    this.playtest.run(run);
     this.state = 'summary';
     this.input.enabled = false;
     this.input.reset();
@@ -1300,6 +1314,7 @@ export class Game {
         if (this.run && this.run.roam) {
           this._roam(dt);
           this.open.update(dt);
+          this.recruits.update(dt);
         }
       }
     } else if (this.state === 'summary') {
@@ -1312,6 +1327,8 @@ export class Game {
     this.world.env.update(rawDt, this.camera);
     this.world.update(this.camera.position);
     const tier = this.run && playing ? this.run.tier : 1;
+    // a shift's music builds with the multiplier (src/audio/audio.js flow)
+    this.audio.flow(this.run && !this.run.roam ? this.run.tier : 0);
     this.speedLines.update(rawDt, this.camera, p, tier, playing, this.renderer.getPixelRatio());
     this.decals.update(dt);
     this.letters.update(dt);
@@ -1351,6 +1368,7 @@ export class Game {
       this.audio.rain(this.fx.rain);
     }
     if (this.boats) this.boats.update(rawDt, this.world.env.uniforms.uTime.value);
+    if (this.boards) this.boards.update(rawDt);
     this._heroOnScreen();
     this.world.render.update(p.pos.x, p.pos.z, 1);
     this.traffic.update(playing || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);

@@ -287,17 +287,76 @@ const camp = await import('../../src/game/campaign.js');
   ok(hot.temp < 0.05 && hot.worth > 0.29 && hot.worth < 0.32, 'hot food is cold after a minute and a half and pays a third', { worth: +hot.worth.toFixed(2) });
   // the bag: bulky wins over balloons, and no tricks with a box in it
   const bag = (...t) => t.map((type) => ({ parcel: new pk.Parcel(type) }));
-  const bb = pk.bagCarry(bag('balloons', 'bulky')),
+  const bp = pk.bagCarry(bag('bulky', 'parcel')),
     bl = pk.bagCarry(bag('balloons', 'parcel'));
-  ok(bb.g > 1 && !bb.tricks && bl.g < 1 && bl.wind > 2, 'a box sinks a bag of balloons; balloons float a light one', { bb, bl });
+  ok(bp.g > 1 && !bp.tricks && bl.g < 1 && bl.wind > 2, 'a box sinks the bag; balloons float a light one', { bp, bl });
+  // combos: balloons carry a box (the Lift), coffee keeps food warm, a box pads glass, two of a kind pay more
+  const lift = bag('balloons', 'bulky'),
+    lc = pk.bagCarry(lift);
+  ok(lc.g === 1 && lc.air === 1 && lc.tricks && pk.bagSpeed(lift) === 1, 'balloons and a box together fly like an empty bag (Lift)', lc);
+  const warmBag = bag('coffee', 'pizza');
+  pk.applyCombos(warmBag);
+  const lone = new pk.Parcel('pizza');
+  for (let t = 0; t < 30; t++) {
+    warmBag[1].parcel.update(1, { speed: 0 });
+    lone.update(1, { speed: 0 });
+  }
+  ok(1 - warmBag[1].parcel.temp < (1 - lone.temp) * 0.55, 'a coffee tray keeps the food warm (cools half as fast)', {
+    warm: +warmBag[1].parcel.temp.toFixed(2),
+    alone: +lone.temp.toFixed(2),
+  });
+  const padBag = bag('bulky', 'fragile');
+  pk.applyCombos(padBag);
+  const padded = padBag[1].parcel.knock(1),
+    bare = new pk.Parcel('fragile').knock(1);
+  ok(padded < bare * 0.65, 'a box pads the glass', { padded, bare });
+  const ids = (b) => pk.bagCombos(b).map((c) => c.id);
+  ok(
+    ids(bag('hot', 'hot')).includes('pair') && !ids(bag('hot', 'parcel')).length,
+    'two of a kind make a pair; a mixed bag makes nothing',
+    ids(bag('hot', 'hot')),
+  );
+  // the districts' own packages
+  const tk = new pk.Parcel('tickets');
+  tk.deadline = 20;
+  for (let t = 0; t < 19; t++) tk.update(1, null);
+  const before = tk.worth;
+  for (let t = 0; t < 3; t++) tk.update(1, null);
+  ok(before === 1 && tk.worth < 0.4, 'curtain tickets are worth a fraction once the curtain is up', { before, after: tk.worth });
+  const cv = new pk.Parcel('canvas');
+  for (let i = 0; i < 12; i++) cv.trick();
+  ok(!cv.broken && cv.cond < 0.1 && cv.worth > 0.25 && cv.worth < 0.4, 'every trick smudges wet paint, but it never breaks outright', {
+    cond: +cv.cond.toFixed(2),
+  });
+  const pz = new pk.Parcel('pizza');
+  for (let t = 0; t < 30; t++) pz.update(1, { speed: 22 });
+  const moving = pz.temp;
+  for (let t = 0; t < 30; t++) pz.update(1, { speed: 0 });
+  ok(moving === 1 && pz.temp < 0.5, 'pizza stays hot while the courier keeps moving and cools when they stop', { moving, stopped: +pz.temp.toFixed(2) });
+  const bidClean = new pk.Parcel('bid'),
+    bidDirty = new pk.Parcel('bid');
+  bidDirty.update(1, { mode: 'ground', onRoof: false, pos: { y: 0.5 }, speed: 3 });
+  ok(bidClean.worth > 1.5 && bidDirty.worth === 1, 'a sealed bid pays a premium until it touches the street', { clean: bidClean.worth, dirty: bidDirty.worth });
+  const low = new pk.Parcel('bouquet'),
+    high = new pk.Parcel('bouquet');
+  for (let t = 0; t < 20; t++) {
+    low.update(1, { pos: { y: 60 }, speed: 25 });
+    high.update(1, { pos: { y: 200 }, speed: 25 });
+  }
+  ok(low.cond === 1 && high.cond < 0.5, 'high fast wind strips a bouquet; a low line keeps it', { low: low.cond, high: +high.cond.toFixed(2) });
+  const cat = new pk.Parcel('cat');
+  ok(cat.land(10, false) === 0 && cat.land(26, false) > 0.15 && !cat.broken, 'a hard landing upsets the cat; a soft one does not', {
+    cond: +cat.cond.toFixed(2),
+  });
   const box = new pk.Parcel('bulky').carry,
     trimmed = new pk.Parcel('bulky', { ballast: 0.5 }).carry;
   ok(trimmed.g < box.g && trimmed.g > 1 && trimmed.tricks, 'trim weights ease a box toward normal (and allow tricks again)', { box, trimmed });
   // each district brings its own kind, on top of what the earlier ones brought
   const pools = camp.ORDER.map((id) => pk.packagePool(id, camp.ORDER));
   ok(
-    pools.every((pl, i) => Object.keys(pl).length === i + 2 && pl[pk.DISTRICT_PACKAGE[camp.ORDER[i]]] === 2.4),
-    'each district adds its own package to the mix, weighted most',
+    pools.every((pl, i) => Object.keys(pl).length === i + 3 && pl[pk.DISTRICT_PACKAGE[camp.ORDER[i]]] === 2.4 && pl[pk.DISTRICT_SPECIAL[camp.ORDER[i]]] > 0) &&
+      pools.every((pl, i) => pools.every((q, j) => j === i || !q[pk.DISTRICT_SPECIAL[camp.ORDER[i]]])),
+    'each district adds its own package to the mix, weighted most, plus one only it hands out',
     pools.map((pl) => Object.keys(pl).join('+')),
   );
   // mods tied to a package only come up in a draft where that package does
@@ -307,6 +366,33 @@ const camp = await import('../../src/game/campaign.js');
     'package mods only come up where their package does',
     midPool.filter((id) => ['insulated', 'foam', 'lids', 'ballast'].includes(id)),
   );
+}
+
+// ------------------------------------------------------------------ customers and regulars (src/game/customers.js)
+{
+  const cu = await import('../../src/game/customers.js');
+  ok(
+    pk.PACKAGE_IDS.every((t) => cu.NOTES[t] && cu.NOTES[t].length),
+    'every kind of package has customer notes',
+    pk.PACKAGE_IDS.filter((t) => !cu.NOTES[t]),
+  );
+  const per = {};
+  for (const r of Object.values(cu.REGULARS)) per[r.district] = (per[r.district] || 0) + (r.beats.length === 4 ? 1 : 0);
+  ok(
+    camp.ORDER.every((id) => per[id] === 2),
+    'two regulars a district, four lines each',
+    per,
+  );
+  const always = () => 0;
+  const first = cu.pickRegular('midtown', {}, false, always);
+  ok(first && first.beat === 0 && cu.REGULARS[first.id].district === 'midtown', 'a regular turns up with their first line', first);
+  const three = { dolores: 3, benny: 3 };
+  ok(
+    !cu.pickRegular('midtown', three, false, always) && cu.pickRegular('midtown', three, true, always)?.last,
+    'the last line waits for the district to be free',
+  );
+  ok(cu.pickRegular('midtown', {}, false, always, ['dolores'])?.id === 'benny', 'a regular with an order out is not asked again');
+  ok(!cu.pickRegular('midtown', {}, false, () => 0.9), 'most orders are one-offs');
 }
 
 // ------------------------------------------------------------------ the campaign: share, showdown, freeing (src/game/campaign.js)

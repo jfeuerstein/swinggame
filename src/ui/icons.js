@@ -38,6 +38,14 @@ const G = {
   express: '<rect x="7" y="6" width="14" height="12" rx="1"/><path d="M7 7l7 6 7-6M2 9h3M1 12.5h4M2 16h3"/>',
   balloons: '<ellipse cx="9" cy="8" rx="4" ry="5"/><ellipse cx="16" cy="9.5" rx="3.5" ry="4.5"/><path d="M9 13c0 3 3 4 3 8M16 14c0 3-4 3-4 7"/>',
   bulky: '<rect x="2.5" y="7" width="19" height="13" rx="1"/><path d="M2.5 11.5h19M9 7V4h6v3M10 15h4"/>',
+  tickets: '<path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z"/><path d="M15 7v10" stroke-dasharray="1.6 1.6"/><path d="M6.5 12h5"/>',
+  canvas: '<path d="M5 3l2 18M19 3l-2 18M4 6h16v10H4z"/><path d="M7 13c2-4 4 1 6-2s3 1 4-1"/>',
+  pizza:
+    '<path d="M12 21L3.5 5.5a16 16 0 0 1 17 0z"/><path d="M4.8 7.8a13 13 0 0 1 14.4 0"/><circle cx="10" cy="11" r="1.3" class="f"/><circle cx="14" cy="13" r="1.3" class="f"/>',
+  bid: '<rect x="3" y="6" width="18" height="12" rx="1"/><path d="M3 7l9 6 9-6"/><circle cx="12" cy="15.5" r="2.2" class="f"/>',
+  bouquet:
+    '<circle cx="8" cy="7" r="2.6"/><circle cx="16" cy="7" r="2.6"/><circle cx="12" cy="4.5" r="2.6"/><path d="M8 9.5l4 6 4-6M12 15.5v6M8.5 14h7l-3.5 7.5z"/>',
+  cat: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 4h8M12 4v3M14.5 10v10M18 10v10"/><path d="M6 14l1-2.5 1 1.5h1.5l1-1.5 1 2.5"/>',
   drone: '<path d="M7 12h10M12 12v3M9.5 15h5"/><circle cx="5" cy="9" r="2.6"/><circle cx="19" cy="9" r="2.6"/><path d="M7 10.5l2 1.5M17 10.5l-2 1.5"/>',
   clock: '<circle cx="12" cy="13" r="8"/><path d="M12 8.5V13l3 2M9.5 2.5h5"/>',
   rain: '<path d="M6 13a4 4 0 0 1 .8-7.9A5.5 5.5 0 0 1 17.5 6 3.5 3.5 0 0 1 18 13zM8 16l-1.5 4M12.5 16L11 20M17 16l-1.5 4"/>',

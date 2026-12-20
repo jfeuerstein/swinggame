@@ -27,6 +27,7 @@ let errorShown = false;
 function reportError(err, stuck = false) {
   console.error(err);
   if (!window.game) return;
+  window.game.playtest?.error((err && err.message) || String(err)); // every one, for the playtest notes
   if (errorShown && !stuck) return;
   if (stuck && hasNotice('error') && errorShown === 'stuck') return;
   errorShown = stuck ? 'stuck' : true;
@@ -92,6 +93,8 @@ async function boot() {
   const q = new URLSearchParams(location.search);
   if (q.has('noquality')) game.noAutoQuality = true;
   const stats = q.has('stats') ? statsOverlay(game, renderer) : null;
+  // ?playtest: a flag button on the HUD for marking moments in the playtest notes (docs/PLAYTEST.md)
+  if (q.has('playtest')) game.playtest.showFlag(game.hud.el);
 
   // presses in the system home-indicator strip belong to the OS gesture, not the game
   const probe = document.createElement('div');
@@ -167,6 +170,7 @@ async function boot() {
         reportError(e, errRun > 20);
       }
       if (stats) stats();
+      game.playtest.frame();
     }
     window.__frames = (window.__frames || 0) + 1;
   }

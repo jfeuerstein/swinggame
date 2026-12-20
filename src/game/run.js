@@ -351,12 +351,16 @@ export class Run {
       let x = o.x + Math.cos(a) * d,
         z = o.z + Math.sin(a) * d;
       if (Math.hypot(x - c.x, z - c.z) > R) {
-        // bias back toward the district centre
+        // bias back toward the district centre, at the same distance (a shorter hop than asked for is an order the
+        // drone cannot time: most of its path would be the climb over the roofs and back down)
         const bx = c.x - o.x,
           bz = c.z - o.z,
-          bl = Math.hypot(bx, bz) || 1;
-        x = o.x + (Math.cos(a) * 0.5 + (bx / bl) * 0.8) * d;
-        z = o.z + (Math.sin(a) * 0.5 + (bz / bl) * 0.8) * d;
+          bl = Math.hypot(bx, bz) || 1,
+          ux = Math.cos(a) * 0.5 + (bx / bl) * 0.8,
+          uz = Math.sin(a) * 0.5 + (bz / bl) * 0.8,
+          ul = Math.hypot(ux, uz) || 1;
+        x = o.x + (ux / ul) * d;
+        z = o.z + (uz / ul) * d;
         if (Math.hypot(x - c.x, z - c.z) > R * 1.15) continue;
       }
       if (!w.isMainland(x, z) || w.media.isQuiet(x, z, 30)) continue; // never a call on quiet ground (memorials, burial grounds)

@@ -799,6 +799,48 @@ export class Menus {
     this.game.previewSuit();
   }
 
+  /** The playtest notes (src/ui/playtest.js), shown and copied. */
+  _playtestNotes() {
+    const text = this.game.playtest.notes();
+    const ta = h('textarea', { class: 'code', readonly: true, rows: 14, 'aria-label': 'Playtest notes' });
+    ta.value = text;
+    const copy = h(
+      'button',
+      {
+        class: 'btn sm',
+        onclick: async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            copy.textContent = 'Copied';
+          } catch (e) {
+            ta.select();
+            copy.textContent = 'Select and copy';
+          }
+        },
+      },
+      'Copy notes',
+    );
+    this._overlay(
+      'solid',
+      h(
+        'div',
+        { class: 'body' },
+        h('div', { class: 'sec', style: 'margin-top:calc(var(--sat) + 18px)' }, 'Playtest notes'),
+        h(
+          'div',
+          { class: 'card' },
+          ta,
+          h(
+            'div',
+            { class: 'btnrow', style: 'margin-top:10px' },
+            copy,
+            h('button', { class: 'btn sm g', onclick: this.click(() => this.closeOverlay(), 'back') }, 'Done'),
+          ),
+        ),
+      ),
+    );
+  }
+
   /** Show the backup code, with a copy button. */
   _backup() {
     const code = this.save.exportCode();
@@ -989,13 +1031,13 @@ export class Menus {
         ]),
         h('div', { class: 'setl' }, 'Districts'),
         seg('media', [
+          [true, 'Freed ones print'],
           [false, 'All comic'],
-          [true, 'A medium each'],
         ]),
         h(
           'div',
           { class: 'note', style: 'margin:5px 0 0' },
-          'An extra look: each part of the city printed in its own medium (engraving, photocopy, silkscreen, neon, watercolour, linocut), with its own pieces to collect for the Portfolio, rival plates and boss disguises.',
+          'A district Halcyon holds is printed in its grey. Free one and it prints in its own medium (engraving, photocopy, silkscreen, neon, watercolour, linocut), with its own pieces to collect, rival plates and boss disguises. All comic keeps the whole city in the plain comic print.',
         ),
         h('div', { class: 'setl' }, 'Frame rate'),
         seg('fpsCap', [
@@ -1059,6 +1101,17 @@ export class Menus {
           },
           'Replay the training',
         ),
+      ),
+      h('div', { class: 'sec' }, 'Playtesting'),
+      h(
+        'div',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'note', style: 'margin:0 0 10px' },
+          'Testing on a phone? After a few shifts, copy the notes (this device, your settings, how each shift went, the frame rate) and paste them into a message. Open the game with ?playtest for a flag button that marks confusing moments.',
+        ),
+        h('button', { class: 'btn sm g', onclick: this.click(() => this._playtestNotes()) }, 'Copy playtest notes'),
       ),
       h('div', { class: 'sec' }, 'Your progress'),
       h(
@@ -1340,7 +1393,8 @@ export class Menus {
     // the shift report: what you delivered, what Halcyon got, and where the district stands now
     const report = D
       ? [
-          ['Delivered', D.delivered + (D.stacked ? ' · ' + D.stacked + ' stacked' : '')],
+          ['Delivered', D.delivered + (D.stacked ? ' · ' + D.stacked + ' stacked' : '') + (D.photo ? ' · ' + D.photo + ' by a whisker' : '')],
+          D.combos || D.regulars ? ['Combos · regulars', (D.combos || 0) + ' · ' + (D.regulars || 0)] : null,
           ['Late (Halcyon first)', D.late],
           ['Broken or spilled', D.broken],
           ['Left to Halcyon', D.lost],

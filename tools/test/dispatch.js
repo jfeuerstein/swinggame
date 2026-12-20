@@ -85,7 +85,13 @@ const ok = (cond, name, info) => {
             p.pos.set(q.x, q.y, q.z);
             D.update(dt);
           }
-          runs[kind].push({ state: o.state, T: +T.toFixed(1), drone: +o.drone.atDrop.toFixed(1), lead: +((o.drone.atDrop - T) / T).toFixed(3) });
+          runs[kind].push({
+            state: o.state,
+            type: o.type,
+            T: +T.toFixed(1),
+            drone: +o.drone.atDrop.toFixed(1),
+            lead: +((o.drone.atDrop - T) / T).toFixed(3),
+          });
         }
       }
       out[ci] = runs;
@@ -106,7 +112,7 @@ const ok = (cond, name, info) => {
     ok(
       leads.every((l) => l >= lo && l <= hi),
       name + ': ...by ' + (ci === '0' ? 'about a quarter' : 'about a tenth') + ' of its time',
-      leads,
+      r.good.map((x) => x.type + ' ' + x.lead + ' of ' + x.T + ' s'),
     );
     // the first district forgives a little: one fall eats the whole lead (a coin toss); after that it loses
     if (ci === '0')
