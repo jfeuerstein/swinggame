@@ -27,11 +27,11 @@ const { open } = require('./harness');
     const before = r.info.programs.length,
       e = game.entities,
       p = game.player.pos;
-    const drone = e.spawnDrone(p.x + 8, p.y + 4, p.z - 10, { kind: 'drone', hp: 1 });
+    const drone = e.spawnDrone(p.x + 8, p.y + 4, p.z - 10, { kind: 'drone' });
     const ring = e.spawnRing(p.x, p.y + 6, p.z - 20, 0, 7);
     const beacon = e.spawnBeacon(p.x + 5, 0, p.z - 30, 0xe8452c, 5, 60);
     const pick = e.spawnPickup('balloon', p.x - 3, p.y + 2, p.z - 8);
-    const boss = e.spawnBoss({ hp: 10, fire: 1, shields: 3, name: 'x' }, p.x, p.y + 30, p.z - 60, 1);
+    const boss = e.spawnBoss({ hp: 10, shields: 3, name: 'x' }, p.x, p.y + 30, p.z - 60, 1);
     game.update(1 / 60);
     game.render(1 / 60);
     const added = r.info.programs.length - before;
@@ -119,6 +119,9 @@ const { open } = require('./harness');
       game.startRoam();
       game.state = 'draft';
       p.reset(s.x, 45, s.z, 0);
+      // the budget was set from the swing a 98 m line makes here (the old starter reel); pinned so the vantage stays
+      // the same whatever the kit holds
+      p.stats.tether = 98.4;
       p.mode = 'air';
       p.vel.set(0, 0, -22);
       game.cam.snap();

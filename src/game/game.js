@@ -15,7 +15,7 @@ import { LANDMARKS, placeLandmarks } from './landmarks.js';
 import { Hud } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
-import { clamp, hashStr } from '../core/util.js';
+import { clamp } from '../core/util.js';
 import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
 import { setLineViewport, lineUniforms } from '../world/inklines.js';
 import { Fixtures } from '../world/fixtures.js';
@@ -25,6 +25,8 @@ import { StreetLife } from '../world/streetlife.js';
 import { CityFX } from '../world/cityfx.js';
 import { addCourses } from './courses.js';
 import { Boats } from '../world/boats.js';
+import { HalcyonBoards } from '../world/billboards.js';
+import { Recruits } from './recruits.js';
 import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
 import { SunShadow } from '../world/shadows.js';
 import { Haptics } from '../core/haptics.js';
@@ -33,6 +35,7 @@ import { CityMap } from '../ui/map.js';
 import { MEDIA } from '../world/media.js';
 import { heldIds } from './campaign.js';
 import { applyPlate } from './plates.js';
+import { Playtest } from '../ui/playtest.js';
 
 const WIPES = new Set(['photocopy', 'engraved', 'neon', 'silkscreen', 'picture', 'relief']); // media with a wipe of their own in css/style.css (#wipe[data-m=...])
 
@@ -80,9 +83,9 @@ const TUTORIAL = [
   {
     id: 'tap',
     g: 'tap',
-    a: 'TAP FOR ACTION',
-    b: 'Tap to strike a marked drone, or to zip to a ledge when nothing is marked.',
-    done: (t) => t.zip >= 1 || t.strike >= 1 || t.time > 12,
+    a: 'TAP TO ZIP',
+    b: 'Look at a ledge and tap: your line zips you straight up to it.',
+    done: (t) => t.zip >= 1 || t.time > 12,
   },
 ];
 
@@ -111,7 +114,6 @@ export class Game {
     this.timeScale = 1;
     this.stop = 0;
     this.districtName = '';
-    this.strikeTarget = null;
     this.lmT = 0;
     this.roamT = 0;
     this.lmBeacons = new Map();
@@ -156,14 +158,21 @@ export class Game {
     this.surfaces = new Surfaces(this.world);
     this.surfaces.init(this.arch);
     this.world.surfaces = this.player.surfaces = this.surfaces;
-    addCourses(this.open, this.surfaces); // Laundry Day, the Crown Tour, Awning Alley and the sky routes
+    addCourses(this.open, this.surfaces); // Laundry Day, the Crown Tour, Awning Alley, the sky routes and the Summit Runs
+    this.recruits = new Recruits(this);
+    this.playtest = new Playtest(this); // docs/PLAYTEST.md
+    // Halcyon's billboards on the held districts' roofs, torn down by the colour wave when one is freed
+    this.boards = new HalcyonBoards(
+      this.scene,
+      world,
+      CHAPTERS.map((c) => ({ id: c.id, ...world.project(c.lat, c.lon), r: c.radius })),
+    );
     this.life = new StreetLife(this.scene, this.world);
     // the wind down the avenues, the steam stacks and the showers
     this.fx = new CityFX(this.scene, this.world, this.life.vents);
     this.boats = new Boats(this.scene, this.world);
     this.map = new CityMap(ui, this);
     this.entities.on('pickup', (k) => this.open.onPickup(k));
-    this.player.getStrikeTarget = () => this.strikeTarget;
     this._wireAudio();
     this.applySettings();
     this.applyLoadout();
@@ -175,8 +184,8 @@ export class Game {
 
   /** The districts Halcyon still holds wear its grade (src/world/media.js); a `?held=` in the address overrides it. */
   syncHeld() {
-    if (typeof location !== 'undefined' && /[?&]held=/.test(location.search)) return;
-    this.world.media.setHeld?.(heldIds(this.save));
+    if (!(typeof location !== 'undefined' && /[?&]held=/.test(location.search))) this.world.media.setHeld?.(heldIds(this.save));
+    this.boards?.setHeld(this.world.media.held || []);
   }
 
   /**
@@ -233,7 +242,7 @@ export class Game {
   _wireAudio() {
     const p = this.player,
       a = this.audio,
-      t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, strike: 0, time: 0, step: -1 });
+      t = (this.tut = { attach: 0, steer: 0, perfect: 0, release: 0, dash: 0, dive: 0, wall: 0, zip: 0, time: 0, step: -1 });
     const hp = this.haptics;
     p.on('attach', (dive, kind) => {
       a.play('attach', 0.5, 0.9 + Math.random() * 0.25);
@@ -320,19 +329,6 @@ export class Game {
     p.on('launch', () => {
       a.play('dash', 0.7, 1.2);
       this.cam.kick = 8;
-    });
-    p.on('strikeStart', () => {
-      a.play('zip', 0.6, 1.3);
-    });
-    p.on('strikeHit', () => {
-      a.play('strike', 0.9);
-      a.play('impact', 0.7);
-      t.strike++;
-      this.misprint.hit(0.7, 0.25);
-      this.impact(1);
-      this.hitStop(0.05);
-      this.letters.sfx('strike', p.pos, 1.2);
-      this.snap('Line strike!', 900);
     });
     p.on('wallrun', () => {
       a.play('land', 0.4, 1.3);
@@ -424,7 +420,7 @@ export class Game {
       this.letters.sfx('stick', p.pos, 1.1);
       this.cam.addShake(0.3);
       this.hitStop(0.07);
-      this.hud.pop('STUCK IT', '#f6ead0', 50 + links * 25);
+      this.hud.pop('STUCK IT', '#f6ead0', true);
       this.snap('Stuck the landing', 400 + links * 120);
     });
     p.on('reel', (dir) => {
@@ -532,6 +528,67 @@ export class Game {
   hitStop(sec) {
     this.stop = sec;
   }
+  /** A photo finish: the world runs at `k` for `secs` (real time) and eases back over the last fifth. */
+  slowmo(k, secs) {
+    this.slowK = k;
+    this.slowT = this.slowT0 = secs;
+  }
+  /**
+   * A comic inset of a door across the city: a frame drawn from a camera near `at`, taken on the next render (a beat
+   * before a drone lands there) and kept under `key`; showDoorShot puts it in the corner if the drone does win.
+   */
+  doorShot(at, key, drone = null) {
+    if (!this.run || this.run.roam) return;
+    (this._doorReqs ||= []).push({ at: { x: at.x, y: at.y, z: at.z }, key, drone });
+  }
+  showDoorShot(key, caption) {
+    const c = this._doorPics && this._doorPics.get(key);
+    if (!c) return;
+    this._doorPics.delete(key);
+    this.hud.inset(c, caption);
+  }
+  _takeDoorShot(r) {
+    const cam = (this._doorCam ||= new THREE.PerspectiveCamera(50, 1, 0.5, 3000)),
+      main = this.camera,
+      a = r.at;
+    // from the hero's side of the door, off to one side and high enough to clear the roofs between, looking at the
+    // air over the pin (where the drone is coming down)
+    const p = this.player.pos,
+      city = this.world.city,
+      dx = p.x - a.x,
+      dz = p.z - a.z,
+      d = Math.hypot(dx, dz) || 1,
+      ux = dx / d,
+      uz = dz / d,
+      cx = a.x + ux * 17 - uz * 6,
+      cz = a.z + uz * 17 + ux * 6,
+      cy = Math.max(a.y + 7, city.maxHeightNear(cx, cz, 6) + 5, city.maxHeightNear((cx + a.x) / 2, (cz + a.z) / 2, 4) + 4);
+    cam.aspect = main.aspect;
+    cam.fov = 48;
+    cam.position.set(cx, cy, cz);
+    const q = r.drone || { x: a.x, y: a.y + 8, z: a.z };
+    cam.lookAt(q.x, q.y - 2, q.z);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    const R = this.renderer,
+      src = R.domElement;
+    try {
+      R.setRenderTarget(null);
+      R.render(this.scene, cam);
+      // the middle of the frame, square-ish, into a small canvas
+      const sw = Math.min(src.width, src.height * 1.2),
+        sh = sw / 1.2,
+        c = document.createElement('canvas');
+      c.width = 240;
+      c.height = 200;
+      c.getContext('2d').drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, 240, 200);
+      const pics = (this._doorPics ||= new Map());
+      pics.set(r.key, c);
+      if (pics.size > 6) pics.delete(pics.keys().next().value);
+    } catch (e) {
+      /* no inset: the frame could not be drawn */
+    }
+  }
   /** Ask for a highlight frame for the end-of-shift comic page; it is taken a beat later, once the moment has
    *  its lettering on it.  The best few (by weight) are kept, a couple of seconds apart at least. */
   snap(caption, weight = 1) {
@@ -589,6 +646,8 @@ export class Game {
     // the hero's outline at night: paper against the dark comic city and Halcyon's grey, ink where a district's own
     // medium prints the night pale (src/player/avatar.js inkOutline)
     if (this.avatar && this.player) this.avatar.setPaperAtNight(!(this.misprint.print && this.mediumIdAt(this.player.pos.x, this.player.pos.z)));
+    // the door a drone just beat you to: drawn first, copied out, then the frame proper draws over it
+    if (this._doorReqs && this._doorReqs.length) this._takeDoorShot(this._doorReqs.shift());
     this.sunShadow.render(this.renderer, this.scene, this.camera);
     this.misprint.render(this.scene, this.camera, dt);
     // a highlight frame is copied straight after it is drawn (the canvas is not kept between frames)
@@ -651,13 +710,11 @@ export class Game {
     lineUniforms.uLineW.value = print ? 1.7 : 1.35; // the comic is drawn with a heavier pen
   }
 
+  /** Rebuilds the hero's stats from the save (the kit, the sets, the crew member's knack) and the run's mods. */
   applyLoadout() {
     const { stats } = this.save.build(this.run ? this.run.held : {});
     this.player.stats = stats;
-    if (!this.run) {
-      this.player.hp = stats.maxHp;
-      this.player.dash = stats.dashCharges;
-    }
+    if (!this.run) this.player.dash = stats.dashCharges;
   }
 
   nearestNamed(x, z, r) {
@@ -735,6 +792,7 @@ export class Game {
   toHub() {
     this.letters.clear();
     if (this.open.active) this.open.leave();
+    this.recruits?.leave();
     this.map.close();
     if (this.run) {
       this.run.dispose();
@@ -933,7 +991,7 @@ export class Game {
     this.entities.level = ch.level;
     this.run.start();
     if (opts.roam) this.audio.setScene('roam');
-    else this.audio.setScene('shift', { track: hashStr(ch.id) % 2 ? 'action1' : 'action2' });
+    else this.audio.setScene('shift', { district: ch.id });
     // training picks up where it was left (a run that ends mid-tutorial does not start it over)
     this.tut.step = this.save.data.settings.tutorialDone ? 99 : Math.min(TUTORIAL.length - 1, this.save.data.settings.tutorialStep || 0);
     this._tutReset();
@@ -942,7 +1000,7 @@ export class Game {
   }
   _tutReset() {
     const t = this.tut;
-    t.attach = t.steer = t.perfect = t.release = t.dash = t.dive = t.wall = t.zip = t.strike = t.time = 0;
+    t.attach = t.steer = t.perfect = t.release = t.dash = t.dive = t.wall = t.zip = t.time = 0;
   }
 
   startShift(index, opts = {}) {
@@ -969,6 +1027,7 @@ export class Game {
       this.cam.snap();
     }
     this.open.enter();
+    this.recruits.enter(); // a freed district's courier, waiting on a roof to meet the crew
     // first time, the training card does the talking; the welcome note comes when training is done
     if (this.save.data.settings.tutorialDone)
       this.hud.toast(
@@ -1023,8 +1082,8 @@ export class Game {
   }
   /** One line of feedback for something newly unlocked. */
   announce(u) {
-    if (u.type === 'set') this.hud.toast('Set complete: ' + u.set.name, 'Permanent perk: ' + u.set.perk);
-    else if (u.type === 'gear') this.hud.toast('New gear: ' + u.gear.name, 'Equip it from the hub');
+    if (u.type === 'page') this.hud.toast('Album page complete', 'Every postcard from ' + CHAPTERS.find((c) => c.id === u.district).name);
+    else if (u.type === 'gear') this.hud.toast('New in the kit: ' + u.gear.name, u.gear.desc);
     else if (u.type === 'suit') this.hud.toast(CREW[u.suit].name + ' joined the crew', 'Play as them from the Crew tab');
     else if (u.type === 'level') {
       this.hud.toast('Courier level ' + u.level, '');
@@ -1073,6 +1132,7 @@ export class Game {
   }
 
   onRunEnd(run) {
+    this.playtest.run(run);
     this.state = 'summary';
     this.input.enabled = false;
     this.input.reset();
@@ -1129,7 +1189,6 @@ export class Game {
       const xpUnl = this.save.addXp(60);
       this.save.commit();
       if (this.run) {
-        this.run.addScore(400, null);
         this.run.addFlow(12);
       }
       this.hud.postcard(l, 'POSTCARD ' + this.save.landmarkCount() + ' OF ' + LANDMARKS.length + ' · +40 TIPS');
@@ -1140,7 +1199,6 @@ export class Game {
         this.lmBeacons.delete(l.id);
       }
       this.announceAll([...unlocked, ...xpUnl]);
-      if (this.run) this.run.rebuild();
     }
   }
   _clearLandmarkBeacons() {
@@ -1207,7 +1265,6 @@ export class Game {
   // ------------------------------------------------------------------ frame
   /** Fixed-input simulation step (also used by headless tests). */
   step(dt, inp) {
-    this.strikeTarget = this.entities.targetFor(this.player);
     this.player.cars = this.traffic.cars;
     if (this.surfaces) this.surfaces.update(dt, this.player);
     if (this.fx) this.fx.apply(dt, this.player);
@@ -1222,6 +1279,11 @@ export class Game {
       this.stop -= rawDt;
       dt = rawDt * 0.08;
     }
+    if (this.slowT > 0) {
+      this.slowT -= rawDt;
+      const ease = clamp(this.slowT / (this.slowT0 * 0.2), 0, 1);
+      dt *= 1 + (this.slowK - 1) * ease;
+    }
     const playing = this.state === 'play';
     if (playing) {
       this.input.update();
@@ -1232,6 +1294,7 @@ export class Game {
         if (this.run && this.run.roam) {
           this._roam(dt);
           this.open.update(dt);
+          this.recruits.update(dt);
         }
       }
     } else if (this.state === 'summary') {
@@ -1244,6 +1307,8 @@ export class Game {
     this.world.env.update(rawDt, this.camera);
     this.world.update(this.camera.position);
     const tier = this.run && playing ? this.run.tier : 1;
+    // a shift's music builds with the multiplier (src/audio/audio.js flow)
+    this.audio.flow(this.run && !this.run.roam ? this.run.tier : 0);
     this.speedLines.update(rawDt, this.camera, p, tier, playing, this.renderer.getPixelRatio());
     this.decals.update(dt);
     this.letters.update(dt);
@@ -1278,11 +1343,12 @@ export class Game {
         shift = !!(r && !r.roam && !r.over);
       this.fx.enabled = !!(this.open && this.open.active) || shift;
       this.fx.showers = !shift;
-      this.fx.forceRain = this.fx.urlRain || !!(r && r.dispatch && r.dispatch.rain);
+      this.fx.forceRain = this.fx.urlRain || !!(r && r.dispatch && r.dispatch.rain) || !!(r && r.showdown && r.showdown.rule.rain);
       this.fx.update(playing ? dt : 0, this.camera.position, p);
       this.audio.rain(this.fx.rain);
     }
     if (this.boats) this.boats.update(rawDt, this.world.env.uniforms.uTime.value);
+    if (this.boards) this.boards.update(rawDt);
     this._heroOnScreen();
     this.world.render.update(p.pos.x, p.pos.z, 1);
     this.traffic.update(playing || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);
@@ -1290,7 +1356,6 @@ export class Game {
     this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
     this.audio.strain(playing && p.mode === 'swing' ? p.gForce : 0);
     const run = this.run;
-    p.night = this.world.env.uniforms.uNight.value > 0.5; // Midtown's perk widens the release window at night
     this.audio.tick(rawDt, {
       alt: this.camera.position.y,
       night: this.world.env.uniforms.uNight.value,

@@ -1,7 +1,7 @@
-// Reaching things: zipping to a ledge and homing strikes.
+// Reaching things: zipping to a ledge.
 // Mixed into Player (src/player/player.js): `this` is the hero.
 import { angDiff } from '../core/util.js';
-import { ZIP_SPEED, STRIKE_SPEED, R, _hit } from './physics.js';
+import { ZIP_SPEED, R, _hit } from './physics.js';
 
 export class ReachMoves {
   /** A ledge or rooftop to zip to, roughly where the player is looking. */
@@ -59,16 +59,6 @@ export class ReachMoves {
     this.emit('zip');
   }
 
-  _startStrike(tgt) {
-    if (this.mode === 'swing') this._release(false, true);
-    this.strike = tgt;
-    this.mode = 'strike';
-    this.modeTime = 0;
-    this.diving = false;
-    this._bank('line');
-    this.emit('strikeStart', tgt);
-  }
-
   _zip(h, hold) {
     const p = this.pos,
       t = this.zipTarget,
@@ -107,50 +97,6 @@ export class ReachMoves {
     }
     v.set((dx / d) * sp, (dy / d) * sp, (dz / d) * sp);
     this.heading += angDiff(this.heading, Math.atan2(-dx, -dz)) * Math.min(1, 10 * h);
-    p.x += v.x * h;
-    p.y += v.y * h;
-    p.z += v.z * h;
-  }
-
-  _strike(h) {
-    const p = this.pos,
-      t = this.strike,
-      v = this.vel;
-    if (!t || t.dead || this.modeTime > 1.3) {
-      this.mode = 'air';
-      this.airTime = 0;
-      this.strike = null;
-      return;
-    }
-    const dx = t.pos.x - p.x,
-      dy = t.pos.y - p.y,
-      dz = t.pos.z - p.z,
-      d = Math.hypot(dx, dy, dz);
-    const sp = STRIKE_SPEED;
-    this.heading += angDiff(this.heading, Math.atan2(-dx, -dz)) * Math.min(1, 14 * h);
-    if (d > 2 && this.city.raycast(p.x, p.y, p.z, dx / d, dy / d, dz / d, sp * h + R, _hit, true)) {
-      this.mode = 'air';
-      this.airTime = 0;
-      this.strike = null;
-      v.set(_hit.nx * 5, 4, _hit.nz * 5);
-      this.strikeCd = 0.25;
-      this.emit('bonk');
-      return;
-    }
-    if (d < sp * h + (t.radius || 1.5) + 0.8) {
-      this.mode = 'air';
-      this.airTime = 0;
-      this.strike = null;
-      this.swingLock = 0.22;
-      v.set((dx / (d || 1)) * 9, 13.5, (dz / (d || 1)) * 9);
-      this.dash = Math.min(this.stats.dashCharges, this.dash + 1);
-      this.jumpsLeft = this.stats.doubleJump;
-      this.invuln = Math.max(this.invuln, 0.35);
-      this.strikeCd = 0.38;
-      this.emit('strikeHit', t);
-      return;
-    }
-    v.set((dx / d) * sp, (dy / d) * sp, (dz / d) * sp);
     p.x += v.x * h;
     p.y += v.y * h;
     p.z += v.z * h;

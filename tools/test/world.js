@@ -28,47 +28,51 @@ const { open } = require('./harness');
       p.stats = g.run.player.stats;
     };
 
-    // --- content
+    // --- content: no lost parcels, hot-dog carts or street requests (cut); the summits are roofs for the Summit Runs
     ok(
       'content generated',
-      o.hoods.length === 38 && o.stations.length > 100 && o.parcels.length > 150 && o.summits.length >= 40 && o.jobs.length > 60 && o.cartSpots.length > 40,
-      {
-        hoods: o.hoods.length,
-        stations: o.stations.length,
-        parcels: o.parcels.length,
-        summits: o.summits.length,
-        jobs: o.jobs.length,
-        carts: o.cartSpots.length,
-      },
+      o.hoods.length === 38 && o.stations.length > 100 && o.jobs.length > 60 && !('parcels' in o) && !('cartSpots' in o) && !('request' in o),
+      { hoods: o.hoods.length, stations: o.stations.length, jobs: o.jobs.length },
     );
     const types = {};
     for (const j of o.jobs) types[j.type] = (types[j.type] || 0) + 1;
     ok(
-      'all five job types are placed (no Drone Sweep), one rival per district medium that has one, the Broadway Line, the three surface courses and every sky route',
+      'all five job types are placed (no Drone Sweep), one rival per district medium that has one, the Broadway Line, the three surface courses, every sky route and a Summit Run in each district',
       ['delivery', 'climb', 'signals', 'rings', 'chase'].every((t) => types[t] > 5) &&
         !types.hunt &&
         types.rival === 6 &&
         types.broadway === 1 &&
         ['laundry', 'crowns', 'awnings'].every((t) => types[t] === 1) &&
         types.sky === 6 &&
-        Object.keys(types).length === 11,
+        types.summit === 6 &&
+        Object.keys(types).length === 12,
       { types },
     );
+    const runs = o.jobs.filter((j) => j.type === 'summit'),
+      runDistricts = runs.map((j) => world.media.districtAt(j.x, j.z));
     ok(
-      'parcels sit on a surface, on land, outside walls',
-      o.parcels.every((q) => world.isLand(q.x, q.z) && Math.abs(q.y - 1.3 - city.heightAt(q.x, q.z)) < 0.01),
+      'the summits are the tops of tall towers, at least six in each district, and each Summit Run chains four or five of them near its marker, one run per district',
+      o.summits.length >= 60 &&
+        o.summits.every((q) => q.y >= 90 && Math.abs(city.heightAt(q.x, q.z) - q.y) < 0.7) &&
+        ['fidi', 'downtown', 'chelsea', 'midtown', 'uptown', 'harlem'].every(
+          (id) => o.summits.filter((q) => world.media.districtAt(q.x, q.z) === id).length >= 6 && runDistricts.includes(id),
+        ) &&
+        runs.every((j) => j.roofs.length >= 4 && j.roofs.length <= 5 && j.roofs.every((q) => o.summits.includes(q) && Math.hypot(q.x - j.x, q.z - j.z) < 1300)),
+      { summits: o.summits.length, runs: runs.map((j) => j.name + ': ' + j.roofs.length + ' roofs in ' + world.media.districtAt(j.x, j.z)) },
     );
     ok(
       'jobs start on a street',
       o.jobs.every((j) => city.heightAt(j.x, j.z) === 0 && world.isLand(j.x, j.z)),
     );
-    ok('every parcel and job belongs to a neighbourhood', o.parcels.every((q) => q.hood) && o.jobs.every((j) => j.hood));
+    ok(
+      'every job belongs to a neighbourhood',
+      o.jobs.every((j) => j.hood),
+    );
     ok(
       'nothing is placed off Manhattan island (no bridges to the other islands)',
-      o.parcels.every((q) => world.isMainland(q.x, q.z)) &&
+      o.summits.every((q) => world.isMainland(q.x, q.z)) &&
         o.jobs.every((j) => world.isMainland(j.x, j.z)) &&
-        o.stations.every((q) => world.isMainland(q.x, q.z)) &&
-        o.cartSpots.every((q) => world.isMainland(q.x, q.z)),
+        o.stations.every((q) => world.isMainland(q.x, q.z)),
     );
     {
       // every job can actually start from its own marker (a High Ground job was once placed where no tower qualified)
@@ -85,23 +89,15 @@ const { open } = require('./harness');
       ok('every job can start from its marker', bad.length === 0, { bad });
       ok(
         'content ids are position based and unique',
-        new Set(o.parcels.map((q) => q.id)).size === o.parcels.length &&
+        new Set(o.summits.map((q) => q.id)).size === o.summits.length &&
           new Set(o.jobs.map((q) => q.id)).size === o.jobs.length &&
-          o.parcels.every((q) => /^p-?\d+_-?\d+$/.test(q.id)),
+          o.summits.every((q) => /^m-?\d+_-?\d+$/.test(q.id)),
       );
     }
 
     // --- discovery
     tick(0.5);
     ok('entering a neighbourhood discovers it', Object.keys(d.hoods).length >= 1, { hood: o.hood && o.hood.name });
-    const q = o.parcels[0];
-    put(q.x, q.y, q.z);
-    tick(1.0);
-    ok('a parcel can be collected', !!d.parcels[q.id]);
-    const s = o.summits[0];
-    put(s.x, s.y + 0.56, s.z);
-    tick(1.0);
-    ok('standing on a summit claims it', !!d.summits[s.id], { name: s.name, feet: Math.round(s.y * 3.281) });
     const st = o.stations[60];
     put(st.x, 0.56, st.z);
     tick(1.0);
@@ -140,46 +136,91 @@ const { open } = require('./harness');
         tick(0.4);
       }
     }
-    // --- street requests: each kind can begin and resolve
-    for (const kind of ['balloon', 'hat', 'cat', 'orders']) {
-      if (o.request) o._endRequest(false, true);
-      const j = o.jobs[10];
-      put(j.x + 30, 0.56, j.z);
+    // --- Hot Pursuit is a game of tag: swing through the thief three times, a second apart; each tag spurts it away
+    // and spills tips, and the third brings it down
+    {
+      const j = o.jobs.find((x) => x.type === 'chase');
+      put(j.x + 20, 0.56, j.z);
       tick(0.2);
-      const title = { balloon: 'Runaway balloon', hat: 'Hat in the wind', cat: 'Cat on a roof', orders: 'Lunch orders' }[kind];
-      o.request = {
-        kind,
-        title,
-        x: p.pos.x + 2,
-        z: p.pos.z,
-        person: o.crowd.place(p.pos.x + 2, p.pos.z),
-        beacon: g.entities.spawnBeacon(p.pos.x + 2, 0, p.pos.z, 0xf5b83d, 1.6, 9),
-        standT: 0,
-        active: false,
-        timer: 0,
-        got: false,
-        age: 0,
-      };
-      tick(1.0);
-      const began = o.request && o.request.active;
-      const deeds = d.deeds;
-      if (began) {
-        const r = o.request;
-        if (kind === 'orders') {
-          for (const c of r.stops) {
-            put(c.x, c.y + 0.56, c.z);
-            tick(0.2);
-          }
-        } else {
-          put(r.item.pos.x, r.item.pos.y, r.item.pos.z);
-          tick(0.4);
-          if (kind === 'cat') {
-            put(r.x, 0.56, r.z);
+      put(j.x, 0.56, j.z);
+      tick(1.6);
+      const c = g.run.state === 'call' && g.run.call && g.run.call.type === 'chase' ? g.run.call : null,
+        res = { started: !!c };
+      if (c) {
+        const e = c.thief,
+          coins = () => g.entities.pickups.filter((k) => k.type === 'coin' && !k.taken).length;
+        const pass = () => {
+          p.reset(e.pos.x, e.pos.y, e.pos.z, 0);
+          p.mode = 'air';
+          p.stats = g.run.player.stats;
+          tick(1 / 60);
+        };
+        const v0 = e.speed,
+          c0 = coins();
+        pass();
+        res.first = { tags: c.tags, faster: e.speed > v0, spilled: coins() - c0 };
+        pass(); // straight back through: inside the second's cooldown, so it does not count
+        res.again = c.tags;
+        tick(1.1);
+        pass();
+        res.progress = c.progress();
+        tick(1.1);
+        pass();
+        res.done = { state: g.run.state, down: e.dead, medal: d.jobs[j.id] && d.jobs[j.id].medal };
+      }
+      ok(
+        'Hot Pursuit: three tags a second apart bring the thief down, each one speeding it up and spilling tips',
+        res.started &&
+          res.first.tags === 1 &&
+          res.first.faster &&
+          res.first.spilled >= 3 &&
+          res.again === 1 &&
+          res.progress === 'Tags 2/3' &&
+          res.done.state === 'roam' &&
+          res.done.down &&
+          res.done.medal >= 1,
+        res,
+      );
+      tick(0.4);
+    }
+    // --- every Summit Run: stand on its marker to start, then on each roof in turn, and the medal is won
+    {
+      const done = [];
+      for (const j of runs) {
+        o.jobLock = null;
+        put(j.x, 0.56, j.z);
+        tick(1.6);
+        const c = g.run.call,
+          started = g.run.state === 'call' && c && c.type === 'summit';
+        const checked = [];
+        if (started) {
+          // the roofs count in order: standing on the second one first does nothing
+          put(c.points[1].x, c.points[1].roof.y + 0.56, c.points[1].z);
+          tick(0.3);
+          checked.push(c.i);
+          for (const q of [...c.points]) {
+            put(q.x, q.roof.y + 0.56, q.z);
             tick(0.3);
+            checked.push(c.i);
           }
         }
+        done.push({
+          id: j.id,
+          started,
+          checked: checked.join(''),
+          par: c && c.par && Math.round(c.par.gold),
+          medal: (d.jobs[j.id] || {}).medal || 0,
+          ghost: !!(d.courses && d.courses[j.id]),
+        });
+        tick(0.4);
       }
-      ok('request: ' + kind, began && d.deeds === deeds + 1);
+      ok(
+        'every Summit Run starts from its marker, checks in on each roof in order (not out of turn), pays a medal and keeps a ghost',
+        done.length === 6 &&
+          done.every((r) => r.started && /^0(12345|1234)$/.test(r.checked) && r.par > 30 && r.medal >= 1 && r.ghost) &&
+          g.run.state === 'roam',
+        { done },
+      );
     }
     // --- cab surfing: drop onto a moving roof and be carried along
     {
@@ -225,7 +266,84 @@ const { open } = require('./harness');
     o._clock(0, true);
     ok('the day turns', world.env.name === 'night' && world.env.uniforms.uNight.value > 0.9, { was: n0, now: world.env.name });
     const pr = o.progress();
-    ok('progress adds up', pr.pct > 0 && pr.pct < 1, { explored: Math.round(pr.pct * 1000) / 10 + '%' });
+    ok(
+      'progress adds up: neighbourhoods, stations, jobs and courses, postcards (and portfolio pieces with the district looks on)',
+      pr.pct > 0 && pr.pct < 1 && pr.rows.map((r) => r.key).join() === (o.mediaOn ? 'hoods,stations,jobs,cards,pages' : 'hoods,stations,jobs,cards'),
+      { explored: Math.round(pr.pct * 1000) / 10 + '%', rows: pr.rows.map((r) => r.key).join() },
+    );
+    // --- an old save loads: what it kept of the cut collectibles (parcels, summits, good deeds, set perks) goes, and
+    // the courses' records survive the pruning of ids that no longer exist (the courses join the job list last)
+    {
+      const old = g.save._merge({
+        coins: 5,
+        world: { v: 2, parcels: { a: 1 }, summits: { b: 1 }, deeds: 4, sets: { zine: 1 }, milestones: { parcels: 2, summits: 1, hoods: 1 }, jobs: {} },
+      });
+      const W = old.world,
+        kept = Object.keys(d.jobs).filter((id) => /^(summit|sky|c)/.test(id));
+      o._migrate();
+      ok(
+        'an old save sheds the cut collectibles and keeps the rest; course medals are kept on load',
+        !['parcels', 'summits', 'deeds', 'sets'].some((k) => k in W) &&
+          W.milestones.hoods === 1 &&
+          !('parcels' in W.milestones) &&
+          old.coins === 5 &&
+          kept.length >= 6 &&
+          kept.every((id) => d.jobs[id]),
+        { kept },
+      );
+    }
+    // --- the Album: a page per district, each holding the postcards of the landmarks that stand in it; every one of
+    // the 76 is on exactly one page, with the district looks off (the comic's paper) and on (the page in its medium,
+    // with the district's portfolio and rival)
+    {
+      const { LANDMARKS } = await import('/src/game/landmarks.js'),
+        { MEDIA } = await import('/src/world/media.js');
+      const s = g.save.data,
+        had = { ...s.landmarks },
+        look = s.settings.media,
+        menus = g.menus;
+      for (const l of LANDMARKS) s.landmarks[l.id] = 1;
+      g.toHub();
+      menus.album = 'districts';
+      const pages = {};
+      for (const media of [false, true]) {
+        s.settings.media = media;
+        const seen = [];
+        pages[media ? 'on' : 'off'] = MEDIA.map((m, i) => {
+          menus.folio = i;
+          menus.showHub('cards');
+          const f = document.querySelector('.folio'),
+            names = [...f.querySelectorAll('.grid:not(.pf) .pc .n')].map((e) => e.textContent);
+          seen.push(...names);
+          return {
+            id: m.district,
+            cards: names.length,
+            own: names.length === LANDMARKS.filter((l) => l.district === m.district).length,
+            look: f.classList.contains('m-' + (media ? m.id : 'comic')),
+            head: f.querySelector('.fh').textContent.includes(m.name),
+            sets: f.querySelectorAll('.fs').length,
+            rival: !!f.querySelector('.fr'),
+          };
+        });
+        pages[media ? 'onSeen' : 'offSeen'] = seen;
+      }
+      s.settings.media = look;
+      s.landmarks = had;
+      const all = LANDMARKS.map((l) => l.name)
+        .sort()
+        .join('|');
+      const once = (seen) => seen.length === 76 && [...seen].sort().join('|') === all;
+      ok(
+        'every one of the 76 landmarks is on exactly one district page, with the district looks off and on',
+        LANDMARKS.length === 76 &&
+          LANDMARKS.every((l) => MEDIA.some((m) => m.district === l.district)) &&
+          once(pages.offSeen) &&
+          once(pages.onSeen) &&
+          pages.off.every((q) => q.own && q.cards > 0 && q.look && q.head && q.sets === 1 && !q.rival) &&
+          pages.on.every((q) => q.own && q.look && q.head && q.sets >= 3 && q.rival),
+        { off: pages.off.map((q) => q.id + ' ' + q.cards), on: pages.on.map((q) => q.id + ' ' + q.sets + ' rows') },
+      );
+    }
     // --- the modelled window units and awnings go where the facade shader paints them: the shader's hash, run on the
     // GPU over a grid of window ids, and its single-precision port in archparts.js make the same choices
     {

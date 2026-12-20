@@ -1,5 +1,5 @@
 // The city's surfaces and the moves that use them: washing lines, awnings, crowns, crane jibs, spires, corner whips,
-// reeling, wall kicks, rolls, skims, steam, the courses and the reactive city.
+// reeling, wall kicks, rolls, skims, steam, the courses (Summit Runs too) and the reactive city.
 //   node tools/test/surfaces.js
 const { open } = require('./harness');
 (async () => {
@@ -324,25 +324,48 @@ const { open } = require('./harness');
       p.ext.set(0, 0, 0);
     }
 
-    // ---- courses: each prepares a route from the city's own surfaces
-    const jobs = game.open.jobs.filter((j) => ['laundry', 'crowns', 'awnings', 'sky'].includes(j.type));
+    // ---- courses: each prepares a route from the city's own surfaces (the Summit Runs from the summits' roofs)
+    const jobs = game.open.jobs.filter((j) => ['laundry', 'crowns', 'awnings', 'sky', 'summit'].includes(j.type));
     ok(
-      'the courses and sky routes are on the job list',
-      ['laundry', 'crowns', 'awnings'].every((t) => jobs.some((j) => j.type === t)) && jobs.filter((j) => j.type === 'sky').length >= 4,
+      'the courses, sky routes and Summit Runs are on the job list',
+      ['laundry', 'crowns', 'awnings'].every((t) => jobs.some((j) => j.type === t)) &&
+        jobs.filter((j) => j.type === 'sky').length >= 4 &&
+        jobs.filter((j) => j.type === 'summit').length === 6,
       {
         jobs: jobs.map((j) => j.type),
       },
     );
-    const prep = {};
+    const prep = {},
+      climbs = {};
     for (const j of jobs) {
-      if (prep[j.type] !== undefined && j.type === 'sky') continue;
+      const key = j.type === 'summit' ? j.id : j.type;
+      if (prep[key] !== undefined && j.type === 'sky') continue;
       game.state = 'play';
       game.run.state = 'roam';
       p.reset(j.x, 0.56, j.z, 0);
       p.mode = 'ground';
       const started = game.run.startJob(j);
       const c = game.run.call;
-      prep[j.type] = started ? { n: c.points.length, par: Math.round(c.par.gold) } : false;
+      prep[key] = started ? { n: c.points.length, par: Math.round(c.par.gold) } : false;
+      if (started && j.type === 'summit') {
+        // a Summit Run checks in by standing on each roof: near its middle, feet at its height; a ledge well below
+        // the roof, or the roof's far edge, does not count
+        const q = c.points[0],
+          low = { ...p.pos, x: q.x, y: q.roof.y - 8 + 0.56, z: q.z },
+          wide = { ...p.pos, x: q.x + 12, y: q.roof.y + 0.56, z: q.z };
+        const at = (pos) => c.check(game.run, { mode: 'ground', pos });
+        climbs[j.id] = {
+          low: at(low),
+          wide: at(wide),
+          air: c.check(game.run, { mode: 'air', pos: { x: q.x, y: q.roof.y + 0.56, z: q.z } }),
+          all: c.points.every((r, i) => {
+            c.i = i;
+            return at({ x: r.x, y: r.roof.y + 0.56, z: r.z });
+          }),
+          silver: Math.abs(c.par.silver / c.par.gold - 1.4) < 1e-6,
+        };
+        c.i = 0;
+      }
       if (started) {
         game.run.finishCall(false, 0, 'test');
         game.open.jobLock = null;
@@ -350,6 +373,11 @@ const { open } = require('./harness');
     }
     game.state = 'draft';
     ok('every course finds its route', Object.values(prep).every(Boolean), prep);
+    ok(
+      'every Summit Run checks in on each of its roofs, and only standing on top (not below it, off to the side or in the air); silver is 1.4x gold',
+      Object.keys(climbs).length === 6 && Object.values(climbs).every((r) => !r.low && !r.wide && !r.air && r.all && r.silver),
+      climbs,
+    );
 
     // a ghost tape survives the round trip
     const { GhostTape } = await import('./src/game/courses.js');

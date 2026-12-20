@@ -1,8 +1,7 @@
 // The movement model's tuning and shared scratch objects (src/player/player.js and the mode files beside it).
 // Feel constants are kept together so they can be tuned in one place.
 export const G = 27;
-export const ZIP_SPEED = 78,
-  STRIKE_SPEED = 88;
+export const ZIP_SPEED = 78;
 export const EXIT_KEEP_LINE = 8; // leaving a surface faster than this (m/s) while holding keeps the line armed
 export const CATCH_CAP = 46; // the most speed a line catch can hand on along the arc (m/s)
 export const SWEET_LO = 0.28,

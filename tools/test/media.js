@@ -4,7 +4,7 @@
 // belongs to the comic (the hero, markers, lettering) is left in the comic print.  Then each finished district end
 // to end: Downtown's Photocopy, the Financial District's Engraved Note and Midtown's Neon & Deco, with their
 // lettering, wipes, wardrobes, drifts, portfolio sets, rivals and boss disguises; then the systems over all six:
-// quarter milestones, the main sets' perks and covers, rematches, the Broadway Line and the Portfolio pages.
+// quarter milestones, the main sets' covers (and no perks), rematches, the Broadway Line and the Album's district pages.
 //   node tools/test/media.js
 const { open } = require('./harness');
 (async () => {
@@ -355,7 +355,7 @@ const { open } = require('./harness');
             return Math.hypot(q.x - c.x, q.z - c.z) < z.r + 10;
           }),
         );
-    const placed = [...nearQuiet(o.parcels), ...nearQuiet(o.jobs), ...nearQuiet(o.summits), ...nearQuiet(o.cartSpots), ...nearQuiet(o.pages)];
+    const placed = [...nearQuiet(o.jobs), ...nearQuiet(o.summits), ...nearQuiet(o.pages)];
     const mem = world.project(40.7115, -74.0134),
       qw = map.quietW[Math.floor((mem.z - map.z0) / 30) * map.W + Math.floor((mem.x - map.x0) / 30)];
     ok('quiet ground (memorials, burial grounds): nothing to find, take or race is placed there', placed.length === 0 && qw > 0.9, {
@@ -675,7 +675,7 @@ const { open } = require('./harness');
       L.cache.clear();
       L.cd = 0;
       L.wordCd = {};
-      L.sfx('strike', V(q));
+      L.sfx('slam', V(q));
       return [...L.cache.keys()].find((k) => k.startsWith('sfx:')) || '';
     };
     clock(0.3);
@@ -696,15 +696,15 @@ const { open } = require('./harness');
     game.save.data.settings.media = mediaOn;
     ok(
       "sound words are lettered in each district's own hand (marker on tape, banknote, Deco by day and tubes by night, plates off register, brush and wash, wood type in umber by day and brass by night); with the media off, the comic's",
-      keys.downtown === 'sfx:strike:photocopy' &&
-        keys.fidi === 'sfx:strike:engraved' &&
-        keys.midtown === 'sfx:strike:neon' &&
-        keys.midnight === 'sfx:strike:neon:n' &&
-        keys.chelsea === 'sfx:strike:silkscreen' &&
-        keys.uptown === 'sfx:strike:picture' &&
-        keys.harlem === 'sfx:strike:relief' &&
-        keys.harlemNight === 'sfx:strike:relief:n' &&
-        keys.off === 'sfx:strike',
+      keys.downtown === 'sfx:slam:photocopy' &&
+        keys.fidi === 'sfx:slam:engraved' &&
+        keys.midtown === 'sfx:slam:neon' &&
+        keys.midnight === 'sfx:slam:neon:n' &&
+        keys.chelsea === 'sfx:slam:silkscreen' &&
+        keys.uptown === 'sfx:slam:picture' &&
+        keys.harlem === 'sfx:slam:relief' &&
+        keys.harlemNight === 'sfx:slam:relief:n' &&
+        keys.off === 'sfx:slam',
       keys,
     );
     // the wipe: the photocopier's scan bar, ticker tape, a marquee lighting up, a squeegee pull, a picture book's page,
@@ -1097,75 +1097,52 @@ const { open } = require('./harness');
         SHOP_SIGNS.every(([zh, en]) => /^[\u4e00-\u9fff]+$/.test(zh) && en.length > 1),
       { signs: SHOP_SIGNS.length, cjkFace: env.uniforms.uSigns.value.userData.cjk },
     );
-    // ---- systems: the quarter milestones, the main sets' perks and covers, rematches, the Broadway Line, the Portfolio
-    const { PERKS, mainSet } = await import('./src/game/perks.js');
+    // ---- systems: the quarter milestones, the main sets' covers, rematches, the Broadway Line, the Album's district pages
+    const { mainSet } = await import('./src/game/portfolio.js');
+    const { LANDMARKS } = await import('./src/game/landmarks.js');
     const { rematchPace, REMATCH_TIERS } = await import('./src/game/rival.js');
     const { broadwayGates, BROADWAY_SPEED } = await import('./src/game/broadway.js');
     const W0 = game.save.data.world;
-    // every quarter of a set pays once; a side set done unlocks no cover, the main set does, with its perk
+    // every quarter of a set pays once; a side set done unlocks no cover, the main set does, and neither changes a stat
     W0.pages = {};
     W0.setMs = {};
-    W0.sets = {};
     W0.coverKeep = {};
     game.applyLoadout();
     game.run.rebuild();
     const flyers = bySet.flyers,
       steps = [];
+    const stats0 = JSON.stringify(game.player.stats);
     for (const q of flyers) {
       o.onPickup({ type: 'flyer', page: q });
       steps.push(W0.setMs.flyers || 0);
     }
     const sideCover = o.portfolio().covers.has('photocopy'),
-      sideDone = !!W0.sets.flyers;
-    const slide0 = game.player.stats.slideTime;
+      sideDone = o.portfolio().sets.find((q) => q.id === 'flyers').have === flyers.length;
     for (const q of bySet.zine) o.onPickup({ type: 'zine', page: q });
     const mainCover = o.portfolio().covers.has('photocopy'),
-      slide1 = game.player.stats.slideTime;
+      sameStats = JSON.stringify(game.player.stats) === stats0;
     ok(
-      'every quarter of a set pays a milestone once; a side set done unlocks nothing more, the main set unlocks the cover and its perk (Downtown: longer power slides)',
-      steps.join('') === '001112223334' && sideDone && !sideCover && mainCover && W0.sets.zine && slide1 > slide0 * 1.3,
-      { steps: steps.join(''), sideCover, mainCover, slide: [slide0, slide1] },
+      'every quarter of a set pays a milestone once; a side set done unlocks nothing more, the main set unlocks the cover; no stat changes',
+      steps.join('') === '001112223334' && sideDone && !sideCover && mainCover && sameStats,
+      { steps: steps.join(''), sideCover, mainCover, sameStats },
     );
-    // all six perks, from a save with every main set done
-    W0.sets = Object.fromEntries(MEDIA.map((m) => [mainSet(m), 1]));
+    // sets earn covers and the Album's pages, not perks: a save with every main set and every postcard builds the
+    // same stats as a bare one
+    const bare = game.save.build({}),
+      had = { ...sd.landmarks };
+    for (const m of MEDIA) for (const q of bySet[mainSet(m)]) W0.pages[q.id] = 1;
+    for (const l of LANDMARKS) sd.landmarks[l.id] = 1;
     const built = game.save.build({});
-    W0.sets = {};
-    const bare = game.save.build({});
-    const P = built.stats,
-      M = built.mods;
+    sd.landmarks = had;
     ok(
-      'each finished main set grants its district perk (FiDi tips, Downtown slides, Chelsea chain Flow, Midtown night window, Uptown dive catches, Harlem banked chains)',
-      Object.keys(PERKS).length === 6 &&
-        M.deliveryTip > 1.1 &&
-        P.slideTime > bare.stats.slideTime &&
-        M.chainDrain < 1 &&
-        P.nightSweet > 0 &&
-        P.diveKeep > bare.stats.diveKeep &&
-        P.catchCap > bare.stats.catchCap &&
-        M.bankMult > 1 &&
-        bare.mods.deliveryTip === 1 &&
-        bare.mods.chainDrain === 1 &&
-        bare.stats.nightSweet === 0 &&
-        bare.mods.bankMult === 1,
-      { tip: M.deliveryTip, slide: P.slideTime, chain: M.chainDrain, night: P.nightSweet, dive: [P.diveKeep, P.catchCap], bank: M.bankMult },
+      'a finished main set or a whole postcard page changes no stat (no set perks)',
+      MEDIA.every((m) => bySet[mainSet(m)].length > 0) &&
+        JSON.stringify(built.stats) === JSON.stringify(bare.stats) &&
+        JSON.stringify(built.mods) === JSON.stringify(bare.mods),
+      { tether: [bare.stats.tether, built.stats.tether], coinMult: [bare.mods.coinMult, built.mods.coinMult] },
     );
-    // the night window really is wider at night only
-    const pl = game.player,
-      st0p = pl.stats;
-    pl.stats = P;
-    pl.swingTime = 1;
-    pl.night = false;
-    const dayW = pl._inSweet(0.26, 20);
-    pl.night = true;
-    const nightW = pl._inSweet(0.26, 20);
-    pl.stats = bare.stats;
-    const nightBare = pl._inSweet(0.26, 20);
-    pl.stats = st0p;
-    pl.night = false;
-    ok("Midtown's perk widens the perfect-release window at night, and only at night", !dayW && nightW && !nightBare);
     W0.pages = {};
     W0.setMs = {};
-    W0.sets = {};
     game.applyLoadout();
     game.run.rebuild();
     // rematches: each win makes the rival faster (up to the last tier), and the marker says which rematch is next
@@ -1232,6 +1209,7 @@ const { open } = require('./harness');
       { km: +(R.length / 1000).toFixed(1), gates: BG.gates.length, legs: BG.legs.map((l) => MEDIA[l.mi].id + ':' + (l.to - l.from + 1)), quietGates },
     );
     // a run: every beacon passed in order, a split for each district, a medal by time; dropping a job ends it cleanly
+    const pl = game.player;
     pl.reset(bj.x, 0.56, bj.z, 0);
     pl.mode = 'ground';
     o.jobLock = null;
@@ -1262,36 +1240,52 @@ const { open } = require('./harness');
       { medal: brec.medal, splits: brec.splits, gold: Math.round(bc.par.gold) },
     );
     delete sd.world.jobs.broadway;
-    // the Portfolio: a page per district in its own medium, readable once the main set is whole
+    // the Album: a page per district in its own medium, with its postcards, its sets, its cover and its rival; a
+    // whole main set is readable a piece at a time, and a page never talks of perks
     W0.pages = {};
     for (const q of bySet.bonds) W0.pages[q.id] = 1;
     o._syncSets();
     const menus = game.menus,
       pages = [];
     game.toHub();
-    menus.album = 'portfolio';
+    menus.album = 'districts';
     for (let i = 0; i < MEDIA.length; i++) {
       menus.folio = i;
       menus.showHub('cards');
-      const f = document.querySelector('.folio');
+      const f = document.querySelector('.folio'),
+        head = f ? f.querySelector('.fh').textContent : '';
       pages.push({
         m: MEDIA[i].id,
         cls: f && f.classList.contains('m-' + MEDIA[i].id),
+        head: head.includes(MEDIA[i].name) && /\d+ of \d+ postcards · \d+ of \d+ pieces/.test(head),
+        cards: f ? f.querySelectorAll('.grid:not(.pf) .pc').length : 0,
         sets: f ? f.querySelectorAll('.fs').length : 0,
         read: !!(f && f.querySelector('.read')),
+        cover: !!(f && f.querySelector('.fx')),
         rival: !!(f && f.querySelector('.fr')),
+        perk: f ? /perk/i.test(f.textContent) : true,
       });
     }
     menus.folio = 0;
     menus.showHub('cards');
+    const chips = document.querySelectorAll('.pf-chip').length;
     document.querySelector('.folio .read').click();
     const reader = document.querySelector('.reader'),
       art = reader && reader.querySelector('canvas.art');
     const readOk = !!(art && art.width > 100 && reader.querySelector('h3').textContent.length > 4);
     menus.closeOverlay();
     ok(
-      'the Album has a Portfolio: a page per district in its own medium with its sets, perk, cover and rival; a whole main set can be read a piece at a time',
-      pages.length === 6 && pages.every((q) => q.cls && q.sets >= 2 && q.rival) && pages[0].read && pages.slice(1).every((q) => !q.read) && readOk,
+      'the Album has a page per district in its own medium with its postcards, sets, cover and rival (no perks); a whole main set can be read a piece at a time',
+      chips === 6 &&
+        pages.length === 6 &&
+        pages.every(
+          (q, i) =>
+            q.cls && q.head && q.cards === LANDMARKS.filter((l) => l.district === MEDIA[i].district).length && q.sets >= 3 && q.cover && q.rival && !q.perk,
+        ) &&
+        pages.reduce((a, q) => a + q.cards, 0) === LANDMARKS.length &&
+        pages[0].read &&
+        pages.slice(1).every((q) => !q.read) &&
+        readOk,
       { pages, readOk },
     );
     W0.pages = {};

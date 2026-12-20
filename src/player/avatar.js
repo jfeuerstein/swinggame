@@ -21,20 +21,7 @@ const crewUrl = (id) => `assets/models/crew/${id}.glb`;
 const HERO_SCALE = 0.91; // the crew are fitted with the pelvis 0.917 m up; this makes the hero ~1.58 m, a touch under the
 // pedestrians, so a building, a lamp post or a cab reads big around them
 // clips that play once and hold their last frame
-const ONCE = [
-  'Jump_Start',
-  'Jump_Land',
-  'Roll',
-  'ClimbUp_1m',
-  'Punch_Cross',
-  'Melee_Hook',
-  'Hit_Chest',
-  'Hit_Knockback',
-  'Death01',
-  'NinjaJump_Start',
-  'Swing_Release_Flip',
-  'Point_Launch',
-];
+const ONCE = ['Jump_Start', 'Jump_Land', 'Roll', 'ClimbUp_1m', 'Hit_Chest', 'Hit_Knockback', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch'];
 
 /** Camera-facing ribbon material: vS runs across the ribbon (-1..1), vT along it (0..1). */
 function ribbonMaterial(body) {
@@ -65,7 +52,27 @@ const _qs = new THREE.Quaternion(),
   _qI = new THREE.Quaternion(),
   _e = new THREE.Euler(),
   _w = new THREE.Vector3();
-const COM = new THREE.Vector3(0, 0.4, 0); // the body's centre of mass, above the player's centre (flips and twists turn about it)
+const COM = new THREE.Vector3(0, 0.4, 0); // where the centre of mass sits in a standing pose, above the player's centre
+// The centre of mass, measured off the bones every frame: a tucked flip turns about the ball the body has made, a
+// layout about its middle.  The weights are roughly how a body's mass is shared out.
+const COM_BONES = [
+  ['pelvis', 0.3],
+  ['spine_02', 0.25],
+  ['Head', 0.08],
+  ['thigh_l', 0.1],
+  ['thigh_r', 0.1],
+  ['calf_l', 0.06],
+  ['calf_r', 0.06],
+  ['upperarm_l', 0.025],
+  ['upperarm_r', 0.025],
+];
+// a trick's shape opens while the body is still turning (from this far through the trick: about three quarters of the
+// way round), so the hit shape arrives with the turn rather than after it
+const OPEN_K = 0.42;
+const _pq = new THREE.Quaternion(),
+  _wq = new THREE.Quaternion(),
+  _dq = new THREE.Quaternion(),
+  _v3 = new THREE.Vector3();
 const _hit = {};
 
 export class Avatar {
@@ -196,6 +203,14 @@ export class Avatar {
     this.trickHold = 0;
     this.hitPose = null;
     this.whip = 0;
+    this.com = COM.clone(); // the centre of mass the tricks turn about (measured from the bones, see _measureCom)
+    // secondary motion on top of the clips (see _secondary): where the head looks, and the legs trailing the swing
+    this.lookDir = new THREE.Vector3(0, 0, -1);
+    this.lookW = 0;
+    this.legA = 0; // the legs' lag behind the body on the line (radians), an underdamped spring
+    this.legV = 0;
+    this.arcPrev = null;
+    this.posed = false;
   }
 
   async load(url = 'assets/models/hero.glb') {
@@ -271,6 +286,11 @@ export class Avatar {
         });
         rig.outline = addOutline(model, this.outlineInk, 0.6);
         rig.outline.uniforms.uPush.value = 0.06; // the hood, pockets and cuffs are deep enough to show the hull through
+        // which way the face points in the head bone's own frame (the rest pose looks straight ahead), for the look-at
+        if (rig.head) {
+          model.updateMatrixWorld(true);
+          rig.face = new THREE.Vector3(0, 0, 1).applyQuaternion(model.quaternion).applyQuaternion(rig.head.getWorldQuaternion(_q).invert());
+        }
         rig.mixer = new THREE.AnimationMixer(model);
         for (const clip of this.clips) rig.actions[clip.name] = rig.mixer.clipAction(clip);
         for (const n of ONCE) {
@@ -379,12 +399,24 @@ export class Avatar {
     if (!a) return;
     a.timeScale = timeScale;
     if (this.current === a) return;
-    a.reset();
+    // A blend fades each clip from the weight it has now.  (three.js's crossFadeTo starts the outgoing clip from full
+    // weight, so changing clips mid-blend made the old one jump back in for a frame; and a clip still fading out is
+    // picked up where it is, not restarted from its first frame.)
+    const old = this.current,
+      live = a.isScheduled() && a.getEffectiveWeight() > 0.02,
+      w0 = live ? a.getEffectiveWeight() : 0;
+    if (!live) a.reset();
     a.enabled = true;
-    a.setEffectiveWeight(1);
     a.play();
-    if (this.current && fade > 0) this.current.crossFadeTo(a, fade, false);
-    else if (this.current) this.current.stop();
+    if (old && fade > 0) {
+      old._scheduleFading(fade, old.getEffectiveWeight(), 0);
+      a.stopFading();
+      a._scheduleFading(fade, w0, 1);
+    } else {
+      if (old) old.stop();
+      a.stopFading();
+      a.setEffectiveWeight(1);
+    }
     this.current = a;
     this.currentName = name;
     this.poseFresh = true;
@@ -530,8 +562,6 @@ export class Avatar {
     p.on('jump', (kind) =>
       kind === 'long' ? this.once('NinjaJump_Start', 0.4, 0.05) : this.once(kind === 'double' && this.has('DoubleJump') ? 'DoubleJump' : 'Jump_Start', 0.22),
     );
-    p.on('strikeStart', () => this.once('Melee_Hook', 0.5, 0.05));
-    p.on('strikeHit', () => this.once('Punch_Cross', 0.3, 0.04));
     p.on('hurt', () => this.once('Hit_Chest', 0.4, 0.05));
     p.on('vault', () => this.once('NinjaJump_Start', 0.35, 0.08));
     p.on('attach', () => {
@@ -568,9 +598,6 @@ export class Avatar {
     p.on('trick', () => {
       this.oneShot = 0;
       this.flipT = 0;
-    });
-    p.on('strikeHit', () => {
-      this.freeze = Math.max(this.freeze, 0.06);
     });
   }
 
@@ -687,6 +714,118 @@ export class Avatar {
   }
 
   /** Signed angle of the hero around the swing pivot: negative behind it, 0 at the bottom, positive on the upswing. */
+  /** The centre of mass in the body's own frame, from where the bones were last drawn, eased so a change of clip
+   *  slides the pivot rather than jumping it. */
+  _measureCom(dt) {
+    const b = this.rig && this.rig.bones;
+    if (!b || !b.pelvis) return;
+    let ws = 0;
+    _v3.set(0, 0, 0);
+    for (const [n, w] of COM_BONES) {
+      if (!b[n]) continue;
+      _v3.addScaledVector(b[n].getWorldPosition(_w), w);
+      ws += w;
+    }
+    _v3.multiplyScalar(1 / ws);
+    this.root.worldToLocal(_v3);
+    // the first frame of a new body has not been drawn yet: keep the last answer
+    if (!(Math.abs(_v3.x) < 0.8 && Math.abs(_v3.z) < 0.8 && _v3.y > -0.6 && _v3.y < 1.2)) return;
+    this.com.lerp(_v3, 1 - Math.exp(-18 * dt));
+  }
+
+  /**
+   * Secondary motion on top of the clips.  The head turns to look where the hero is going (down the line of a swing,
+   * along a fall, at the ground coming up in a dive), the neck taking two fifths of the turn; and on a line the legs
+   * trail the body like a second pendulum, swinging through and settling after each change of direction.  The
+   * mixer's pose for these bones is kept (it only changes when the mixer runs: twelve times a second on twos) and
+   * the offsets go on top of it, so nothing accumulates; on twos and in a held frame the offsets hold too.
+   */
+  _secondary(dt, p, v, stepped) {
+    const r = this.rig;
+    if (!r || !r.bones.pelvis) return;
+    const b = r.bones;
+    const sec = (r.sec ||= {
+      bones: [b.neck_01, b.Head, b.thigh_l, b.thigh_r],
+      base: [0, 1, 2, 3].map(() => new THREE.Quaternion()),
+      out: [0, 1, 2, 3].map(() => new THREE.Quaternion()),
+      ready: false,
+    });
+    if (sec.bones.some((o) => !o)) return;
+    const posed = this.posed;
+    this.posed = false;
+    if (posed || !sec.ready) for (let i = 0; i < 4; i++) sec.base[i].copy(sec.bones[i].quaternion);
+    if (!sec.ready) for (let i = 0; i < 4; i++) sec.out[i].copy(sec.base[i]);
+    sec.ready = true;
+    if ((stepped && !posed) || this.freeze > 0) {
+      for (let i = 0; i < 4; i++) sec.bones[i].quaternion.copy(sec.out[i]);
+      return;
+    }
+    for (let i = 0; i < 4; i++) sec.bones[i].quaternion.copy(sec.base[i]);
+    // where to look, and how much
+    const sp = v.length(),
+      hs = Math.hypot(v.x, v.z);
+    let wT = 0;
+    if (p.spin || this.debugClip || this.oneShot > 0) wT = 0;
+    else if (p.mode === 'swing' || p.mode === 'whip') {
+      if (sp > 3) {
+        _v3.copy(v).normalize();
+        _v.copy(p.anchor).sub(p.pos).normalize();
+        _v3.lerp(_v, 0.25).normalize();
+        wT = 0.75;
+      }
+    } else if (p.mode === 'air') {
+      if (p.diving) {
+        _v3.set(v.x * 0.25, -1, v.z * 0.25).normalize();
+        wT = 0.85;
+      } else if (sp > 4) {
+        _v3.set(v.x, v.y * 0.6, v.z).normalize();
+        wT = 0.65;
+      }
+    } else if ((p.mode === 'ground' || p.mode === 'rail') && hs > 2) {
+      _v3.set(v.x, 0, v.z).normalize();
+      wT = 0.45;
+    }
+    if (wT > 0) this.lookDir.lerp(_v3, 1 - Math.exp(-7 * dt)).normalize();
+    this.lookW = damp(this.lookW, wT, 5, dt);
+    // the legs: they keep their own swing while the body turns on the line, and a spring brings them back into line
+    let dA = 0;
+    if (p.mode === 'swing' && !this.debugClip) {
+      const a = this._arcAngle();
+      if (this.arcPrev !== null) dA = clamp(a - this.arcPrev, -0.3, 0.3);
+      this.arcPrev = a;
+    } else this.arcPrev = null;
+    this.legA -= dA * 0.55; // not wholly their own: the hips carry the legs most of the way round
+    this.legV += (-81 * this.legA - 2 * 0.3 * 9 * this.legV) * dt; // 9 rad/s, damped to about a third
+    this.legA = clamp(this.legA + this.legV * dt, -0.5, 0.5);
+    this.root.updateMatrixWorld(true);
+    const [neck, head, thL, thR] = sec.bones;
+    if (this.lookW > 0.01 && r.face) {
+      const Wh = head.getWorldQuaternion(new THREE.Quaternion()),
+        Wn = neck.getWorldQuaternion(new THREE.Quaternion()),
+        Pn = neck.parent.getWorldQuaternion(new THREE.Quaternion());
+      _v.copy(r.face).applyQuaternion(Wh);
+      _dq.setFromUnitVectors(_v, this.lookDir);
+      // at most about fifty-five degrees, and only as much as the weight says
+      const ang = 2 * Math.acos(clamp(Math.abs(_dq.w), 0, 1)),
+        k = this.lookW * Math.min(1, 0.96 / Math.max(ang, 1e-4));
+      const d = _wq.identity().slerp(_dq, k),
+        dn = _pq.identity().slerp(d, 0.4);
+      // neck: Pn^-1 · dn · Wn;  head: (dn · Wn)^-1 · d · Wh
+      neck.quaternion.copy(Pn).invert().multiply(dn).multiply(Wn);
+      head.quaternion.copy(dn).multiply(Wn).invert().multiply(d).multiply(Wh);
+    }
+    if (Math.abs(this.legA) > 0.002) {
+      const P = thL.parent.getWorldQuaternion(new THREE.Quaternion()),
+        Pi = P.clone().invert();
+      _dq.setFromAxisAngle(_v.set(-p.fz, 0, p.fx), this.legA);
+      for (const t of [thL, thR]) {
+        const W = t.getWorldQuaternion(new THREE.Quaternion());
+        t.quaternion.copy(Pi).multiply(_dq).multiply(W);
+      }
+    }
+    for (let i = 0; i < 4; i++) sec.out[i].copy(sec.bones[i].quaternion);
+  }
+
   _arcAngle() {
     const p = this.player,
       dx = p.pos.x - p.pivot.x,
@@ -730,23 +869,25 @@ export class Avatar {
           break;
         // riding a washing line: low on it like a board, or turning a spin on it
         case 'rail':
-          if (p.spin && this.has(p.spin.pose)) this.play(p.spin.phase === 'hold' && this.has(p.spin.hit) ? p.spin.hit : p.spin.pose, 0.06);
-          else this.play(this.has('Slide_Loop') ? 'Slide_Loop' : 'Crouch_Idle_Loop', 0.12);
+          if (p.spin && this.has(p.spin.pose)) {
+            const open = p.spin.k > OPEN_K && this.has(p.spin.hit);
+            this.play(open ? p.spin.hit : p.spin.pose, open ? 0.14 : 0.06);
+          } else this.play(this.has('Slide_Loop') ? 'Slide_Loop' : 'Crouch_Idle_Loop', 0.12);
           break;
         case 'pad':
           this.play(this.has('Crouch_Idle_Loop') ? 'Crouch_Idle_Loop' : 'Jump_Land', 0.05);
           break;
         case 'zip':
-        case 'strike':
           this.play(this.has('Zip_Loop') ? 'Zip_Loop' : 'NinjaJump_Idle_Loop', 0.1);
           break;
         default:
           if (p.spin) {
-            // tight through the wind-up and the whip, then flung open into the hit shape as the turn lands
+            // tight through the wind-up and the first of the whip, then opening into the hit shape over the last
+            // quarter turn, so the shape lands with the turn
             const sp = p.spin,
-              hit = sp.phase === 'hold',
+              hit = sp.k > OPEN_K,
               pose = hit ? sp.hit : sp.pose;
-            this.play(this.has(pose) ? pose : 'NinjaJump_Idle_Loop', hit ? 0.08 : 0.06);
+            this.play(this.has(pose) ? pose : 'NinjaJump_Idle_Loop', hit ? 0.14 : 0.06);
             this.hitPose = this.has(sp.hit) ? sp.hit : null;
             this.trickHold = 0.16;
           } else if (this.trickHold > 0 && this.hitPose && !p.diving)
@@ -792,7 +933,7 @@ export class Avatar {
     // Timing.  The body is posed every frame, so it flows; the comic's held frames are kept for the accents (a trick
     // landing its shape, the line biting, a hard landing, a hit), where the pose stops dead for a few frames while
     // the body carries on.  "On twos" (twelve poses a second, as in hand-drawn film) is a choice in the settings.
-    const stepped = this.onTwos && !this.debugClip && !p.diving && p.mode !== 'strike' && p.mode !== 'zip';
+    const stepped = this.onTwos && !this.debugClip && !p.diving && p.mode !== 'zip';
     this.freeze -= dt;
     if (this.freeze > 0 && !this.debugClip && !this.poseFresh) this.poseAcc = 0;
     else {
@@ -801,6 +942,7 @@ export class Avatar {
         this.mixer.update(this.poseAcc);
         this.poseAcc = 0;
         this.poseFresh = false;
+        this.posed = true;
       }
     }
 
@@ -839,7 +981,7 @@ export class Avatar {
         _q2.setFromAxisAngle(_v.set(-Math.sin(yaw), 0, -Math.cos(yaw)), p.wallDir * -0.9);
         _q.premultiply(_q2);
       }
-    } else if (p.mode === 'air' || p.mode === 'zip' || p.mode === 'strike') {
+    } else if (p.mode === 'air' || p.mode === 'zip') {
       const sp = v.length() || 1;
       // in a dive the body points along the fall: head first, straight down once the forward speed is gone
       pitch = p.diving ? -(Math.PI / 2 + Math.atan2(-v.y, hs + 0.01) * 0.9) : clamp(-(v.y / sp) * -0.5, -0.9, 0.5);
@@ -887,11 +1029,13 @@ export class Avatar {
     if (this.resRate > 16) this.resRate = damp(this.resRate, 16, 4, dt);
     _qs.multiply(this.spinRes).multiply(this.spinQ);
     this.root.quaternion.copy(this.quat).multiply(_qs);
-    // pivot about the middle of the body: offset the root by how far the centre would have moved
-    _v.copy(COM).applyQuaternion(this.quat);
-    _v2.copy(COM).applyQuaternion(this.root.quaternion);
+    // pivot about the centre of mass: offset the root by how far the centre would have moved
+    this._measureCom(dt);
+    _v.copy(this.com).applyQuaternion(this.quat);
+    _v2.copy(this.com).applyQuaternion(this.root.quaternion);
     this.root.position.add(_v.sub(_v2));
-    if (p.hurtT > 0 && p.hp > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1; // blink only when actually hurt
+    this._secondary(dt, p, v, stepped);
+    if (p.hurtT > 0) this.root.visible = Math.floor(p.hurtT * 18) % 2 === 0 || p.hurtT < 0.1; // a blink just after a knock (and only then: others hide the hero too)
     this._updateGhosts(dt);
 
     // --- tether
@@ -905,9 +1049,6 @@ export class Avatar {
       show = true;
     } else if (p.mode === 'zip') {
       this.ropeTo.copy(p.zipTarget);
-      show = true;
-    } else if (p.mode === 'strike' && p.strike) {
-      this.ropeTo.copy(p.strike.pos);
       show = true;
     }
     if (show) {

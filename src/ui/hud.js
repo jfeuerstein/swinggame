@@ -32,7 +32,6 @@ export class Hud {
         (this.vitals = h(
           'div',
           { class: 'vitals' },
-          (this.hp = h('div', { class: 'bar', id: 'hp' }, h('i'))),
           h(
             'div',
             { class: 'pips' },
@@ -43,7 +42,8 @@ export class Hud {
         h(
           'div',
           { class: 'scorebox' },
-          (this.score = h('div', { id: 'score' }, '0')),
+          // a shift's pay so far: the one number a shift is measured by (no points score)
+          (this.score = h('div', { id: 'score', class: 'hide' }, icon('coin'), (this.pay = h('span', {}, '0')))),
           (this.flowRow = h(
             'div',
             { class: 'flow' },
@@ -79,6 +79,14 @@ export class Hud {
           (this.objTitle = h('div', { class: 't' }, (this.objI = h('span')), (this.objT = h('span')))),
           (this.objTime = h('div', { class: 'time' })),
           (this.objP = h('div', { class: 'p' })),
+          // a showdown's race to the live stop: your pip and the flagship's, in seconds to the stop
+          (this.sdRace = h(
+            'div',
+            { class: 'race hide', 'aria-hidden': 'true' },
+            h('span', { class: 'k' }, 'You'),
+            h('div', { class: 'trk' }, (this.sdDr = h('b', { class: 'dr' }, icon('boss'))), (this.sdMe = h('b', { class: 'me' })), h('i', { class: 'door' })),
+            (this.sdEta = h('b', { class: 'eta' })),
+          )),
         )),
         (this.bossbar = h(
           'div',
@@ -92,6 +100,7 @@ export class Hud {
       )),
       (this.bannerEl = h('div', { id: 'banner' }, (this.banA = h('div', { class: 'a' })), (this.banB = h('div', { class: 'b' })))),
       (this.pops = h('div', { id: 'pops' })),
+      (this.countEl = h('div', { id: 'count', 'aria-live': 'assertive' }, (this.countA = h('b')), (this.countB = h('small')))),
       (this.chainEl = h('div', { id: 'chain', 'aria-live': 'polite' })),
       (this.hint = h('div', { id: 'hint' }, 'No anchor in reach')),
       // the waypoint: a small inked diamond on the spot while it is on screen, an arrow at the edge turned toward it when not
@@ -105,7 +114,6 @@ export class Hud {
         })),
         (this.wayM = h('div', { class: 'm' })),
       )),
-      (this.ret = h('div', { id: 'ret', class: 'hide' }, h('i'), h('b', {}, 'TAP'))),
       (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
       (this.promptEl = h(
         'div',
@@ -122,6 +130,12 @@ export class Hud {
       (this.loc = h('div', { id: 'loc' })),
       (this.speed = h('div', { id: 'speed' })),
       (this.dmg = h('div', { id: 'dmg' })),
+      (this.insetEl = h(
+        'div',
+        { id: 'inset', class: 'hide', 'aria-hidden': 'true' },
+        (this.insetImg = h('div', { class: 'img' })),
+        (this.insetCap = h('div', { class: 'cap' })),
+      )),
     );
     root.append(el);
     this.dsp = new DispatchHud(this); // the dispatch card, at the top of the stack (src/ui/dispatchhud.js)
@@ -136,10 +150,9 @@ export class Hud {
     this.toastT = 0;
     this.bannerT = 0;
     this.postT = 0;
-    this.dScore = 0;
+    this.dPay = 0;
     this.dCoins = 0;
     this.hurtT = 0;
-    this.lastHp = 0;
     this.coinT = 0;
     this.lastCoins = -1;
   }
@@ -182,17 +195,16 @@ export class Hud {
     if (this.toastQ.length > 3) this.toastQ.shift();
   }
   /**
-   * A score pop.  Given a value, a repeat of the same label while the last one is still rising folds into
-   * it ("PERFECT ×3 +330") instead of stacking another line: a run of perfect swings is one beat, not five.
+   * A word popped over the action.  With `fold`, a repeat of the same word while the last one is still rising folds
+   * into it ("PERFECT ×3") instead of stacking another line: a run of perfect swings is one beat, not five.
    */
-  pop(text, color, value) {
+  pop(text, color, fold = false) {
     const now = performance.now(),
       last = this.lastPop;
-    if (value !== undefined && last && last.key === text && now - last.at < 900 && last.el.isConnected) {
+    if (fold && last && last.key === text && now - last.at < 900 && last.el.isConnected) {
       last.n++;
-      last.sum += value;
       last.at = now;
-      last.el.textContent = text + ' ×' + last.n + ' +' + last.sum;
+      last.el.textContent = text + ' ×' + last.n;
       last.el.classList.remove('again');
       void last.el.offsetWidth;
       last.el.classList.add('again');
@@ -202,28 +214,24 @@ export class Hud {
     }
     // while a banner is up, pops rise from just under it instead of printing over it
     this.pops.style.top = this.bannerT > 0 && this.banBottom ? Math.max(innerHeight * 0.44, this.banBottom + 14) + 'px' : '';
-    const el = h('div', { class: 'pop', style: `color:${color};top:${(this.popN++ % 3) * 22}px` }, value !== undefined ? text + ' +' + value : text);
+    const el = h('div', { class: 'pop', style: `color:${color};top:${(this.popN++ % 3) * 22}px` }, text);
     this.pops.append(el);
     const timer = setTimeout(() => el.remove(), 1100);
-    this.lastPop = value !== undefined ? { key: text, el, n: 1, sum: value, at: now, timer } : null;
+    this.lastPop = fold ? { key: text, el, n: 1, at: now, timer } : null;
     while (this.pops.children.length > 3) this.pops.firstChild.remove();
   }
   /** A short line of guidance in the middle of the screen (used for 'no anchor' and 'line blocked'). */
   /**
-   * The trick chain as lettered caption boxes down the left side: it builds while the hero is in the air,
-   * stamps its score when the chain is banked, and is struck through on a bail.
+   * The trick chain as lettered caption boxes down the left side: it builds while the hero is in the air with the
+   * Flow it will bank, stamps that Flow when the chain is banked, and is struck through on a bail.
    */
-  trickChain(names, pts, state) {
+  trickChain(names, flow, state) {
     const el = this.chainEl,
       shown = names.slice(-4);
     el.replaceChildren(
       ...(names.length > 4 ? [h('div', { class: 'more' }, '+' + (names.length - 4))] : []),
       ...shown.map((n, i) => h('div', { class: 'link' + (i === shown.length - 1 && state === 'open' ? ' new' : ''), style: '--i:' + i }, n)),
-      h(
-        'div',
-        { class: 'tally ' + state },
-        state === 'bail' ? 'BAIL!' : (state === 'bank' ? '+' : '') + fmtNum(pts) + (names.length > 1 ? '  ×' + names.length : ''),
-      ),
+      h('div', { class: 'tally ' + state }, state === 'bail' ? 'BAIL!' : '+' + flow + ' FLOW'),
     );
     el.className = 'on ' + state;
     this.chainT = state === 'open' ? 99 : state === 'bank' ? 1.5 : 1.2;
@@ -288,7 +296,9 @@ export class Hud {
     this.mult.classList.add('pulse');
     setTimeout(() => this.mult.classList.remove('pulse'), 180);
   }
+  /** A knock: the red flash, and the vitals come up for a moment while roaming. */
   flashDamage() {
+    this.hurtT = 3.5;
     this.dmg.classList.add('on');
     requestAnimationFrame(() => requestAnimationFrame(() => this.dmg.classList.remove('on')));
   }
@@ -350,6 +360,76 @@ export class Hud {
     out.y = (-_v.y * 0.5 + 0.5) * innerHeight;
     return _v.z < 1;
   }
+  /** Where a point sits on screen ({x, y}, edge false), or where the screen's edge points at it (edge true, a the
+   *  angle to turn an arrow by).  Keeps clear of the stacked panels at the top and the readouts at the bottom. */
+  screenEdge(x, y, z, out, m = 34) {
+    const W = innerWidth,
+      H = innerHeight,
+      front = this.project(x, y, z, out);
+    let px = out.x,
+      py = out.y;
+    if (!front) {
+      px = W - px;
+      py = H * 2;
+    }
+    const top = Math.min(H * 0.42, Math.max(m + 150, (this._stackB || 0) + 30));
+    out.edge = px < m || px > W - m || py < top || py > H - m - 70;
+    if (out.edge) {
+      const cx = W / 2,
+        cy = H / 2,
+        dx = px - cx,
+        dy = py - cy;
+      const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (dy < 0 ? H / 2 - top : H / 2 - m - 70) / Math.abs(dy || 1e-3));
+      px = cx + dx * k;
+      py = cy + dy * k;
+      out.a = Math.atan2(dy, dx);
+    }
+    out.x = px;
+    out.y = py;
+    return out;
+  }
+  /** The showdown strip: both racers in seconds to the live stop, on a scale set when the stop went live. */
+  _sdRace(sd) {
+    const c = this.cache,
+      on = sd.count <= 0 && sd.mineT != null;
+    this.sdRace.classList.toggle('hide', !on);
+    if (!on) return;
+    if (c.sdLive !== sd.live || !(c.sdS > 0)) {
+      c.sdLive = sd.live;
+      c.sdS = Math.max(sd.mineT, sd.theirT, 4) * 1.08;
+    }
+    c.sdS = Math.max(c.sdS, sd.mineT, sd.theirT);
+    const kMe = (100 * (1 - sd.mineT / c.sdS)).toFixed(1),
+      kDr = (100 * (1 - sd.theirT / c.sdS)).toFixed(1);
+    if (c.sdMe !== kMe) this.sdMe.style.left = (c.sdMe = kMe) + '%';
+    if (c.sdDr !== kDr) this.sdDr.style.left = (c.sdDr = kDr) + '%';
+    this.set('sdEta', this.sdEta, Math.ceil(sd.theirT) + 's');
+    this.sdRace.classList.toggle('behind', sd.mineT > sd.theirT);
+  }
+  /** The showdown's countdown: a numeral stamped big in the middle of the screen (and the rule under GO). */
+  countdown(text, sub = '') {
+    this.countA.textContent = text;
+    this.countB.textContent = sub;
+    const el = this.countEl;
+    el.classList.remove('on', 'go');
+    void el.offsetWidth;
+    el.classList.add('on');
+    el.classList.toggle('go', text.length > 1);
+  }
+  /** A comic inset in the corner: a frame from somewhere else in the city (the door a drone just beat you to). */
+  inset(canvas, caption, secs = 2.8) {
+    this.insetImg.innerHTML = '';
+    this.insetImg.append(canvas);
+    this.insetCap.textContent = caption;
+    this.insetEl.classList.remove('hide');
+    void this.insetEl.offsetWidth;
+    this.insetEl.classList.add('on');
+    clearTimeout(this._insetT);
+    this._insetT = setTimeout(() => {
+      this.insetEl.classList.remove('on');
+      this._insetT = setTimeout(() => this.insetEl.classList.add('hide'), 300);
+    }, secs * 1000);
+  }
 
   update(dt) {
     // an open chain that the hero no longer has (a respawn, a restart) is taken down
@@ -363,27 +443,33 @@ export class Hud {
     this.t += dt;
     this.slow -= dt;
     if (this.locNewT > 0 && (this.locNewT -= dt) <= 0) this.slow = 0;
-    // --- vitals
-    const hpPct = clamp(p.hp / p.stats.maxHp, 0, 1);
-    this.hp.firstChild.style.width = (hpPct * 100).toFixed(1) + '%';
-    this.hp.classList.toggle('low', hpPct < 0.3);
+    // --- vitals: the boost charges and the strikes
     if (this.pips.children.length !== p.stats.dashCharges) {
       this.pips.innerHTML = '';
       for (let i = 0; i < p.stats.dashCharges; i++) this.pips.append(h('div', { class: 'pip' }, h('i')));
     }
     for (let i = 0; i < this.pips.children.length; i++)
       this.pips.children[i].firstChild.style.width = (i < p.dash ? 100 : i === p.dash ? (p.dashTimer / p.stats.dashCooldown) * 100 : 0) + '%';
-    // numbers tick up rather than jump
-    const coinsNow = run.roam ? g.save.data.coins : run.coins;
-    this.dScore += (run.score - this.dScore) * Math.min(1, dt * 9);
-    if (Math.abs(run.score - this.dScore) < 1) this.dScore = run.score;
-    this.dCoins += (coinsNow - this.dCoins) * Math.min(1, dt * 9);
-    if (Math.abs(coinsNow - this.dCoins) < 1) this.dCoins = coinsNow;
-    this.set('score', this.score, fmtNum(Math.round(this.dScore)));
-    this.set('coins', this.coins, fmtNum(Math.floor(this.dCoins + 0.001)));
-    // the HUD stays quiet while you roam: vitals when hurt or dashing, score during jobs, tips when they change
-    if (p.hp < this.lastHp - 0.01) this.hurtT = 3.5;
-    this.lastHp = p.hp;
+    // numbers tick up rather than jump.  A dispatch shift's pay is the big number at the top, in place of the tips pill;
+    // the open city shows the wallet in the pill, and a showdown what it has paid (its score is on the objective card)
+    const shift = !!run.dispatch,
+      coinsNow = run.roam ? g.save.data.coins : run.coins;
+    if (shift) {
+      if (this.payRun !== run) (this.payRun = run), (this.dPay = run.coins); // a new shift starts from its own pay, not the last one's
+      this.dPay += (run.coins - this.dPay) * Math.min(1, dt * 9);
+      if (Math.abs(run.coins - this.dPay) < 1) this.dPay = run.coins;
+      this.set('pay', this.pay, fmtNum(Math.floor(this.dPay + 0.001)));
+    } else {
+      this.dCoins += (coinsNow - this.dCoins) * Math.min(1, dt * 9);
+      if (Math.abs(coinsNow - this.dCoins) < 1) this.dCoins = coinsNow;
+      this.set('coins', this.coins, fmtNum(Math.floor(this.dCoins + 0.001)));
+    }
+    if (this.cache.shift !== shift) {
+      this.cache.shift = shift;
+      this.score.classList.toggle('hide', !shift);
+      this.coinPill.classList.toggle('hide', shift);
+    }
+    // the HUD stays quiet while you roam: vitals after a knock or while a boost recharges, tips when they change
     this.hurtT -= dt;
     if (coinsNow !== this.lastCoins) {
       if (this.lastCoins >= 0) this.coinT = 3;
@@ -392,8 +478,7 @@ export class Hud {
     this.coinT -= dt;
     const busy = !run.roam || run.state === 'call';
     const dashing = p.dash < p.stats.dashCharges;
-    this.vitals.classList.toggle('quiet', !(busy || this.hurtT > 0 || hpPct < 0.995 || dashing));
-    this.score.classList.toggle('quiet', !busy);
+    this.vitals.classList.toggle('quiet', !(busy || this.hurtT > 0 || dashing));
     // Flow only shows once it is building (a job always shows it)
     this.flowRow.classList.toggle('quiet', !busy && run.tier <= 1 && run.flow < 0.5);
     this.coinPill.classList.toggle('quiet', run.roam && this.coinT <= 0 && g.state === 'play');
@@ -415,7 +500,13 @@ export class Hud {
 
     // --- the dispatch card
     if (run.dispatch) this.dsp.update(dt, run);
-    else this.dsp.hide();
+    else {
+      this.dsp.hide();
+      // a showdown's flagship gets the same red tick at the screen edge as a courier drone
+      const sd2 = run.showdown && run.state === 'race' && run.showdown.count <= 0 && !run.showdown.done ? run.showdown : null;
+      this.dsp.pointAt(sd2 ? sd2.track : null);
+    }
+    if (!(run.showdown && run.state === 'race')) this.sdRace.classList.add('hide');
 
     // --- objective
     const call = run.call,
@@ -433,6 +524,7 @@ export class Hud {
       this.set('objTime', this.objTime, sd.mine + ' – ' + sd.theirs);
       this.objTime.classList.remove('low');
       this.set('objP', this.objP, sd.count > 0 ? 'Get ready' : sd.progress());
+      this._sdRace(sd);
     } else if (showObj) {
       if (this.cache.objI !== call.type) {
         this.cache.objI = call.type;
@@ -505,7 +597,8 @@ export class Hud {
           this.wayA.style.transform = 'rotate(' + a + 'rad)';
         }
       }
-      this.way.classList.toggle('hide', edge && bearing);
+      // Lights out (a showdown rule): no marker at all, the searchlight on the skyline is the way
+      this.way.classList.toggle('hide', (edge && bearing) || !!wp.hidden);
       this.way.classList.toggle('edge', edge);
       // a banner is being read: the waypoint steps back rather than printing across it
       this.way.classList.toggle('dim', this.bannerT > 0 && this.banBottom > 0 && y > this.banTop - 24 && y < this.banBottom + 34);
@@ -516,13 +609,6 @@ export class Hud {
       }
       this.set('wayM', this.wayM, Math.round(Math.hypot(wp.x - p.pos.x, wp.y - p.pos.y, wp.z - p.pos.z)) + ' m');
     } else this.way.classList.add('hide');
-
-    // --- strike reticle
-    const tgt = g.strikeTarget;
-    if (tgt && !tgt.dead && p.mode !== 'strike' && this.project(tgt.pos.x, tgt.pos.y, tgt.pos.z, o)) {
-      this.ret.classList.remove('hide');
-      this.ret.style.transform = `translate(${o.x.toFixed(0)}px,${o.y.toFixed(0)}px)`;
-    } else this.ret.classList.add('hide');
 
     this.hintT = (this.hintT || 0) - dt;
     if (this.hintT <= 0 && p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed && this.hint.textContent !== 'No anchor in reach')
@@ -663,32 +749,26 @@ export class Hud {
       c.fill();
       if (!found[l.id]) c.stroke();
     }
-    // open world: jobs, summits, stations, parcels close by, carts, people asking for help
+    // open world: jobs, stations, and portfolio pieces close by
     if (g.open && g.open.active)
       for (const it of g.open.near) {
         if (Math.abs(it.x - p.pos.x) > R || Math.abs(it.z - p.pos.z) > R) continue;
         const k = it.kind;
-        c.fillStyle = k === 'job' ? '#39c9bd' : k === 'station' ? '#7fdca4' : k === 'cart' ? '#e8452c' : k === 'page' ? '#ff3ea5' : '#f5b83d';
+        c.fillStyle = k === 'job' ? '#39c9bd' : k === 'station' ? '#7fdca4' : '#ff3ea5';
         c.strokeStyle = '#161c36';
         c.lineWidth = 3;
         c.beginPath();
-        // shapes match the markers in the street: jobs diamonds, summits triangles, stations rings, people circles
+        // shapes match the markers in the street: jobs diamonds, stations rings, pieces cards
         if (k === 'job') {
           c.moveTo(it.x, it.z - 15);
           c.lineTo(it.x + 15, it.z);
           c.lineTo(it.x, it.z + 15);
           c.lineTo(it.x - 15, it.z);
           c.closePath();
-        } else if (k === 'summit') {
-          c.moveTo(it.x, it.z - 15);
-          c.lineTo(it.x + 13, it.z + 10);
-          c.lineTo(it.x - 13, it.z + 10);
-          c.closePath();
-        } else if (k === 'cart') c.rect(it.x - 5, it.z - 5, 10, 10);
-        else if (k === 'page') c.rect(it.x - 5, it.z - 7, 10, 14);
-        else c.arc(it.x, it.z, k === 'parcel' ? 7 : 11, 0, 7);
+        } else if (k === 'page') c.rect(it.x - 5, it.z - 7, 10, 14);
+        else c.arc(it.x, it.z, 11, 0, 7);
         c.fill();
-        if (k !== 'parcel' && k !== 'cart') c.stroke();
+        c.stroke();
         if (k === 'station') {
           c.fillStyle = '#161c36';
           c.beginPath();

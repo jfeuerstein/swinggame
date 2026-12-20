@@ -11,7 +11,17 @@
 //   balloons  floaty, and the wind shoves you about
 //   bulky     heavy: low, slow swings and no tricks
 //
-// Each district brings one kind in (DISTRICT_PACKAGE), so the bag gets harder to fly as the city is won back.
+// Each district brings one kind in (DISTRICT_PACKAGE), so the bag gets harder to fly as the city is won back, and
+// has one of its own that only turns up there (DISTRICT_SPECIAL):
+//   tickets   Midtown: curtain tickets, worth a fraction once the curtain is up (a deadline inside the race)
+//   canvas    Chelsea: wet paint; every trick smudges it
+//   pizza     Downtown: stays hot while the courier keeps moving, cools fast when they stop
+//   bid       FiDi: a sealed bid that pays a premium if it never touches the street
+//   bouquet   Uptown: high wind strips the petals, so it wants a low line
+//   cat       Harlem: a cat in a carrier; hard landings and tricks upset it
+//
+// Two packages in the bag can work together (bagCombos): balloons lift a box, coffee keeps hot food warm, a box
+// pads glass, and two of a kind pay a little more each.
 /** What a hero carrying nothing handles like (src/player/player.js `carry`). */
 export const CARRY_NONE = Object.freeze({ g: 1, air: 1, wind: 1, tricks: true });
 
@@ -38,6 +48,13 @@ export const PACKAGES = {
     carry: { g: 1.2, air: 0.55, wind: 0.6, tricks: false },
     desc: 'Heavy: low, slow swings and no tricks.',
   },
+  // the districts' own (DISTRICT_SPECIAL)
+  tickets: { name: 'Curtain tickets', ink: '#c2304f', pay: 58, drone: 1, curtain: 0.8, desc: 'Miss the curtain and they are worth a fraction.' },
+  canvas: { name: 'Wet canvas', ink: '#3fa7a0', pay: 54, drone: 0.95, smudge: 0.17, desc: 'Every trick smudges the paint.' },
+  pizza: { name: 'Pizza', ink: '#e3882f', pay: 48, drone: 1, cool: 1 / 55, keepWarm: 17, desc: 'Stays hot while you keep moving. Stop and it cools.' },
+  bid: { name: 'Sealed bid', ink: '#2f6b4f', pay: 50, drone: 1.04, clean: 1.6, desc: 'Pays a premium if it never touches the street.' },
+  bouquet: { name: 'Bouquet', ink: '#d0597a', pay: 52, drone: 0.96, petals: 85, desc: 'High wind strips the petals. Fly low.' },
+  cat: { name: 'Cat carrier', ink: '#8a6d4b', pay: 56, drone: 0.92, desc: 'Hard landings and tricks upset it.' },
 };
 export const PACKAGE_IDS = Object.keys(PACKAGES);
 /** Coffee: the felt load (g) above which it spills on a line and off one, and how much per g over, per second. */
@@ -47,6 +64,10 @@ export const SPILL_SWING = 4.2,
 
 /** The kind of package each district brings into the bag (a gallery's glass in Chelsea, a café's tray Downtown). */
 export const DISTRICT_PACKAGE = { midtown: 'hot', chelsea: 'fragile', downtown: 'coffee', fidi: 'express', uptown: 'balloons', harlem: 'bulky' };
+/** The kind only a district's own shifts hand out. */
+export const DISTRICT_SPECIAL = { midtown: 'tickets', chelsea: 'canvas', downtown: 'pizza', fidi: 'bid', uptown: 'bouquet', harlem: 'cat' };
+/** The kinds whose condition is shown and paid on (the rest are whole until they are not). */
+export const CONDITION = new Set(['fragile', 'coffee', 'canvas', 'bouquet', 'cat']);
 
 /**
  * The kinds a shift in district `id` hands out, with weights: plain parcels, everything the districts before it
@@ -59,6 +80,8 @@ export function packagePool(id, order) {
     const k = DISTRICT_PACKAGE[order[i]];
     if (k) pool[k] = i === at ? 2.4 : 1;
   }
+  const sp = DISTRICT_SPECIAL[id];
+  if (sp) pool[sp] = 1.2;
   return pool;
 }
 
@@ -81,6 +104,10 @@ export class Parcel {
     this.temp = 1; // hot food: 1 fresh from the kitchen, 0 stone cold
     this.cracks = 0;
     this.t = 0;
+    this.deadline = Infinity; // tickets: seconds in the bag until the curtain (set by the dispatch at pickup)
+    this.street = false; // a sealed bid that has touched the street
+    this.warmK = 1; // hot food kept warm by a coffee tray in the same bag (bagCombos)
+    this.careK = 1; // glass padded by a box in the same bag
   }
 
   get broken() {
@@ -91,7 +118,9 @@ export class Parcel {
   get worth() {
     let k = 1;
     if (this.def.cool) k *= 0.3 + 0.7 * this.temp;
-    if (this.type === 'fragile' || this.type === 'coffee') k *= 0.25 + 0.75 * Math.max(0, this.cond);
+    if (CONDITION.has(this.type)) k *= 0.25 + 0.75 * Math.max(0, this.cond);
+    if (this.def.curtain && this.t > this.deadline) k *= 0.35;
+    if (this.def.clean && !this.street) k *= this.def.clean;
     return k;
   }
 
@@ -107,8 +136,10 @@ export class Parcel {
   /** Damage taken by fragile and coffee: `k` of the whole.  Returns how much it actually lost. */
   _hurt(k) {
     if (k <= 0 || this.cond <= 0) return 0;
-    const care = this.mods.care === undefined ? 1 : this.mods.care;
-    const d = Math.min(this.cond, k * care);
+    const care = (this.mods.care === undefined ? 1 : this.mods.care) * this.careK;
+    // paint, petals and a cat only ever get worse, they never break outright: only glass and coffee are a strike
+    const floor = this.type === 'fragile' || this.type === 'coffee' ? 0 : 0.05;
+    const d = Math.max(0, Math.min(this.cond - floor, k * care));
     this.cond -= d;
     return d;
   }
@@ -117,6 +148,7 @@ export class Parcel {
   land(impact, rolled) {
     if (this.type === 'fragile') return this._hurt(Math.max(0, impact - 13) * (rolled ? 0.006 : 0.024));
     if (this.type === 'coffee') return this._hurt(Math.max(0, impact - 10) * (rolled ? 0.006 : 0.02) * this._lid());
+    if (this.type === 'cat') return this._hurt(Math.max(0, impact - 12) * (rolled ? 0.004 : 0.018));
     return 0;
   }
 
@@ -129,6 +161,8 @@ export class Parcel {
 
   /** A trick turned with it in the bag: a fragile package may crack (about one trick in three). */
   trick() {
+    if (this.def.smudge) return this._hurt(this.def.smudge);
+    if (this.type === 'cat') return this._hurt(0.12);
     if (this.type !== 'fragile') return 0;
     const care = this.mods.care === undefined ? 1 : this.mods.care;
     if (this.rnd() < 0.33 * care) {
@@ -157,7 +191,13 @@ export class Parcel {
    */
   update(dt, p) {
     this.t += dt;
-    if (this.def.cool) this.temp = Math.max(0, this.temp - dt * this.def.cool * (this.mods.cool === undefined ? 1 : this.mods.cool));
+    // pizza holds its heat while the courier keeps up a pace; everything hot cools half as fast beside a coffee tray
+    const moving = this.def.keepWarm && p && p.speed > this.def.keepWarm;
+    if (this.def.cool && !moving) this.temp = Math.max(0, this.temp - dt * this.def.cool * this.warmK * (this.mods.cool === undefined ? 1 : this.mods.cool));
+    if (this.def.clean && p && p.mode === 'ground' && !p.onRoof && p.pos && p.pos.y < 2) this.street = true;
+    // a bouquet loses petals to the wind high over the avenues: the higher and the faster, the more
+    if (this.def.petals && p && p.pos && p.pos.y > this.def.petals && p.speed > 16)
+      this._hurt(dt * 0.035 * Math.min(2, (p.pos.y - this.def.petals) / 40) * (p.speed / 25));
     if (this.type === 'coffee' && p) {
       const felt = p.mode === 'swing' ? p.load : p.gForce,
         th = p.mode === 'swing' ? SPILL_SWING : SPILL_AIR;
@@ -166,9 +206,39 @@ export class Parcel {
   }
 }
 
-/** How a bag of packages handles together: the heaviest wins, and balloons only float an otherwise light bag. */
+/**
+ * What two packages in the bag do together, as a list of { id, name, text }:
+ *   lift     balloons and a box: the balloons carry the box, and the bag flies like an empty one
+ *   warm     a coffee tray keeps hot food (and pizza) warm: it cools half as fast
+ *   padded   a box pads glass: hard knocks crack it 40% less
+ *   pair     two of the same kind: each pays 10% more
+ */
+export function bagCombos(bag) {
+  const has = (t) => bag.some((o) => o.type === t || (o.parcel && o.parcel.type === t)),
+    out = [];
+  if (has('balloons') && has('bulky')) out.push({ id: 'lift', name: 'Lift', text: 'The balloons carry the box' });
+  if (has('coffee') && (has('hot') || has('pizza'))) out.push({ id: 'warm', name: 'Warm', text: 'The coffee keeps the food hot' });
+  if (has('bulky') && has('fragile')) out.push({ id: 'padded', name: 'Padded', text: 'The box pads the glass' });
+  const types = bag.map((o) => o.type || (o.parcel && o.parcel.type));
+  if (types.some((t, i) => types.indexOf(t) !== i)) out.push({ id: 'pair', name: 'Pair', text: 'Two of a kind pay more' });
+  return out;
+}
+/** Apply the bag's combos to its packages (each frame, before they update). */
+export function applyCombos(bag, combos = bagCombos(bag)) {
+  const on = (id) => combos.some((c) => c.id === id);
+  for (const o of bag) {
+    if (!o.parcel) continue;
+    o.parcel.warmK = on('warm') ? 0.5 : 1;
+    o.parcel.careK = on('padded') && o.parcel.type === 'fragile' ? 0.6 : 1;
+  }
+  return combos;
+}
+
+/** How a bag of packages handles together: the heaviest wins, and balloons only float an otherwise light bag (or,
+ *  with a box, carry it: the Lift combo). */
 export function bagCarry(bag) {
   if (!bag.length) return CARRY_NONE;
+  if (bagCombos(bag).some((c) => c.id === 'lift')) return { g: 1, air: 1, wind: 1.4, tricks: true };
   let out = null;
   for (const o of bag) {
     const c = o.parcel ? o.parcel.carry : CARRY_NONE;
@@ -186,6 +256,7 @@ export function bagCarry(bag) {
 
 /** The speed cap a bag allows (a heavy box slows the pump; express papers are nothing). */
 export function bagSpeed(bag) {
+  if (bagCombos(bag).some((c) => c.id === 'lift')) return 1;
   let k = 1;
   for (const o of bag) if (o.parcel && o.parcel.def.speed) k = Math.min(k === 1 ? o.parcel.def.speed : k, o.parcel.def.speed);
   return k;

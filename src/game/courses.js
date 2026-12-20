@@ -4,6 +4,7 @@
 //   Crown Tour     five Midtown crowns, stood on in order
 //   Awning Alley   bounce off five awnings down a block of shops and reach the far corner without touching the street
 //   Sky routes     from one square to another without once touching the street (cab roofs and awnings are fine)
+//   Summit Runs    four or five of a district's tallest roofs, stood on in order (the summits: src/game/openworld.js)
 // The courses are laid out from the same layout the drawn parts come from, so every checkpoint is a thing you can see.
 import * as THREE from 'three';
 import { Call, CALLS } from './calls.js';
@@ -15,6 +16,7 @@ export const COURSE_INFO = {
   crowns: { name: 'Crown Tour', verb: 'Summit', train: 'Route training: Midtown over the crowns' },
   awnings: { name: 'Awning Alley', verb: 'Bounce', train: 'Route training: a block clear of the gridlock' },
   sky: { name: 'Sky Route', verb: 'Cross', train: 'Route training: square to square, never touching the street' },
+  summit: { name: 'Summit Run', verb: 'Climb', train: 'Route training: roof to roof over the tallest towers' },
 };
 // where each course waits (lat, lon), and the sky routes' two ends
 const ANCHORS = {
@@ -30,6 +32,19 @@ const SKY = [
   ['Columbus Circle to Lincoln Center', 40.7681, -73.9822, 40.7727, -73.9836],
   ['Marcus Garvey Park to 125th Street', 40.8043, -73.9446, 40.8079, -73.9484],
 ];
+// a Summit Run in each district: the marker's spot, and the summits within reach of it make the route
+const SUMMIT_RUNS = [
+  ['Wall Street towers', 40.7076, -74.0113],
+  ['Chinatown and Two Bridges', 40.7147, -73.9952],
+  ['Hudson Yards', 40.7537, -74.0001],
+  ['Grand Central towers', 40.7534, -73.9793],
+  ['Columbus Circle and Lincoln Square', 40.7714, -73.9825],
+  ['East Harlem', 40.7966, -73.9469],
+];
+const SUMMIT_REACH = 1300; // how far from the marker a route's roofs may be (m)
+const SUMMIT_GOLD = 120; // five roofs where the round stays within this at gold pace (s), else four, so a ghost fits
+/** Every id a course can have, placed or not (a save keeps their records even where a course is not drawn). */
+export const COURSE_IDS = [...Object.keys(ANCHORS).map((t) => 'c' + t), ...SKY.map((_, i) => 'sky' + i), ...SUMMIT_RUNS.map((_, i) => 'summit' + i)];
 const GHOST_DT = 0.1; // seconds between ghost samples
 const GHOST_MAX = 1800; // three minutes
 
@@ -72,6 +87,54 @@ export function addCourses(open, surfaces) {
     if (!e || Math.hypot(e.x - s.x, e.z - s.z) < 200) return;
     add('sky' + i, 'sky', s, name, { to: { x: e.x, z: e.z }, name });
   });
+  // last, so the courses above keep their spots. Of the ten summits nearest the marker, the four or five that make
+  // the quickest round, so the roofs are near each other rather than strung out across the district
+  const choose = (arr, k) => (k ? arr.flatMap((q, n) => choose(arr.slice(n + 1), k - 1).map((c) => [q, ...c])) : [[]]);
+  SUMMIT_RUNS.forEach(([name, lat, lon], i) => {
+    const s = spot(lat, lon);
+    if (!s) return;
+    const near = open.summits
+      .map((q) => ({ q, d: Math.hypot(q.x - s.x, q.z - s.z) }))
+      .filter((r) => r.d < SUMMIT_REACH)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 10)
+      .map((r) => r.q);
+    const best = (k) =>
+      choose(near, k).reduce((b, roofs) => {
+        const t = summitTour(s.x, s.z, roofs);
+        return b && b.gold <= t.gold ? b : t;
+      }, null);
+    const five = best(5),
+      run = five && five.gold <= SUMMIT_GOLD ? five : best(4);
+    if (run) add('summit' + i, 'summit', s, name, { roofs: run.order, name });
+  });
+}
+
+/** The shortest way from (x, z) round the roofs (every order of four or five is tried) and its gold time: the path
+ *  plus the climb, as on the Crown Tour. */
+function summitTour(x, z, roofs) {
+  let order = roofs,
+    len = Infinity;
+  const go = (left, path, px, pz, d) => {
+    if (d >= len) return;
+    if (!left.length) {
+      order = path;
+      len = d;
+      return;
+    }
+    left.forEach((q, n) =>
+      go(
+        left.filter((_, k) => k !== n),
+        [...path, q],
+        q.x,
+        q.z,
+        d + Math.hypot(q.x - px, q.z - pz),
+      ),
+    );
+  };
+  go(roofs, [], x, z, 0);
+  const up = roofs.reduce((sum, q) => sum + q.y, 0);
+  return { order, len, gold: (len + up * 0.6) / 17 + roofs.length * 3 };
 }
 
 // ---------------------------------------------------------------- ghosts
@@ -246,20 +309,19 @@ class CourseCall extends Call {
     this.beacons = [];
     const a = this.points[this.i],
       b = this.points[this.i + 1];
-    if (a) this.beacons.push(run.ents.spawnBeacon(a.x, a.by ?? 0, a.z, this.i === this.points.length - 1 ? 0x7fdca4 : 0xffb547, a.r || 5, a.bh || 40));
-    if (b) this.beacons.push(run.ents.spawnBeacon(b.x, b.by ?? 0, b.z, 0xf6ead0, Math.max(2.5, (b.r || 5) * 0.6), b.bh || 30));
+    if (a) this.beacons.push(run.ents.spawnBeacon(a.x, a.by ?? 0, a.z, this.i === this.points.length - 1 ? 0x7fdca4 : 0xffb547, a.r || 5, a.bh || 40, a.shape));
+    if (b) this.beacons.push(run.ents.spawnBeacon(b.x, b.by ?? 0, b.z, 0xf6ead0, Math.max(2.5, (b.r || 5) * 0.6), b.bh || 30, b.shape));
   }
   _next(run) {
     this.i++;
-    run.addScore(80, null);
-    run.addFlow(4);
+    run.addFlow(5);
     run.game.audio.play('ring', 0.8, 1 + Math.min(0.5, this.i * 0.05));
     if (this.i >= this.points.length) return this._done(run);
     this._show(run);
   }
   _done(run) {
     this.ghostData = this.tapeRec.encode();
-    run.finishCall(true, 1500, this.title + ' complete');
+    run.finishCall(true, 15, this.title + ' complete');
   }
   update(run, dt) {
     this.tick(run, dt);
@@ -436,7 +498,40 @@ class SkyCall extends CourseCall {
   }
 }
 
+/** A Summit Run: stand on top of four or five of the district's tallest towers, in order. */
+class SummitCall extends CourseCall {
+  constructor() {
+    super('summit');
+    this.brief = 'Stand on the roof of each tower, in order.';
+  }
+  prepare(run, site) {
+    super.prepare(run, site);
+    if (!site.roofs || site.roofs.length < 4) return false;
+    // the summit's own triangle, riding over each roof, in the shortest order round them from the marker
+    const t = summitTour(site.x, site.z, site.roofs);
+    this.points = t.order.map((q) => ({ x: q.x, z: q.z, roof: q, by: q.y, bh: 46, ty: q.y + 1, r: 9, shape: 2 }));
+    this.pathLen = t.len;
+    this.par = { gold: t.gold, silver: t.gold * 1.4 };
+    return true;
+  }
+  begin(run) {
+    super.begin(run);
+    run.toast(this.site.name, this.points.length + ' roofs: stand on top of each one');
+  }
+  /** Standing on the roof: near its middle, feet at its height. */
+  check(run, p) {
+    const q = this.points[this.i];
+    return q && p.mode === 'ground' && Math.hypot(p.pos.x - q.x, p.pos.z - q.z) < 9 && Math.abs(p.pos.y - 0.56 - q.roof.y) < 3.5;
+  }
+  _next(run) {
+    const q = this.points[this.i];
+    if (q) run.game.hud.pop(Math.round(q.roof.y * 3.281) + ' FT', '#ffb547');
+    super._next(run);
+  }
+}
+
 CALLS.laundry = LaundryCall;
 CALLS.crowns = CrownCall;
 CALLS.awnings = AwningCall;
 CALLS.sky = SkyCall;
+CALLS.summit = SummitCall;

@@ -140,12 +140,11 @@ export class BroadwayCall extends Call {
     }
     if (hit >= 0) {
       this.i = hit + 1;
-      run.addScore(60, null);
-      run.addFlow(3);
+      run.addFlow(4);
       run.game.audio.play('ring', 0.8, 1 + Math.min(0.5, this.i * 0.01));
       if (this.i >= this.gates.length) {
         this._split(run);
-        return run.finishCall(true, 3000, 'Delivered to Inwood');
+        return run.finishCall(true, 30, 'Delivered to Inwood');
       }
       if (this.gates[this.i].leg !== this.leg) this._split(run);
       this._show(run);

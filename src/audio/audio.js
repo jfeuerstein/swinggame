@@ -17,16 +17,13 @@ const SFX = [
   'land',
   'slam',
   'jump',
-  'strike',
   'impact',
   'explode',
   'bigboom',
-  'shot',
   'hurt',
   'coin',
   'signal',
   'perfect',
-  'heal',
   'ring',
   'tierUp',
   'call',
@@ -48,6 +45,26 @@ const SFX = [
 ];
 // the open city rotates through tracks with quiet stretches between them; nights lean calmer
 const ROAM = { day: ['action1', 'action2'], night: ['menu', 'action1'] };
+/**
+ * Each district's shift music: which track, at what speed (a few per cent either way, so a district has its own
+ * tempo and key), how it is coloured (the brightest it gets, and how much low end is shaved off: the photocopied
+ * Downtown is thin and gritty, FiDi's engraving a little dark), and the voice of the tempo layer's stab.
+ */
+export const DISTRICT_MUSIC = {
+  midtown: { track: 'action1', rate: 1, top: 18000, low: 30, wave: 'sawtooth', root: 392 },
+  chelsea: { track: 'action2', rate: 1, top: 16000, low: 60, wave: 'square', root: 440 },
+  downtown: { track: 'action2', rate: 1.06, top: 6500, low: 220, wave: 'square', root: 330 },
+  fidi: { track: 'action1', rate: 0.94, top: 9000, low: 40, wave: 'triangle', root: 349 },
+  uptown: { track: 'action1', rate: 0.97, top: 12000, low: 30, wave: 'sine', root: 523 },
+  harlem: { track: 'action2', rate: 0.96, top: 14000, low: 30, wave: 'sawtooth', root: 294 },
+};
+/**
+ * How the music builds with the multiplier (the run's tier, 1..5) in a shift: at ×1 it is held back behind a
+ * low-pass, the treble opens at ×2 and ×3, and at ×4 and ×5 the track itself pushes on a little.  The tempo layer
+ * (the hits on the hero's own rhythm) also comes in from ×2, so a hot streak sounds like one.
+ */
+const FLOW_TOP = [0, 1500, 3800, 1, 1, 1],
+  FLOW_RATE = [0, 1, 1, 1, 1.02, 1.04];
 
 export class AudioEngine {
   constructor(save) {
@@ -63,6 +80,8 @@ export class AudioEngine {
     this.token = 0;
     this.sceneName = null;
     this.roam = null;
+    this.colour = null; // the district's DISTRICT_MUSIC while a shift is on
+    this.flowTier = 0; // the multiplier the music is building with (0: not building)
     this.hornT = 8;
     this.lastPlay = {};
     const unlock = () => {
@@ -109,6 +128,16 @@ export class AudioEngine {
     this.sfxGain.connect(this.master);
     this.musicGain = c.createGain();
     this.musicGain.connect(this.master);
+    // the music's colour: a high-pass and a low-pass the tracks run through, set by the district and the multiplier
+    this.musicLow = c.createBiquadFilter();
+    this.musicLow.type = 'highpass';
+    this.musicLow.frequency.value = 20;
+    this.musicTop = c.createBiquadFilter();
+    this.musicTop.type = 'lowpass';
+    this.musicTop.frequency.value = 20000;
+    this.musicTop.Q.value = 0.5;
+    this.musicLow.connect(this.musicTop);
+    this.musicTop.connect(this.musicGain);
     this.applyVolumes();
     for (const n of SFX)
       this._load('assets/audio/sfx/' + n + '.mp3').then((b) => {
@@ -170,6 +199,39 @@ export class AudioEngine {
     rf.connect(this.rainGain);
     this.rainGain.connect(this.sfxGain);
     rs.start();
+    // a Halcyon drone's propellers: two detuned saws through a band, chopped by the blades, panned to where it is
+    const hum = c.createGain();
+    hum.gain.value = 0;
+    const band = c.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1100;
+    band.Q.value = 0.9;
+    const chop = c.createGain();
+    chop.gain.value = 0.6;
+    const lfo = c.createOscillator(),
+      lfoAmt = c.createGain();
+    lfo.frequency.value = 31;
+    lfoAmt.gain.value = 0.4;
+    lfo.connect(lfoAmt);
+    lfoAmt.connect(chop.gain);
+    this.humOsc = [];
+    for (const f of [196, 199.5]) {
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.connect(band);
+      o.start();
+      this.humOsc.push(o);
+    }
+    band.connect(chop);
+    chop.connect(hum);
+    this.humPan = c.createStereoPanner ? c.createStereoPanner() : null;
+    if (this.humPan) {
+      hum.connect(this.humPan);
+      this.humPan.connect(this.sfxGain);
+    } else hum.connect(this.sfxGain);
+    lfo.start();
+    this.humGain = hum;
     // the tempo layer: what back-to-back perfect releases add over the music, a bus that swells with the level
     this.tempoBus = c.createGain();
     this.tempoBus.gain.value = 0;
@@ -238,10 +300,47 @@ export class AudioEngine {
   rain(k) {
     if (this.live && this.rainGain) this.rainGain.gain.setTargetAtTime(k * 0.13, this.ctx.currentTime, 0.8);
   }
-  /** The tempo (0..4): the layer over the music grows with it. */
+  /** The nearest Halcyon drone: how loud (0..1), where (-1 left .. 1 right), and how hard it is flying (0..1). */
+  drone(level, pan = 0, push = 0.5) {
+    if (!this.live || !this.humGain) return;
+    const t = this.ctx.currentTime;
+    this.humGain.gain.setTargetAtTime(level * 0.09, t, 0.12);
+    if (this.humPan) this.humPan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.08);
+    const f = 180 + push * 60;
+    this.humOsc[0].frequency.setTargetAtTime(f, t, 0.3);
+    this.humOsc[1].frequency.setTargetAtTime(f * 1.018, t, 0.3);
+  }
+  /** The tempo (0..4): the layer over the music grows with it, and with the multiplier in a shift (flow()). */
   tempo(level) {
+    this.heroTempo = level;
+    this._tempoLevel();
+  }
+  _tempoLevel() {
+    const level = Math.max(this.heroTempo || 0, this.flowTier > 1 ? Math.min(4, this.flowTier - 1) : 0);
+    if (level === this.tempoLevel) return;
     this.tempoLevel = level;
     if (this.live && this.tempoBus) this.tempoBus.gain.setTargetAtTime(level ? 0.5 + level * 0.25 : 0, this.ctx.currentTime, 0.2);
+  }
+
+  /** The multiplier (1..5) the shift's music builds with; 0 lets it play as recorded. */
+  flow(tier) {
+    if (tier === this.flowTier) return;
+    this.flowTier = tier;
+    this._colour();
+    this._tempoLevel();
+  }
+  /** Set the music's filters and speed for the district and the multiplier. */
+  _colour(now = false) {
+    if (!this.ctx || !this.musicTop) return;
+    const c = this.ctx,
+      d = this.colour,
+      k = this.flowTier,
+      ease = now ? 0.01 : 0.6;
+    const top = d ? (k && FLOW_TOP[k] > 1 ? Math.min(d.top, FLOW_TOP[k]) : d.top) : 20000;
+    this.musicTop.frequency.setTargetAtTime(top, c.currentTime, ease);
+    this.musicLow.frequency.setTargetAtTime(d ? d.low : 20, c.currentTime, ease);
+    const cur = this.current;
+    if (cur && cur.src.playbackRate) cur.src.playbackRate.setTargetAtTime((d && cur.name === d.track ? d.rate : 1) * (FLOW_RATE[k] || 1), c.currentTime, 1.2);
   }
   /**
    * The tempo's hits, played on the hero's own rhythm rather than the track's: a hat on every release from the first
@@ -256,7 +355,9 @@ export class AudioEngine {
     if (kind === 'catch' && L >= 2) this._tone(0.7, 140, 45, 0.22, 'sine', out);
     if (kind === 'bottom' && L >= 3) this._tone(0.35, 98 * (1 + (L > 3 ? 0.5 : 0)), 96, 0.3, 'triangle', out);
     if (kind === 'perfect' && L >= 4) {
-      for (const f of [392, 494, 587]) this._tone(0.12, f, f * 0.99, 0.32, 'sawtooth', out);
+      // a major triad on the district's root, in the district's voice
+      const v = this.colour || { root: 392, wave: 'sawtooth' };
+      for (const f of [v.root, v.root * 1.26, v.root * 1.498]) this._tone(v.wave === 'sine' ? 0.2 : 0.12, f, f * 0.99, 0.32, v.wave, out);
       this._noise(0.3, 1800, 0.7, 0.14, 'bandpass', out);
     }
   }
@@ -408,8 +509,13 @@ export class AudioEngine {
     this.sceneName = name;
     this.roam = null;
     this.preload = null;
+    // a shift plays its district's track in its colour and builds with the multiplier; everything else as recorded
+    this.colour = (name === 'shift' && DISTRICT_MUSIC[opts.district]) || null;
+    this.flowTier = 0;
+    this._tempoLevel();
+    this._colour();
     if (name === 'menu') this.music('menu');
-    else if (name === 'shift') this.music(opts.track || 'action1');
+    else if (name === 'shift') this.music(opts.track || (this.colour && this.colour.track) || 'action1');
     else if (name === 'roam') {
       // straight into a track as you arrive (crossfading out of the hub's), then the city gets its quiet stretches
       const idx = Math.floor(Math.random() * 2),
@@ -442,9 +548,10 @@ export class AudioEngine {
       g.gain.value = 0;
       g.gain.setTargetAtTime(1, c.currentTime, (opts.fadeIn ?? 1.6) / 4);
       src.connect(g);
-      g.connect(this.musicGain);
+      g.connect(this.musicLow || this.musicGain);
       src.start();
       this.current = { src, gain: g, name, started: c.currentTime, dur: b.duration };
+      this._colour(true);
       this._evict();
     });
   }

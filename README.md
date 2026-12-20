@@ -6,7 +6,7 @@ You are a rooftop courier with a pair of tether reels, and Halcyon's delivery dr
 
 **The game is the dispatch shift.** Five minutes on one district's order board: every order is a package to collect at one address and bring to another, and every order has a Halcyon drone on it too, flying straight and steady over the roofs. A good line through the city beats it; one fall to the gridlocked street does not. The package changes the swing (hot food cools, glass cracks on a hard landing and on one trick in three, coffee spills on a sharp catch, balloons float and catch the wind, a box flies low and heavy), the bag holds two so stacking orders is where the money is, the one-way streets blow tailwinds and headwinds, and three late or broken orders end the shift. Take half a district's deliveries and its flagship races you for it; win, and the district is free, its colour comes back and a new courier joins the crew with their own way of moving.
 
-**The open city is for scouting.** The whole island is open from the first minute: 38 real neighbourhoods, 132 street jobs, 267 lost parcels, 60 skyscraper summits, 119 subway stations to ride between, 76 landmark postcards. The crowns, lines and climbs you find there are pinned on the dispatch map for your shifts, and its courses are route training for them.
+**The open city is for scouting.** The whole island is open from the first minute: 38 real neighbourhoods, 132 street jobs, 15 courses (six of them Summit Runs over the tallest towers), 119 subway stations to ride between, 76 landmark postcards. The crowns, lines and climbs you find there are pinned on the dispatch map for your shifts, and its courses are route training for them.
 
 > **About the brief.** The request was for a "Spider-Man PS4 style" game. Skyhook is an original game in that genre: the same kind of physically anchored swinging and open-city traversal, with its own hero, world fiction, name and look. It does not use Marvel's character, suit, names or art.
 
@@ -33,13 +33,13 @@ Skyhook is drawn as an animated comic book: every frame should read as a still f
   - sound words in marker on tape;
   - a copier-scan wipe;
   - locals dressed from its rail;
-  - a Portfolio page of 24 zine pages and 12 gig flyers to find (the whole zine unlocks a variant hub cover and a perk, and can be read);
+  - 24 zine pages and 12 gig flyers to find, on Downtown's page of the Album (the whole zine unlocks a variant hub cover and can be read);
   - PASTE, a rival who races you through rings in the Village (beat them for the Photocopy plate, which prints your hero in the medium if you pick it in the Crew screen);
   - GRIDLOCK under pasted notices that tear away;
   - Chinatown's shop signs in Traditional Chinese and English.
-- **Across the six.** The Album's Portfolio has a page per district in its medium. Every quarter of a set pays a milestone, and each finished main set grants a small perk for that district's way of moving. Beaten rivals train for faster rematches. **The Broadway Line** is a 21.7 km delivery up the real Broadway, from the Battery to Inwood, through all six media in one run.
+- **Across the six.** The Album has a page per district: its postcards and, with the media on, its sets, cover and rival, laid out in its medium. Every quarter of a set pays a milestone, and a finished main set can be read and unlocks a cover. Beaten rivals train for faster rematches. **The Broadway Line** is a 21.7 km delivery up the real Broadway, from the Battery to Inwood, through all six media in one run.
 
-More → Graphics → Look switches between *Comic print* and *Clean*, and *Districts* between *All comic* (the default) and *A medium each*, which turns on the district media along with their Portfolio pages, rival plates and the boss's disguise. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-a-comic-book-you-can-swing-through) so new content stays on-style.
+More → Graphics → Look switches between *Comic print* and *Clean*, and *Districts* between *Freed ones print* (the default: a district prints in its medium once it is free, with its sets in the Album, rival plates and the flagship's disguise, and Halcyon's grey until then) and *All comic*. The rules are written down in [`docs/DESIGN.md`](docs/DESIGN.md#art-direction-a-comic-book-you-can-swing-through) so new content stays on-style.
 
 ![The hub as a comic cover, a neighbourhood title card and a sound word over Hell's Kitchen, Midtown at night, and the album as a page of panels](docs/img/look.jpg)
 
@@ -65,7 +65,7 @@ python3 -m http.server 8080        # then open http://localhost:8080
 | **Flick up** | Air boost · jump from ground or wall |
 | **Flick down** | Drop straight down onto a pin (hold on the way down to catch a line for a speed burst) · on the ground, a power slide (jump out of it for a long jump) |
 | **Swipe sideways** (in the air, quick stroke and lift) | A trick: a corkscrew that way, a switch flip the other way (swiped off a line, it lets go into the trick). Chain them, then catch a line, a wall or the ground to bank the chain; land mid-whip and you bail |
-| **Tap** | Zip to a ledge · in the open city, strike a marked drone · on the ground, jump · just before touching down, roll out of the landing with your speed (it saves a fragile package too) · on a washing line, hop off |
+| **Tap** | Zip to a ledge · on the ground, jump · just before touching down, roll out of the landing with your speed (it saves a fragile package too) · on a washing line, hop off |
 | **Drag up / down on a held line** | Reel in (a tighter, faster arc) / let out (lower, down to cab-roof height) |
 | **Hold hard over past a corner** | Corner whip: the line wraps the building's corner and slings you onto the cross street |
 | **Drag down on a wall** | Cling where you are · then swipe to kick off that way |
@@ -79,6 +79,7 @@ On the ground a hold never fires a line by itself: tap (or flick up) to jump, th
 
 | On screen | What it is |
 | --- | --- |
+| **The number at the top** | What the shift has paid so far, in tips: pay is the score. Tricks, chains and perfect releases feed Flow instead, and Flow raises the tips. |
 | **Gold pin** | A pickup. Swing through its column (no need to land) to take the package. |
 | **Teal pin** | Where a package in your bag goes. |
 | **The card at the top** | The order you are on: the package, the cross streets, a needle pointing the way, the distance, and how long its drone has left (it pulses when the drone is ahead of you). Tap a chip below it to switch orders. Settings → Comfort → *Finding the address* puts the full arrow back on screen instead. |
@@ -92,19 +93,15 @@ Every third delivery brings a draft of three mods (package mods only come up whe
 
 | Look for | What it is |
 | --- | --- |
-| **Teal diamond marker on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs, signal sweeps, pursuits, tower climbs. Each pays a bronze, silver or gold medal against its target times (shown on the marker), and can be replayed for a better one. |
-| **Gold glint** | A lost parcel. Some are on the pavement, most are on roofs, ledges and water towers. |
-| **Gold triangle marker on a tower top** | A summit. Stand on the roof of one of the 60 tallest buildings to claim it. |
+| **Teal diamond marker on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs, signal sweeps, pursuits (swing through the thief three times), tower climbs. Each pays a bronze, silver or gold medal against its target times (shown on the marker), and can be replayed for a better one. |
 | **Mint ring marker at street level** | A subway station. Pass it once and you can fast travel to it from the map. |
 | **Gold square marker on a landmark** | A postcard. Touch the landmark to add it to your Album. |
-| **Someone waving under a gold circle** | A street request: a runaway balloon, a hat in the wind, a cat on a roof, lunch orders to drop off. Stand by them to help. |
-| **Hot dog cart** | Stand next to it: 8 tips patches you up. |
 | **A yellow cab or a bus** | Land on its roof and ride it (the driver honks). Jump off and you keep its speed. |
-| **A course on the job list** | *Laundry Day* (ride six washing lines in the Lower East Side), the *Crown Tour* (stand on five Midtown crowns), *Awning Alley* (five awnings down a block, never touching the street) and six *sky routes* from square to square without touching the street. A pale printed ghost races you with your best run. |
+| **A course on the job list** | *Laundry Day* (ride six washing lines in the Lower East Side), the *Crown Tour* (stand on five Midtown crowns), *Awning Alley* (five awnings down a block, never touching the street), six *sky routes* from square to square without touching the street and six *Summit Runs* (stand on four of a district's tallest roofs in turn, under gold triangles). A pale printed ghost races you with your best run. |
 | **Crowns, washing lines, climbs, crane cabs** | Hidden perches and shortcuts: each goes on your map once found. A long chain that ends on a crown at golden hour or sunset becomes a cover in the Album. |
 | **The minimap** | Tap it for the full city map: pan, pinch, tap anything to pin a waypoint or ride the subway. |
 
-Markers differ by shape as well as ink (diamond, triangle, ring, square, circle), on the street, the minimap and the map. Every quarter of a collection found pays a milestone bonus.
+Markers differ by shape as well as ink (diamond, ring, square), on the street, the minimap and the map; a Summit Run's roofs carry gold triangles while you run it. Every quarter of a collection found pays a milestone bonus.
 
 The city keeps its own clock: a full day passes in about thirteen minutes of play, and each hour re-inks the skyline.
 
@@ -116,21 +113,21 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap, `Q`/
 - **A city with character.** Every building takes a material from its era, height and neighbourhood: painted cast iron and arched lofts in SoHo, brownstone rows in Harlem and the Village, limestone and buff brick towers in Midtown, white glazed brick and glass from later decades. What each building is comes from its tax lot: fire escapes on the walk-ups and tenements that have them, water tanks on the older mid-rises, window units in the older flats, the real floor height; the ground floors carry the storefronts the city's registry lists, each the kind of shop really there, with its sign, window and awning; roofs are tar, silver, gravel or green. The buildings are built up, not painted on: parapets with copings and cornices on a moulded profile, windows and shopfronts set back in the wall, and near the camera modelled fire escapes, window units, awnings, stoops, bay windows, balconies, cornice brackets and rooftop plant, placed where the facade paints them further out. And the city is lived in and worked on: lintels, hoods, pediments and quoins by era; sashes, window guards and window boxes; the bare party walls a taller building shows above its neighbour, with the ghost of the one that once stood there; plants, chairs and bikes on the fire-escape landings and washing across the back yards; areaways, cellar doors, standpipes and canopies on the street front; scaffolds over the city's sidewalk sheds and cranes over its vacant lots; dishes, aerials and roof decks on the low roofs, and a crown, pyramid, penthouse, spire or mast on every tall tower, floodlit at night. Only streets at street level are drawn (no bridges or ramps lying on the ground), with sidewalks, junction-aware markings and crossings.
 - **The street as the city lists it.** About 90,000 pieces of street furniture stand where the city's own inventories put them: 12,000 hydrants, 6,000 signal poles on the junctions that really have signals, 540 subway stairs, 2,000 bus stops and 730 shelters, newsstands, kiosks, litter baskets, pay stations, benches, 10,000 bike racks, the bike-share docks in the parking lane, café tables outside the restaurants licensed for them, dining sheds, and 2,100 buildings wrapped in the sidewalk sheds of their real permits. Crowds gather where the blocks are busy (Midtown, SoHo, the hubs) and thin out on the quiet ones, and wait at the bus stops, subway stairs and newsstands; the buses keep to the real bus streets and pull in at the real stops.
 - **A planned ground.** Everything between the buildings is surveyed and laid out on purpose rather than scattered: 32 kinds of ground (lawns, woods, gardens, courts, ball fields, tracks, plazas, piers, paths, back gardens, courtyards and more), each drawn with its own markings in the place's own frame; 147,000 trees (the census street trees by species, plus allées, groves and woods in the parks); and about 59,000 modelled pieces of furniture placed by rule: lamps and benches along the paths, railings and lamps on the waterfront, fences round courts and playgrounds, planters round plazas, headstones in rows. See "The ground plan" in [`docs/DESIGN.md`](docs/DESIGN.md).
-- **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the bars, pharmacies, laundromats, hotels and theatres the city lists, painted wall ads, graffiti and wheat-pasted bills, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them.
-- **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips, homing strikes. Camera, sound and haptics are all driven by the load on the line. On the ground: a walk that builds to a sprint and carves its turns, power slides, long jumps, step-ups and mantles.
+- **Street life.** About 130 pedestrians in four builds and many outfits, who arrive out of view and dissolve in through the print's halftone; Times Square's stacked billboards, neon blade signs over the bars, pharmacies, laundromats, hotels and theatres the city lists, painted wall ads, graffiti and wheat-pasted bills, steaming Con Ed stacks on the avenues and pigeons that scatter when you land among them. In a district Halcyon holds, its grey billboards hang on the towers (six to a district).
+- **Movement.** Tethers attach to real geometry (no sky hooks) on an elastic line with real pendulum weight; wall-running, vaulting, dives, air boosts, ledge zips. There is no health: a knock (a splash, a clip) costs the trick chain, Flow and whatever the package can take. Camera, sound and haptics are all driven by the load on the line. The hero's body follows through: clips blend from whatever weight they have, a trick's shape opens while the turn is still going, the turn spins about the body's real centre of mass, the head looks where the hero is going, and on a line the legs trail and swing through. On the ground: a walk that builds to a sprint and carves its turns, power slides, long jumps, step-ups and mantles.
 - **Tricks.** Swipe in the air for corkscrews (doubles, triples), switch flips and each crew member's own signature move; perfect releases, dashes and drops join the chain, and catching anything banks it, multiplied by its length.
 - **The city as a playground.** Washing lines to ride, awnings to bounce on, scaffolds and fire escapes to run up, crane jibs that slew round with you, spires to whip round, crowns to stand on, corner whips onto the cross street, reeling, wall clings and kicks, rolls, skims over the traffic and a tempo that builds over the music. The city answers: pigeons going up off ledges and water tanks, washing flapping in your wake, people stopping to film you, cabs honking, wind down the avenues, steam stacks that lift you, and showers that make the walls slick. Named courses with ghosts of your best run.
-- **Dispatch.** Five-minute shifts on a district's order board against Halcyon's drones: seven packages that each change the swing, a bag of two (three with Nico) for stacking, one-way wind lanes, street gridlock, three strikes, overtime, a shift report. Each order's drone is timed from where you stand, so every race can be won: a good route beats it by a quarter of the time in the first district and a tenth in the last.
-- **The campaign.** Six districts held by Halcyon, each with a market share that follows your recent shifts. Take half and the district's flagship races you over five to seven stops; beat it and the district is free (its colour returns), the next one opens, a recruit joins with one movement perk, and a piece of gear opens new routes (a longer line for sky drops on the supertalls, grip for rain shifts).
-- **Builds.** 18 mods in four families (swing, flow, package and route) drafted during a shift; 16 gear items in 4 slots with 3 levels each.
-- **Collection.** 76 real landmarks to find as postcards, in six sets that grant permanent perks; 7 designed suits, each with its own pattern and modelled headgear.
-- **The open city.** One continuous Manhattan with a persistent position, wallet and clock. 38 neighbourhoods (the city's own Neighborhood Tabulation Areas), 119 subway station complexes with their real names and lines, 132 repeatable jobs with medals, 267 parcels, 60 summits, street requests, hot dog carts, walking crowds that react to you, cabs you can ride, a day and night cycle, and a full map with waypoints and fast travel. Everything is placed deterministically from the real map, so every player's city is the same.
+- **Dispatch.** Five-minute shifts on a district's order board against Halcyon's drones: seven packages that each change the swing, a bag of two (three with Nico) for stacking, one-way wind lanes, street gridlock, three strikes, overtime, a shift report. Each order's drone is timed from where you stand, so every race can be won: a good route beats it by a quarter of the time in the first district and a tenth in the last. You can watch the race: the drone climbs out of its depot, crosses the roofs and drops on the door, while its card races your time against the drone's. Each district has a package of its own on its board (theatre tickets that must beat the curtain, a wet canvas, a pizza, a sealed bid, a bouquet, a cat), and two packages that suit each other make a combo in the bag (Lift, Warm, Padded, Pair). Every order carries a note from its customer, and twelve regulars, two to a district, come back shift after shift with a story told a line at a time; the last line waits until their district is free.
+- **The campaign.** Six districts held by Halcyon, each with a market share that follows your recent shifts. Take half and the district's flagship races you over five to seven stops, each flagship by a rule of its own (no marker but a searchlight, tall roofs only, jammed streets, a flagship that speeds up, a storm, and all of it at once); beat it and the district is free: its medium prints back in a wave from where you stand, the Halcyon billboards peel off, the crowd cheers, the next district opens, a recruit waits on a nearby roof and joins with one movement perk, and the district's route tool goes in the kit for good (a mid-air jump, a longer line for sky drops on the supertalls, grip for rain shifts, a second air boost, a wingsuit, a faster winch).
+- **Builds.** 18 mods in four families (swing, flow, package and route) drafted during a shift; six route tools in the kit, one for each district freed, always on (no levels, slots or upgrades).
+- **Collection.** 76 real landmarks to find as postcards, kept on an Album page per district; a crew of eight couriers in hoodies, each with a knack and a signature trick.
+- **The open city.** One continuous Manhattan with a persistent position, wallet and clock. 38 neighbourhoods (the city's own Neighborhood Tabulation Areas), 119 subway station complexes with their real names and lines, 132 repeatable jobs and 15 courses with medals, walking crowds that react to you, cabs you can ride, a day and night cycle, and a full map with waypoints and fast travel. Everything is placed deterministically from the real map, so every player's city is the same.
 - **Modes.** Dispatch shifts and showdowns, rain shifts, a seeded Daily Shift, and the open city.
 - **PWA.** Manifest, icons, safe-area aware portrait UI, adaptive resolution. Each build is cached as one consistent, hash-checked set, so it plays offline and a bad deploy can never replace a working one; new builds are offered in the hub, never forced mid-shift.
 - **Comfort.** Reduced camera motion (follows the device setting), steering sensitivity, a left-handed layout, a 30 fps battery mode, replayable training, 44 px touch targets, and a backup code to move progress between devices.
-- **Sound.** Music rotates through the open city with quiet stretches between tracks (calmer at night) and swells when you take a job; a traffic bed and distant horns follow your height above the street.
+- **Sound.** Music rotates through the open city with quiet stretches between tracks (calmer at night) and swells when you take a job; a traffic bed and distant horns follow your height above the street. Each district's shift has its own take on the music (track, speed, a filtered colour, the key of the perfect-release stab), and the mix opens up as the multiplier climbs.
 
-Design rationale and tuning numbers are in [`docs/DESIGN.md`](docs/DESIGN.md). Asset sources and licences are in [`CREDITS.md`](CREDITS.md).
+Design rationale and tuning numbers are in [`docs/DESIGN.md`](docs/DESIGN.md). The research behind the hero's motion, and what is next for it, is in [`docs/ANIMATION.md`](docs/ANIMATION.md). Asset sources and licences are in [`CREDITS.md`](CREDITS.md).
 
 ## Project layout
 
@@ -151,7 +148,7 @@ src/world/                  the city
   furniture.js              the modelled street and park furniture (props.glb kits) and procedural fences, streamed by distance
   streets.js                street graph, names, spatial lookup
   traffic.js                instanced cars on the street graph (re-inked by part: paint, glass, tyres; cabs always gold)
-  crowd.js                  pedestrians in four builds on the pavements (dissolving in and out), hot dog carts
+  crowd.js                  pedestrians in four builds on the pavements (dissolving in and out)
   streetlife.js             Times Square billboards, neon blade signs, wall art, steam stacks, pigeons in the street and on ledges and tanks (they scatter as a flock)
   surfaces.js               the city read as a playground: washing-line rails, awning pads, scaffold and fire-escape climbs, crowns and cabs to perch on, crane jibs and spires, derived from the modelled parts
   cityfx.js                 the reactive city: avenue wind with paper and streaks, steam lifts from the vents, passing rain
@@ -165,30 +162,32 @@ src/world/                  the city
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
   media.js                  a medium per district: the six media, the district map built from the neighbourhood outlines, quiet ground, each medium's wardrobe; the districts Halcyon holds and the liberation wave
   signs.js                  Chinatown's shop signs: the bilingual signboard atlas and the facade shader's lookup
+  billboards.js             Halcyon's grey billboards on a held district's towers, peeled off by the liberation wave
 src/player/                 player.js (the movement state machine), physics.js (its constants), move_swing / move_ground / move_wall / move_tricks / move_reach / move_surface.js (each mode's update, mixed into Player; move_surface is the city's surfaces: rails, awnings, climbs, perches, jibs, whips, skims), avatar.js (the crew member being played, clip blending, inked line), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
   motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass, colour grade, impact frames and misprint flash
   mediumpass.js             the district media, drawn in the print pass: each pixel put back in the world and reprinted in its district's medium; the held districts' machine print
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
-  run.js                    one shift: Flow, score, strikes, rewards, gridlock; also runs single jobs in the open city
+  run.js                    one shift: Flow, pay, strikes, rewards, gridlock; also runs single jobs in the open city
   dispatch.js               the order board, the bag and the drone races   ← the race's tuning (V_REF, margin) is here
-  packages.js               the seven packages and how each changes the swing   ← data table
+  packages.js               the packages, each district's own, the bag's combos, and how each changes the swing   ← data table
+  customers.js              customers' notes and the regulars' stories   ← data table
+  recruits.js               the recruit waiting on a roof after a district is freed
   campaign.js               market share per district, the showdown, freeing, recruits
   showdown.js               a district's flagship, head to head over a run of stops
-  openworld.js              the open city: what exists, what is nearby, discovery, jobs, requests, clock   ← add activities here
+  openworld.js              the open city: what exists, what is nearby, discovery, jobs, the summits, clock   ← add activities here
   calls.js                  the open city's job types   ← add new ones here
-  portfolio.js              each medium's collectable sets (Downtown: zine, flyers; FiDi: bonds, parade plaques; Chelsea: artist's proofs, opening invitations; Midtown: a sign's letters, show cards; Uptown: pressed leaves, bird sketches; Harlem: linocut blocks, record labels, bird plates), placed by neighbourhood
+  portfolio.js              each medium's collectable sets (Downtown: zine, flyers; FiDi: bonds, parade plaques; Chelsea: artist's proofs, opening invitations; Midtown: a sign's letters, show cards; Uptown: pressed leaves, bird sketches; Harlem: linocut blocks, record labels, bird plates), placed by neighbourhood; the object each main set makes
   rival.js                  each medium's rival and their ring race (PASTE, BURIN, PROOF, HEADLINER, FIELD NOTES, SUGAR), with rematches that get faster
-  perks.js                  the perk each district's finished main set grants
-  courses.js                the timed courses (Laundry Day, Crown Tour, Awning Alley, the no-ground Sky Routes): routes from the surfaces, ghost tapes and the ghost figure
+  courses.js                the timed courses (Laundry Day, Crown Tour, Awning Alley, the no-ground Sky Routes, the Summit Runs): routes from the surfaces, ghost tapes and the ghost figure
   broadway.js               the Broadway Line: the route traced up the real Broadway, its beacons, legs and splits
   plates.js                 the hero's plate: a won medium worn by choice
   disguise.js               each medium's boss disguise, one layer per shield (notices, certificates, colour separations, bulbs, umbrellas; HALCYON PRIME's gloss cracks into print)
-  entities.js               drones, boss, shots, pickups, rings, waypoint pins, particles
-  mods.js gear.js           in-run mods / permanent gear   ← data tables
+  entities.js               drones, boss, pickups, rings, waypoint pins, particles
+  mods.js gear.js           in-run mods / the kit's route tools   ← data tables
   chapters.js landmarks.js  districts / postcards          ← data tables
   save.js                   localStorage profile + stat builder
-src/ui/                     hud.js, dispatchhud.js (the order card, share bar and wind plate), menus.js, map.js (the city map, as a zine), letters.js (sound words and title cards in the world, lettered per medium), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
+src/ui/                     hud.js, dispatchhud.js (the order card, share bar and wind plate), playtest.js (the notes a tester copies back: device, frame rate, flagged moments, errors), menus.js, map.js (the city map, as a zine), letters.js (sound words and title cards in the world, lettered per medium), icons.js (the line-glyph family), notice.js (crash / save / graphics cards)
 src/audio/audio.js          SFX, music scenes and the open-city rotation, synthesised wind, city bed and horns
 assets/                     data (city), models, audio, fonts, icons
 tools/                      data + asset pipelines (not needed at runtime); tools/blender = models and animation
@@ -200,12 +199,12 @@ vendor/three/               three.js r170 (MIT)
 Everything content-like is a data table, so most expansions are one entry:
 
 - **New mod:** append to `MODS` in `src/game/mods.js` (`apply(stats, runMods, stacks)`), add its unlock level to `MOD_UNLOCK_LEVEL`.
-- **New gear / suit:** append to `GEAR` in `gear.js` / `SUITS` in `src/player/avatar.js`.
+- **New tool / crew member:** append to `TOOLS` in `gear.js` (and name it as a district's `reward` in `chapters.js`) / `CREW` in `src/player/crew.js` (its knack in `CREW_PERK`).
+- **New package, note or regular:** a package is a row in `PACKAGES` in `packages.js` (a district's own one goes in `DISTRICT_SPECIAL`); customer notes and the regulars' lines are in `src/game/customers.js`.
 - **New district:** append to `CHAPTERS` in `chapters.js` (real lat/lon centre, radius, time of day, call pool, boss spec).
 - **New landmark:** append to `LANDMARKS` in `landmarks.js` with a real lat/lon; it is placed on the nearest roof automatically.
 - **New call type:** add a class in `calls.js` with `prepare / begin / update / cleanup / progress`, register it in `CALLS`, add its key to a district's `pool`. To make it a street job too, add it to `JOB_INFO` and the type list in `_generate()` in `openworld.js`.
 - **New collectible or thing to find:** generate its spots in `OpenWorld._generate()`, show and hide it in `_nearby()`, pay it out in `update()` or `onPickup()`, and add a row to `progress()`; the map and the Collection tab read from there.
-- **New street request:** add a kind to `_requests()` / `_beginRequest()` in `openworld.js`.
 - **New enemy:** add a spawn function and behaviour branch in `entities.js`.
 - **New palette:** add a print to `TIMES` in `src/world/sky.js` (a dozen inks with fixed roles) and name it in a district's `time`.
 - **A district medium's content:** key each piece by the medium's id from `MEDIA` in `src/world/media.js`: its `wardrobe` there, `LETTERING` in `letters.js`, a wipe (`WIPES` in `game.js` plus a `#wipe[data-m=…]` rule in the CSS), sets in `PAGES` (`portfolio.js`), a rival in `RIVALS` (`rival.js`) and a boss disguise in `DISGUISES` (`disguise.js`). The covers and the plate come with the sets and the rival.
@@ -301,6 +300,8 @@ Tripo's own exports are meshopt-compressed; decode them first (for example with 
 
 ### Testing on a phone
 
+[`docs/PLAYTEST.md`](docs/PLAYTEST.md) is the kit for a round of phone playtests: how to get the game onto a phone, a 25-minute session script, what to watch for and what to send back. With `?playtest` in the address a flag button (⚑) sits in the corner: a tap notes the moment (where, what mode, how fast). **More → Copy playtest notes** then gives one block of text with the build, device, settings, progress, frame rate, the session's shifts, the flagged moments and any errors.
+
 Add `?stats` to the address (for example `https://jfeuerstein.github.io/swinggame/?stats`) for a corner readout of the frame rate and the slowest frame, the canvas size and the resolution scale auto quality has settled on, and the scene's draw calls and triangles. `?noquality` holds the resolution fixed. The budget these are read against is in [`docs/DESIGN.md`](docs/DESIGN.md) under World; nothing has been measured on a phone yet, so a reading from a mid-range Android phone and an older iPhone is the most useful thing to send back.
 
 ### Tests
@@ -313,20 +314,20 @@ node tools/test/feel.js 40.7265 -73.9815 "Ave.A$" 12    # same on a low-rise ave
 node tools/test/shift.js 0 [seed] [vet] # an autopilot plays a whole dispatch shift in district 1: each delivery's leg speed and its margin on the drone (blunt: it never plans a route)
 node tools/test/shiftflow.js            # a scripted shift and a daily: the board, collecting, stacking, the draft, overtime and the report with the district's share
 node tools/test/dispatch.js             # the race against the drones (a good route wins by 25% in the first district and 10% in the last; a fall or a slow route loses), an order left to its drone, a box in the bag, the wind lanes on the real one-way streets, gridlock, a showdown won and lost
-node tools/test/unit.mjs                # no browser: the gesture classifier, the economy (gear costs and caps, mod pool, drafts, XP), the packages (a fragile package cracks on one trick in three, coffee spill, cooling) and the campaign's share
+node tools/test/unit.mjs                # no browser: the gesture classifier, the economy (the kit, mod pool, drafts, XP), the packages (a fragile package cracks on one trick in three, coffee spill, cooling, each district's own, the bag's combos), customers' notes and the regulars, and the campaign's share
 node tools/test/facing.js               # the hero faces the way he travels (measured from the skeleton)
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 34 camera set-ups every run (every district by day and night too) (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
-node tools/test/world.js                # the open city: content counts and placement, discovery, every job type and street request, cab surfing, fast travel, map, clock
-node tools/test/surfaces.js             # the city's surfaces: washing lines, awnings, crowns, jibs, spires, corner whips, reeling, clinging and kicking, rolls, the tempo, steam, the courses and their ghosts
+node tools/test/world.js                # the open city: content counts and placement, discovery, every job type, the Summit Runs, cab surfing, the Album's district pages, fast travel, map, clock
+node tools/test/surfaces.js             # the city's surfaces: washing lines, awnings, crowns, jibs, spires, corner whips, reeling, clinging and kicking, rolls, the tempo, steam, the courses (Summit Runs included) and their ghosts
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap, the scene budget over Bryant Park
-node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, decoded-track eviction, suspended contexts
+node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, each district's music and the layers the multiplier opens, decoded-track eviction, suspended contexts
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
 node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
-node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look; held districts (drained and cool in all four looks, the hero in colour, isHeld against the map, the liberation wave); the six districts' lettering, wipes, wardrobes, drifts, portfolios, cover, rivals, plate and disguises, and Chinatown's signs; set milestones, perks, rematches, the Broadway Line and the Portfolio pages
+node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look; held districts (drained and cool in all four looks, the hero in colour, isHeld against the map, the liberation wave); the six districts' lettering, wipes, wardrobes, drifts, portfolios, cover, rivals, plate and disguises, and Chinatown's signs; set milestones (no stat perks), rematches, the Broadway Line and the Album's district pages
 node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 
@@ -359,4 +360,4 @@ Alternatives are listed in [`CREDITS.md`](CREDITS.md).
 - Music is four short loops; the rotation and quiet stretches keep them from wearing thin, but more tracks would help most.
 - Tested here in headless desktop Chromium at phone size; it has not been run on a physical iPhone in this session, so on-device tuning (thumb sensitivity, resolution) is the first thing to check.
 
-Ideas that slot into the existing structure: more call types (rescue catches, timed photo ops, stealth tails), elite drone variants, district-specific modifiers, weekly challenge seeds, ghost replays for the Daily, bridges and outer boroughs, ground elevation; and for the open city: photo spots, rooftop races between summits, shop fronts to enter, per-neighbourhood completion rewards, rideable subway and ferries.
+Ideas that slot into the existing structure: more call types (rescue catches, timed photo ops, stealth tails), elite drone variants, district-specific modifiers, weekly challenge seeds, ghost replays for the Daily, bridges and outer boroughs, ground elevation; and for the open city: photo spots, shop fronts to enter, per-neighbourhood completion rewards, rideable subway and ferries.

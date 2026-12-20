@@ -1,15 +1,14 @@
-// Dynamic world objects: Halcyon drones, the district boss, projectiles,
-// pickups, fly-through rings, waypoint pins and particle bursts.
+// Dynamic world objects: Halcyon drones, the district boss, pickups,
+// fly-through rings, waypoint pins and particle bursts.  Nothing here fires at the hero.
 // Models: Quaternius Sci-Fi Essentials Kit (CC0).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { Emitter, clamp, TAU, damp, angDiff } from '../core/util.js';
+import { Emitter, TAU, damp, angDiff } from '../core/util.js';
 import { toonMaterial, addOutline, outlineMaterial, keepComic, keepComicTree, INK } from '../core/toon.js';
 import { INK_GLSL } from '../world/sky.js';
 import { lineUniforms } from '../world/inklines.js';
 
-const _hit = {};
 const _v = new THREE.Vector3(),
   _c = new THREE.Color();
 const MAX_P = 600;
@@ -119,42 +118,27 @@ export class Entities extends Emitter {
     this.group.name = 'entities';
     scene.add(this.group);
     this.enemies = [];
-    this.shots = [];
     this.pickups = [];
     this.rings = [];
     this.beacons = [];
     this.fx = new Particles(scene);
     this.models = {};
     this.time = 0;
-    this.fireGate = 0;
     this.level = 1;
     // shared geometry / materials
     this.coinGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.12, 12).rotateX(Math.PI / 2);
     this.coinMat = toonMaterial({ color: 0xf5b83d, emissive: 0xf5b83d, emissiveIntensity: 0.35 });
-    this.healthGeo = new THREE.OctahedronGeometry(0.7);
-    this.healthMat = toonMaterial({ color: 0x7fdca4, emissive: 0x7fdca4, emissiveIntensity: 0.4 });
     this.signalGeo = new THREE.IcosahedronGeometry(0.8, 0);
     this.signalMat = keepComic(new THREE.MeshBasicMaterial({ color: 0x39c9bd, fog: false }));
-    this.shotGeo = new THREE.SphereGeometry(0.45, 10, 8);
-    this.shotMat = keepComic(new THREE.MeshBasicMaterial({ color: 0xe8452c, fog: false }));
     this.ringGeo = new THREE.TorusGeometry(1, 0.055, 8, 40);
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
     this.discGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
     this.crateGeo = new THREE.BoxGeometry(0.9, 0.9, 0.9);
-    // world objects: lost parcels and the things people in the street ask you to fetch
-    const balloon = new THREE.SphereGeometry(0.75, 10, 8).scale(1, 1.2, 1);
-    const hat = new THREE.CylinderGeometry(0.34, 0.4, 0.34, 10).translate(0, 0.17, 0);
-    const cat = new THREE.ConeGeometry(0.42, 0.9, 6).translate(0, 0.45, 0);
     this._late = () => {
       this.pickupKinds = {
         coin: [this.coinGeo, this.coinMat],
-        health: [this.healthGeo, this.healthMat],
         package: [this.crateGeo, this.crateMat],
         signal: [this.signalGeo, this.signalMat, 1.3],
-        parcel: [this.crateGeo, toonMaterial({ color: 0xf5b83d, emissive: 0xf5b83d, emissiveIntensity: 0.45 }), 1.25],
-        balloon: [balloon, toonMaterial({ color: 0xe8452c, emissive: 0xe8452c, emissiveIntensity: 0.3 })],
-        hat: [hat, toonMaterial({ color: 0x161c36 }), 1.4],
-        cat: [cat, toonMaterial({ color: 0xf08a3c }), 1.2],
       };
     };
     this.crateMat = toonMaterial({ color: 0xd9a25a });
@@ -351,7 +335,6 @@ export class Entities extends Emitter {
       g.add(m);
     }
     g.add(new THREE.Mesh(this.ringGeo, keepComic(new THREE.MeshBasicMaterial({ color: 0xf5b83d, fog: false }))));
-    g.add(new THREE.Mesh(this.shotGeo, this.shotMat));
     const mats = this._markerMats(0x39c9bd); // one program for every ink and shape
     g.add(new THREE.Mesh(this.pinGeo, mats.pin), new THREE.Mesh(this.markGeo, mats.ring));
     g.add(this._instance('drone').holder);
@@ -404,13 +387,8 @@ export class Entities extends Emitter {
       pos: new THREE.Vector3(x, y, z),
       home: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
-      hp: opts.hp || 1,
-      maxHp: opts.hp || 1,
       radius: 1.5,
       dead: false,
-      fireRate: opts.fireRate || 3.2,
-      cool: 1 + Math.random() * 2.5,
-      charge: 0,
       speed: opts.speed || 9,
       maxSpeed: opts.maxSpeed || 0,
       path: opts.path || null,
@@ -420,12 +398,9 @@ export class Entities extends Emitter {
       flash: 0,
       yaw: 0,
       coins: opts.coins === undefined ? 3 : opts.coins,
-      passive: !!opts.passive,
-      // a Halcyon courier (src/game/dispatch.js) is flown by its order: it sits wherever `track` says, can't be
-      // struck, and faces the way it is going rather than the hero
+      // a Halcyon courier (src/game/dispatch.js) is flown by its order: it sits wherever `track` says and faces the
+      // way it is going rather than the hero
       track: opts.track || null,
-      untargetable: !!opts.untargetable,
-      staticCd: 0,
       ...vis,
     };
     if (opts.cargo !== undefined) {
@@ -450,7 +425,8 @@ export class Entities extends Emitter {
 
   /**
    * A district's flagship.  `opts.race` makes it a racer for a showdown (src/game/showdown.js): no shield drones and
-   * no shield bubble, flown along `opts.track` like a courier drone, firing only a light volley when the hero is close.
+   * no shield bubble, flown along `opts.track` like a courier drone.  Without it the flagship hangs over its district
+   * behind a ring of shield drones (its disguise counts them: src/game/disguise.js).
    */
   spawnBoss(spec, x, y, z, level, opts = {}) {
     const vis = this._instance('boss');
@@ -465,9 +441,6 @@ export class Entities extends Emitter {
       maxHp: spec.hp,
       radius: 5.5,
       dead: false,
-      fireRate: spec.fire,
-      cool: 3,
-      charge: 0,
       shields: [],
       vulnerable: 0,
       phase: 0,
@@ -477,7 +450,6 @@ export class Entities extends Emitter {
       coins: 40,
       level,
       wander: 0,
-      windowDmg: 0,
       target: new THREE.Vector3(x, y, z),
       ...vis,
     };
@@ -493,9 +465,7 @@ export class Entities extends Emitter {
     this.enemies.push(e);
     if (opts.race) {
       e.track = opts.track;
-      e.untargetable = true;
       e.bubble.visible = false;
-      e.volley = opts.volley || 0;
     } else this._raiseShields(e);
     return e;
   }
@@ -505,11 +475,9 @@ export class Entities extends Emitter {
     for (let i = 0; i < n; i++) {
       const d = this.spawnDrone(b.pos.x, b.pos.y, b.pos.z, {
         kind: 'shield',
-        hp: 1 + (b.level > 3 ? 1 : 0),
         orbit: { boss: b, a: (i / n) * TAU, r: 20 + (i % 2) * 7, h: ((i % 3) - 1) * 6 },
         tint: '#39c9bd',
         coins: 2,
-        fireRate: 5 + Math.random() * 2,
       });
       b.shields.push(d);
     }
@@ -620,111 +588,25 @@ export class Entities extends Emitter {
       this.group.remove(b.group);
       b.removed = true;
     }
-    for (const s of this.shots) this.group.remove(s.mesh);
     this.enemies = [];
     this.pickups = [];
     this.rings = [];
     this.beacons = [];
-    this.shots = [];
   }
 
-  // ------------------------------------------------------------------ combat
-  /** Best enemy to strike: in range, roughly ahead, with a clear line. */
-  targetFor(player) {
-    const p = player.pos,
-      range = player.stats.strikeRange;
-    const fx = player.fx,
-      fz = player.fz;
-    let best = null,
-      bs = 1e9;
-    for (const e of this.enemies) {
-      if (e.dead || e.untargetable) continue;
-      if (e.type === 'boss' && e.vulnerable <= 0) continue;
-      const dx = e.pos.x - p.x,
-        dy = e.pos.y - p.y,
-        dz = e.pos.z - p.z,
-        d = Math.hypot(dx, dy, dz);
-      if (d > range + e.radius) continue;
-      const hd = Math.hypot(dx, dz) || 1;
-      const ang = Math.acos(clamp((dx * fx + dz * fz) / hd, -1, 1));
-      if (ang > 1.25 && d > 14) continue;
-      const score = d + ang * 22;
-      if (score >= bs) continue;
-      if (this.city.raycast(p.x, p.y, p.z, dx / d, dy / d, dz / d, d - e.radius, _hit, true)) continue;
-      bs = score;
-      best = e;
-    }
-    return best;
-  }
-
-  damage(e, amount, why = 'strike') {
-    if (e.dead) return false;
-    if (e.type === 'boss' && e.vulnerable <= 0) {
-      this.fx.burst(e.pos.x, e.pos.y, e.pos.z, 0x39c9bd, 10, 14, 0.5, 0.4, 0);
-      this.emit('blocked', e);
-      return false;
-    }
-    e.hp -= amount;
-    e.flash = 0.25;
-    if (e.type === 'boss' && e.hp > 0) {
-      // the core only takes so much per opening, so every boss is a multi-phase fight
-      e.windowDmg += amount;
-      if (e.windowDmg >= Math.ceil(e.maxHp / 3)) e.vulnerable = Math.min(e.vulnerable, 0.6);
-    }
-    this.fx.burst(e.pos.x, e.pos.y, e.pos.z, 0xf5b83d, 14, 13, 0.55, 0.5, 8);
-    if (e.actions.Hit) {
-      e.actions.Hit.reset().setLoop(THREE.LoopOnce, 1).play();
-    }
-    this.emit('enemyHit', e, amount, why);
-    if (e.hp <= 0) this.kill(e, why);
-    return true;
-  }
-
-  kill(e, why) {
+  /** Takes a drone out of the sky in a burst, scattering the tips it carried (a thief caught: src/game/calls.js). */
+  kill(e) {
     if (e.dead) return;
     const { x, y, z } = e.pos;
-    this.fx.burst(x, y, z, 0xf08a3c, e.type === 'boss' ? 90 : 34, e.type === 'boss' ? 30 : 16, e.type === 'boss' ? 1.6 : 0.8, 0.9, 6);
+    this.fx.burst(x, y, z, 0xf08a3c, 34, 16, 0.8, 0.9, 6);
     this.fx.burst(x, y, z, 0xffffff, 12, 22, 0.5, 0.3, 0);
     if (e.coins) this.dropCoins(x, y, z, e.coins);
-    if (e.type === 'boss') for (const s of e.shields) if (!s.dead) this.kill(s, 'boss');
     this.removeEnemy(e);
-    this.emit('enemyDown', e, why);
-  }
-
-  fire(e, speed = 30, spread = 0, color = 0xe8452c) {
-    const p = this.player;
-    // lead the target a little
-    const d0 = e.pos.distanceTo(p.pos),
-      tt = Math.min(1.2, d0 / speed) * 0.7;
-    _v.set(p.pos.x + p.vel.x * tt, p.pos.y + p.vel.y * tt, p.pos.z + p.vel.z * tt)
-      .sub(e.pos)
-      .normalize();
-    if (spread) {
-      _v.x += (Math.random() - 0.5) * spread;
-      _v.y += (Math.random() - 0.5) * spread;
-      _v.z += (Math.random() - 0.5) * spread;
-      _v.normalize();
-    }
-    const mesh = new THREE.Mesh(this.shotGeo, this.shotMat);
-    mesh.position.copy(e.pos);
-    this.group.add(mesh);
-    this.shots.push({
-      mesh,
-      pos: mesh.position,
-      vel: _v.clone().multiplyScalar(speed),
-      speed,
-      life: 4.5,
-      age: 0,
-      turn: 0.8 + this.level * 0.14,
-      dmg: 9 + this.level * 2.5,
-    });
-    this.emit('shot', e);
   }
 
   // ------------------------------------------------------------------ update
   update(dt) {
     this.time += dt;
-    this.fireGate -= dt;
     const p = this.player,
       pp = p.pos;
     // --- enemies
@@ -735,7 +617,7 @@ export class Entities extends Emitter {
         dy = pp.y - e.pos.y,
         dz = pp.z - e.pos.z,
         dist = Math.hypot(dx, dy, dz);
-      if (e.type === 'boss') this._boss(e, dt, dist);
+      if (e.type === 'boss') this._boss(e, dt);
       else if (e.orbit) {
         const o = e.orbit;
         o.a += dt * 0.9;
@@ -766,46 +648,14 @@ export class Entities extends Emitter {
         e.pos.y += (ty - e.pos.y) * Math.min(1, dt * 1.5);
         e.pos.z += (tz - e.pos.z) * Math.min(1, dt * 1.5);
       }
-      // weapons
-      if (e.type === 'drone' && !e.passive && e.kind !== 'thief') {
-        e.cool -= dt;
-        // only one drone winds up at a time, so a patrol reads as a rhythm of shots rather than a wall of them
-        if (e.cool <= 0 && dist < 110 && e.charge <= 0 && this.fireGate <= 0) {
-          if (!this.city.raycast(e.pos.x, e.pos.y, e.pos.z, dx / dist, dy / dist, dz / dist, dist, _hit, false)) {
-            e.charge = 0.75;
-            this.fireGate = Math.max(0.55, 1.5 - this.level * 0.15);
-            if (e.actions.Charging) e.actions.Charging.reset().setLoop(THREE.LoopOnce, 1).play();
-            this.emit('charge', e);
-          } else e.cool = 0.6;
-        }
-        if (e.charge > 0) {
-          e.charge -= dt;
-          if (e.charge <= 0) {
-            this.fire(e, 40 + this.level * 2);
-            e.cool = e.fireRate * (0.8 + Math.random() * 0.5);
-          }
-        }
-      }
-      // static field mod: buzzing an enemy at speed hurts it
-      if (this.staticField && e.type === 'drone' && !e.untargetable && dist < 7.5 + e.radius && p.speed > 28) {
-        e.staticCd -= dt;
-        if (e.staticCd <= 0) {
-          e.staticCd = 1.2;
-          this.damage(e, 1, 'static');
-          if (e.dead) continue;
-        }
-      } else e.staticCd = 0;
       e.holder.position.copy(e.pos);
       const face = e.track ? (Math.hypot(e.vel.x, e.vel.z) > 0.5 ? Math.atan2(e.vel.x, e.vel.z) : e.yaw) : Math.atan2(dx, dz);
       e.yaw += angDiff(e.yaw, face) * Math.min(1, dt * 5);
       e.holder.rotation.y = e.yaw;
-      if (e.flash > 0 || e.charge > 0) {
+      if (e.flash > 0) {
         e.flash -= dt;
-        const k = e.flash > 0 ? 1.6 : 0.8 * (1 - e.charge / 0.75);
         e.inst.traverse((o) => {
-          if (o.isMesh && o.material.emissive) {
-            o.material.emissive.setRGB(k, k * (e.flash > 0 ? 1 : 0.15), k * (e.flash > 0 ? 1 : 0.1));
-          }
+          if (o.isMesh && o.material.emissive) o.material.emissive.setRGB(1.6, 1.6, 1.6);
         });
         e._lit = true;
       } else if (e._lit) {
@@ -816,30 +666,6 @@ export class Entities extends Emitter {
       }
     }
     if (this.enemies.some((e) => e.dead)) this.enemies = this.enemies.filter((e) => !e.dead);
-
-    // --- shots
-    for (const s of this.shots) {
-      s.life -= dt;
-      s.age += dt;
-      const d = Math.hypot(s.pos.x - pp.x, s.pos.y - pp.y, s.pos.z - pp.z);
-      if (s.age < 1.2 && d > 3) {
-        // bolts curve toward the hero for a moment: break line of sight or change direction to shake them
-        _v.set(pp.x - s.pos.x, pp.y - s.pos.y, pp.z - s.pos.z).multiplyScalar(s.speed / d);
-        s.vel.lerp(_v, Math.min(1, s.turn * dt)).setLength(s.speed);
-      }
-      s.pos.addScaledVector(s.vel, dt);
-      if (d < 1.9) {
-        s.life = 0;
-        const l = Math.hypot(s.vel.x, s.vel.z) || 1;
-        if (p.hurt(s.dmg, s.vel.x / l, s.vel.z / l)) this.fx.burst(pp.x, pp.y, pp.z, 0xe8452c, 14, 10, 0.5, 0.4, 4);
-      } else if (s.pos.y < 0.3 || this.city.solidAt(s.pos.x, s.pos.y, s.pos.z)) {
-        s.life = 0;
-        this.fx.burst(s.pos.x, s.pos.y, s.pos.z, 0xe8452c, 5, 6, 0.35, 0.3, 4);
-      }
-      if (Math.random() < 0.5) this.fx.emit(s.pos.x, s.pos.y, s.pos.z, 0, 0, 0, 0xe8452c, 0.45, 0.25, 0);
-      if (s.life <= 0) this.group.remove(s.mesh);
-    }
-    if (this.shots.some((s) => s.life <= 0)) this.shots = this.shots.filter((s) => s.life > 0);
 
     // --- pickups
     const mag = p.stats.magnet;
@@ -866,7 +692,7 @@ export class Entities extends Emitter {
         dy = pp.y - k.pos.y,
         dz = pp.z - k.pos.z,
         d = Math.hypot(dx, dy, dz);
-      const reach = k.type === 'package' ? 3 : k.type === 'coin' || k.type === 'health' ? mag : Math.max(4.5, mag * 0.9);
+      const reach = k.type === 'package' ? 3 : k.type === 'coin' ? mag : Math.max(4.5, mag * 0.9);
       if (d < reach || k.pulled) {
         k.pulled = true;
         const sp = Math.max(30, p.speed * 1.5) * dt;
@@ -875,7 +701,7 @@ export class Entities extends Emitter {
       if (d < 1.8) {
         this.removePickup(k);
         this.emit('pickup', k);
-        this.fx.burst(pp.x, pp.y, pp.z, k.type === 'coin' ? 0xf5b83d : k.type === 'health' ? 0x7fdca4 : 0x39c9bd, 6, 6, 0.4, 0.35, 0);
+        this.fx.burst(pp.x, pp.y, pp.z, k.type === 'coin' ? 0xf5b83d : 0x39c9bd, 6, 6, 0.4, 0.35, 0);
       }
     }
     if (this.pickups.some((k) => k.taken)) this.pickups = this.pickups.filter((k) => !k.taken);
@@ -900,19 +726,12 @@ export class Entities extends Emitter {
     this.fx.update(dt);
   }
 
-  _boss(b, dt, dist) {
-    const p = this.player;
+  _boss(b, dt) {
     if (b.track) {
-      // a racer: it goes where its route says, and only snaps off a couple of shots at a hero right on its tail
+      // a racer: it goes where its route says
       const t = b.track;
       b.vel.set(t.x - b.pos.x, t.y - b.pos.y, t.z - b.pos.z).multiplyScalar(1 / Math.max(dt, 1e-4));
       b.pos.set(t.x, t.y, t.z);
-      b.cool -= dt;
-      if (b.volley && b.cool <= 0 && dist < 60) {
-        for (let i = 0; i < b.volley; i++) this.fire(b, 30 + b.level * 2, 0.3, 0xe8452c);
-        b.cool = b.fireRate * 2.2;
-        if (b.actions.Attack) b.actions.Attack.reset().setLoop(THREE.LoopOnce, 1).play();
-      }
       return;
     }
     b.shields = b.shields.filter((s) => !s.dead);
@@ -925,7 +744,6 @@ export class Entities extends Emitter {
       }
     } else if (!b.shields.length) {
       b.vulnerable = 11;
-      b.windowDmg = 0;
       b.bubble.visible = false;
       this.fx.burst(b.pos.x, b.pos.y, b.pos.z, 0x39c9bd, 40, 22, 0.8, 0.7, 0);
       this.emit('bossShield', b, false);
@@ -944,13 +762,5 @@ export class Entities extends Emitter {
     b.pos.lerp(b.target, k);
     b.bubble.rotation.y += dt * 0.4;
     b.bubble.rotation.x += dt * 0.23;
-    // volleys
-    b.cool -= dt;
-    if (b.cool <= 0 && b.vulnerable <= 0 && dist < 170) {
-      const n = 3 + Math.min(4, b.stage + Math.floor(b.level / 2));
-      for (let i = 0; i < n; i++) this.fire(b, 36 + b.level * 2, 0.22, 0xe8452c);
-      b.cool = b.fireRate * (0.9 + Math.random() * 0.4);
-      if (b.actions.Attack) b.actions.Attack.reset().setLoop(THREE.LoopOnce, 1).play();
-    }
   }
 }

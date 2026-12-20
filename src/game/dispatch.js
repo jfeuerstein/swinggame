@@ -12,8 +12,9 @@
 // fall to the street or a wrong turn loses it.  V_REF is how fast a good courier covers the city as the crow flies; the
 // dispatch test (tools/test/dispatch.js) measures a bot against it.
 import { TAU, clamp, hashStr, mulberry32 } from '../core/util.js';
-import { PACKAGES, Parcel, packagePool, pickPackage, bagCarry, bagSpeed } from './packages.js';
-import { ORDER } from './campaign.js';
+import { PACKAGES, Parcel, packagePool, pickPackage, bagCarry, bagSpeed, applyCombos } from './packages.js';
+import { ORDER, isFreed, hasTool } from './campaign.js';
+import { noteFor, pickRegular } from './customers.js';
 
 export const SHIFT_TIME = 300;
 export const V_REF = 20; // m/s, crow-flies, for a courier who swings well (tools/test/dispatch.js)
@@ -75,6 +76,7 @@ export class Dispatch {
     this.district = run.chapter.id;
     this.L = Math.max(1, ORDER.indexOf(this.district) + 1);
     this.rain = !!opts.rain;
+    this.sky = hasTool(run.save, 'g_long'); // the Long Line reaches the supertalls' roofs: sky drops come up
     this.clock = SHIFT_TIME;
     this.overtime = false;
     this.done = false;
@@ -87,7 +89,9 @@ export class Dispatch {
     this.spawnT = 0;
     this.pool = packagePool(this.district, ORDER);
     this.rnd = mulberry32(run.seed ^ 0x2c1b3c6d);
-    this.tally = { delivered: 0, late: 0, broken: 0, lost: 0, pay: 0, tips: 0, lead: 0, stacked: 0, best: null, byType: {} };
+    this.crnd = mulberry32(run.seed ^ 0x51a7e5); // customers' notes and regulars: their own stream, so the orders stay as tuned
+    this.tally = { delivered: 0, late: 0, broken: 0, lost: 0, pay: 0, tips: 0, lead: 0, stacked: 0, photo: 0, combos: 0, best: null, byType: {} };
+    this.combos = []; // what the packages in the bag are doing together (packages.js bagCombos)
     // a courier's first shift is coached: one line the first time each idea comes up (see _coach)
     this.coaching = run.save.data.stats.shifts < 1 && !run.daily;
     this.said = {};
@@ -143,8 +147,7 @@ export class Dispatch {
   _newOrder() {
     const r = this.run,
       p = this.player.pos,
-      L = this.L,
-      st = this.player.stats;
+      L = this.L;
     const type = pickPackage(this.pool, this.rnd);
     const def = PACKAGES[type];
     // hot food and coffee come out of a street-level shop door; the rest from wherever
@@ -158,12 +161,18 @@ export class Dispatch {
         pick = null;
         continue;
       }
-      // a long line reaches the supertalls' roofs: a sky drop pays more (and only couriers who can reach it get one)
-      if (st.tether >= 104 && this.rnd() < 0.25) {
+      // a sky drop, onto a supertall's roof, pays more (and only a courier with the line to reach it gets one)
+      if (this.sky && this.rnd() < 0.25) {
         drop = this._skyRoof(pick);
         sky = !!drop;
       }
       if (!drop) drop = r.pickSpot(320 + 40 * L, 600 + 60 * L, 'any', pick);
+      // not over a supertall: a drone that has to climb three hundred metres and come back down for a short hop
+      // cannot be timed fairly (it would be late however fast it flew), so that drop is drawn again
+      if (drop && !sky) {
+        const lp = legPath(this.world.city, { ...pick, y: pick.y + 4 }, { ...drop, y: drop.y + 4 });
+        if (lp.len > 1.9 * courierDist(pick, drop) + 120) drop = null;
+      }
     }
     if (!pick || !drop) return null;
     const streets = this.world.streets;
@@ -180,6 +189,14 @@ export class Dispatch {
       stacked: false,
     };
     o.dist = Math.hypot(drop.x - pick.x, drop.z - pick.z);
+    // who it is for: a note from the customer, and now and then one of the district's regulars with the next line of
+    // their story (customers.js; the last line waits for the district to be free)
+    const save = this.run.save.data;
+    o.note = noteFor(type, this.crnd);
+    if (!this.run.daily) {
+      const busy = [...this.board, ...this.bag].map((q) => q.regular && q.regular.id).filter(Boolean);
+      o.regular = pickRegular(this.district, (save.regulars ||= {}), isFreed(this.run.save, this.district), this.crnd, busy);
+    }
     o.pay = (def.pay + 0.06 * o.dist) * (1 + 0.08 * (L - 1)) * (sky ? 1.6 : 1) * (this.rain ? 1.5 : 1);
     this._fly(o);
     o.pin = this.ents.spawnBeacon(pick.x, pick.y, pick.z, hex(PICK_COLOR), 7, 120, 0);
@@ -248,12 +265,21 @@ export class Dispatch {
         dx = d.x - o.pick.x,
         dz = d.z - o.pick.z,
         dl = Math.hypot(dx, dz) || 1;
-      // cruising height over the pickup's neighbourhood, and as far off as it can fly in the time
-      const alt = legPath(city, d, o.pick).alt;
-      const reach = Math.max(10, v * atPick - (alt - o.pick.y - 4));
-      const k = Math.min(1, reach / dl),
+      // cruising height over the pickup's neighbourhood, and as far off as it can fly in the time.  The path it
+      // actually flies climbs over whatever is in the way, so the first guess can be too far out (and the drone late,
+      // which hands a short order a lead of half its time): pull the start in until the path fits
+      const alt = legPath(city, d, o.pick).alt,
+        to = { ...o.pick, y: o.pick.y + 4 };
+      let k = Math.min(1, Math.max(10, v * atPick - (alt - o.pick.y - 4)) / dl),
+        start = null,
+        leg1 = null;
+      for (let i = 0; i < 5; i++) {
         start = { x: o.pick.x + dx * k, y: alt, z: o.pick.z + dz * k };
-      const leg1 = legPath(city, start, { ...o.pick, y: o.pick.y + 4 });
+        leg1 = legPath(city, start, to);
+        const over = leg1.len - v * atPick;
+        if (over <= 2 || k < 0.01) break;
+        k = Math.max(0, k - over / dl);
+      }
       best = { d: start, leg1, wait: Math.max(0, atPick - leg1.len / v) };
     }
     o.drone = {
@@ -271,8 +297,6 @@ export class Dispatch {
     o.drone.atDrop = o.drone.atPick + DWELL + leg2.len / v;
     o.drone.e = this.ents.spawnDrone(best.d.x, best.d.y, best.d.z, {
       kind: 'courier',
-      passive: true,
-      untargetable: true,
       track: o.drone.pos,
       cargo: hex(o.def.ink),
       tint: '#d9dde6',
@@ -315,6 +339,7 @@ export class Dispatch {
       }
     }
     // the packages in the bag: cooling, spilling, and how the bag flies
+    this._combos(applyCombos(this.bag));
     for (const o of [...this.bag]) {
       o.parcel.update(dt, p);
       if (o.parcel.broken) this._fail(o, 'broken');
@@ -336,10 +361,59 @@ export class Dispatch {
         dy = pp.y - 0.55 - o.drop.y;
       if (dx * dx + dz * dz < REACH * REACH && dy > -4 && dy < PICK_H) this._deliver(o);
     }
+    this._closeCalls();
+    this._hum();
     if (this.overtime && !this.bag.length) {
       this.done = true;
       r.endShift();
     }
+  }
+
+  /**
+   * A photo finish on the way in: the courier and the drone both within a second or so of the same door.  The world
+   * slows for a beat so the last swing reads, once per order.
+   */
+  _closeCalls() {
+    const p = this.player,
+      g = this.game;
+    for (const o of [...this.bag, ...this.board]) {
+      const d = o.drone;
+      if (o.photo || !d || !d.e || d.e.dead) continue;
+      const open = o.state === 'open',
+        s = open ? o.pick : o.drop;
+      if ((open ? d.phase !== 'fly1' : d.phase !== 'fly2') || o.id !== this.focused?.id) continue;
+      const far = Math.hypot(p.pos.x - s.x, p.pos.z - s.z),
+        eta = this.droneETA(o);
+      if (far > 55 || eta > 1.6) continue;
+      const mine = Math.max(0, far - REACH) / Math.max(8, p.speed);
+      if (Math.abs(mine - eta) < 1.1) {
+        o.photo = true;
+        g.slowmo(0.35, 1.1);
+        g.audio.play('dive', 0.5, 0.7);
+      }
+    }
+  }
+
+  /** The nearest Halcyon drone in the air, heard where it is (src/audio/audio.js drone). */
+  _hum() {
+    const g = this.game,
+      c = g.camera.position;
+    let best = null,
+      bd = 1e9;
+    for (const list of [this.board, this.bag, this.gone])
+      for (const o of list) {
+        const d = o.drone;
+        if (!d || !d.e || d.e.dead || d.phase === 'wait') continue;
+        const k = Math.hypot(d.pos.x - c.x, d.pos.y - c.y, d.pos.z - c.z);
+        if (k < bd) {
+          bd = k;
+          best = d;
+        }
+      }
+    if (!best || bd > 260) return g.audio.drone(0);
+    const a = Math.atan2(best.pos.x - c.x, -(best.pos.z - c.z)) + g.cam.yaw,
+      near = 1 - bd / 260;
+    g.audio.drone(near * near, Math.sin(a), best.phase === 'leave' ? 1 : clamp(best.v / 40, 0, 1));
   }
 
   _drone(o, dt) {
@@ -358,11 +432,19 @@ export class Dispatch {
       case 'fly1':
         d.s += d.v * dt;
         onPath(d.leg1, d.s, d.pos);
+        // a frame of the door a beat before it lands, in case it wins the race you were running (src/game/game.js)
+        if (!d.shot1 && o.state === 'open' && d.leg1.len - d.s < 6 && o.id === this.focused?.id) {
+          d.shot1 = true;
+          if (Math.hypot(this.player.pos.x - o.pick.x, this.player.pos.z - o.pick.z) < 350) this.game.doorShot(o.pick, 'p' + o.id, d.pos);
+        }
         if (d.s >= d.leg1.len) {
           d.phase = 'dwell';
           d.t = 0;
           // first to the door: Halcyon has it
-          if (o.state === 'open') this._lose(o);
+          if (o.state === 'open') {
+            this.game.showDoorShot('p' + o.id, 'Halcyon got there first · ' + o.pick.addr);
+            this._lose(o);
+          }
         }
         break;
       case 'dwell':
@@ -376,10 +458,18 @@ export class Dispatch {
       case 'fly2':
         d.s += d.v * dt;
         onPath(d.leg2, d.s, d.pos);
+        if (!d.shot2 && o.state === 'carried' && d.leg2.len - d.s < 6) {
+          d.shot2 = true;
+          this.game.doorShot(o.drop, 'd' + o.id, d.pos);
+        }
         if (d.s >= d.leg2.len) {
           d.phase = 'leave';
           d.t = 0;
-          if (o.state === 'carried') this._fail(o, 'late');
+          if (o.state === 'carried') {
+            const by = Math.hypot(this.player.pos.x - o.drop.x, this.player.pos.z - o.drop.z);
+            this.game.showDoorShot('d' + o.id, (by < 70 ? 'By a propeller · ' : 'Halcyon got there first · ') + o.drop.addr);
+            this._fail(o, 'late');
+          }
           if (e.cargo) e.cargo.visible = false;
         }
         break;
@@ -389,6 +479,22 @@ export class Dispatch {
         d.pos.y += 14 * dt;
         if (d.t > 3) this.ents.removeEnemy(e);
         break;
+    }
+  }
+
+  /** Combos forming and breaking as the bag changes: a caption when one forms, and the Pair bonus marked on its orders. */
+  _combos(list) {
+    const had = this.combos.map((c) => c.id);
+    for (const c of list)
+      if (!had.includes(c.id)) {
+        this.tally.combos++;
+        this.game.hud.toast('Combo · ' + c.name, c.text);
+        this.game.audio.play('signal', 0.5, 1.3);
+      }
+    this.combos = list;
+    if (list.some((c) => c.id === 'pair')) {
+      const types = this.bag.map((o) => o.type);
+      for (const o of this.bag) if (types.filter((t) => t === o.type).length > 1) o.pair = true;
     }
   }
 
@@ -408,6 +514,9 @@ export class Dispatch {
     o.state = 'carried';
     o.parcel = new Parcel(o.type, r.mods, this.rnd);
     o.got = o.t;
+    // theatre tickets lose most of their worth once the curtain is up, at four fifths of the drone's time to the door:
+    // a good route makes it, a fall on the way does not
+    if (o.parcel.def.curtain) o.parcel.deadline = o.parcel.def.curtain * Math.max(8, (o.drone ? o.drone.atDrop : o.t + 40) - o.t);
     if (this.bag.length) {
       o.stacked = true;
       for (const b of this.bag) b.stacked = true;
@@ -424,7 +533,10 @@ export class Dispatch {
     o.pin = this.ents.spawnBeacon(o.drop.x, o.drop.y, o.drop.z, hex(DROP_COLOR), 7, 120, 1);
     this.focusId = this._urgent()?.id ?? o.id;
     r.addFlow(6);
-    r.addScore(150, 'PICKED UP', o.def.ink);
+    // snatched from under the drone at the pickup
+    const snatch = o.drone && o.drone.phase === 'fly1' && o.drone.atPick - o.t < 1.2;
+    r.pop(snatch ? 'SNATCHED!' : 'PICKED UP', o.def.ink);
+    if (snatch) g.snap('Snatched from a drone', 4);
     g.audio.play('signal', 0.8);
     g.haptic(12);
     g.hud.toast(o.def.name + ' to ' + o.drop.addr, Math.round(o.dist) + ' m · Halcyon drone ' + Math.round(this.droneETA(o)) + ' s');
@@ -448,10 +560,13 @@ export class Dispatch {
     }
     this.gone.push(o);
     const lead = Math.max(0, o.drone ? o.drone.atDrop - o.t : 0);
+    const photo = lead < 1.2 && o.drone && o.drone.phase === 'fly2';
     const worth = o.parcel.worth;
     let pay = o.pay * worth;
     if (o.stacked) pay *= 1.2; // two at once: the stack bonus
-    const tip = Math.max(0, r.tier - 1) * 6 * (1 + (r.mods.styleTip || 0)) + Math.min(20, lead * 0.5);
+    if (o.pair) pay *= 1.1; // two of a kind (the Pair combo)
+    let tip = Math.max(0, r.tier - 1) * 6 * (1 + (r.mods.styleTip || 0)) + Math.min(20, lead * 0.5);
+    if (r.mods.highRoller && r.tier >= 5) tip *= 1.5; // High Roller
     const paid = r.addCoins(pay + tip);
     t.delivered++;
     t.pay += pay;
@@ -460,12 +575,16 @@ export class Dispatch {
     if (o.stacked) t.stacked++;
     t.byType[o.type] = (t.byType[o.type] || 0) + 1;
     if (!t.best || paid > t.best.paid) t.best = { type: o.type, paid: Math.round(paid), addr: o.drop.addr };
-    const pts = r.addScore(600 + Math.round(pay * 12), null);
     r.addFlow(12);
     r.callsDone++;
     const cond = o.type === 'hot' ? Math.round(o.parcel.temp * 100) + '% hot' : o.parcel.cond < 1 ? Math.round(o.parcel.cond * 100) + '% intact' : '';
+    if (photo) {
+      t.photo = (t.photo || 0) + 1;
+      g.slowmo(0.3, 0.7);
+      g.snap('Photo finish · by ' + lead.toFixed(1) + ' s', 5);
+    }
     g.hud.banner(
-      'DELIVERED',
+      photo ? 'PHOTO FINISH' : 'DELIVERED',
       '+' +
         Math.round(paid) +
         (tip >= 1 ? ' with ' + Math.round(tip) + ' tip' : '') +
@@ -478,8 +597,15 @@ export class Dispatch {
     );
     g.audio.play('success');
     g.haptic(25);
+    // a regular's story moves on a line, told as a caption once the banner has had its moment
+    if (o.regular) {
+      const got = (r.save.data.regulars ||= {});
+      got[o.regular.id] = Math.max(got[o.regular.id] || 0, o.regular.beat + 1);
+      t.regulars = (t.regulars || 0) + 1;
+      g.hud.toast(o.regular.name + (o.regular.last ? ' · the last word' : ''), '“' + o.regular.line + '”');
+    }
     this.focusId = this._urgent()?.id ?? null;
-    this.lastEvent = { kind: 'deliver', o, paid, pts };
+    this.lastEvent = { kind: 'deliver', o, paid };
     // a mod draft after every third delivery
     if (t.delivered % 3 === 0 && !this.overtime) r.offerDraft();
   }
@@ -622,6 +748,7 @@ export class Dispatch {
 
   // ------------------------------------------------------------------ end
   dispose() {
+    this.game.audio.drone(0);
     for (const o of [...this.board, ...this.bag, ...this.gone]) {
       if (o.pin) this.ents.removeBeacon(o.pin);
       if (o.drone && o.drone.e && !o.drone.e.dead) this.ents.removeEnemy(o.drone.e);
@@ -643,6 +770,9 @@ export class Dispatch {
       tips: Math.round(t.tips),
       lead: t.delivered ? t.lead / t.delivered : 0,
       stacked: t.stacked,
+      photo: t.photo,
+      combos: t.combos,
+      regulars: t.regulars || 0,
       best: t.best,
       byType: { ...t.byType },
       rain: this.rain,

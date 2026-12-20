@@ -1023,8 +1023,7 @@ export class RivalCall extends Call {
       if (r !== this.rings[this.i]) return;
       run.ents.removeRing(r);
       this.i++;
-      run.addScore(120, null);
-      run.addFlow(4);
+      run.addFlow(5);
       run.game.audio.play('ring', 1, 1 + this.i * 0.04);
       if (this.rings[this.i]) this.rings[this.i].active = true;
     });
@@ -1052,7 +1051,7 @@ export class RivalCall extends Call {
 
   update(run, dt) {
     this.elapsed = (this.elapsed || 0) + dt;
-    if (this.i >= this.total) return run.finishCall(true, 1400 + this.total * 50, 'You beat ' + this.m.rival);
+    if (this.i >= this.total) return run.finishCall(true, 14 + this.total * 0.5, 'You beat ' + this.m.rival);
     // how far along the course the hero is: the last ring threaded, plus the way to the next
     const p = run.player.pos,
       nx = this.route[this.i + 1];

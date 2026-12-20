@@ -1,4 +1,4 @@
-// Street life: pedestrians on the pavements and hot-dog carts on the corners.
+// Street life: pedestrians on the pavements.
 // Pedestrians are modelled figures (tools/blender/people_kit.py) in four builds: a t-shirt and jeans, a long coat
 // and beanie, a dress with a shoulder bag, a hoodie with a backpack and cap.  Each build has a detailed version,
 // outlined in ink, for the people within about seventy metres and a light one for the rest, one instanced mesh
@@ -12,7 +12,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { INK_GLSL } from './sky.js';
 import { MEDIA, MEDIA_GLSL } from './media.js';
 import { mulberry32 } from '../core/util.js';
-import { outlineMaterial, outlineUniforms, INK } from '../core/toon.js';
+import { outlineUniforms, INK } from '../core/toon.js';
 
 const PER = 64; // instances per build
 const SHIRTS = ['#e8452c', '#f5b83d', '#39c9bd', '#f6ead0', '#7fdca4', '#3a4470', '#f08a3c', '#9aa3b5', '#c94f7c', '#6c8a3a', '#2e6f9e', '#e6d3a3'];
@@ -31,10 +31,6 @@ export const WARDROBE = MEDIA.map((m) =>
   m.wardrobe ? { s: m.wardrobe.shirts.map((h) => addTo(SHIRTS, h)), p: m.wardrobe.pants.map((h) => addTo(PANTS, h)) } : null,
 );
 
-// box() is still used by the hot-dog cart below
-function box(w, h, d, x, y, z, part, pivotY, tone) {
-  return tag(new THREE.BoxGeometry(w, h, d).translate(x, y, z), part, pivotY, tone);
-}
 function tag(g, part, pivotY, tone) {
   const n = g.attributes.position.count,
     a = new Float32Array(n * 3);
@@ -400,18 +396,6 @@ export class Crowd {
     return true;
   }
 
-  /** Someone to stand still and wait for the hero (street requests).  Returns a handle with x/z. */
-  place(x, z, yaw = 0) {
-    const p = { fixed: true, x, z, yaw, speed: 0, phase: 0, hop: 0, look: 0, scale: 1.05, wave: true, fade: 0, build: 0 };
-    this._look(p, x, z);
-    this.people.push(p);
-    return p;
-  }
-  remove(p) {
-    const i = this.people.indexOf(p);
-    if (i >= 0) this.people.splice(i, 1);
-  }
-
   update(dt, px, py, pz, heroSpeed) {
     if (!this.enabled) {
       for (const g of this.groups) {
@@ -424,7 +408,7 @@ export class Crowd {
     if (this.t <= 0) {
       this.t = 0.3;
       // far away people dissolve out rather than vanishing; they are dropped once they have gone
-      for (const c of this.people) if (!c.fixed && c.x !== 0 && Math.hypot(c.x - px, c.z - pz) > 190) c.leaving = true;
+      for (const c of this.people) if (c.x !== 0 && Math.hypot(c.x - px, c.z - pz) > 190) c.leaving = true;
       this.people = this.people.filter((c) => !(c.leaving && c.fade <= 0));
       // how many people are about follows how busy the blocks around are: a crowd in Midtown, a few walkers uptown
       if (this.street) {
@@ -440,12 +424,16 @@ export class Crowd {
     }
     const fill = this.groups.map(() => 0);
     const cam = this.camera ? this.camera.position : null;
+    // a liberation wave in progress (src/world/media.js liberate): its centre and how far the colour has got
+    const md = this.world && this.world.media,
+      wv = md && md.wave && !md.wave.reduced ? md.wave : null,
+      wr = wv ? md.waveRadius() : 0;
     for (let pass = 0; pass < 2; pass++)
       for (let k = this.people.length - 1; k >= 0; k--) {
         const c = this.people[k];
         if (pass === 0) {
           c.fade = Math.max(0, Math.min(1, c.fade + (c.leaving ? -dt : dt) / 0.7));
-          if (!c.fixed && !c.anchored) {
+          if (!c.anchored) {
             if (c.look <= 0 && !(c.gaze > 0)) c.s += c.speed * dt; // stopped while looking
             if (c.s >= c.seg.len) {
               // carry on along a connected street, or turn back
@@ -501,7 +489,7 @@ export class Crowd {
           }
           // people notice a hero dropping in next to them: a little jump, then they turn to look
           const d = Math.hypot(c.x - px, c.z - pz);
-          if (d < 7 && py < 4 && c.look <= 0 && (heroSpeed > 6 || c.fixed)) {
+          if (d < 7 && py < 4 && c.look <= 0 && heroSpeed > 6) {
             c.look = 2.2;
             c.hop = 0.35;
           }
@@ -513,7 +501,16 @@ export class Crowd {
           if (c.gaze > 0) {
             c.gaze -= dt;
             c.yaw = Math.atan2(px - c.x, pz - c.z);
-          } else if (!c.fixed && d < 26 && py > 5 && py < 50 && heroSpeed > 12 && this.rnd() < dt * 2.5) c.gaze = 2.2 + this.rnd() * 2.5;
+          } else if (d < 26 && py > 5 && py < 50 && heroSpeed > 12 && this.rnd() < dt * 2.5) c.gaze = 2.2 + this.rnd() * 2.5;
+          // the colour wave of a freed district rolling down the block: people jump and cheer as it reaches them
+          if (wv && !c.cheered && Math.abs(Math.hypot(c.x - wv.x, c.z - wv.z) - wr) < 14) {
+            c.cheered = true;
+            c.cheer = 3 + this.rnd() * 2;
+          }
+          if (c.cheer > 0) {
+            c.cheer -= dt;
+            if (c.hop <= 0 && this.rnd() < dt * 3.5) c.hop = 0.35;
+          }
           if (c.hop > 0) c.hop -= dt;
         }
         if (pass === 0 || !this.groups.length) continue;
@@ -530,7 +527,7 @@ export class Crowd {
         this._p.set(c.x, 0.02, c.z);
         this._s.setScalar(c.scale);
         g.mesh.setMatrixAt(n, this._m.compose(this._p, this._q, this._s));
-        const walking = c.gaze > 0 ? -1 : c.fixed || c.look > 0 || c.standing ? 0.0 : c.speed * 4.6;
+        const walking = c.gaze > 0 ? -1 : c.look > 0 || c.standing ? 0.0 : c.speed * 4.6;
         const W = g.walk;
         W[n * 4] = c.phase;
         W[n * 4 + 1] = walking;
@@ -558,51 +555,4 @@ export class Crowd {
       for (const nm of ['aShirt', 'aPants', 'aSkin', 'aHair']) g.geo.attributes[nm].needsUpdate = true;
     });
   }
-}
-
-/** Hot-dog carts: one merged prop, instanced at fixed street corners across the island. */
-export function buildCarts(scene, world, spots) {
-  const parts = [
-    box(1.7, 0.9, 0.95, 0, 0.85, 0, 0, 0, 1),
-    box(1.9, 0.08, 1.15, 0, 1.34, 0, 0, 0, 0),
-    box(0.07, 1.5, 0.07, 0.6, 2.1, 0, 0, 0, 0),
-    box(2.3, 0.1, 2.3, 0.6, 2.9, 0, 0, 0, 2),
-    box(1.5, 0.16, 1.5, 0.6, 3.02, 0, 0, 0, 1),
-    box(0.5, 0.5, 0.1, -0.6, 0.3, 0.5, 0, 0, 0),
-    box(0.5, 0.5, 0.1, -0.6, 0.3, -0.5, 0, 0, 0),
-  ];
-  const geo = merge(parts);
-  const mat = new THREE.ShaderMaterial({
-    // the same spot inks as everything else (THREE.Color converts the sRGB swatches to the linear values the shader works in)
-    uniforms: { ...world.env.uniforms, uRed: { value: new THREE.Color(INK.red) }, uGold: { value: new THREE.Color(INK.gold) } },
-    vertexShader: `attribute vec3 aPart; varying vec3 vN; varying float vDepth; varying float vTone;
-      void main(){ vec4 wp = instanceMatrix * vec4(position, 1.0); vN = normalize(mat3(instanceMatrix) * normal); vTone = aPart.z;
-        vec4 mv = viewMatrix * modelMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `precision highp float; uniform vec3 uRed, uGold; varying vec3 vN; varying float vDepth; varying float vTone;
-      ${INK_GLSL}
-      void main(){ float lit = step(.1, dot(normalize(vN), uSunDir));
-        vec3 c = vTone < .5 ? uDeep : vTone < 1.5 ? uRed : uGold;      // frame, vermilion body, gold umbrella
-        c *= mix(.74, 1.0, lit);
-        gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const mesh = new THREE.InstancedMesh(geo, mat, spots.length);
-  const m = new THREE.Matrix4(),
-    q = new THREE.Quaternion(),
-    s = new THREE.Vector3(1, 1, 1),
-    up = new THREE.Vector3(0, 1, 0),
-    v = new THREE.Vector3();
-  spots.forEach((c, i) => {
-    q.setFromAxisAngle(up, c.yaw);
-    mesh.setMatrixAt(i, m.compose(v.set(c.x, 0.02, c.z), q, s));
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  mesh.computeBoundingSphere();
-  scene.add(mesh);
-  const ol = new THREE.InstancedMesh(geo, outlineMaterial(INK.ink), spots.length);
-  ol.instanceMatrix = mesh.instanceMatrix;
-  ol.boundingSphere = mesh.boundingSphere;
-  scene.add(ol);
-  return mesh;
 }
