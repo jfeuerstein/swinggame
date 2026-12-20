@@ -421,6 +421,8 @@ export class Environment {
     const t = this.preset,
       u = this.uniforms;
     if (!t) return;
+    // a district the Halcyon network holds never shows its medium (src/world/media.js)
+    if (w && this.media && this.media.heldActive) w = this.media.liveScale(w, (this._lw ||= []));
     for (const key of INKS) {
       const src = t[key],
         out = u['u' + key[0].toUpperCase() + key.slice(1)].value.copy(src);

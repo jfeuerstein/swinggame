@@ -217,15 +217,30 @@ export class Avatar {
     );
     this.rigs = {}; // id -> promise of a loaded body
     this.live = new Map(); // the loaded bodies, least recently worn first
-    // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out
+    // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out against the dark comic city
+    // (and Halcyon's grey).  A district's own medium prints the night pale (an engraving, a relief print), so there
+    // the outline stays ink: the game says which with setPaperAtNight as the hero moves.
     this.outlineInk = INK.ink;
-    this.world.env.onChange((t) => {
-      this.outlineInk = t.night > 0.6 ? INK.paper : INK.ink;
-      for (const r of Object.values(this.rigs)) r.then?.((rig) => rig.outline.uniforms.uColor.value.set(this.outlineInk));
-    });
+    this.paperAtNight = true;
+    this.world.env.onChange(() => this.inkOutline());
     await this._wear(this.suitId || CREW_START);
     this.play('Idle_Loop', 0);
     this._bindEvents();
+  }
+
+  setPaperAtNight(on) {
+    if (on === this.paperAtNight) return;
+    this.paperAtNight = on;
+    this.inkOutline();
+  }
+  /** Picks the outline's ink for the hour and the print under the hero (called when either changes). */
+  inkOutline() {
+    const t = this.world.env.preset;
+    this.outlineInk = t && t.night > 0.6 && this.paperAtNight ? INK.paper : INK.ink;
+    // the body being worn changes at once (a promise's callback would land a frame late, and out of step with the
+    // hour if the clock moves twice in one frame); bodies still loading take the ink they are made with
+    if (this.rig) this.rig.outline.uniforms.uColor.value.set(this.outlineInk);
+    for (const r of Object.values(this.rigs)) r.then?.((rig) => rig.outline.uniforms.uColor.value.set(this.outlineInk));
   }
 
   /** A crew member's model, ready to play: loaded once, then kept. */

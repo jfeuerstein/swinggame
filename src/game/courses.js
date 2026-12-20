@@ -8,11 +8,13 @@
 import * as THREE from 'three';
 import { Call, CALLS } from './calls.js';
 
+// Each course is route training for the dispatch shift (`train`: what it teaches); every line, crown and awning
+// touched on one is pinned on the shift's minimap like any shortcut found in the open city.
 export const COURSE_INFO = {
-  laundry: { name: 'Laundry Day', verb: 'Ride' },
-  crowns: { name: 'Crown Tour', verb: 'Summit' },
-  awnings: { name: 'Awning Alley', verb: 'Bounce' },
-  sky: { name: 'Sky Route', verb: 'Cross' },
+  laundry: { name: 'Laundry Day', verb: 'Ride', train: 'Route training: the low lines across the yards' },
+  crowns: { name: 'Crown Tour', verb: 'Summit', train: 'Route training: Midtown over the crowns' },
+  awnings: { name: 'Awning Alley', verb: 'Bounce', train: 'Route training: a block clear of the gridlock' },
+  sky: { name: 'Sky Route', verb: 'Cross', train: 'Route training: square to square, never touching the street' },
 };
 // where each course waits (lat, lon), and the sky routes' two ends
 const ANCHORS = {

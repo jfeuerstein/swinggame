@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { INK_GLSL } from '../world/sky.js';
 import { INK, keepComic } from '../core/toon.js';
 import { lineUniforms } from '../world/inklines.js';
-import { MEDIUM_GLSL, MEDIUM_MAIN } from './mediumpass.js';
+import { MEDIUM_GLSL, MEDIUM_MAIN, HELD_GLSL } from './mediumpass.js';
 import { mediaUniforms } from '../world/media.js';
 
 const N_LINES = 56;
@@ -239,7 +239,9 @@ export class Misprint {
   // with its depth, and the composite separates the cyan and magenta plates by how far each pixel is from
   // the hero's depth (a misregistered page instead of depth of field, so the hero stays crisp), and lays
   // Ben-Day dots into the highlights.  A hit (perfect release, strike, hard landing) is a spike of the
-  // same slip.  With the print off the scene draws straight to the screen and only hits use the pass.
+  // same slip.  With the print off the scene draws straight to the screen and only hits use the pass, and the
+  // districts the Halcyon network holds (src/world/media.js): while any is held, or a wave is freeing one, the pass
+  // runs in every look to print them machine-made.
   constructor(renderer) {
     this.renderer = renderer;
     this.t = 0;
@@ -289,6 +291,11 @@ export class Misprint {
         uNightM: { value: 0 },
         uPlate: { value: -1 },
         uForceM: { value: -1 },
+        // the held districts (src/world/media.js heldUniforms replaces these in attachMedia)
+        uHeldMap: { value: null },
+        uHeldBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+        uHeldWave: { value: new THREE.Vector4(0, 0, -1, 0) },
+        uHeldOn: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -313,6 +320,7 @@ export class Misprint {
           return clamp(g0, 0.0, 1.0);
         }
         ${MEDIUM_GLSL}
+        ${HELD_GLSL}
         ${MEDIUM_MAIN}
         void main(){
           vec2 uv = (vUv - .5) * (1.0 - uZoom) + .5;
@@ -321,15 +329,27 @@ export class Misprint {
           // how far out of focus, in stops of distance from the hero (the hero's own depth stays in register)
           float d = texture2D(tDepth, uv).x;
           float z = (uNear * uFar) / (uFar - d * (uFar - uNear));
+          // held ground (the city only: not the sky, not what the comic layer keeps, not a variant cover's page)
+          float held = 0.0, fresh = 0.0;
+          if (uHeldOn > .5 && d < .99999 && uForceM < -.5) {
+            vec4 hv = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); hv /= hv.w;
+            float city = smoothstep(.6, .95, base4.a);
+            held = heldAt((uCamMat * hv).xyz, gl_FragCoord.xy / uPx, fresh) * city;
+            fresh *= city;
+          }
           float stops = abs(log2(max(z, .3) / max(uHeroZ, 1.5)));
           // the midground stays nearly in register; the plates part properly only well behind (or in front of) the hero
           float reg = smoothstep(1.4, 5.0, stops) * uPrint * (1.0 - uTempo * .6); // a run of perfect releases pulls the plates into register
+          reg *= 1.0 - held;                                                         // a machine print is in perfect register
           vec2 px = uPx / uRes;
           // the cyan plate slips up-left and the magenta plate down-right, as on a badly registered press
           vec2 oc = vec2(-1.0, .6) * px * .7 * reg + uOff * .9, om = vec2(1.0, -.45) * px * .7 * reg - uOff;
           float r = texture2D(tMap, uv + oc).r, g = texture2D(tMap, uv + om).g;
           vec3 c = vec3(r, g, base.b);
           c = mix(c, grade(c), uPrint);
+          // held: printed machine-made; just behind a liberation wave the ink comes back fresh and a little richer
+          c = mix(vec3(luma(c)), c, 1.0 + fresh * .5);
+          c = mix(c, heldGrade(c), held);
           // Flow heat: as the hero gets into it the light runs hot and the page edges warm up
           {
             float L0 = dot(c, vec3(.2126, .7152, .0722));
@@ -347,10 +367,12 @@ export class Misprint {
           // the print texture lives away from the focus, like the films' backgrounds; around the hero the page stays clean
           float away = .25 + .75 * smoothstep(.1, 1.0, reg);
           float dotm = 1.0 - smoothstep(-.05, .05, rr - .36 * sqrt(mid * away));
-          c *= 1.0 - dotm * mid * .07 * away * uPrint;
+          c *= 1.0 - dotm * mid * .07 * away * uPrint * (1.0 - held);
           c = mix(c, c * 1.06 + .02, smoothstep(.7, .95, L) * uPrint);
           // the district's medium: the city (alpha 1) is reprinted; the hero and the markers (alpha 0) keep the comic print
-          float mAmt = uMedia * uPrint * base4.a;
+          // a held district never shows its medium; the sky shows the medium of the camera's district while it is free
+          float mAmt = uMedia * uPrint * base4.a * (1.0 - held);
+          if (d >= .99999 && uForceM < -.5) mAmt *= clamp(uCamA.x + uCamA.y + uCamA.z + uCamA.w + uCamB.x + uCamB.y, 0.0, 1.0);
           // the hero in a plate writes alpha 0.5 (src/core/toon.js keepHero): printed in the plate's medium, near the hero only
           vec2 hq = (uv * 2.0 - 1.0 - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
           float plated = uPlate > -.5 && uHero.w > 0.0 && dot(hq, hq) < .09 ? 1.0 - smoothstep(.025, .06, abs(base4.a - .502)) : 0.0;
@@ -390,9 +412,10 @@ export class Misprint {
     u.uMediaBox = env.uMediaBox;
     u.uMedia = env.uMedia;
   }
-  /** The district map, for the media where the camera is (the sky is printed in the medium you are standing in). */
+  /** The district map, for the media where the camera is (the sky is printed in the medium you are standing in), and the held districts. */
   attachMedia(map) {
     this.media = map;
+    if (map && map.heldUniforms) Object.assign(this.mat.uniforms, map.heldUniforms);
   }
   hit(amp = 1, dur = 0.32) {
     amp *= this.scale; // reduced motion turns the print slip down (or off)
@@ -433,11 +456,15 @@ export class Misprint {
     this.renderer.compile(this.scene, this.cam);
   }
   render(scene, camera, dt) {
-    const r = this.renderer;
+    const r = this.renderer,
+      media = this.media;
     if ((this._chk = (this._chk || 0) + 1) % 30 === 0) this._target(); // follow resizes in quiet frames
     this.flashCd -= dt;
-    const hit = this.active;
-    if (!hit && !this.print) {
+    // a liberation wave moves on only while the city is drawn (it waits under a paper screen)
+    if (media && media.tick) media.tick(dt);
+    const hit = this.active,
+      held = !!(media && media.heldActive);
+    if (!hit && !this.print && !held) {
       r.render(scene, camera);
       return;
     }
@@ -458,12 +485,15 @@ export class Misprint {
     u.uPx.value = r.getPixelRatio();
     u.tMap.value = this.rt.texture;
     u.tDepth.value = this.rt.depthTexture;
-    if (this.print && this.media) {
+    if ((this.print && media) || held) {
+      // to put each pixel back in the world (for the media and the held map)
       camera.updateMatrixWorld();
       u.uProjInv.value.copy(camera.projectionMatrixInverse);
       u.uCamMat.value.copy(camera.matrixWorld);
       u.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
-      const w = this.media.weights(u.uCamPos.value.x, u.uCamPos.value.z, (this._w ||= []));
+    }
+    if (this.print && media) {
+      const w = media.liveWeights(u.uCamPos.value.x, u.uCamPos.value.z, (this._w ||= []));
       u.uCamA.value.set(w[0], w[1], w[2], w[3]);
       u.uCamB.value.set(w[4], w[5], 0, 0);
       // media drawn on threes redraw their grain eight times a second (never with reduced motion)

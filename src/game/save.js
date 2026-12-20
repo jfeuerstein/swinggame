@@ -7,7 +7,8 @@ import { LANDMARKS, SETS } from './landmarks.js';
 import { PERKS, perkMedia } from './perks.js';
 import { CHAPTERS, xpForLevel } from './chapters.js';
 import { Emitter } from '../core/util.js';
-import { CREW, CREW_START, OLD_SUIT } from '../player/crew.js';
+import { CREW, CREW_START, OLD_SUIT, CREW_PERK } from '../player/crew.js';
+import { unlocked as districtUnlocked } from './campaign.js';
 
 const KEY = 'skyhook.save.v1';
 
@@ -64,6 +65,7 @@ function fresh() {
       media: false,
       looksV: 2,
       anim: 'smooth',
+      nav: 'bearing', // a shift's waypoint: 'bearing' (the needle and the address) or 'arrow' (Assist: the full arrow)
     },
     seenIntro: false,
   };
@@ -218,10 +220,7 @@ export class Save extends Emitter {
         d.gear[g] = 1;
         unlocked.push({ type: 'gear', gear: GEAR_BY_ID[g] });
       }
-      if (d.level === 3) this._suit('rosa', unlocked);
-      if (d.level === 7) this._suit('kenji', unlocked);
-      if (d.level === 12) this._suit('june', unlocked);
-      if (d.level === 18) this._suit('nico', unlocked);
+      // (the crew join as districts are freed: src/game/campaign.js)
       // a level that unlocks nothing new still pays
       if (unlocked.length - mark === 1) {
         const n = 150 + d.level * 40;
@@ -265,10 +264,9 @@ export class Save extends Emitter {
   }
 
   // ---------------------------------------------------------------- progress
+  /** A district can be worked once the one before it is free (src/game/campaign.js). */
   chapterUnlocked(i) {
-    if (i === 0) return true;
-    const prev = this.data.chapters[CHAPTERS[i - 1].id];
-    return !!(prev && prev.clears > 0);
+    return districtUnlocked(this, i);
   }
 
   /** Marks a landmark as found; returns unlocks (set perks, gear, suits). */
@@ -282,8 +280,6 @@ export class Save extends Emitter {
     if (g) this.grantGear(g, unlocked);
     const lm = LANDMARKS.find((l) => l.id === id);
     if (this.setComplete(lm.set)) unlocked.push({ type: 'set', set: SETS[lm.set] });
-    if (count === 10) this._suit('imani', unlocked);
-    if (count === 30) this._suit('sol', unlocked);
     if (count === LANDMARKS.length) this._suit('ari', unlocked);
     return unlocked;
   }
@@ -306,6 +302,8 @@ export class Save extends Emitter {
     }
     for (const [key, set] of Object.entries(SETS)) if (this.setComplete(key)) set.apply(stats, mods);
     for (const m of perkMedia(this)) PERKS[m.id].apply(stats, mods); // a finished main set: its district's perk
+    const knack = CREW_PERK[this.data.suit];
+    if (knack) knack.apply(stats, mods); // the courier on the line: their knack
     for (const [id, n] of Object.entries(held)) {
       const m = MOD_BY_ID[id];
       if (m && n > 0) m.apply(stats, mods, n);

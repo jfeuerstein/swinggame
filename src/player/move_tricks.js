@@ -7,6 +7,11 @@ export class TrickMoves {
   /** A swipe in the air: a corkscrew that way, a switch flip if it reverses the last one, or the crew member's signature. */
   _trick(dir) {
     if (this.frozen) return;
+    // something heavy in the bag: no spinning with it
+    if (!this.carry.tricks) {
+      if (this.mode === 'air' || this.mode === 'swing') this.emit('trickDenied');
+      return;
+    }
     // swiping off a line lets go of it into the trick (the lift is the release, timed like any other)
     let from = null;
     if (this.mode === 'swing' && this.taut && this.swingTime > 0.3) {

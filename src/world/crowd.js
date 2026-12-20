@@ -289,7 +289,7 @@ export class Crowd {
   _look(c, x, z) {
     const r = this.rnd,
       media = this.world.media,
-      wd = media && this.world.env.uniforms.uMedia.value > 0.5 ? WARDROBE[media.mediumAt(x, z)] : null;
+      wd = media && this.world.env.uniforms.uMedia.value > 0.5 && !media.isHeld(x, z) ? WARDROBE[media.mediumAt(x, z)] : null; // held ground dresses plain
     c.build = c.build !== undefined ? c.build : Math.floor(r() * 4);
     c.pal = [Math.floor(r() * BASE_S), Math.floor(r() * BASE_P), Math.floor(r() * SKINS.length), Math.floor(r() * HAIR.length)];
     if (wd && r() < 0.75) {

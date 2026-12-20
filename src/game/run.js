@@ -1,10 +1,15 @@
-// A "shift": one roguelite run through a district.  Sequences calls, keeps the
-// Flow meter and score, hands out mod drafts and resolves into a summary.
+// A run: a dispatch shift in a district (src/game/dispatch.js), a showdown with its flagship (src/game/showdown.js),
+// or the open city.  Keeps the Flow meter, score and strikes, hands out mod drafts, applies the bag's handling and
+// the street's gridlock to the hero, and resolves into a summary (and the district's share: src/game/campaign.js).
 import * as THREE from 'three';
 import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
 import { CALLS } from './calls.js';
-import { rollDraft, MOD_BY_ID } from './mods.js';
+import { rollDraft } from './mods.js';
 import { xpForLevel, CHAPTERS } from './chapters.js';
+import { Dispatch, SHIFT_TIME } from './dispatch.js';
+import { Showdown } from './showdown.js';
+import { recordShift, free, share, ORDER } from './campaign.js';
+import { CARRY_NONE } from './packages.js';
 
 const _UP = new THREE.Vector3(0, 1, 0);
 
@@ -46,10 +51,10 @@ export class Run {
     this.groundT = 0;
     this.lastSafe = this.player.pos.clone();
     this.safeT = 0;
-    this.wingmanT = 0;
     this.over = false;
     this.result = null;
     this.popQueue = [];
+    this.frame = 0;
     this.rebuild(true);
     this._hooks = [];
     this._wire();
@@ -58,6 +63,10 @@ export class Run {
       for (const m of rollDraft(this.draftRnd, 99, {}, 2, 1)) this.held[m.id] = 1;
       this.rebuild(true);
     }
+    // what kind of run this is: the open city, a showdown, or (anything else) a dispatch shift
+    this.dispatch = !this.roam && !opts.showdown ? new Dispatch(this, opts) : null;
+    this.showdown = opts.showdown ? new Showdown(this) : null;
+    this.player.carry = CARRY_NONE;
   }
 
   // ------------------------------------------------------------------ build
@@ -71,6 +80,12 @@ export class Run {
     if (full) p.dash = stats.dashCharges;
     this.ents.staticField = mods.staticField;
     this.baseSwingSpeed = stats.swingSpeed;
+    this.baseRunSpeed = stats.runSpeed;
+    const fx = this.game.fx;
+    if (fx) {
+      fx.tail = mods.tail;
+      fx.head = mods.head;
+    }
   }
 
   _wire() {
@@ -169,6 +184,13 @@ export class Run {
       }
       if (b.links >= 2) g.snap(b.names.slice(-3).join(' · '), b.pts);
     });
+    // the bag feels everything the hero does (src/game/packages.js)
+    on(p, 'roll', () => (this._rollF = this.frame));
+    on(p, 'land', (impact) => this.dispatch?.onLand(impact, this._rollF === this.frame));
+    on(p, 'wallHit', (v) => this.dispatch?.onKnock(clamp((v - 14) / 10, 0.3, 1.5)));
+    on(p, 'trick', () => this.dispatch?.onTrick());
+    on(p, 'bail', () => this.dispatch?.onBail());
+    on(p, 'trickDenied', () => g.hud.hintOnce('Too heavy for tricks: a bulky package flies straight', 1.8, 30, 3));
     on(p, 'bail', (names) => {
       this.addFlow(-12, true);
       g.hud.trickChain(names, 0, 'bail');
@@ -180,14 +202,6 @@ export class Run {
     on(p, 'dash', () => {
       if (this.mods.dashInvuln) p.invuln = Math.max(p.invuln, this.mods.dashInvuln);
     });
-    on(p, 'land', (impact, roof, diveTime) => {
-      if (diveTime > 0.6 && this.mods.shockwave) {
-        const r = 13 + 4 * this.mods.shockwave;
-        e.fx.burst(p.pos.x, p.pos.y, p.pos.z, 0xf6ead0, 40, 24, 0.7, 0.5, 2);
-        for (const en of [...e.enemies]) if (!en.dead && en.pos.distanceTo(p.pos) < r + en.radius) e.damage(en, this.mods.shockwave, 'shockwave');
-        g.cam.addShake(0.6);
-      }
-    });
     on(p, 'strikeHit', (t) => {
       if (!t || t.dead) return;
       e.damage(t, p.stats.strikeDamage, 'strike');
@@ -196,20 +210,10 @@ export class Run {
       g.cam.addShake(0.5);
       g.haptic(20);
       g.hitStop(0.07);
-      if (this.mods.chain) {
-        let n = this.mods.chain;
-        for (const o of [...e.enemies]) {
-          if (n <= 0) break;
-          if (o === t || o.dead || o.pos.distanceTo(t.pos) > 30) continue;
-          if (o.type === 'boss' && o.vulnerable <= 0) continue;
-          e.fx.burst(o.pos.x, o.pos.y, o.pos.z, 0xf6ead0, 18, 14, 0.5, 0.4, 0);
-          e.damage(o, 1, 'chain');
-          n--;
-        }
-      }
     });
     on(p, 'hurt', (amount) => {
       this.hurtThisCall = true;
+      this.dispatch?.onKnock(1);
       this.addFlow(-22, true);
       g.cam.addShake(0.8);
       g.hud.flashDamage();
@@ -280,6 +284,9 @@ export class Run {
     for (const off of this._hooks) off();
     this._hooks = [];
     if (this.call) this.call.cleanup(this);
+    this.dispatch?.dispose();
+    this.showdown?.cleanup();
+    this.player.carry = CARRY_NONE;
     this.ents.clear();
   }
 
@@ -289,10 +296,7 @@ export class Run {
   }
 
   addFlow(n, raw = false) {
-    if (n > 0 && !raw) {
-      n *= this.mods.flowGain;
-      if (this.mods.adrenaline && this.player.hp < this.player.stats.maxHp * 0.35) n *= 1.5;
-    }
+    if (n > 0 && !raw) n *= this.mods.flowGain;
     this.flow = clamp(this.flow + n, 0, 100);
     const t = 1 + Math.min(4, Math.floor(this.flow / 20));
     if (t !== this.tier) {
@@ -382,85 +386,64 @@ export class Run {
     this.state = 'intro';
     this.stateT = 0;
     const ch = this.chapter,
-      idx = CHAPTERS.indexOf(ch);
-    // a shift opens like an issue: three panels (the district, tonight's trouble, who is on the line)
-    if (g.letters.on)
-      g.hud.opener([
-        { kicker: this.daily ? 'Daily shift' : 'Issue #' + (idx + 1), head: ch.name, sub: ch.sub, tone: 'a' },
-        { kicker: "Tonight's trouble", head: ch.boss.name, sub: ch.boss.title, tone: 'b' },
-        { kicker: 'On the line', head: (g.avatar.suit && g.avatar.suit.name) || 'You', sub: ch.calls + ' calls + boss', tone: 'c' },
-      ]);
-    else g.hud.banner(ch.name.toUpperCase(), this.daily ? 'Daily Shift' : 'Shift ' + (this.save.data.stats.shifts + 1) + ' · ' + ch.calls + ' calls + boss');
-  }
-
-  _offer() {
-    const ch = this.chapter;
-    const isBoss = this.callIndex >= ch.calls;
-    // the boss model streams in after boot; on the rare slow connection, hold the offer a moment until it lands
-    if (isBoss && !this.ents.models.boss) {
-      this.state = 'between';
-      this.stateT = 0.4;
-      return;
-    }
-    let call = null;
-    if (isBoss) {
-      call = new CALLS.boss();
-      call.prepare(this);
+      at = ORDER.indexOf(ch.id) + 1,
+      who = (g.avatar.suit && g.avatar.suit.name) || 'You',
+      pct = Math.round(share(this.save, ch.id) * 100);
+    // a shift opens like an issue: three panels (the district, who holds it, who is on the line)
+    let panels, banner;
+    if (this.showdown) {
+      panels = [
+        { kicker: 'Showdown · ' + ch.name, head: ch.boss.name, sub: ch.boss.title, tone: 'a' },
+        { kicker: 'The race', head: this.showdown.K + ' stops', sub: 'First to ' + this.showdown.need + ' frees the district', tone: 'b' },
+        { kicker: 'On the line', head: who, sub: 'Straight lines win', tone: 'c' },
+      ];
+      banner = [ch.boss.name, 'Showdown · first to ' + this.showdown.need + ' of ' + this.showdown.K + ' stops'];
     } else {
-      for (let tries = 0; tries < 12 && !call; tries++) {
-        let pool = ch.pool.filter((t) => t !== this.lastType);
-        // a gentle first call on every shift
-        if (this.callIndex === 0) pool = pool.filter((t) => t === 'delivery' || t === 'rings' || t === 'signals');
-        const type = pool[Math.floor(this.rnd() * pool.length)];
-        const c = new CALLS[type]();
-        if (c.prepare(this)) call = c;
-      }
-      if (!call) {
-        call = new CALLS.signals();
-        call.start = { x: this.player.pos.x, y: 0, z: this.player.pos.z };
-      }
+      const mins = Math.round(SHIFT_TIME / 60);
+      panels = [
+        { kicker: this.daily ? 'Daily shift' : this.dispatch.rain ? 'Rain shift' : 'District ' + at, head: ch.name, sub: ch.sub, tone: 'a' },
+        { kicker: 'Halcyon holds', head: 100 - pct + '%', sub: 'of the deliveries here', tone: 'b' },
+        { kicker: 'On the line', head: who, sub: mins + ' minutes · bag of ' + this.player.stats.bag, tone: 'c' },
+      ];
+      banner = [ch.name.toUpperCase(), (this.daily ? 'Daily shift' : 'Dispatch shift') + ' · ' + mins + ' minutes · beat the drones'];
     }
-    this.call = call;
-    this.lastType = call.type;
-    this.hpAtCall = this.player.hp;
-    this.hurtThisCall = false;
+    if (g.letters.on) g.hud.opener(panels);
+    else g.hud.banner(banner[0], banner[1]);
+  }
+
+  /** A mod draft (a dispatch shift offers one after every third delivery). */
+  offerDraft() {
+    const choices = rollDraft(
+      this.draftRnd,
+      this.daily ? 99 : this.save.data.level,
+      this.held,
+      3,
+      this.callsDone * 0.03,
+      this.player.stats,
+      this.dispatch?.pool,
+    );
+    if (!choices.length) return;
+    this.state = 'draft';
+    this.game.openDraft(choices);
+  }
+
+  /** A strike: a late or broken order.  Three and dispatch pulls you off the shift. */
+  strike(title, sub) {
     const g = this.game;
-    if (call.instant || !call.start) {
-      this._begin();
-      return;
-    }
-    this.state = 'travel';
-    const s = call.start;
-    this.startBeacon = this.ents.spawnBeacon(s.x, s.y, s.z, call.isBoss ? 0xe8452c : 0x39c9bd, 8);
-    g.hud.toast((call.isBoss ? 'Boss inbound: ' : 'Incoming call: ') + call.title, call.brief);
-    g.audio.play('call');
-    this._coinTrail(s);
+    this.strikes++;
+    g.hud.banner(title, sub + ' · strike ' + this.strikes + ' of ' + MAX_STRIKES, 'bad');
+    g.audio.play('fail');
+    g.haptic(40);
+    this.addFlow(-30, true);
+    if (this.strikes >= MAX_STRIKES) this.end(false, 'Three strikes — dispatch pulled you off shift');
   }
 
-  _coinTrail(s) {
-    const p = this.player.pos,
-      city = this.game.world.city;
-    const d = Math.hypot(s.x - p.x, s.z - p.z),
-      n = Math.min(10, Math.floor(d / 34));
-    for (let i = 1; i < n; i++) {
-      const x = p.x + ((s.x - p.x) * i) / n,
-        z = p.z + ((s.z - p.z) * i) / n,
-        h = city.heightAt(x, z);
-      if (h > 95) continue;
-      this.ents.spawnPickup('coin', x, Math.max(h + 3.5, 20 + Math.sin(i) * 6), z, 2);
-    }
+  /** The dispatch shift's clock ran out and the bag is empty. */
+  endShift() {
+    if (!this.over) this.end(true);
   }
-
-  _begin() {
-    const c = this.call;
-    if (this.startBeacon) {
-      this.ents.removeBeacon(this.startBeacon);
-      this.startBeacon = null;
-    }
-    this.state = 'call';
-    c.begin(this);
-    this.game.hud.banner(c.title.toUpperCase(), c.isBoss ? this.chapter.boss.title : 'Call ' + (this.callIndex + 1) + ' of ' + this.chapter.calls);
-    this.game.audio.play('start');
+  endShowdown(won, reason) {
+    if (!this.over) this.end(won, reason);
   }
 
   /** Open world: take a street job.  The layout is seeded by the job, so it is the same course every time. */
@@ -502,65 +485,27 @@ export class Run {
     this._roamCtx = null;
   }
 
+  /** A street job in the open city is over: medal it by the time it took, then straight back to roaming. */
   finishCall(ok, bonus = 0, label = '') {
-    if (this.state !== 'call') return;
+    if (this.state !== 'call' || !this.roam) return;
     const c = this.call,
       g = this.game;
-    if (this.roam) {
-      // a street job: medal by the time it took against the job's target times, then straight back to roaming
-      c.cleanup(this);
-      for (const en of [...this.ents.enemies]) this.ents.removeEnemy(en);
-      this.call = null;
-      this.state = 'roam';
-      this._restoreRoam();
-      this.areaRadius = 1e9;
-      const t = c.elapsed || 0,
-        par = c.par || { gold: 1e9, silver: 1e9 };
-      const medal = !ok ? 0 : t <= par.gold ? 3 : t <= par.silver ? 2 : 1;
-      if (ok) {
-        this.addScore(bonus, null);
-        this.addFlow(10);
-        this.save.data.stats.calls++;
-      } else this.addFlow(-20, true);
-      this.lastJob = c;
-      g.open.jobDone(c.site, medal, label, ok ? t : 0);
-      return;
-    }
     c.cleanup(this);
-    this.callIndex++;
-    this.state = 'outro';
-    this.stateT = 0;
-    this.lastOk = ok;
-    if (ok) {
-      this.callsDone++;
-      if (this.player.hp >= this.hpAtCall && !this.hurtThisCall && this.mods.hotStreak) this.cleanCalls++; // only clean calls since Hot Streak was picked count
-      const pts = this.addScore(bonus, null);
-      const tips = Math.round(this.addCoins(30 + this.level * 10 + bonus / 80));
-      g.hud.banner('' + (label || 'CALL COMPLETE').toUpperCase(), '+' + pts.toLocaleString() + ' pts · +' + tips + ' tips', 'good');
-      g.audio.play('success');
-      this.addFlow(10);
-      if (c.isBoss) return this.end(true);
-      // patch-up drop between calls, a few metres ahead (but never inside a wall) and within reach
-      if (this.player.hp < this.player.stats.maxHp * 0.6) {
-        const p = this.player.pos,
-          city = g.world.city;
-        let x = p.x + this.player.fx * 5,
-          z = p.z + this.player.fz * 5;
-        if (city.heightAt(x, z) > p.y - 0.5) {
-          x = p.x;
-          z = p.z;
-        }
-        this.ents.spawnPickup('health', x, Math.max(p.y + 1.5, city.heightAt(x, z) + 1.5), z);
-      }
-    } else {
-      this.strikes++;
-      g.hud.banner('' + (label || 'CALL FAILED').toUpperCase(), 'Strike ' + this.strikes + ' of ' + MAX_STRIKES, 'bad');
-      g.audio.play('fail');
-      this.addFlow(-30, true);
-      if (c.isBoss || this.strikes >= MAX_STRIKES)
-        return this.end(false, this.strikes >= MAX_STRIKES ? 'Three strikes — dispatch pulled you off shift' : 'The boss got away');
-    }
+    for (const en of [...this.ents.enemies]) this.ents.removeEnemy(en);
     this.call = null;
+    this.state = 'roam';
+    this._restoreRoam();
+    this.areaRadius = 1e9;
+    const t = c.elapsed || 0,
+      par = c.par || { gold: 1e9, silver: 1e9 };
+    const medal = !ok ? 0 : t <= par.gold ? 3 : t <= par.silver ? 2 : 1;
+    if (ok) {
+      this.addScore(bonus, null);
+      this.addFlow(10);
+      this.save.data.stats.calls++;
+    } else this.addFlow(-20, true);
+    this.lastJob = c;
+    g.open.jobDone(c.site, medal, label, ok ? t : 0);
   }
 
   pickMod(mod) {
@@ -580,6 +525,7 @@ export class Run {
       w = g.world;
     this.stateT += dt;
     this.stat.time += dt;
+    this.frame++;
     this.stat.distance += p.speed * dt;
     if (p.speed > this.stat.topSpeed) this.stat.topSpeed = p.speed;
 
@@ -597,30 +543,46 @@ export class Run {
     if (moving) this.score += p.speed * dt * 0.35 * this.tier;
     if (this.mods.regen && this.tier >= 3) this.heal(this.mods.regen * dt);
     if (p.mode === 'ground' || p.mode === 'wall') this.pumpN = 0;
-    p.stats.swingSpeed = this.baseSwingSpeed * (this.mods.adrenaline && p.hp < p.stats.maxHp * 0.35 ? 1.2 : 1) + (this.tier - 1) * 1.2 + (this.pumpN || 0);
-
-    // --- wingman drone
-    if (this.mods.wingman) {
-      this.wingmanT += dt;
-      if (this.wingmanT >= this.mods.wingmanRate / this.mods.wingman) {
-        let best = null,
-          bd = 60;
-        for (const e of this.ents.enemies) {
-          if (e.dead || (e.type === 'boss' && e.vulnerable <= 0)) continue;
-          const d = e.pos.distanceTo(p.pos);
-          if (d < bd) {
-            bd = d;
-            best = e;
-          }
-        }
-        if (best) {
-          this.wingmanT = 0;
-          this.ents.fx.burst(best.pos.x, best.pos.y, best.pos.z, 0xf6ead0, 14, 10, 0.5, 0.3, 0);
-          this.ents.damage(best, 1, 'wingman');
-          g.audio.play('zap', 0.5);
-        }
+    p.stats.swingSpeed = this.baseSwingSpeed + (this.tier - 1) * 1.2 + (this.pumpN || 0);
+    if (this.dispatch) {
+      // the bag: how it flies, and how fast it lets the hero pump
+      p.carry = this.dispatch.carry;
+      p.stats.swingSpeed *= this.dispatch.speedK;
+      // the street is gridlock: on foot down there a courier is wading through it (a fall costs seconds)
+      const street = p.mode === 'ground' && !p.onRoof && p.pos.y < 2;
+      p.stats.runSpeed = this.baseRunSpeed * (street ? 1 - 0.5 * this.mods.gridlock : 1);
+      if (street && (this.gridT = (this.gridT || 0) + dt) > 0.8 && !this.gridSaid) {
+        this.gridSaid = true;
+        g.hud.hintOnce('Gridlock: the street is slow. Get back on a line', 2.2, 60, 3);
+      } else if (!street) {
+        this.gridT = 0;
+        this.gridSaid = false;
       }
     }
+
+    // --- Drafting: in a Halcyon drone's wake, it pulls you along
+    if (this.mods.drafting && this.dispatch && (p.mode === 'air' || p.mode === 'swing')) {
+      for (const e of this.dispatch.drones()) {
+        const sp = Math.hypot(e.vel.x, e.vel.z);
+        if (sp < 4) continue;
+        const ux = e.vel.x / sp,
+          uz = e.vel.z / sp,
+          dx = e.pos.x - p.pos.x,
+          dz = e.pos.z - p.pos.z,
+          ahead = dx * ux + dz * uz,
+          side = Math.abs(dx * uz - dz * ux);
+        if (ahead > 2 && ahead < 22 && side < 6 && Math.abs(e.pos.y - p.pos.y) < 10) {
+          p.vel.x += ux * 7 * dt;
+          p.vel.z += uz * 7 * dt;
+          if ((this.draftT = (this.draftT || 0) + dt) > 0.5 && !this.draftSaid) {
+            this.draftSaid = true;
+            this.pop('DRAFTING', '#7fe8ff');
+          }
+          break;
+        }
+        this.draftT = 0;
+      }
+    } else this.draftSaid = false;
 
     // --- tidy up coin lines left far behind (a long shift used to pile up hundreds of them)
     if (!this.roam && (this.cullT = (this.cullT || 0) - dt) <= 0) {
@@ -685,44 +647,38 @@ export class Run {
         p.invuln = 2;
         if (this.state === 'call') this.finishCall(false, 0, 'Knocked out of the sky');
         this.toast('Patched up', fee > 0 ? 'The medics charged ' + fee + ' tips' : 'Back on your feet');
+      } else if (this.dispatch) {
+        // knocked down on a shift: patched up where you fell (the clock does not stop for it)
+        p.hp = p.stats.maxHp;
+        p.invuln = 2;
+        this.toast('Patched up', 'The clock kept running');
       } else return this.end(false, 'Suit integrity failed');
     }
 
     // --- shift state machine
     switch (this.state) {
       case 'intro':
-        if (this.stateT > 2.2) this._offer();
-        break;
-      case 'travel': {
-        // flying through the column over the marker counts — no need to land on it
-        const s = this.call.start,
-          d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z),
-          dy = p.pos.y - 0.55 - s.y;
-        if (d < 13 && dy > -4 && dy < 55) this._begin();
-        break;
-      }
-      case 'call':
-        this.call.update(this, dt);
-        break;
-      case 'outro':
-        if (this.stateT > 1.7) {
-          if (this.lastOk) {
-            this.state = 'draft';
-            // the daily offers everyone the whole pool; a normal shift offers what your level has unlocked
-            const choices = rollDraft(this.draftRnd, this.daily ? 99 : this.save.data.level, this.held, 3, this.cleanCalls * 0.08, this.player.stats);
-            if (choices.length) g.openDraft(choices);
-            else {
-              this.state = 'between';
-              this.stateT = 0;
-            }
-          } else {
-            this.state = 'between';
-            this.stateT = 0;
+        if (this.stateT > 2.2) {
+          if (this.dispatch) {
+            this.state = 'shift';
+            this.dispatch.begin();
+          } else if (this.showdown) {
+            this.state = 'race';
+            this.showdown.begin();
           }
         }
         break;
+      case 'shift':
+        this.dispatch.update(dt);
+        break;
+      case 'race':
+        this.showdown.update(dt);
+        break;
+      case 'call':
+        this.call.update(this, dt);
+        break;
       case 'between':
-        if (this.stateT > 0.9) this._offer();
+        if (this.dispatch) this.state = 'shift';
         break;
       default:
         break;
@@ -731,8 +687,8 @@ export class Run {
 
   /** Current waypoint for the HUD. */
   waypoint() {
-    if (this.state === 'travel' && this.call && this.call.start)
-      return { x: this.call.start.x, y: this.call.start.y + 1.5, z: this.call.start.z, color: this.call.isBoss ? '#e8452c' : '#39c9bd' };
+    if (this.dispatch) return this.state === 'shift' || this.state === 'between' ? this.dispatch.waypoint() : null;
+    if (this.showdown) return this.state === 'race' ? this.showdown.waypoint() : null;
     if (this.state === 'call' && this.call && this.call.target)
       return { x: this.call.target.x, y: this.call.target.y, z: this.call.target.z, color: '#f5b83d' };
     if (this.roam && this.game.open) return this.game.open.roamWaypoint();
@@ -748,6 +704,10 @@ export class Run {
       this.call.cleanup(this);
       this.call = null;
     }
+    const report = this.dispatch ? this.dispatch.report() : null;
+    this.dispatch?.dispose();
+    this.showdown?.cleanup();
+    this.player.carry = CARRY_NONE;
     for (const en of [...this.ents.enemies]) this.ents.removeEnemy(en);
     this.state = 'over';
     const d = this.save.data,
@@ -755,24 +715,32 @@ export class Run {
     const score = Math.round(this.score);
     const coins = Math.round(this.coins + (victory ? (60 + this.level * 30) * this.mods.coinMult : 0));
     const xp = Math.round(score / 90 + this.callsDone * 40 + (victory ? 200 + this.level * 60 : 0));
+    // stars: a shift seen through to the end, a good one (five delivered), a clean great one (eight, no strikes);
+    // a showdown won is three
     let stars = 0;
     if (victory) {
       stars = 1;
-      if (score >= ch.stars[1]) stars = 2;
-      if (score >= ch.stars[2] && this.strikes === 0) stars = 3;
+      if (this.showdown) stars = 3;
+      else if (report && report.delivered >= QUOTA[0]) stars = report.delivered >= QUOTA[1] && this.strikes === 0 ? 3 : 2;
     }
-    // work on a copy: the daily shift must never change a district's record (or its first-clear reward)
+    // work on a copy: the daily shift must never change a district's record
     const rec = { stars: 0, best: 0, clears: 0, ...(d.chapters[ch.id] || {}) };
-    const firstClear = victory && rec.clears === 0;
     const newBest = this.daily ? score > (d.daily[this.daily] || 0) : score > rec.best;
     rec.best = Math.max(rec.best, score);
     rec.stars = Math.max(rec.stars, stars);
-    if (victory) rec.clears++;
-    if (!this.daily) d.chapters[ch.id] = rec;
+    if (!this.daily) d.chapters[ch.id] = { ...(d.chapters[ch.id] || {}), best: rec.best, stars: rec.stars };
     else d.daily[this.daily] = Math.max(d.daily[this.daily] || 0, score);
     this.save.addCoins(coins);
     const unlocked = this.save.addXp(xp);
-    if (firstClear && !this.daily) this.save.grantGear(ch.reward, unlocked);
+    // the district's share of deliveries, and freeing it
+    let market = null,
+      freed = false;
+    if (!this.daily && report) market = recordShift(this.save, ch.id, report.delivered, report.lost * LOST_WEIGHT + report.late + report.broken);
+    if (!this.daily && this.showdown && victory) {
+      freed = true;
+      unlocked.push(...free(this.save, ch.id));
+      this.game.world.media.liberate?.(ch.id, this.player.pos.x, this.player.pos.z);
+    }
     const s = d.stats;
     s.shifts++;
     s.calls += this.callsDone;
@@ -791,10 +759,14 @@ export class Run {
       xp,
       stars,
       newBest,
-      firstClear,
+      firstClear: freed,
+      freed,
       unlocked,
       calls: this.callsDone,
-      total: ch.calls + 1,
+      total: report ? report.delivered + report.late + report.broken : this.showdown ? this.showdown.K : 0,
+      dispatch: report,
+      market,
+      showdown: this.showdown ? { mine: this.showdown.mine, theirs: this.showdown.theirs, K: this.showdown.K, need: this.showdown.need } : null,
       stat: this.stat,
       held: { ...this.held },
       chapter: ch,
@@ -807,6 +779,14 @@ export class Run {
     this.game.onRunEnd(this);
   }
 }
+
+/**
+ * How much an order left on the board counts to Halcyon's share: it was never yours, and the board always holds
+ * more than one courier can do, so it counts for a quarter of one you dropped.
+ */
+export const LOST_WEIGHT = 0.25;
+/** Deliveries in a shift for two stars, and (with no strikes) for three. */
+export const QUOTA = [5, 8];
 
 export function dailySeed(dateStr) {
   return hashStr('skyhook-daily-' + dateStr);

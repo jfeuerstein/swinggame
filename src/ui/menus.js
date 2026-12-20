@@ -16,6 +16,10 @@ import { MEDIA } from '../world/media.js';
 import { wonPlates, applyPlate } from '../game/plates.js';
 import { PERKS } from '../game/perks.js';
 import { RIVALS, REMATCH_TIERS } from '../game/rival.js';
+import { share, isFreed, showdownReady, district, RECRUIT, SHOWDOWN_SHARE } from '../game/campaign.js';
+import { PACKAGES, DISTRICT_PACKAGE } from '../game/packages.js';
+import { CREW_PERK } from '../player/crew.js';
+import { SHIFT_TIME } from '../game/dispatch.js';
 
 const stars = (n) => h('span', { class: 'stars' }, ...[0, 1, 2].map((i) => icon('star', i < n ? '' : 'off')));
 const coins = (n) => [icon('coin'), ' ' + fmtNum(Math.floor(n))];
@@ -142,23 +146,32 @@ export class Menus {
       h(
         'button',
         { class: 'btn', style: 'margin-bottom:14px', onclick: this.click(() => g.transition(() => g.startRoam(), g.roamMedium()), 'start') },
-        'Explore New York',
-        h('small', {}, Math.round(pr.pct * 100) + '% explored · jobs, things to find, people to help'),
+        'Scout New York',
+        h('small', {}, Math.round(pr.pct * 100) + '% explored · shortcuts you find go on the dispatch map'),
       ),
-      h('div', { class: 'sec', style: 'color:var(--gold);margin-top:4px' }, 'Dispatch shifts'),
+      h('div', { class: 'sec', style: 'color:var(--gold);margin-top:4px' }, 'The campaign · win the city back from Halcyon'),
     );
     const today = todayStr(),
       dailyBest = d.daily[today];
     const ch = CHAPTERS[this.chapter],
-      rec = d.chapters[ch.id] || { stars: 0, best: 0, clears: 0 };
+      rec = district(this.save, ch.id);
     const step = (dir) =>
       this.click(() => {
         this.chapter = (this.chapter + CHAPTERS.length + dir) % CHAPTERS.length;
         this.showHub();
       }, 'tab');
+    const unlocked = this.save.chapterUnlocked(this.chapter),
+      freed = isFreed(this.save, ch.id),
+      ready = showdownReady(this.save, ch.id),
+      pct = Math.round(share(this.save, ch.id) * 100);
+    const pkg = PACKAGES[DISTRICT_PACKAGE[ch.id]],
+      who = RECRUIT[ch.id],
+      reward = GEAR_BY_ID[ch.reward];
+    // where the district stands: held, contested (its flagship will race you) or free
+    const status = !unlocked ? 'Locked' : freed ? 'Free' : ready ? 'Contested' : 'Held by Halcyon';
     const picker = h(
       'div',
-      { class: 'card sel' },
+      { class: 'card sel district' + (freed ? ' freed' : ready ? ' ready' : '') },
       h(
         'div',
         { class: 'row' },
@@ -166,7 +179,7 @@ export class Menus {
         h(
           'div',
           { class: 'grow', style: 'text-align:center' },
-          h('div', { class: 'rar', style: '--rc:var(--red)' }, 'Issue #' + (this.chapter + 1) + ' of ' + CHAPTERS.length + ' · ' + TIMES[ch.time].label),
+          h('div', { class: 'rar', style: '--rc:var(--red)' }, 'District ' + (this.chapter + 1) + ' of ' + CHAPTERS.length + ' · ' + TIMES[ch.time].label),
           h('h3', {}, ch.name),
           h('div', { class: 's' }, ch.sub),
         ),
@@ -174,33 +187,70 @@ export class Menus {
       ),
       h(
         'div',
-        { class: 'row', style: 'margin-top:8px;justify-content:center' },
-        stars(rec.stars),
-        h('span', { class: 'note' }, rec.best ? 'Best ' + fmtNum(rec.best) : ch.calls + ' calls, then ' + ch.boss.name),
+        { class: 'mkt' },
+        h('span', { class: 'st' }, status),
+        h('div', { class: 'sb' }, h('i', { style: 'width:' + pct + '%' }), h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' })),
+        h('span', { class: 'k' }, 'You ' + pct + '%'),
       ),
+      h(
+        'div',
+        { class: 'brings' },
+        h('span', { class: 'pk', style: '--pc:' + pkg.ink }, icon(DISTRICT_PACKAGE[ch.id])),
+        h('div', {}, h('b', {}, pkg.name + ' comes in'), h('span', {}, pkg.desc)),
+      ),
+      h(
+        'div',
+        { class: 'note', style: 'margin:6px 0 0;text-align:center' },
+        freed
+          ? 'Free since you beat ' + ch.boss.name + '. Best shift ' + fmtNum(rec.best || 0) + '.'
+          : ready
+            ? ch.boss.name + ' will race you for it: first to most stops frees ' + ch.name + '.'
+            : 'Out-deliver Halcyon here (' + Math.round(SHOWDOWN_SHARE * 100) + '% of the deliveries) and ' + ch.boss.name + ' comes out to race.',
+        !freed && who ? ' Free it and ' + CREW[who].name + ' joins (' + CREW_PERK[who].name + ')' + (reward ? ', with ' + reward.name : '') + '.' : '',
+      ),
+      h('div', { class: 'row', style: 'margin-top:6px;justify-content:center' }, stars(rec.stars || 0)),
       ...this._coverPick(),
     );
-    const unlocked = this.save.chapterUnlocked(this.chapter);
+    const grip = !!d.gear.b_gecko && d.equip.boots === 'b_gecko';
+    const go = (opts) => this.click(() => g.transition(() => g.startShift(this.chapter, opts), g.chapterMedium(CHAPTERS[this.chapter])), 'start');
     body.append(
       picker,
       h(
         'div',
         { class: 'btnrow', style: 'margin-top:0' },
         unlocked
-          ? h(
+          ? h('button', { class: 'btn y', onclick: go({}) }, 'Start shift', h('small', {}, Math.round(SHIFT_TIME / 60) + ' minutes · beat the drones'))
+          : h('button', { class: 'btn', disabled: true }, icon('lock'), ' Locked', h('small', {}, 'Free ' + CHAPTERS[this.chapter - 1].name + ' first')),
+        unlocked && ready
+          ? h('button', { class: 'btn r', onclick: go({ showdown: true }) }, 'Showdown', h('small', {}, 'Race ' + ch.boss.name))
+          : h(
               'button',
-              { class: 'btn y', onclick: this.click(() => g.transition(() => g.startShift(this.chapter), g.chapterMedium(CHAPTERS[this.chapter])), 'start') },
-              'Start shift',
-              h('small', {}, 'A run of calls and a boss'),
-            )
-          : h('button', { class: 'btn', disabled: true }, icon('lock'), ' Locked', h('small', {}, 'Clear ' + CHAPTERS[this.chapter - 1].name)),
-        h(
-          'button',
-          { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') },
-          'Daily',
-          h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone'),
-        ),
+              { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') },
+              'Daily',
+              h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone'),
+            ),
       ),
+      unlocked
+        ? h(
+            'div',
+            { class: 'btnrow' },
+            h(
+              'button',
+              { class: 'btn g', disabled: !grip, onclick: grip ? go({ rain: true }) : null },
+              icon('rain'),
+              ' Rain shift',
+              h('small', {}, grip ? 'Half as much pay again · slick walls' : d.gear.b_gecko ? 'Wear the Gecko Soles' : 'Needs grip: Gecko Soles'),
+            ),
+            ready
+              ? h(
+                  'button',
+                  { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') },
+                  'Daily',
+                  h('small', {}, dailyBest ? 'Best ' + fmtNum(dailyBest) : 'Same shift for everyone'),
+                )
+              : null,
+          )
+        : null,
     );
     g.previewChapter(this.chapter);
   }
@@ -740,6 +790,7 @@ export class Menus {
               { class: 's' },
               own ? (on ? 'On the line now' : c.blurb) : (CREW_HINT[id] || 'Locked') + (price ? ' · or hire for ' + fmtNum(price) + ' tips' : ''),
             ),
+            CREW_PERK[id] ? h('div', { class: 'perk' }, h('b', {}, CREW_PERK[id].name), ' · ' + CREW_PERK[id].desc) : null,
           ),
           own ? (on ? icon('check') : null) : price && afford ? h('span', { class: 'btn sm y', style: 'pointer-events:none' }, ...coins(price)) : icon('lock'),
         ),
@@ -893,10 +944,26 @@ export class Menus {
           ['drag', 'Drag sideways', 'Steer. The thumb-stick appears wherever you touch.'],
           ['release', 'Let go on the upswing', 'A well-timed release is a PERFECT: more speed and more Flow.'],
           ['up', 'Flick up', 'Boost in the air, jump on the ground or off a wall.'],
-          ['down', 'Flick down', 'Dive straight down onto the gold marker. Hold on the way down to catch a line out of the fall.'],
-          ['tap', 'Tap', 'Strike the marked drone, or zip to a ledge when nothing is marked. On the street, tap to jump, then hold to swing.'],
+          ['down', 'Flick down', 'Dive straight down onto a pin. Hold on the way down to catch a line out of the fall.'],
+          ['tap', 'Tap', 'Zip to a ledge, or strike a marked drone in the open city. On the street, tap to jump, then hold to swing.'],
         ].map(([gph, a, b]) => h('div', { class: 'how' }, h('div', { class: 'g' }, icon(gph)), h('div', {}, h('b', {}, a), h('span', {}, b)))),
         h('div', { class: 'note' }, 'Keyboard: Space = hold, A/D = steer, W = boost, S = dive, E = tap.'),
+      ),
+      h('div', { class: 'sec' }, 'The job'),
+      h(
+        'div',
+        { class: 'card' },
+        ...[
+          ['delivery', 'Take orders', 'A gold pin is a pickup, a teal pin the drop. The card at the top points the way and names the cross streets.'],
+          [
+            'drone',
+            'Beat the drones',
+            'Every order has a Halcyon drone on it. It flies straight at a steady speed: a good line beats it. Leave an order and the drone takes it.',
+          ],
+          ['pack', 'Stack the bag', 'Two orders at once both pay more. Each kind of package changes how you swing.'],
+          ['cross', 'Three strikes', 'A late or broken order pays nothing and is a strike. Three and the shift is over.'],
+          ['boss', 'Free the district', 'Take half the deliveries and the district’s flagship races you. Win, and a new courier joins.'],
+        ].map(([gph, a, b]) => h('div', { class: 'how' }, h('div', { class: 'g' }, icon(gph)), h('div', {}, h('b', {}, a), h('span', {}, b)))),
       ),
       h('div', { class: 'sec' }, 'Settings'),
       h(
@@ -945,6 +1012,16 @@ export class Menus {
       h(
         'div',
         { class: 'card' },
+        h('div', { class: 'setl' }, 'Finding the address'),
+        seg('nav', [
+          ['bearing', 'Bearing + streets'],
+          ['arrow', 'Full arrow (assist)'],
+        ]),
+        h(
+          'div',
+          { class: 'note', style: 'margin:5px 0 0' },
+          'On a shift the dispatch card points the way as the crow flies and names the cross streets. Assist adds an arrow at the edge of the screen.',
+        ),
         h('div', { class: 'setl' }, 'Camera motion'),
         seg('motion', [
           ['auto', 'Auto'],
@@ -1103,7 +1180,7 @@ export class Menus {
         'div',
         { class: 'center draft' },
         h('h2', {}, 'Pick a mod'),
-        h('div', { class: 'sub' }, 'Call ' + run.callIndex + ' of ' + (run.chapter.calls + 1) + ' done · your build so far'),
+        h('div', { class: 'sub' }, (run.dispatch ? run.dispatch.tally.delivered + ' delivered' : 'Showdown') + ' · your build so far'),
         this.heldRow(run.held),
         h('div', { style: 'height:16px' }),
         // a tap meant for the game (a strike, a zip) can land on the cards as they appear: ignore taps until they have risen
@@ -1148,7 +1225,10 @@ export class Menus {
         h(
           'div',
           { class: 'sub' },
-          run.roam ? this.game.districtName || 'New York' : ch.name + ' · call ' + Math.min(run.callIndex + 1, ch.calls + 1) + ' of ' + (ch.calls + 1),
+          run.roam
+            ? this.game.districtName || 'New York'
+            : ch.name +
+                (run.dispatch ? ' · ' + run.dispatch.tally.delivered + ' delivered · ' + fmtTime(Math.max(0, run.dispatch.clock)) + ' left' : ' · showdown'),
         ),
         run.roam
           ? h('div', { class: 'sub', style: 'margin-top:6px;opacity:.8' }, Math.round(this.game.open.progress().pct * 100) + '% of the city explored')
@@ -1250,31 +1330,77 @@ export class Menus {
               ? ['suits', 'Joined the crew: ', CREW[u.suit].name]
               : u.type === 'tips'
                 ? ['coin', 'Level ' + u.level + ' bonus: ', u.n + ' tips']
-                : ['cards', 'Set complete: ', u.set.name + ' — ' + u.set.perk];
+                : u.type === 'district'
+                  ? ['shift', 'District open: ', DISTRICT_NAME[u.id]]
+                  : ['cards', 'Set complete: ', u.set.name + ' — ' + u.set.perk];
+    const D = r.dispatch,
+      sd = r.showdown,
+      m = r.market;
+    const title = sd ? (r.victory ? r.chapter.name + ' is free' : 'Beaten to the door') : r.victory ? 'Shift report' : 'Off shift';
+    // the shift report: what you delivered, what Halcyon got, and where the district stands now
+    const report = D
+      ? [
+          ['Delivered', D.delivered + (D.stacked ? ' · ' + D.stacked + ' stacked' : '')],
+          ['Late (Halcyon first)', D.late],
+          ['Broken or spilled', D.broken],
+          ['Left to Halcyon', D.lost],
+          ['Pay', coins(D.pay)],
+          ['Tips (style, lead)', coins(D.tips)],
+          ['Average lead on the drone', D.delivered ? Math.round(D.lead) + ' s' : '—'],
+          D.best ? ['Best delivery', [coins(D.best.paid), ' · ' + PACKAGES[D.best.type].name]] : null,
+          ['Total tips', coins(r.coins)],
+          ['XP earned', '+' + fmtNum(r.xp)],
+        ]
+      : sd
+        ? [
+            ['Stops', sd.mine + ' yours · ' + sd.theirs + ' ' + r.chapter.boss.name + "'s"],
+            ['Tips earned', coins(r.coins)],
+            ['XP earned', '+' + fmtNum(r.xp)],
+            ['Top speed', Math.round(r.stat.topSpeed * 2.237) + ' mph'],
+          ]
+        : [
+            ['Tips earned', coins(r.coins)],
+            ['XP earned', '+' + fmtNum(r.xp)],
+          ];
     const parts = [
       h(
         'div',
         { class: 'res ' + (r.victory ? 'win' : 'lose'), style: 'padding-top:calc(var(--sat) + 22px)' },
-        h('div', { class: 'rar', style: 'text-align:center' }, (r.daily ? 'Daily shift · ' : '') + r.chapter.name),
-        h('h2', {}, r.victory ? 'District cleared' : 'Shift over'),
+        h(
+          'div',
+          { class: 'rar', style: 'text-align:center' },
+          (r.daily ? 'Daily shift · ' : sd ? 'Showdown · ' : D && D.rain ? 'Rain shift · ' : '') + r.chapter.name,
+        ),
+        h('h2', {}, title),
         r.victory ? stars(r.stars) : h('div', { class: 'note', style: 'text-align:center;margin:8px 0' }, r.reason),
         h('div', { class: 'big' }, fmtNum(r.score)),
         h('div', { class: 'rar', style: 'text-align:center;margin:2px 0 14px;' + (r.newBest ? '--rc:var(--red)' : '') }, r.newBest ? 'New best' : 'Score'),
       ),
       ...this._page(),
-      h(
-        'div',
-        { class: 'card' },
-        ...[
-          ['Calls completed', r.calls + ' / ' + r.total],
-          ['Tips earned', coins(r.coins)],
-          ['XP earned', '+' + fmtNum(r.xp)],
-          ['Perfect releases', r.stat.perfects],
-          ['Drones downed', r.stat.drones],
-          ['Top speed', Math.round(r.stat.topSpeed * 2.237) + ' mph'],
-          ['Peak Flow', 'x' + (1 + Math.min(4, Math.floor(r.stat.maxFlow / 20)))],
-        ].map(([k, v]) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, ...[].concat(v)))),
-      ),
+      m
+        ? h(
+            'div',
+            { class: 'card district' + (m.after >= SHOWDOWN_SHARE ? ' ready' : '') },
+            h('div', { class: 'rar', style: 'text-align:center' }, 'Market share · ' + r.chapter.name),
+            h(
+              'div',
+              { class: 'mkt' },
+              h('span', { class: 'k', style: 'color:var(--ink2)' }, Math.round(m.before * 100) + '%'),
+              h('div', { class: 'sb' }, h('i', { style: 'width:' + Math.round(m.after * 100) + '%' }), h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' })),
+              h('span', { class: 'k' }, Math.round(m.after * 100) + '%'),
+            ),
+            h(
+              'div',
+              { class: 'note', style: 'margin:6px 0 0;text-align:center' },
+              m.opened
+                ? r.chapter.boss.name + ' will race you now: Showdown is open on the City tab.'
+                : m.after >= SHOWDOWN_SHARE
+                  ? 'The showdown is open on the City tab.'
+                  : 'Showdown at ' + Math.round(SHOWDOWN_SHARE * 100) + '%. Deliver more than Halcyon takes; every late or broken order counts for it.',
+            ),
+          )
+        : null,
+      h('div', { class: 'card' }, ...report.filter(Boolean).map(([k, v]) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, ...[].concat(v))))),
       h(
         'div',
         { class: 'card' },

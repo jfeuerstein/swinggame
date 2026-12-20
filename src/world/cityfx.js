@@ -1,6 +1,8 @@
 // The city answering the hero, outside the moves themselves:
-//   wind    funnelled down the avenues: loose paper and long streaks blown along them, and a push at your back if
-//           you go with it (a headwind if you fight it)
+//   wind    funnelled down the streets the way their traffic runs: every one-way street and avenue is a wind lane
+//           (the real directions, so even-numbered streets blow east and odd ones west, Fifth Avenue downtown and
+//           Madison up), with loose paper and long streaks blown along it and a push at your back if you go with it
+//           (a headwind if you fight it).  Two-way avenues only carry the prevailing gusts.
 //   steam   the striped stacks over the avenue manholes lift a hero passing low over one
 //   rain    now and then a shower in the open city: drawn rain, a murkier distance, slick walls (short wall-runs,
 //           long slides; src/player reads `wet`)
@@ -21,15 +23,21 @@ export class CityFX {
     this.streets = world.streets;
     this.city = world.city;
     this.env = world.env;
-    this.enabled = false; // the open city only
+    this.enabled = false; // the open city and dispatch shifts
+    // how much a tailwind and a headwind push (a courier's mods change them: src/game/mods.js)
+    this.tail = 1;
+    this.head = 1;
     this.t = 0;
     // the wind where the hero is: a unit direction along the avenue, how hard (0..1), and how much of it reaches them
-    this.wind = { x: 0, z: 0, k: 0, reach: 0, name: '' };
+    // `lane` is true on a one-way street (the wind keeps to its traffic), `with` how far the hero is going with it (-1..1)
+    this.wind = { x: 0, z: 0, k: 0, reach: 0, name: '', lane: false, ave: false, with: 0 };
     this._windT = 0;
     this.rain = 0;
     this._rainWant = 0;
     this._rainT = 150 + Math.random() * 200;
-    this.forceRain = typeof location !== 'undefined' && /[?&]weather=rain\b/.test(location.search);
+    this.urlRain = typeof location !== 'undefined' && /[?&]weather=rain\b/.test(location.search);
+    this.forceRain = this.urlRain; // a rain shift sets it too (src/game/game.js)
+    this.showers = true; // passing showers: the open city's, not a dispatch shift's (rain there is a shift of its own)
     this.ventCd = 0;
     this.onSteam = null;
     this.onRain = null;
@@ -143,8 +151,10 @@ export class CityFX {
     const w = this.wind,
       air = p.mode === 'air' || p.mode === 'swing';
     // the wind at your back (or in your face) in the avenue's canyon: a light push along it, more the faster it blows
+    const vh = Math.hypot(p.vel.x, p.vel.z);
+    w.with = w.reach > 0.05 && vh > 6 ? (p.vel.x * w.x + p.vel.z * w.z) / vh : 0;
     if (air && w.reach > 0) {
-      const f = 2.1 * w.k * w.reach;
+      const f = (w.lane ? 3.4 : 2.1) * w.k * w.reach * (w.with >= 0 ? this.tail : this.head);
       p.ext.x += w.x * f;
       p.ext.z += w.z * f;
     }
@@ -192,24 +202,30 @@ export class CityFX {
       gz = Math.sin(ga),
       gust = 0.5 + 0.5 * Math.max(0, Math.sin(this.t * 0.29) * Math.sin(this.t * 0.11 + 1.3));
     if ((this._windT -= dt) <= 0) {
-      this._windT = 0.4;
-      const s = this.streets.nearest(p.pos.x, p.pos.z, 45);
-      w.seg = s && isAve(s.seg) && s.d < s.seg.w / 2 + 8 ? s : null;
+      this._windT = 0.3;
+      const s = this.streets.nearest(p.pos.x, p.pos.z, 45),
+        near = s && s.seg.type === 1 && s.d < s.seg.w / 2 + 8;
+      const lane = near && (s.seg.dir === 1 || s.seg.dir === 2);
+      w.seg = near && (lane || isAve(s.seg)) ? s : null;
       if (w.seg) {
         const L = Math.hypot(s.dx, s.dz) || 1,
           dx = s.dx / L,
           dz = s.dz / L,
-          sg = gx * dx + gz * dz >= 0 ? 1 : -1;
+          // a lane blows the way its traffic runs (dir 1: the way the street was drawn); elsewhere with the gust
+          sg = lane ? (s.seg.dir === 1 ? 1 : -1) : gx * dx + gz * dz >= 0 ? 1 : -1;
         w.x = dx * sg;
         w.z = dz * sg;
-        w.along = Math.abs(gx * dx + gz * dz);
+        w.along = lane ? 1 : Math.abs(gx * dx + gz * dz);
+        w.lane = lane;
+        w.ave = isAve(s.seg);
         w.name = s.seg.name || '';
-      }
+      } else w.lane = false;
     }
     // the canyon carries it up to about the roofs; above them the hero is out of it
     const reach = w.seg ? Math.max(0, Math.min(1, (70 - p.pos.y) / 25)) : 0;
     w.reach += (reach - w.reach) * Math.min(1, dt * 2);
-    w.k = (0.45 + 0.55 * (w.along || 0)) * gust;
+    // a lane is steady (a courier can plan on it), stronger down a wide avenue than a side street; elsewhere it gusts
+    w.k = w.lane ? (w.ave ? 1 : 0.72) * (0.82 + 0.18 * gust) : (0.45 + 0.55 * (w.along || 0)) * gust * 0.7;
   }
 
   _ventNear(x, z, r) {
@@ -297,7 +313,7 @@ export class CityFX {
   /** Showers: now and then, for a minute or two. */
   _weather(dt, vis) {
     if (this.forceRain) this._rainWant = vis ? 1 : 0;
-    else if (!vis) this._rainWant = 0;
+    else if (!vis || !this.showers) this._rainWant = 0;
     else if ((this._rainT -= dt) <= 0) {
       if (this._rainWant > 0) {
         this._rainWant = 0;

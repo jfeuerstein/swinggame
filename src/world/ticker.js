@@ -111,7 +111,7 @@ export class Drift {
   update(dt, cam, enabled, look) {
     const media = this.world.media,
       uMedia = this.world.env.uniforms.uMedia;
-    const w = enabled && !this.still && media && uMedia && uMedia.value > 0.5 ? media.weights(cam.x, cam.z, this._w)[this.mi] : 0;
+    const w = enabled && !this.still && media && uMedia && uMedia.value > 0.5 ? media.liveWeights(cam.x, cam.z, this._w)[this.mi] : 0;
     this.k += (w - this.k) * Math.min(1, dt * 1.5);
     const count = Math.round(this.N * this.k);
     this.mesh.visible = count > 0;

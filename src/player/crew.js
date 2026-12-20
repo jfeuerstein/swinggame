@@ -82,15 +82,37 @@ export const CREW = {
   },
 };
 export const CREW_START = 'tobi';
-// how each crew member joins (the menus show it until they have)
+// how each crew member joins (the menus show it until they have): each district freed from Halcyon brings one in
+// (src/game/campaign.js RECRUIT); Ari is still the landmark hunter's
 export const CREW_HINT = {
-  rosa: 'Reach level 3',
-  kenji: 'Reach level 7',
-  june: 'Reach level 12',
-  nico: 'Reach level 18',
-  imani: 'Find 10 landmarks',
-  sol: 'Find 30 landmarks',
+  rosa: 'Free Midtown',
+  kenji: 'Free Chelsea & Flatiron',
+  sol: 'Free the Downtown Loop',
+  june: 'Free the Financial District',
+  nico: 'Free Uptown',
+  imani: 'Free Harlem & The Heights',
   ari: 'Find every landmark',
+};
+/**
+ * Each courier's knack: one perk that changes how they fly a shift (applied by src/game/save.js build() for the one
+ * on the line).  `apply(stats, mods)` works like a gear item's.
+ */
+export const CREW_PERK = {
+  tobi: { name: 'Steady Hands', desc: 'Fragile packages and coffee take 30% less damage', apply: (s, m) => (m.care *= 0.7) },
+  rosa: { name: 'On the Beat', desc: 'A wider perfect-release window', apply: (s) => (s.sweet += 0.06) },
+  kenji: { name: 'Route Planner', desc: 'Halcyon drones launch 4 s later', apply: (s, m) => (m.droneDelay += 4) },
+  sol: {
+    name: 'Wind Reader',
+    desc: 'Tailwinds push 60% harder, headwinds half as hard',
+    apply: (s, m) => {
+      m.tail *= 1.6;
+      m.head *= 0.5;
+    },
+  },
+  june: { name: 'Quick Line', desc: 'Reels in and out half again as fast', apply: (s) => (s.reel *= 1.5) },
+  nico: { name: 'Big Bag', desc: 'Carries three orders at once', apply: (s) => (s.bag = Math.max(s.bag, 3)) },
+  imani: { name: 'High Bounce', desc: 'Awnings send you 30% higher', apply: (s) => (s.bounce *= 1.3) },
+  ari: { name: 'Shortcut Sense', desc: 'Hidden perches show on the minimap', apply: (s, m) => (m.scout = 1) },
 };
 // or hire them outright with tips
 export const CREW_PRICE = { rosa: 1500, kenji: 3000, june: 5000, nico: 6000, imani: 2500, sol: 4000, ari: 8000 };

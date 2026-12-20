@@ -170,7 +170,7 @@ export class SurfaceMoves {
   _padLaunch() {
     const ph = this.padHit,
       v = this.vel;
-    const up = clamp(Math.max(9.5, ph.vin * 0.8) * (ph.deep ? 1.25 : 1) + (ph.deep ? 2.5 : 0), 9.5, 25);
+    const up = clamp(Math.max(9.5, ph.vin * 0.8) * (ph.deep ? 1.25 : 1) + (ph.deep ? 2.5 : 0), 9.5, 25) * (this.stats.bounce || 1);
     const hs = Math.hypot(v.x, v.z);
     // forward speed is kept (a touch more), and a slow arrival is sent on along the heading
     if (hs < 6) {

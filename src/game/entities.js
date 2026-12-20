@@ -421,9 +421,21 @@ export class Entities extends Emitter {
       yaw: 0,
       coins: opts.coins === undefined ? 3 : opts.coins,
       passive: !!opts.passive,
+      // a Halcyon courier (src/game/dispatch.js) is flown by its order: it sits wherever `track` says, can't be
+      // struck, and faces the way it is going rather than the hero
+      track: opts.track || null,
+      untargetable: !!opts.untargetable,
       staticCd: 0,
       ...vis,
     };
+    if (opts.cargo !== undefined) {
+      // the parcel it carries, slung under it in the package's colour
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.9), new THREE.MeshBasicMaterial({ color: opts.cargo }));
+      box.position.y = -1.1;
+      box.visible = false;
+      e.holder.add(box);
+      e.cargo = box;
+    }
     if (opts.tint)
       e.inst.traverse((o) => {
         if (o.isMesh && !o.userData.outline) o.material.color.set(opts.tint);
@@ -436,7 +448,11 @@ export class Entities extends Emitter {
     return e;
   }
 
-  spawnBoss(spec, x, y, z, level) {
+  /**
+   * A district's flagship.  `opts.race` makes it a racer for a showdown (src/game/showdown.js): no shield drones and
+   * no shield bubble, flown along `opts.track` like a courier drone, firing only a light volley when the hero is close.
+   */
+  spawnBoss(spec, x, y, z, level, opts = {}) {
     const vis = this._instance('boss');
     const e = {
       type: 'boss',
@@ -475,7 +491,12 @@ export class Entities extends Emitter {
     e.holder.position.copy(e.pos);
     this.group.add(e.holder);
     this.enemies.push(e);
-    this._raiseShields(e);
+    if (opts.race) {
+      e.track = opts.track;
+      e.untargetable = true;
+      e.bubble.visible = false;
+      e.volley = opts.volley || 0;
+    } else this._raiseShields(e);
     return e;
   }
 
@@ -579,6 +600,7 @@ export class Entities extends Emitter {
   removeEnemy(e) {
     e.dead = true;
     this.group.remove(e.holder);
+    if (e.cargo) e.cargo.geometry.dispose(), e.cargo.material.dispose();
     e.inst.traverse((o) => {
       if (o.isMesh) o.material.dispose();
     });
@@ -718,6 +740,10 @@ export class Entities extends Emitter {
         const o = e.orbit;
         o.a += dt * 0.9;
         e.pos.set(o.boss.pos.x + Math.cos(o.a) * o.r, o.boss.pos.y + o.h + Math.sin(o.a * 2 + e.phase) * 2, o.boss.pos.z + Math.sin(o.a) * o.r);
+      } else if (e.track) {
+        const t = e.track;
+        e.vel.set(t.x - e.pos.x, t.y - e.pos.y, t.z - e.pos.z).multiplyScalar(1 / Math.max(dt, 1e-4));
+        e.pos.set(t.x, t.y, t.z);
       } else if (e.path) {
         const t = e.path[e.pathI];
         if (t) {
@@ -761,7 +787,7 @@ export class Entities extends Emitter {
         }
       }
       // static field mod: buzzing an enemy at speed hurts it
-      if (this.staticField && e.type === 'drone' && dist < 7.5 + e.radius && p.speed > 28) {
+      if (this.staticField && e.type === 'drone' && !e.untargetable && dist < 7.5 + e.radius && p.speed > 28) {
         e.staticCd -= dt;
         if (e.staticCd <= 0) {
           e.staticCd = 1.2;
@@ -770,7 +796,8 @@ export class Entities extends Emitter {
         }
       } else e.staticCd = 0;
       e.holder.position.copy(e.pos);
-      e.yaw += angDiff(e.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 5);
+      const face = e.track ? (Math.hypot(e.vel.x, e.vel.z) > 0.5 ? Math.atan2(e.vel.x, e.vel.z) : e.yaw) : Math.atan2(dx, dz);
+      e.yaw += angDiff(e.yaw, face) * Math.min(1, dt * 5);
       e.holder.rotation.y = e.yaw;
       if (e.flash > 0 || e.charge > 0) {
         e.flash -= dt;
@@ -875,6 +902,19 @@ export class Entities extends Emitter {
 
   _boss(b, dt, dist) {
     const p = this.player;
+    if (b.track) {
+      // a racer: it goes where its route says, and only snaps off a couple of shots at a hero right on its tail
+      const t = b.track;
+      b.vel.set(t.x - b.pos.x, t.y - b.pos.y, t.z - b.pos.z).multiplyScalar(1 / Math.max(dt, 1e-4));
+      b.pos.set(t.x, t.y, t.z);
+      b.cool -= dt;
+      if (b.volley && b.cool <= 0 && dist < 60) {
+        for (let i = 0; i < b.volley; i++) this.fire(b, 30 + b.level * 2, 0.3, 0xe8452c);
+        b.cool = b.fireRate * 2.2;
+        if (b.actions.Attack) b.actions.Attack.reset().setLoop(THREE.LoopOnce, 1).play();
+      }
+      return;
+    }
     b.shields = b.shields.filter((s) => !s.dead);
     if (b.vulnerable > 0) {
       b.vulnerable -= dt;

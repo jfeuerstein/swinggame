@@ -237,6 +237,121 @@ ok(gear.gearDesc(gear.GEAR[0], 1) === gear.GEAR[0].desc(1), 'level 1 gear reads 
   ok(rising, 'each courier level needs more XP than the last', [1, 2, 5, 10, 20].map(xpForLevel));
 }
 
+// ------------------------------------------------------------------ packages: how each changes the swing (src/game/packages.js)
+const pk = await import('../../src/game/packages.js');
+const camp = await import('../../src/game/campaign.js');
+{
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // a fragile package: every trick is a gamble, about one in three cracks it (the tuning target)
+  let cracked = 0;
+  const N = 3000;
+  for (let i = 0; i < N; i++) if (new pk.Parcel('fragile', {}, rnd).trick() > 0) cracked++;
+  ok(Math.abs(cracked / N - 1 / 3) < 0.03, 'a trick cracks a fragile package about one time in three', +(cracked / N).toFixed(3));
+  // ...and three cracks, or one bad bail, break it; Tobi's steady hands (care 0.7) make it rarer and gentler
+  const f = new pk.Parcel('fragile', {}, () => 0);
+  f.trick();
+  f.trick();
+  const two = f.cond;
+  f.trick();
+  ok(two > 0 && f.broken, 'two cracks leave a fragile package whole, three break it', { afterTwo: +two.toFixed(2) });
+  let careful = 0;
+  for (let i = 0; i < N; i++) if (new pk.Parcel('fragile', { care: 0.7 }, rnd).trick() > 0) careful++;
+  ok(careful < cracked * 0.8, 'steady hands crack fewer', { plain: cracked, careful });
+  // landings: a soft landing is free, a hard one costs, a roll soaks most of it
+  const hard = new pk.Parcel('fragile').land(25, false),
+    rolled = new pk.Parcel('fragile').land(25, true),
+    soft = new pk.Parcel('fragile').land(10, false);
+  ok(soft === 0 && hard > 0.2 && rolled < hard * 0.4, 'a hard landing cracks glass, a roll mostly saves it', {
+    soft,
+    hard: +hard.toFixed(2),
+    rolled: +rolled.toFixed(2),
+  });
+  // coffee: an ordinary swing (line tension about three g) keeps it; whipping short lines round spills it
+  const fly = (loads, mods = {}) => {
+    const c = new pk.Parcel('coffee', mods);
+    for (let t = 0; t < 10; t += 1 / 60) c.update(1 / 60, { mode: 'swing', load: loads(t), gForce: 1 });
+    return 1 - c.cond;
+  };
+  const smooth = fly((t) => 2.6 + 1.2 * Math.max(0, Math.sin(t * 2.4))); // peaks at 3.8 g
+  const rough = fly((t) => 3 + 3.4 * Math.max(0, Math.sin(t * 2.4))); // peaks at 6.4 g
+  const lidded = fly((t) => 3 + 3.4 * Math.max(0, Math.sin(t * 2.4)), { spill: 0.5 });
+  ok(smooth < 0.01 && rough > 0.15 && rough < 0.9, 'coffee survives ten seconds of round arcs and spills on hard whips', {
+    smooth: +smooth.toFixed(3),
+    rough: +rough.toFixed(2),
+  });
+  ok(lidded < rough * 0.6, 'lids halve the spill', { lidded: +lidded.toFixed(2) });
+  // hot food: about a third of its value goes in a minute and a half
+  const hot = new pk.Parcel('hot');
+  for (let t = 0; t < 95; t += 1) hot.update(1, null);
+  ok(hot.temp < 0.05 && hot.worth > 0.29 && hot.worth < 0.32, 'hot food is cold after a minute and a half and pays a third', { worth: +hot.worth.toFixed(2) });
+  // the bag: bulky wins over balloons, and no tricks with a box in it
+  const bag = (...t) => t.map((type) => ({ parcel: new pk.Parcel(type) }));
+  const bb = pk.bagCarry(bag('balloons', 'bulky')),
+    bl = pk.bagCarry(bag('balloons', 'parcel'));
+  ok(bb.g > 1 && !bb.tricks && bl.g < 1 && bl.wind > 2, 'a box sinks a bag of balloons; balloons float a light one', { bb, bl });
+  const box = new pk.Parcel('bulky').carry,
+    trimmed = new pk.Parcel('bulky', { ballast: 0.5 }).carry;
+  ok(trimmed.g < box.g && trimmed.g > 1 && trimmed.tricks, 'trim weights ease a box toward normal (and allow tricks again)', { box, trimmed });
+  // each district brings its own kind, on top of what the earlier ones brought
+  const pools = camp.ORDER.map((id) => pk.packagePool(id, camp.ORDER));
+  ok(
+    pools.every((pl, i) => Object.keys(pl).length === i + 2 && pl[pk.DISTRICT_PACKAGE[camp.ORDER[i]]] === 2.4),
+    'each district adds its own package to the mix, weighted most',
+    pools.map((pl) => Object.keys(pl).join('+')),
+  );
+  // mods tied to a package only come up in a draft where that package does
+  const midPool = mods.modPool(30, {}, pools[0]).map((m) => m.id);
+  ok(
+    midPool.includes('insulated') && !midPool.includes('foam') && !midPool.includes('ballast'),
+    'package mods only come up where their package does',
+    midPool.filter((id) => ['insulated', 'foam', 'lids', 'ballast'].includes(id)),
+  );
+}
+
+// ------------------------------------------------------------------ the campaign: share, showdown, freeing (src/game/campaign.js)
+{
+  const fake = () => {
+    const s = { data: { chapters: {}, suits: { tobi: 1 }, gear: {} }, granted: [] };
+    s.grantGear = (id, out) => {
+      s.granted.push(id);
+      out.push({ type: 'gear', id });
+    };
+    return s;
+  };
+  const sv = fake(),
+    id = camp.ORDER[0];
+  ok(Math.abs(camp.share(sv, id) - 0.1) < 1e-9 && !camp.showdownReady(sv, id), 'a district starts with Halcyon on nine deliveries in ten');
+  ok(camp.unlocked(sv, 0) && !camp.unlocked(sv, 1), 'only the first district is open at the start');
+  // a typical shift (five delivered, fifteen left on the board at a quarter each) is not enough; it takes three of
+  // them, or one great one (eight delivered with eight left)
+  const typ = [];
+  for (let i = 0; i < 3; i++) typ.push(camp.recordShift(sv, id, 5, 15 * 0.25));
+  const great = camp.recordShift(fake(), id, 8, 8 * 0.25);
+  ok(
+    typ[1].after < camp.SHOWDOWN_SHARE && typ[2].after >= camp.SHOWDOWN_SHARE && typ[2].opened && great.opened,
+    'three typical shifts or one great one open the showdown',
+    { typical: typ.map((t) => +t.after.toFixed(2)), great: +great.after.toFixed(2) },
+  );
+  const two = typ[2];
+  // a bad shift after it drops the share back: it follows recent form, not time played
+  const bad = camp.recordShift(sv, id, 1, 3 + 10 * 0.25);
+  ok(bad.after < two.after && !camp.showdownReady(sv, id), 'a bad shift closes the showdown again', +bad.after.toFixed(2));
+  camp.recordShift(sv, id, 9, 2);
+  const un = camp.free(sv, id);
+  ok(
+    camp.isFreed(sv, id) && camp.share(sv, id) === 1 && camp.unlocked(sv, 1) && sv.data.suits[camp.RECRUIT[id]] === 1,
+    'beating the flagship frees the district, opens the next and a courier joins',
+    un,
+  );
+  ok(camp.free(sv, id).length === 0 && sv.data.chapters[id].clears === 1, 'a district is only freed once');
+  ok(camp.frontline(sv) === camp.ORDER[1] && camp.heldIds(sv).length === camp.ORDER.length - 1, 'the front line moves on');
+  // an old save that beat a boss before the campaign existed: that district counts as free
+  const old = fake();
+  old.data.chapters[camp.ORDER[2]] = { stars: 3, best: 9000, clears: 2 };
+  ok(camp.isFreed(old, camp.ORDER[2]) && !camp.isFreed(old, camp.ORDER[0]), 'old saves keep the districts they cleared');
+}
+
 // ------------------------------------------------------------------ the buildings' lot data (assets/data/city.bin v2, shops.json)
 {
   const fs = await import('node:fs');
