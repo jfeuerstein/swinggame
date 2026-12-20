@@ -55,7 +55,12 @@ const sha12 = (b) => crypto.createHash('sha1').update(b).digest('hex').slice(0, 
   ok('the update waits for the player, with a chip in the hub', await page.evaluate(() => !!document.querySelector('.updchip')));
   const stillOld = await page.evaluate(async () => (await fetch('css/style.css').then((r) => r.text())).includes('build two'));
   ok('until then the running build keeps its own files', !stillOld);
-  await page.click('.updchip');
+  // the chip's own handler, then the reload it starts (a pointer click waits on rendered frames first, which a
+  // software-GL runner can starve)
+  await Promise.all([
+    page.waitForEvent('framenavigated', { predicate: (f) => f === page.mainFrame(), timeout: 120000 }),
+    page.evaluate(() => document.querySelector('.updchip').click()),
+  ]);
   await page.waitForFunction(() => window.game && window.game.state === 'hub', null, { timeout: 120000 }).catch(() => {});
   await page.waitForTimeout(500);
   const now = await page.evaluate(async () => ({

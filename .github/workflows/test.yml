@@ -1,5 +1,7 @@
 name: Tests
-# The game's regression suites in headless Chromium (software WebGL), on every pull request.
+# The game's regression suites in headless Chromium (software WebGL), on every pull request. They run as three jobs
+# side by side: about 12 minutes of suites in all on a typical runner, and some hosted runners (two vCPUs) draw
+# software WebGL several times slower, which a single job could not fit in its time limit.
 on:
   pull_request:
   workflow_dispatch:
@@ -10,8 +12,23 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
+    name: test (${{ matrix.group }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # world data and jobs, movement regressions, controls, facing, performance guards, audio, platform (errors,
+          # saves, WebGL loss), offline and updates, shift flow (dispatch to summary)
+          - group: core
+            suites: world moves control facing perf audio platform offline shiftflow
+          # art systems, flat colour, accessibility
+          - group: art
+            suites: art clutter a11y
+          # district media
+          - group: media
+            suites: media
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,34 +39,21 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.63.0
           npx playwright install --with-deps chromium
       - name: Format (Prettier)
+        if: matrix.group == 'core'
         run: npx --yes prettier@3.3.3 --check "src/**/*.js" "tools/test/*.js" "tools/test/*.mjs"
       - name: Stamp build
         run: python3 tools/gen_sw.py
       - name: Unit (gestures and economy, no browser)
+        if: matrix.group == 'core'
         run: node tools/test/unit.mjs
-      - name: World data and jobs
-        run: node tools/test/world.js
-      - name: Movement regressions
-        run: node tools/test/moves.js
-      - name: Controls
-        run: node tools/test/control.js
-      - name: Facing
-        run: node tools/test/facing.js
-      - name: Performance guards
-        run: node tools/test/perf.js
-      - name: Audio
-        run: node tools/test/audio.js
-      - name: Platform (errors, saves, WebGL loss)
-        run: node tools/test/platform.js
-      - name: Offline and updates
-        run: node tools/test/offline.js
-      - name: Art systems
-        run: node tools/test/art.js
-      - name: District media
-        run: node tools/test/media.js
-      - name: Shift flow (dispatch to summary)
-        run: node tools/test/shiftflow.js
-      - name: Flat colour
-        run: node tools/test/clutter.js
-      - name: Accessibility
-        run: node tools/test/a11y.js
+      - name: Browser suites (${{ matrix.suites }})
+        run: |
+          failed=""
+          for t in ${{ matrix.suites }}; do
+            echo "::group::$t"
+            start=$(date +%s)
+            node tools/test/$t.js || failed="$failed $t"
+            echo "$t took $(( $(date +%s) - start )) s"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi

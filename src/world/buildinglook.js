@@ -83,7 +83,8 @@ const h3 = (a, b, c) => {
  * src/world/archparts.js models them near the camera.
  */
 export function escapeFace(p, L, a, len, bottom) {
-  if (!(L.flags & F.ESCAPE) || p.y0 > 0.5) return 0;
+  // (none on a party wall: a face with a neighbour standing against all of it)
+  if (!(L.flags & F.ESCAPE) || p.y0 > 0.5 || bottom > p.y0 + 0.5) return 0;
   const cell = cellOf(p, L),
     g = gridOf(a, len, cell);
   if (g.u0 < -1 || g.cells < 1 || g.cells >= 40) return 0;

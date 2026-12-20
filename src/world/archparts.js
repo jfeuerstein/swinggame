@@ -25,12 +25,33 @@ import { loadKits, batchGeometry } from './fixtures.js';
 const GROUPS = [
   { name: 'escape', parts: ['escape_drop', 'escape_a', 'escape_b', 'escape_cap'], lo: 170, cap: 2400, hi: 50, hiCap: 140, edge: 30, outline: [false, false] },
   { name: 'ac', parts: ['ac'], lo: 120, cap: 900, hi: 40, hiCap: 80, edge: 20, outline: [false, false] },
-  { name: 'awning', parts: ['awning'], lo: 180, cap: 260, hi: 60, hiCap: 30, edge: 25, outline: [false, true] },
+  { name: 'awning', parts: ['awning', 'canopy'], lo: 180, cap: 260, hi: 60, hiCap: 30, edge: 25, outline: [false, true] },
   { name: 'stoop', parts: ['stoop'], lo: 180, cap: 160, hi: 60, hiCap: 16, edge: 25, outline: [false, true] },
   { name: 'bay', parts: ['bay', 'bay_cap'], lo: 220, cap: 300, hi: 60, hiCap: 30, edge: 30, outline: [false, true] },
   { name: 'balcony', parts: ['balcony'], lo: 200, cap: 700, hi: 50, hiCap: 50, edge: 30, outline: [false, false] },
   { name: 'bracket', parts: ['bracket'], lo: 110, cap: 1800, hi: 35, hiCap: 260, edge: 20, outline: [false, false] },
   { name: 'roof', parts: ['bulkhead', 'hvac', 'skylight', 'chimney', 'vent'], lo: 240, cap: 900, hi: 70, hiCap: 60, edge: 30, outline: [false, true] },
+  // what the people living there put out: plants, a chair and a bike on the fire-escape landings, washing across the yards
+  { name: 'life', parts: ['life_plants', 'life_chair', 'life_bike'], lo: 100, cap: 500, hi: 35, hiCap: 70, edge: 15, outline: [false, false] },
+  { name: 'laundry', parts: ['laundry'], lo: 150, cap: 400, hi: 45, hiCap: 60, edge: 20, outline: [false, false] },
+  // the pavement edge of the buildings: areaways by the stoops, cellar doors, standpipe connections
+  { name: 'street', parts: ['areaway', 'cellar', 'siamese'], lo: 140, cap: 400, hi: 45, hiCap: 50, edge: 20, outline: [false, true] },
+  // pipe scaffold up the fronts that have a sidewalk shed, netted on most
+  { name: 'scaffold', parts: ['scaffold', 'scaffold_net'], lo: 320, cap: 1400, hi: 70, hiCap: 160, edge: 30, outline: [false, false] },
+  { name: 'roofx', parts: ['dish', 'antenna', 'roofdeck'], lo: 220, cap: 500, hi: 60, hiCap: 50, edge: 25, outline: [false, true] },
+  // laid out once for the whole island (global), seen from across it: the tops of the towers, the cranes
+  {
+    name: 'tower',
+    parts: ['penthouse', 'crown', 'spire', 'mast', 'pyramid'],
+    lo: 2600,
+    cap: 520,
+    hi: 260,
+    hiCap: 40,
+    edge: 260,
+    outline: [false, true],
+    global: true,
+  },
+  { name: 'crane', parts: ['crane_mast', 'crane_top'], lo: 2600, cap: 420, hi: 260, hiCap: 60, edge: 260, outline: [false, false], global: true },
 ];
 const G = Object.fromEntries(GROUPS.map((g, i) => [g.name, i]));
 const FADE = 10; // the halftone hand-over band, detailed to light
@@ -48,7 +69,16 @@ const ESC_W = 4.6,
   AC_W = 0.66,
   AC_H = 0.4,
   AWN_W = 4.0,
-  AWN_H = 1.05;
+  AWN_H = 1.05,
+  SCAF_W = 3.0,
+  SCAF_H = 2.0,
+  LAUN_W = 4.0,
+  CAN_D = 4.0,
+  MAST_H = 10.0,
+  SHED_TOP = 3.45, // the deck of a sidewalk shed (furniture_kit.py shed)
+  TOWER_W = 12, // the crowns and the plant on the towers, as modelled: footprint, and the height of crown and penthouse
+  CROWN_H = 21,
+  PENT_H = 7.3;
 // window openings per style, as cell fractions (the facade shader's r): left, right, bottom, top
 const WINR = [
   [0.3, 0.7, 0.2, 0.8],
@@ -95,9 +125,10 @@ const h2 = (a, b) => {
 
 /**
  * Every part of one building, pushed onto out[group] as REC numbers each.  `city` answers the height probes that
- * say which faces stand free; `zone` picks the look.
+ * say which faces stand free; `zone` picks the look; `streets` (optional) says where the kerbs are, for the
+ * canopies out to them and to keep washing lines off the streets.
  */
-export function layoutPrism(p, city, zone, out) {
+export function layoutPrism(p, city, zone, out, streets = null) {
   if (p.clutter || p.y1 - p.y0 < 3) return;
   const L = lookFor(p, zone),
     { pts, n, y0, y1 } = p;
@@ -125,6 +156,9 @@ export function layoutPrism(p, city, zone, out) {
         doorT = (p.spans[j + 4] + p.spans[j + 5]) / 2;
       }
   const bays = p.feat & D.ROW && doorA >= 0 && y0 < 0.5 && y1 >= 8 && !(L.flags & F.SHOP) && h2(p.seed, 3) < 0.45;
+  // who lives here: the tenements and walk-ups whose people put things out on the landings and string washing
+  const lived = (p.feat & (D.ESCAPE | D.RES | D.ROW)) !== 0 && p.style === 0 && !(p.feat & D.OFFICE);
+  let siamese = y0 < 0.5 && y1 >= 19 && !(p.feat & D.ROW);
   const balc = p.feat & D.RES && p.year >= 1950 && p.year <= 1990 && y1 >= 18 && ws !== WIN.CURTAIN && ws !== WIN.RIBBON && h2(p.seed, 5) < 0.6;
   for (let a = 0; a < n; a++) {
     const lo = probe[a * 3],
@@ -143,7 +177,8 @@ export function layoutPrism(p, city, zone, out) {
       yaw = Math.atan2(nx, nz);
     const X = (t) => ax + (ex * t) / len,
       Z = (t) => az + (ez * t) / len;
-    const grid = gridOf(a, len, cell);
+    const grid = gridOf(a, len, cell),
+      party = lo > y0 + 0.5; // a party wall above a lower neighbour: blank, and no cornice
     // ---- fire escapes: a dropping platform at the bottom, a storey module (deck, railings, the flight down to the
     // deck below) at every floor above, and the ladder up over the parapet from the top one
     const esc = escapeFace(p, L, a, len, bottom);
@@ -160,9 +195,21 @@ export function layoutPrism(p, city, zone, out) {
         for (let j = esc.j0; j <= esc.j1; j++) put(G.escape, j === esc.j0 ? 0 : v, x, esc.baseTop + j * esc.floorH, z, yaw, sx, sy, 1);
         const yt = esc.baseTop + esc.j1 * esc.floorH;
         put(G.escape, 3, x, yt, z, yaw, sx, Math.max(0.6, y1 + P + 0.9 - yt) / CAP_H, 1);
+        // ---- on a quarter of the landings: pots of plants along the wall, a folding chair, a bike against the rail,
+        // kept toward the hatch end (x 1.15 on escape_a), where the stair coming down from the landing above has
+        // climbed clear of them (its foot is at x -1.5)
+        if (lived)
+          for (let j = esc.j0 + 1; j <= esc.j1; j++) {
+            const lh = h2(p.seed + k * 131, a * 64 + j);
+            if (lh >= 0.26) continue;
+            const kind = lh < 0.15 ? 0 : lh < 0.21 ? 1 : 2,
+              lx0 = kind === 0 ? 0.05 + fr(lh * 37.1) * 0.35 : 0.3,
+              lx = (v === 1 ? lx0 : -lx0) * sx;
+            put(G.life, kind, X(t - lx), esc.baseTop + j * esc.floorH, Z(t - lx), yaw, 1, 1, 1);
+          }
       }
     }
-    if (grid.u0 > -1 && grid.cells > 0) {
+    if (grid.u0 > -1 && grid.cells > 0 && !party) {
       // ---- window units, in the windows the facade shader puts them in
       if (L.flags & F.AC && ws !== WIN.RIBBON && ws !== WIN.CURTAIN) {
         const ci0 = 4 + 40 * a,
@@ -200,6 +247,56 @@ export function layoutPrism(p, city, zone, out) {
         for (; baseTop + (r + 1) * floorH <= y1 - 0.2; r++) put(G.bay, 0, X(t), baseTop + r * floorH, Z(t), yaw, sx, sy, 1);
         if (r > 1) put(G.bay, 1, X(t), baseTop + r * floorH, Z(t), yaw, sx, 1, 1);
       }
+      // ---- washing lines from the back windows across the yard to the wall opposite (never over a street)
+      if (
+        lived &&
+        streets &&
+        !party &&
+        bottom < y0 + 0.5 &&
+        y0 < 0.5 &&
+        y1 >= 9 &&
+        y1 <= 34 &&
+        !(segs[a] && segs[a].length) &&
+        grid.cells >= 2 &&
+        h2(p.seed, 40 + a) < 0.5
+      ) {
+        const nL = h2(p.seed, 60 + a) < 0.3 ? 2 : 1;
+        for (let q = 0; q < nL; q++) {
+          const j = Math.floor(h2(p.seed + q, 70 + a) * grid.cells),
+            r = 1 + Math.floor(h2(p.seed + q, 80 + a) * Math.min(3, Math.max(1, Math.floor((y1 - baseTop) / floorH) - 1))),
+            ly = baseTop + (r + R[2]) * floorH + 0.15,
+            t = grid.margin + (j + 0.5) * cell,
+            wx = X(t),
+            wz = Z(t);
+          if (ly > y1 - 1) continue;
+          // out across the yard until a wall stands taller than the line; anything in the way below it ends the try
+          let D = 0;
+          for (let k = 1.5; k <= 26; k += 1) {
+            const h = city.heightAt(wx + nx * k, wz + nz * k);
+            if (h >= ly + 1) {
+              let lo2 = k - 1,
+                hi2 = k;
+              for (let it = 0; it < 4; it++) {
+                const mid = (lo2 + hi2) / 2;
+                if (city.heightAt(wx + nx * mid, wz + nz * mid) >= ly + 1) hi2 = mid;
+                else lo2 = mid;
+              }
+              D = lo2;
+              break;
+            }
+            if (h > ly - 1.4) break;
+          }
+          if (D < 6 || streets.nearest(wx + (nx * D) / 2, wz + (nz * D) / 2, 16)) continue;
+          const m = Math.max(1, Math.round(D / LAUN_W)),
+            seg = D / m,
+            lyaw = Math.atan2(-nz, nx);
+          for (let i = 0; i < m; i++) {
+            const k = (i + 0.5) * seg,
+              flip = h2(p.seed + i, 90 + q) < 0.5 ? Math.PI : 0;
+            put(G.laundry, 0, wx + nx * k, ly, wz + nz * k, lyaw + flip, seg / LAUN_W, 1, 1);
+          }
+        }
+      }
       // ---- balconies in columns up a post-war tower's long faces
       if (balc && len >= 9 && grid.cells >= 3) {
         for (let j = 1; j + 1 < grid.cells; j += 3) {
@@ -220,13 +317,40 @@ export function layoutPrism(p, city, zone, out) {
           t1 = sg[k + 1],
           cat = sg[k + 2],
           sW = Math.max(0.5, Math.round((t1 - t0) * 4) / 4);
+        const tm = t0 + sW / 2;
+        // the standpipe connection by the main door of anything six storeys or more
+        if (siamese && (cat === 28 || cat === 29 || cat === 23 || cat === 31) && len > 4) {
+          const ts = t0 > 1.4 ? t0 - 0.7 : t1 + 0.7 < len - 0.5 ? t1 + 0.7 : -1;
+          if (ts > 0) {
+            put(G.street, 2, X(ts), y0, Z(ts), yaw, 1, 1, 1);
+            siamese = false;
+          }
+        }
+        // a canopy out to the kerb over the lobby door of an apartment tower or a hotel
+        if (streets && ((cat === 28 && p.feat & D.RES && y1 >= 28) || cat === 23) && sW >= 1.5 && h2(p.seed, 9 + k) < 0.75) {
+          const sn = streets.nearest(X(tm), Z(tm), 40),
+            pd = sn ? sn.d - (sn.seg.w || 10) / 2 - 0.45 : 0;
+          if (pd >= 2.2 && pd <= 7) {
+            // its canvas (linear, as an awning's): hunter green, oxblood, navy or black
+            const ck = h2(p.seed, 11),
+              rgb = ck < 0.3 ? 0x0a2412 : ck < 0.55 ? 0x3a0a0c : ck < 0.8 ? 0x0a1230 : 0x0a0a0c;
+            put(G.awning, 1, X(tm), y0, Z(tm), yaw, 1, 1, pd / CAN_D, rgb, 0);
+          }
+        }
         if (cat === 30) {
-          put(G.stoop, 0, X(t0 + sW / 2), y0, Z(t0 + sW / 2), yaw, 1, 1.35 / STOOP_H, 1);
+          put(G.stoop, 0, X(tm), y0, Z(tm), yaw, 1, 1.35 / STOOP_H, 1);
+          // the areaway beside it, railed off, down to the basement door: on the side with the room for it
+          if (h2(p.seed, 13 + k) < 0.8) {
+            const side = tm + 2.9 < len - 0.3 ? 1 : tm - 2.9 > 0.3 ? -1 : 0;
+            if (side) put(G.street, 0, X(tm + side * 2.55), y0, Z(tm + side * 2.55), yaw, 1, 1, 1);
+          }
         } else if (STORE(cat) && cat !== 23 && shopH > 0 && sW > 1.6 && grid.u0 > -1) {
           const sh = glslHash(Math.floor((grid.u0 + t0) * 4 + 0.5), s13),
             vacant = cat === 27,
             f77 = fr(sh * 7.7),
             shut = (vacant && f77 >= 0.35) || (f77 >= 0.9 && !LATE[cat]);
+          // steel cellar doors in the pavement in front of some shops, at the end of the front away from its door
+          if (h2(p.seed + k, 17 + a) < 0.28 && sW > 3.2) put(G.street, 1, X(t1 - 1.0), y0, Z(t1 - 1.0), yaw, 1, 1, 1);
           if (fr(sh * 17.9) >= (AWN_P[cat] || 0) || shut) continue;
           const ak = fr(sh * 23.3),
             c = CANVAS.find((q) => ak < q[0])[1],
@@ -236,7 +360,7 @@ export function layoutPrism(p, city, zone, out) {
         }
       }
     // ---- brackets under a cornice, a little over a metre apart
-    if (P > 0 && L.corn > 0 && hi < y1 - 0.4 && inn < y1 + 0.3 && len > 2) {
+    if (P > 0 && L.corn > 0 && !party && hi < y1 - 0.4 && inn < y1 + 0.3 && len > 2) {
       const top = y1 + P,
         ys = top - L.cornH * 0.6,
         m = Math.max(1, Math.floor((len - 1.2) / 1.1)),
@@ -265,6 +389,190 @@ function layoutRoof(list, city, out) {
   }
 }
 
+/** Roof extras for a tile's low roofs (dishes, aerials, a timber deck), on spots clear of the roof plant and tanks. */
+function layoutRoofExtras(tile, city, south, out) {
+  const taken = new Map();
+  const take = (pid, x, z, r) => {
+    let l = taken.get(pid);
+    if (!l) taken.set(pid, (l = []));
+    l.push(x, z, r);
+  };
+  const roof = tile.roof || [];
+  for (let i = 0; i < roof.length; i += 10) take(roof[i + 9], roof[i + 1], roof[i + 2], Math.hypot(roof[i + 5], roof[i + 7]) / 2 + 0.3);
+  const tanks = tile.tanks || [];
+  for (const p of tile.prisms) {
+    if (p.clutter || p.style > 1 || p.y0 > 0 || p.y1 < 8 || p.y1 > 60) continue;
+    const w = p.maxx - p.minx,
+      d = p.maxz - p.minz,
+      y = p.y1,
+      res = (p.feat & (D.RES | D.ROW | D.ESCAPE)) !== 0;
+    if (w < 6 || d < 6) continue;
+    for (let i = 0; i < tanks.length; i += 4)
+      if (tanks[i] >= p.minx && tanks[i] <= p.maxx && tanks[i + 1] >= p.minz && tanks[i + 1] <= p.maxz) take(p.id, tanks[i], tanks[i + 1], 2.6);
+    let r = (p.seed * 7 + 3) % 233280;
+    const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+    const L = taken.get(p.id) || [];
+    const flat = (x, z, e) =>
+      city.heightAt(x - e, z - e) === y && city.heightAt(x + e, z + e) === y && city.heightAt(x + e, z - e) === y && city.heightAt(x - e, z + e) === y;
+    const spot = (e) => {
+      for (let k = 0; k < 8; k++) {
+        const x = p.minx + w * (0.12 + 0.76 * rnd()),
+          z = p.minz + d * (0.12 + 0.76 * rnd());
+        let ok = flat(x, z, e);
+        for (let i = 0; ok && i < L.length; i += 3) if (Math.hypot(x - L[i], z - L[i + 1]) < e + L[i + 2]) ok = false;
+        if (ok) {
+          L.push(x, z, e);
+          return { x, z };
+        }
+      }
+      return null;
+    };
+    let ang = 0,
+      best = 0;
+    for (let a = 0; a < p.n; a++) {
+      const b = (a + 1) % p.n,
+        ex = p.pts[b * 2] - p.pts[a * 2],
+        ez = p.pts[b * 2 + 1] - p.pts[a * 2 + 1],
+        l = ex * ex + ez * ez;
+      if (l > best) {
+        best = l;
+        ang = Math.atan2(ex, ez);
+      }
+    }
+    // a satellite dish turned to the southern sky, an old television aerial, a timber deck with its chairs
+    if (res && rnd() < 0.2) {
+      const c = spot(0.9);
+      if (c) out[G.roofx].push(0, c.x, y, c.z, south + (rnd() - 0.5) * 0.7, 1, 1, 1, 0, 0);
+    }
+    if (p.style === 0 && rnd() < 0.3) {
+      const c = spot(0.6);
+      if (c) out[G.roofx].push(1, c.x, y, c.z, rnd() * 6.28, 1, 0.8 + rnd() * 0.5, 1, 0, 0);
+    }
+    if (res && y < 32 && rnd() < 0.12) {
+      const c = spot(3.0);
+      if (c) out[G.roofx].push(2, c.x, y, c.z, ang + (rnd() < 0.5 ? 0 : Math.PI / 2), 1, 1, 1, 0, 0);
+    }
+  }
+}
+
+/** Pipe scaffold up the fronts with a sidewalk shed (street.bin's shed modules), on four buildings in ten. */
+function layoutScaffold(tile, ix, iz, ts, street, city, out) {
+  const sk = street.kinds.indexOf('shed');
+  if (sk < 0) return;
+  const list = street.near((ix + 0.5) * ts, (iz + 0.5) * ts, ts * 0.72, new Set([sk]));
+  for (const i of list) {
+    const x = street.x[i],
+      z = street.z[i];
+    if (x < ix * ts || x >= (ix + 1) * ts || z < iz * ts || z >= (iz + 1) * ts) continue;
+    const yaw = street.yaw[i],
+      fx = Math.sin(yaw),
+      fz = Math.cos(yaw);
+    // back from the shed to the wall it butts
+    let k = 0.4;
+    while (k < 4 && city.heightAt(x - fx * k, z - fz * k) < 4) k += 0.2;
+    if (k >= 4) continue;
+    const wx = x - fx * (k - 0.1),
+      wz = z - fz * (k - 0.1),
+      H = city.heightAt(x - fx * (k + 0.8), z - fz * (k + 0.8));
+    if (H < 9 || H > 64) continue;
+    let pr = null;
+    city.forNear(x - fx * (k + 0.8), z - fz * (k + 0.8), 0.5, (p) => {
+      if (!p.clutter && p.y1 === H) pr = p;
+    });
+    if (!pr || h2(pr.seed, 23) >= 0.4) continue;
+    const net = h2(pr.seed, 29) < 0.7,
+      n = Math.ceil((H + 1.1 - SHED_TOP) / SCAF_H);
+    for (let j = 0; j < n; j++) out[G.scaffold].push(net && j < n - 1 ? 1 : 0, wx, SHED_TOP + j * SCAF_H, wz, yaw, 1, 1, 1, 0, 0);
+  }
+}
+
+/** The tops of the towers and the cranes over the big building sites: laid out once for the whole island. */
+function layoutGlobal(city, zone, named, plan, out) {
+  const famous = named.filter((b) => b.h >= 80);
+  for (const p of city.prisms) {
+    if (p.clutter || p.y1 < 90 || p.style > 2) continue;
+    // only the topmost tier (nothing stands higher at its middle), wide enough to carry it, not a named tower
+    const cx = p.cx,
+      cz = p.cz;
+    if (city.heightAt(cx, cz) !== p.y1) continue;
+    if (famous.some((b) => b.x > p.minx - 15 && b.x < p.maxx + 15 && b.z > p.minz - 15 && b.z < p.maxz + 15)) continue;
+    let ang = 0,
+      best = 0;
+    for (let a = 0; a < p.n; a++) {
+      const b = (a + 1) % p.n,
+        ex = p.pts[b * 2] - p.pts[a * 2],
+        ez = p.pts[b * 2 + 1] - p.pts[a * 2 + 1],
+        l = ex * ex + ez * ez;
+      if (l > best) {
+        best = l;
+        ang = Math.atan2(ex, ez);
+      }
+    }
+    // its width and depth, across and along that wall
+    const ux = Math.sin(ang),
+      uz = Math.cos(ang);
+    let a0 = 1e9,
+      a1 = -1e9,
+      b0 = 1e9,
+      b1 = -1e9;
+    for (let i = 0; i < p.n; i++) {
+      const dx = p.pts[i * 2] - cx,
+        dz = p.pts[i * 2 + 1] - cz,
+        u = dx * ux + dz * uz,
+        v = dx * uz - dz * ux;
+      a0 = Math.min(a0, u);
+      a1 = Math.max(a1, u);
+      b0 = Math.min(b0, v);
+      b1 = Math.max(b1, v);
+    }
+    const W = Math.min(a1 - a0, b1 - b0);
+    if (W < 15) continue;
+    const L = lookFor(p, zone),
+      wall = pack(L.wallRGB),
+      seed = f32((p.seed & 255) + (p.seed >> 8) * 256) / 65535,
+      // floodlit after dark in the colour the facade shader washes the top of the same tower with (its colour index in
+      // the trim's low bits): the plant on top only where the facade lights the tower's top, the crowns, pyramids and
+      // spires on most pre-war towers too, as the city lights them
+      lr = fr(f32(seed * 59.3)),
+      ck = fr(f32(seed * 19.3)),
+      tr = pack(L.trimRGB) & ~7,
+      trimLit = tr | (1 + (ck < 0.35 ? 0 : ck < 0.6 ? 1 : ck < 0.8 ? 2 : 3)),
+      topLit = p.y1 > 140 && lr < 0.5,
+      hs = h2(p.seed, 101),
+      y = p.y1 + parapetOf(p, L) * 0.5,
+      push = (v, yy, s, sy) => out[G.tower].push(v, cx, yy, cz, ang, s, sy, s, wall, topLit || (p.style === 0 && v !== 0 && lr < 0.65) ? trimLit : tr);
+    if (p.style === 0) {
+      // pre-war: a crown, a stepped pyramid, or plain plant; a spire on the tallest crowns
+      const s = Math.min(2.2, Math.max(0.7, (W * 0.62) / TOWER_W));
+      if (hs < 0.55) {
+        push(1, y, s, s);
+        if (p.y1 > 170 && h2(p.seed, 103) < 0.6) push(2, y + CROWN_H * s, s * 0.8, s);
+      } else if (hs < 0.8) push(4, y, s, s * 0.9);
+      else push(0, y, Math.min(1.6, Math.max(0.6, (W * 0.45) / TOWER_W)), 1);
+    } else {
+      // after the war: the mechanical penthouse, and a broadcast mast on the tallest
+      const s = Math.min(1.8, Math.max(0.6, (W * 0.45) / TOWER_W)),
+        sy = 0.8 + h2(p.seed, 105) * 0.6;
+      push(0, y, s, sy);
+      if (p.y1 > 230 && h2(p.seed, 107) < 0.4) push(3, y + PENT_H * sy, 1, 0.7 + h2(p.seed, 109) * 0.5);
+    }
+  }
+  // tower cranes over the big vacant lots (the building sites): a mast of 10 m sections, as high as the block around
+  // needs, and the jib
+  const vac = 8;
+  for (const t of plan.tiles || [])
+    for (const sh of t.shapes || []) {
+      if (sh.kind !== vac) continue;
+      const [cx, cz, ang, w, d] = sh.box;
+      if (w < 14 || d < 14 || w * d < 400) continue;
+      const H = Math.min(140, Math.max(45, city.maxHeightNear(cx, cz, 45) + 14)),
+        n = Math.ceil(H / MAST_H),
+        yaw = h2(Math.round(cz), Math.round(cx)) * 6.283;
+      for (let j = 0; j < n; j++) out[G.crane].push(0, cx, j * MAST_H, cz, ang, 1, 1, 1, 0, 0);
+      out[G.crane].push(1, cx, n * MAST_H, cz, yaw, 1, 1, 1, 0, 0);
+    }
+}
+
 export class ArchParts {
   /** opts.multiDraw: false where the browser has no WEBGL_multi_draw (then nothing is drawn: thousands of parts would
    * be thousands of draw calls, and the facade shader keeps painting them) */
@@ -274,6 +582,14 @@ export class ArchParts {
     this.render = world.render;
     this.city = world.city;
     this.zone = world.zone;
+    this.streets = world.streets;
+    this.street = world.street;
+    this.named = world.named || [];
+    this.plan = world.plan || { tiles: [] };
+    // which way the southern sky is, for the dishes
+    const a = world.project(40.75, -73.98),
+      b = world.project(40.74, -73.98);
+    this.south = Math.atan2(b.x - a.x, b.z - a.z);
     this.on = opts.multiDraw !== false;
     this.meshes = [];
     this.counts = {};
@@ -297,7 +613,8 @@ export class ArchParts {
           if (!parts) return;
           const geo = batchGeometry(parts, g.outline[li]);
           // the light fire-escape landings mark their railing panels (a quarter on the group) to print them as grilles
-          const grille = li === 0 && gi === G.escape && vi < 3 ? 0.25 : 0;
+          // and a crane's jib (a half) slews round its mast
+          const grille = li === 0 && gi === G.escape && vi < 3 ? 0.25 : gi === G.crane && vi === 1 ? 0.5 : 0;
           geo.setAttribute('aGroup', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(gi + grille), 1));
           ids[li] = geos[li].length;
           geos[li].push(geo);
@@ -328,15 +645,26 @@ export class ArchParts {
       },
       vertexShader: /* glsl */ `#include <batching_pars_vertex>
         attribute float aTone; attribute float aHull; attribute float aGroup;
-        uniform float uW, uAspect, uFogDensity; uniform float uHiR[${GROUPS.length}], uLoR[${GROUPS.length}], uEdge[${GROUPS.length}];
+        uniform float uW, uAspect, uFogDensity, uTime; uniform float uHiR[${GROUPS.length}], uLoR[${GROUPS.length}], uEdge[${GROUPS.length}];
         varying vec3 vN; varying vec3 vW; varying float vDepth; varying float vTone; varying float vHand; varying float vOut; varying float vHull;
         varying vec3 vWall; varying vec3 vTrim; varying float vFlag; varying float vHaze; varying float vAwn; varying float vLx; varying float vRail;
+        varying float vGrp; varying float vSeed; varying float vFl;
         void main(){
           #include <batching_vertex>
           mat4 M = modelMatrix * batchingMatrix;
-          vec4 wp = M * vec4(position, 1.0);
           vec3 root = (M * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float fg = fract(aGroup);
+          vSeed = fract(sin(dot(floor(root.xz), vec2(12.9898, 78.233))) * 43758.5453);
+          vec3 pos = position, nrm = normal;
+          if (fg > .4) {
+            // a crane's jib slewing slowly to and fro over its site
+            float a = sin(uTime * .021 + vSeed * 40.0) * 1.6 + vSeed * 6.283, ca = cos(a), sa = sin(a);
+            pos.xz = mat2(ca, -sa, sa, ca) * pos.xz;
+            nrm.xz = mat2(ca, -sa, sa, ca) * nrm.xz;
+          }
+          vec4 wp = M * vec4(pos, 1.0);
           int g = int(aGroup + .5);
+          vGrp = float(g);
           #ifdef USE_BATCHING_COLOR
             int ii = int(getIndirectIndex(gl_DrawID)), size = textureSize(batchingColorTexture, 0).x;
             vec4 ic = texelFetch(batchingColorTexture, ivec2(ii % size, ii / size), 0);
@@ -348,9 +676,12 @@ export class ArchParts {
           vec3 tr = vec3(floor(tp / 65536.0), mod(floor(tp / 256.0), 256.0), mod(tp, 256.0)) / 255.0;
           bool awn = g == ${G.awning};
           vWall = awn ? ic.rgb : pow(ic.rgb, vec3(2.2)); vTrim = pow(tr, vec3(2.2)); vFlag = tp; vAwn = awn ? 1.0 : 0.0;
+          // a tower top's floodlight colour, in the trim's low bits: taken here, as the whole number is too big to
+          // come through the interpolation exactly
+          vFl = mod(tp, 8.0);
           vLx = position.x * length(M[0].xyz);
-          vRail = fract(aGroup) > .1 ? position.y : -9.0;
-          vN = normalize(mat3(M) * normal); vW = wp.xyz; vTone = aTone; vHull = aHull;
+          vRail = fg > .1 && fg < .4 ? position.y : -9.0;
+          vN = normalize(mat3(M) * nrm); vW = wp.xyz; vTone = aTone; vHull = aHull;
           float d = length(cameraPosition.xz - root.xz);
           vHand = smoothstep(uHiR[g] - ${FADE.toFixed(1)}, uHiR[g], d);
           vOut = smoothstep(uLoR[g] - uEdge[g], uLoR[g], d);
@@ -365,6 +696,7 @@ export class ArchParts {
       fragmentShader: /* glsl */ `precision highp float; uniform vec3 uInk, uPaper, uMint; uniform float uLod;
         varying vec3 vN; varying vec3 vW; varying float vDepth; varying float vTone; varying float vHand; varying float vOut; varying float vHull;
         varying vec3 vWall; varying vec3 vTrim; varying float vFlag; varying float vHaze; varying float vAwn; varying float vLx; varying float vRail;
+        varying float vGrp; varying float vSeed; varying float vFl;
         ${INK_GLSL}
         ${GRADE_GLSL}
         void main(){
@@ -386,17 +718,41 @@ export class ArchParts {
           float sun = band > .5 ? sunLight(vW, n) : 0.0;
           if (sun < .5) band = 0.0;
           float t = vTone;
+          // a scaffold's netting and a crane's lattice print as grilles: the sky shows through
+          if ((abs(t - 15.0) < .5 && halftone(.5) > .5) || (abs(t - 19.0) < .5 && halftone(.58) > .5)) discard;
           vec3 iron = mix(uDeep, uInk, .5);
+          float blink = step(.55, fract(uTime * .45 + vSeed));
           vec3 c = t < .5 ? mix(iron, uPaper, step(.5, sun) * step(.5, n.y) * .22 + sun * .06)          // black iron
             : t < 3.5 ? grade(vec3(.9, .88, .82), band)                                                   // paper white
             : t < 11.5 ? grade(vec3(.5, .52, .55), band)                                                   // galvanised steel
             : t < 12.5 ? mix(mix(mix(uMint, uPaper, .55), uLow, .3) * mix(.8, 1.0, sun), mix(uDeep, uAccent, .3), uNight * .8)   // glass
+            : t < 13.5 ? mix(grade(vec3(.95, .9, .78), band), vec3(1.0, .82, .5) * 1.5, uNight)             // a bulb, lit after dark
+            : t < 14.5 ? grade(vec3(.72, .55, .22), band)                                                  // brass
+            : t < 15.5 ? grade(vec3(.16, .3, .36), band)                                                   // scaffold netting
             : t < 16.5 ? grade(vec3(.5, .35, .22), band)                                                   // wood
+            : t < 17.5 ? grade(vec3(.96, .7, .06), band)                                                   // safety yellow
+            : t < 18.5 ? grade(vWall, band)
+            : t < 19.5 ? grade(vec3(.95, .64, .1), band)                                                   // crane lattice
+            : t < 20.5 ? mix(grade(vec3(.66, .12, .1), band), vec3(1.0, .2, .12) * 2.0, uNight * blink)    // a red beacon, blinking after dark
+            : t < 21.5 ? grade(vec3(.36, .62, .52), band)                                                  // verdigris copper
+            : t < 22.5 ? grade(vec3(.28, .52, .26), band)                                                  // leaves
+            : t < 23.5 ? grade(vec3(.95, .76, .78), band)                                                  // washing: pink,
+            : t < 24.5 ? grade(mix(uAccent, vec3(1.0), .15), band)                                          // ... the print's colour,
+            : t < 25.5 ? grade(vec3(.36, .52, .86), band)                                                  // ... blue
             : t < 30.5 ? grade(vWall, band)                                                                // the building's wall
             : t < 31.5 ? grade(vTrim, band)                                                                // ... and its trim
             : t < 32.5 ? grade(vec3(.62, .3, .2), band)                                                    // terracotta
             : grade(vec3(.16, .16, .18), band);                                                            // tar and roofing felt
-          if (vAwn > .5 && t > 16.5 && t < 30.5) {
+          // a tower's crown floodlit after dark (all but its glass, bulbs and beacons) in the colour the facade shader
+          // washes its top with
+          float fl = vFl;
+          if (abs(vGrp - ${G.tower}.0) < .5 && fl > .5 && uNight > .01 && t > 13.5 && abs(t - 20.0) > .5) {
+            vec3 cc = fl < 1.5 ? mix(uAccent, vec3(1.0, .92, .75), .5) : fl < 2.5 ? vec3(.92, .95, 1.0) : fl < 3.5 ? uAccent : mix(uDisc, vec3(1.0), .3);
+            // lit from the roofs below, stronger from one side, so each face keeps its own shade and the tops catch least
+            float fs = n.y > .5 ? .5 : mix(.58, 1.0, .5 + .5 * dot(n.xz, vec2(.6, -.8)));
+            c = mix(c, cc * fs, uNight * .62);
+          }
+          if (vAwn > .5 && t > 25.5 && t < 30.5) {
             // an awning's canvas: its own colour (or the print's accent), striped on some, darker underneath
             vec3 cv = mod(vFlag, 2.0) > .5 ? uAccent : vWall;
             cv = mix(cv, uLow, step(.5, fract(vLx / .45)) * step(1.5, vFlag) * .8);
@@ -441,14 +797,22 @@ export class ArchParts {
     this._c = new THREE.Color();
     // per group, the parts in reach as sortable keys: the distance in quarter-millimetres above the part's reference
     this._cand = GROUPS.map((g) => ({ k: new Float64Array(g.cap * 6), n: 0 }));
+    // the tower tops and the cranes, laid out once for the whole island
+    const glob = GROUPS.map(() => []);
+    layoutGlobal(this.city, this.zone, this.named, this.plan, glob);
+    this._global = glob.map((a) => Float32Array.from(a));
   }
 
   /** A tile's parts, laid out once it has been built (its roof list comes with the build). */
   _layout(tile) {
     if (tile._arch && tile._archRoof === tile.roof) return tile._arch;
     const out = GROUPS.map(() => []);
-    for (const p of tile.prisms) layoutPrism(p, this.city, this.zone, out);
-    if (tile.roof) layoutRoof(tile.roof, this.city, out);
+    for (const p of tile.prisms) layoutPrism(p, this.city, this.zone, out, this.streets);
+    if (tile.roof) {
+      layoutRoof(tile.roof, this.city, out);
+      layoutRoofExtras(tile, this.city, this.south, out);
+    }
+    if (this.street) layoutScaffold(tile, tile.tx, tile.tz, this.city.tileSize, this.street, this.city, out);
     tile._archRoof = tile.roof;
     return (tile._arch = out.map((a) => Float32Array.from(a)));
   }
@@ -464,7 +828,7 @@ export class ArchParts {
     L.n = 0;
     L.tiles = tiles;
     const ts = this.city.tileSize,
-      far = Math.max(...GROUPS.map((g) => g.lo)),
+      far = Math.max(...GROUPS.map((g) => (g.global ? 0 : g.lo))),
       tx0 = Math.floor((cam.x - far) / ts),
       tx1 = Math.floor((cam.x + far) / ts),
       tz0 = Math.floor((cam.z - far) / ts),
@@ -487,7 +851,7 @@ export class ArchParts {
           near = Math.hypot(Math.max(0, ix * ts - cam.x, cam.x - (ix + 1) * ts), Math.max(0, iz * ts - cam.z, cam.z - (iz + 1) * ts));
         lays.push(lay);
         GROUPS.forEach((g, gi) => {
-          if (near >= g.lo) return;
+          if (near >= g.lo || g.global) return;
           const a = lay[gi],
             c = this._cand[gi];
           for (let i = 0; i < a.length; i += REC) {
@@ -502,6 +866,24 @@ export class ArchParts {
           }
         });
       }
+    // the island-wide groups: every part in reach
+    const gl = lays.length;
+    lays.push(this._global);
+    GROUPS.forEach((g, gi) => {
+      if (!g.global) return;
+      const a = this._global[gi],
+        c = this._cand[gi];
+      for (let i = 0; i < a.length; i += REC) {
+        const d = Math.hypot(a[i + 1] - cam.x, a[i + 3] - cam.z);
+        if (d >= g.lo) continue;
+        if (c.n >= c.k.length) {
+          const nk = new Float64Array(c.k.length * 2);
+          nk.set(c.k);
+          c.k = nk;
+        }
+        c.k[c.n++] = Math.floor(d * 4096) * 268435456 + gl * 1048576 + i / REC;
+      }
+    });
     const slot = [0, 0];
     const { _m4: m4, _q: q, _p: p, _s: s, _up: up, _c: col } = this;
     const R = archUniforms.uArchR.value;
