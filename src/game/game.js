@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Player } from '../player/player.js';
 import { Avatar } from '../player/avatar.js';
+import { MoveCues } from '../player/cues.js';
 import { Letters } from '../ui/letters.js';
 import { CREW } from '../player/crew.js';
 import { ChaseCamera } from '../player/camera.js';
@@ -128,6 +129,7 @@ export class Game {
     this.haptics = new Haptics(save);
     this.player = new Player(world);
     this.avatar = new Avatar(scene, this.player, world);
+    this.cues = new MoveCues(this.player, save);
     this.entities = new Entities(scene, world, this.player);
     this.traffic = new Traffic(scene, world);
     onProgress(0.92, 'Suiting up');
@@ -355,6 +357,18 @@ export class Game {
     p.on('denied', () => a.play('deny', 0.3));
     p.on('dashReady', () => a.play('tab', 0.3, 1.5));
     this._wireSurfaces();
+    // each move done counts toward knowing it: its cue drops the words, then the sign (src/player/cues.js)
+    const cu = this.cues;
+    p.on('whip', () => cu.did('whip'));
+    p.on('roll', () => cu.did('roll'));
+    p.on('bounce', (pd, deep) => deep && cu.did('bounce'));
+    p.on('zip', () => cu.did('zip'));
+    p.on('railOff', () => cu.did('rail'));
+    p.on('wallKick', () => cu.did('wall'));
+    p.on('jump', (kind) => kind === 'wall' && cu.did('wall'));
+    p.on('trickHit', () => cu.did('trick'));
+    p.on('reel', () => cu.did('reel'));
+    p.on('release', (perfect, auto, kind) => (kind === 'jib' || kind === 'spire') && cu.did(kind));
   }
 
   /** The city's own surfaces and the moves that use them: what they sound like, how the camera and the page answer. */
@@ -367,7 +381,6 @@ export class Game {
       a.slap(1);
       hp.tick('light');
       this.find('line', rl);
-      this.hud.hintOnce('On the line: tap to hop off, flick up to jump', 2.2, 90, 2);
     });
     p.on('slap', (sp) => a.slap(Math.min(1, sp / 28)));
     p.on('railOff', (how, t) => {
@@ -380,19 +393,20 @@ export class Game {
       hp.tick(deep ? 'heavy' : 'medium');
       this.cam.kick = deep ? 7 : 4;
       if (deep || n >= 2) this.letters.sfx('bounce', p.pos);
-      this.hud.hintOnce('Hold as you land on an awning to sink in and go higher', 2.2, 120, 2);
     });
     p.on('perch', (top) => this._perch(top));
-    p.on('whipStart', (corner, side) => {
-      a.play('zip', 0.55, 1.1);
+    // the corner whip reads in two beats after the corner is marked: the line on it (a zip), the sling (the lettering
+    // and a breath of speed lines); the camera follows round on its springs, no cut and no page slip
+    p.on('whipStart', () => {
+      a.play('zip', 0.5, 1.1);
       hp.tick('medium');
-      this.cam.cut(side);
+      this.cam.punch(2);
     });
     p.on('whip', () => {
-      a.play('release', 0.55, 1.3);
+      a.play('release', 0.5, 1.3);
       this.letters.sfx('whip', p.pos);
-      this.speedLines.burst = Math.max(this.speedLines.burst, 0.7);
-      this.misprint.hit(0.4, 0.2);
+      this.speedLines.burst = Math.max(this.speedLines.burst, 0.5);
+      this.cam.kick = Math.max(this.cam.kick, 3);
     });
     p.on('wallKick', () => {
       a.play('jump', 0.5, 1.1);
@@ -1289,6 +1303,7 @@ export class Game {
     if (playing) {
       this.input.update();
       this.step(dt, { hold: this.input.hold, steer: this.input.steer, lift: this.input.lift, events: this.input.take() });
+      this.cues.update(dt, this.input.hold);
       if (this.state === 'play' || this.state === 'summary') {
         this._landmarks(dt);
         this._tutorial(dt);
@@ -1315,11 +1330,14 @@ export class Game {
     this.letters.update(dt);
     const fu = this.world.env.uniforms.uFlow;
     fu.value += ((tier >= 3 ? (tier - 2) / 3 : 0) - fu.value) * Math.min(1, rawDt * 2);
-    // a big gap: off a roof at a run with the street dropping away ahead gets the low, wide cut once in a while
+    // a big gap: off a roof at a run with the street dropping away ahead, the camera rises and tips down to show it
     if (playing) {
       if (p.mode === 'air' && this._wasGround && p.speed > 15 && (this._gapCd || 0) <= 0) {
         const ahead = this.world.city.heightAt(p.pos.x + p.vel.x * 0.7, p.pos.z + p.vel.z * 0.7);
-        if (p.pos.y - ahead > 14 && this.cam.cut(Math.random() < 0.5 ? 1 : -1, 0.5)) this._gapCd = 8;
+        if (p.pos.y - ahead > 14) {
+          this.cam.reveal();
+          this._gapCd = 8;
+        }
       }
       this._wasGround = p.mode === 'ground';
       this._gapCd = (this._gapCd || 0) - rawDt;

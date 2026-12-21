@@ -261,6 +261,22 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 body.reduced #way .a svg{animation:none}
 #way .m{position:absolute;left:0;top:14px;transform:translateX(-50%);white-space:nowrap;padding:1px 5px 0;font:400 13px var(--display);letter-spacing:.05em}
 #way.edge .m{top:18px}
+/* move cues (src/player/cues.js): a sign over the hero (the gesture, and its words while you learn it), and a round mark
+   on the place the move is aimed at: the corner a whip goes round (yellow once the line is on it) or a ledge to zip to */
+#cue{position:absolute;left:0;top:0;display:flex;gap:5px;pointer-events:none;opacity:0;transition:opacity .15s}
+#cue.on{opacity:1}
+#cue .it{display:flex;align-items:center;gap:5px;padding:2px 8px 1px 2px;background:var(--ink);color:var(--paper);border:2px solid var(--paper);box-shadow:2px 2px 0 rgba(22,28,54,.55);font:400 15px/1 var(--display);letter-spacing:.05em;white-space:nowrap}
+#cue .it .ic{font-size:20px;padding:2px;color:var(--ink);background:var(--paper);border-radius:50%}
+#cue.g .it{padding:2px}
+#cuemark{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;opacity:0;transition:opacity .15s}
+#cuemark.on{opacity:1}
+#cuemark i{position:absolute;left:-17px;top:-17px;width:34px;height:34px;display:grid;place-items:center;color:var(--ink);background:var(--paper);border:2.5px solid var(--ink);border-radius:50%;box-shadow:0 0 0 2px var(--paper)}
+#cuemark .ic{font-size:22px}
+#cuemark.left .ic{transform:scaleX(-1)}
+#cuemark.lock i{background:var(--yel);animation:stamp .16s steps(2) both}
+#cuemark.ledge i{left:-13px;top:-13px;width:26px;height:26px;border-width:2px}
+#cuemark.ledge .ic{font-size:16px}
+body.reduced #cuemark.lock i{animation:none}
 /* something to interact with close by: a paper card with a teal glyph and a hold-to-fill bar */
 #prompt{position:absolute;left:0;right:0;margin:0 auto;bottom:calc(var(--sab) + 168px);width:78%;max-width:320px;display:flex;align-items:center;gap:10px;padding:8px 12px 9px;
   background:var(--paper);color:var(--ink);border:var(--line);box-shadow:var(--shadow);animation:stamp .28s cubic-bezier(.2,1.5,.4,1) both}

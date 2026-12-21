@@ -130,6 +130,8 @@ export class Player extends Emitter {
     this.reeling = 0;
     this.whip = null;
     this.whipCd = 0;
+    this.whipLook = 0;
+    this.whipSeen = null; // the next corner you could whip round (the cue marks it)
     this.climb = null;
     this.climbChk = 0;
     this.clinging = false;
@@ -409,22 +411,25 @@ export class Player extends Emitter {
     const press = inp.hold && !this._held;
     this._held = inp.hold;
     this.padPress = Math.max(0, (this.padPress || 0) - dt);
-    if (press && this.mode === 'air' && this._padSoon()) this.padPress = 0.3;
+    if (press && this.mode === 'air' && this._padSoon()) this.padPress = 0.5;
     // steering: on foot it is quick when slow and a wide carve at a sprint
     const m = this.mode,
       ghs = Math.hypot(this.vel.x, this.vel.z);
     const groundTurn = this.sliding ? 1.3 : 5.2 - 2.5 * clamp((ghs - 3) / 10.5, 0, 1) + (Math.abs(inp.steer) > 0.85 && ghs > 9 ? 0.9 : 0);
     const turn = m === 'ground' ? groundTurn : m === 'swing' ? 1.55 : m === 'air' ? 1.25 * this.stats.airControl * this.carry.air : 0;
     // a turn eases in and out over a few frames (a body has to lean into it) instead of stepping with the thumb
-    this.turnRate += (-inp.steer * turn - this.turnRate) * (1 - Math.exp(-(m === 'ground' ? 24 : 13) * dt));
-    this.heading += this.turnRate * dt;
+    if (m !== 'whip') {
+      this.turnRate += (-inp.steer * turn - this.turnRate) * (1 - Math.exp(-(m === 'ground' ? 24 : 13) * dt));
+      this.heading += this.turnRate * dt;
+    }
 
     if (m === 'air') {
       this.gliding = this.stats.glide > 0 && hold && this.swingLock <= -0.25 && this.noAnchorT > 0;
-      if (!this._tryWhip(inp) && hold && !this.lineBlocked && !(this.padPress > 0) && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding)
+      if (!this._whipTick(dt, inp, hold) && hold && !this.lineBlocked && !(this.padPress > 0) && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding)
         this._attach(inp.steer);
     } else if (m === 'swing' && !hold) this._release(false);
-    else if (m === 'swing') this._tryWhip(inp);
+    else if (m === 'swing') this._whipTick(dt, inp, hold);
+    else this.whipSeen = null;
 
     const sp = this.vel.length();
     const n = clamp(Math.max(Math.ceil((Math.max(sp, 20) * dt) / 0.42), Math.ceil(dt / MAX_SUBSTEP)), 1, 24),
@@ -453,7 +458,7 @@ export class Player extends Emitter {
           this._pad(h);
           break;
         case 'whip':
-          this._whip(h);
+          this._whip(h, hold, inp.steer);
           break;
       }
     }

@@ -165,7 +165,7 @@ const { open } = require('./harness');
       run(1 / 60);
     }
 
-    // ---- corner whip: hold hard over passing a corner at speed and the line wraps it onto the cross street
+    // ---- corner whip: hold and steer toward a corner at speed and the line wraps it onto the cross street
     let whipOk = null;
     const mid = world.project(40.7505, -73.989);
     for (const pr of city.prisms) {
@@ -205,7 +205,7 @@ const { open } = require('./harness');
         }
       }
     }
-    ok('holding hard over past a corner whips round it onto the cross street', whipOk && whipOk.whip, whipOk || { note: 'no corner whip' });
+    ok('holding and steering toward a corner whips round it onto the cross street', whipOk && whipOk.whip, whipOk || { note: 'no corner whip' });
 
     // ---- reel: dragging up on a held line shortens it
     const { s: st } = (() => {

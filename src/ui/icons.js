@@ -68,6 +68,14 @@ const G = {
   up: '<circle cx="12" cy="18" r="2.6" class="f"/><path d="M12 13V3M7.5 7.5L12 3l4.5 4.5" stroke-width="2.6"/>',
   down: '<circle cx="12" cy="6" r="2.6" class="f"/><path d="M12 11v10M7.5 16.5L12 21l4.5-4.5" stroke-width="2.6"/>',
   tap: '<circle cx="12" cy="12" r="3" class="f"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5M5.3 5.3l2.4 2.4M16.3 16.3l2.4 2.4M18.7 5.3l-2.4 2.4M7.7 16.3l-2.4 2.4"/>',
+  // move cues (src/player/cues.js): a held thumb is the filled dot, the arrow is where it goes
+  steerR: '<circle cx="6" cy="12" r="3" class="f"/><path d="M10.5 12H21M17 8l4 4-4 4"/>',
+  steerL: '<circle cx="18" cy="12" r="3" class="f"/><path d="M13.5 12H3M7 8l-4 4 4 4"/>',
+  swipe: '<path d="M2.5 12h19M6.5 8l-4 4 4 4M17.5 8l4 4-4 4"/>',
+  cling: '<circle cx="12" cy="6.5" r="2.6" class="f"/><circle cx="12" cy="6.5" r="5"/><path d="M12 14.5V21M8.8 17.8L12 21l3.2-3.2"/>',
+  reel: '<circle cx="12" cy="12" r="2.8" class="f"/><path d="M12 2.5V8M12 16v5.5M8.8 5.7L12 2.5l3.2 3.2M8.8 18.3l3.2 3.2 3.2-3.2"/>',
+  corner: '<path d="M6 21v-8a6 6 0 0 1 6-6h8"/><path d="M16 3l4 4-4 4"/>',
+  ledge: '<path d="M3.5 20h17"/><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5"/>',
 };
 
 /** Returns an inline <svg> element for a glyph name. */

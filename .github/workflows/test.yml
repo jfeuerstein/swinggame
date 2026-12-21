@@ -23,9 +23,9 @@ jobs:
           # saves, WebGL loss), offline and updates, shift flow (the board to the report)
           - group: core
             suites: world moves surfaces control facing perf audio platform offline shiftflow
-          # art systems, flat colour, accessibility, the dispatch race
+          # art systems, flat colour, accessibility, the dispatch race, move cues and the corner whip
           - group: art
-            suites: art clutter a11y dispatch
+            suites: art clutter a11y dispatch cues
           # district media
           - group: media
             suites: media
