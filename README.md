@@ -159,7 +159,7 @@ src/world/                  the city
   wallart.js                the wall-art atlas painted at load: ads for invented brands, graffiti pieces, wheat-pasted bills
   inklines.js               the ink linework: roof edges, building corners, shoreline and park edges
   fixtures.js               the street furniture from street.bin: every kind, both levels of detail, in two batched draw calls
-  archparts.js              the modelled facade and roof parts (arch.glb): fire escapes and what stands on them, window units, awnings, canopies, stoops, areaways, bays, balconies, brackets, rooftop plant, washing lines, scaffolds, tower tops and cranes, laid out from each building and drawn in two batched draw calls
+  archparts.js              the modelled facade and roof parts (arch.glb): fire escapes and what stands on them, window units, awnings, canopies, stoops, areaways, bays, balconies, brackets, rooftop plant, washing lines, scaffolds, tower tops and cranes, laid out from each building, and the landmarks' own pieces (landmarks.glb) where world.json places them, all drawn in two batched draw calls
   streetdata.js             reads street.bin: the fixtures tile by tile, the activity grid, the bus streets
   boats.js                  the Staten Island ferry, tour boats and tugs on the rivers
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
@@ -245,13 +245,14 @@ blender -b -P tools/blender/furniture_kit.py -- assets/models/furniture.glb # bi
 blender -b -P tools/blender/people_kit.py -- assets/models/people.glb       # the four pedestrian builds
 blender -b -P tools/blender/roof_kit.py -- assets/models/roof.glb           # the cedar water tower
 blender -b -P tools/blender/arch_kit.py -- assets/models/arch.glb           # fire escapes, window units, awnings, stoops, bays, balconies, brackets, roof plant, street front, scaffolds, tower tops, cranes
+blender -b -P tools/blender/landmark_kit.py -- assets/models/landmarks.glb # the landmarks' crowns, masts, spires, marquee, facades, the arch, the Oculus and the statue (lm_tops / lm_street / lm_harbour.py)
 ```
 
 Each kit names its materials `role_<n>`, `tone_<n>` or `ped_<part>_<tone>`, and the game re-inks them by that number, so the colours in Blender are only previews.
 
 `ground.bin`, `city.bin`, `shops.json` and `street.bin` contain data from OpenStreetMap, so they are derived databases under the Open Database Licence: keep the attribution in [`CREDITS.md`](CREDITS.md) and the credits screen if you redistribute it. The builder's rules (what becomes a yard or a courtyard, where lamps and benches go, how far apart) are at the top of each step in `build_ground.py`; the kind, prop and fence lists must match `src/world/groundplan.js` (`tools/test/unit.mjs` checks this).
 
-`build_city.py` is where to add other boroughs (change the `bin` filter and bounds), terrain, or hand-authored massing for more landmark towers (`LANDMARK_TIERS`).
+`build_city.py` is where to add other boroughs (change the `bin` filter and bounds), terrain, or another hand-built landmark (`LANDMARKS`: found by its building id, its setbacks, tapers and stand-ins in metres from its footprint, and where its modelled pieces go). A new piece is a function in one of the `lm_*.py` modules (the kit frame and the tones are at the top of `landmark_kit.py`; the shared geometry helpers are in `kitgeo.py`) and a name in `LANDMARK_PIECES` in `src/world/archparts.js`.
 
 ### Swinging animations (Blender)
 

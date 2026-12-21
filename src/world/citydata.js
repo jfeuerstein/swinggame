@@ -35,7 +35,12 @@ export class CityData {
       const list = [];
       for (let k = 0; k < cnt; k++) {
         const n = dv.getUint8(p),
-          style = dv.getUint8(p + 1);
+          sb = dv.getUint8(p + 1),
+          style = sb & 63,
+          // a landmark's hidden stand-in for a modelled piece is felt but not drawn; its tapered walls are drawn but
+          // felt through those stand-ins (tools/build_city.py LANDMARKS)
+          solid = sb & 64,
+          loft = sb & 128;
         const y0 = dv.getUint16(p + 2, true) / 10,
           y1 = dv.getUint16(p + 4, true) / 10;
         const seed = dv.getUint16(p + 6, true);
@@ -71,6 +76,16 @@ export class CityData {
           cx += x;
           cz += z;
         }
+        // a lofted prism's top corners (x, y, z), one over each of its bottom ones
+        let top = null;
+        if (loft) {
+          top = new Float32Array(n * 3);
+          for (let j = 0; j < n; j++, p += 6) {
+            top[j * 3] = ox + dv.getInt16(p, true) * q;
+            top[j * 3 + 1] = dv.getUint16(p + 4, true) / 10;
+            top[j * 3 + 2] = oz + dv.getInt16(p + 2, true) * q;
+          }
+        }
         // storefront spans along the street faces: edge, category, sign word, variant, u0 and u1 (m along the edge)
         let spans = null;
         if (v2) {
@@ -104,10 +119,14 @@ export class CityData {
           cx: cx / n,
           cz: cz / n,
           stamp: 0,
-          id: this.prisms.length,
+          id: solid ? -1 : this.prisms.length,
         };
-        list.push(pr);
-        this.prisms.push(pr);
+        if (top) pr.top = top;
+        if (!solid) {
+          list.push(pr);
+          this.prisms.push(pr);
+        }
+        if (loft) continue;
         const c0x = Math.floor(minx / CELL),
           c1x = Math.floor(maxx / CELL);
         const c0z = Math.floor(minz / CELL),

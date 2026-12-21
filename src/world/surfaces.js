@@ -6,9 +6,19 @@
 //   tops     the tops of the towers: spires and masts to whip round, crowns and pyramids to stand on
 // Everything is read from the same layout the drawn kit parts come from (src/world/archparts.js), so every surface is
 // exactly where its model is.  Tiles are laid out as the hero comes near them, one a frame.
-import { layoutPrism, layoutScaffold, layoutGlobal, jibAngle, ARCH_G as G, ARCH_GROUPS } from './archparts.js';
+import { layoutPrism, layoutScaffold, layoutGlobal, jibAngle, ARCH_G as G, ARCH_GROUPS, LANDMARK_PIECES } from './archparts.js';
 
 const REC = 10;
+// the landmark pieces' needles (tools/blender/lm_tops.py): the Empire State's mast, the Chrysler's needle and the rest
+const LANDMARK_PIVOTS = {
+  esb_mast: ['mast', 53, 123],
+  chrysler_crown: ['spire', 40, 81],
+  wtc_spire: ['spire', 8, 124],
+  woolworth_crown: ['spire', 33, 41],
+  metlife_top: ['spire', 32, 53],
+  nylife_pyramid: ['spire', 36, 44],
+  wall40_top: ['spire', 26, 37],
+};
 // kit sizes (metres, as modelled in tools/blender/arch_kit.py)
 const LAUN_HALF = 2.0,
   AWN_HALF = 2.02,
@@ -53,7 +63,7 @@ export class Surfaces {
     let glob = arch._global;
     if (!glob) {
       const out = Array.from({ length: ARCH_GROUPS }, () => []);
-      layoutGlobal(this.city, this.zone, this.world.named || [], this.world.plan || { tiles: [] }, out);
+      layoutGlobal(this.city, this.zone, this.world.named || [], this.world.plan || { tiles: [] }, out, (this.world.meta && this.world.meta.marks) || []);
       glob = out.map((a) => Float32Array.from(a));
     }
     const cr = glob[G.crane];
@@ -82,6 +92,12 @@ export class Surfaces {
       else if (v === 4) this.tops.push({ kind: 'pyramid', x, z, base: y, top: y + PYR_H * sy, r: 1.5 * s, id: 'k' + Math.round(x) + ',' + Math.round(z) });
       else if (v === 2) this.tops.push({ kind: 'spire', x, z, base: y, top: y + SPIRE_H * sy, r: 0, pivot: true });
       else if (v === 3) this.tops.push({ kind: 'mast', x, z, base: y, top: y + MAST_H * sy, r: 0, pivot: true });
+    }
+    // the landmarks' needles and masts to whip round, from their pieces (kind, from and to, above the piece's foot)
+    const lm = glob[G.landmark];
+    for (let i = 0; i < lm.length; i += REC) {
+      const t = LANDMARK_PIVOTS[LANDMARK_PIECES[lm[i]]];
+      if (t) this.tops.push({ kind: t[0], x: lm[i + 1], z: lm[i + 3], base: lm[i + 2] + t[1], top: lm[i + 2] + t[2], r: 0, pivot: true });
     }
     // a crown that carries a spire is stood on below it; the spire is the pivot
     for (const t of this.tops)
