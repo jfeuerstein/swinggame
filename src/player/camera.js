@@ -68,38 +68,11 @@ export class ChaseCamera {
   }
 
   /**
-   * A half-second cut to a low, wide angle on the hero (a corner whip, a big gap): the camera jumps to a spot ahead and
-   * to the side, low over the street, looks up at the hero going past, then cuts back.  Skipped with reduced motion.
+   * A big drop opening up under you (off a roof at a run, the street far below): the camera rises a little and tips
+   * down to show it, and eases back.  Springs all the way: the frame never jumps.
    */
-  cut(side = 1, dur = 0.55) {
-    if ((this.motionScale === undefined ? 1 : this.motionScale) < 0.5 || this.cutShot || this.orbit || this.postcard) return false;
-    const p = this.player,
-      v = p.vel,
-      hs = Math.hypot(v.x, v.z) || 1,
-      fx = v.x / hs,
-      fz = v.z / hs;
-    // try a few spots: ahead and out to the side, low over the street; the first one clear of buildings that sees the hero
-    for (const [a, o, lo] of [
-      [14, 11, 0.25],
-      [10, -11, 0.25],
-      [18, 6, 0.45],
-      [8, 14, 0.4],
-    ]) {
-      const sx = side * o,
-        x = p.pos.x + fx * a - fz * sx,
-        z = p.pos.z + fz * a + fx * sx,
-        ground = this.city.heightAt(x, z),
-        y = Math.max(ground + 1.6, p.pos.y * lo + ground * (1 - lo));
-      if (this.city.solidAt(x, y, z)) continue;
-      const dx = p.pos.x - x,
-        dy = p.pos.y - y,
-        dz = p.pos.z - z,
-        d = Math.hypot(dx, dy, dz);
-      if (d < 4 || this.city.raycast(x, y, z, dx / d, dy / d, dz / d, d - 1, _hit, true)) continue;
-      this.cutShot = { t: 0, dur, pos: new THREE.Vector3(x, y, z) };
-      return true;
-    }
-    return false;
+  reveal(dur = 1.1) {
+    this.revealT = Math.max(this.revealT || 0, dur);
   }
 
   /** A held, wide look out from a summit: the camera eases back and up for a few seconds. */
@@ -157,14 +130,23 @@ export class ChaseCamera {
       return;
     }
     // yaw trails the heading; faster when grounded so turning feels direct
-    // (on foot it follows more lazily, so a turn reads as the hero turning rather than the street swinging round)
-    spring(this, 'yaw', 'yawV', this.yaw + angDiff(this.yaw, p.heading), p.mode === 'wall' ? 7.5 : p.mode === 'ground' ? 9 : 13, dt);
+    // (on foot it follows more lazily, so a turn reads as the hero turning rather than the street swinging round).
+    // A big about-turn (kicking off a wall back the way you came) comes round slower and from a little higher, so it
+    // reads as the camera sweeping over to find the hero rather than the city whip-panning past
+    const err = Math.abs(angDiff(this.yaw, p.heading));
+    this.sweepK = Math.max(clamp((err - 1) / 1.3, 0, 1), damp(this.sweepK || 0, 0, 3, dt));
+    const yawK = (p.mode === 'wall' ? 7.5 : p.mode === 'ground' ? 9 : 13) * (1 - 0.6 * this.sweepK);
+    spring(this, 'yaw', 'yawV', this.yaw + angDiff(this.yaw, p.heading), yawK, dt);
     // pitch looks along the flight path a little
     let tp = -0.1;
     if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.1 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
     if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62;
     if (p.diving) tp = -1.0; // look down the drop so the landing marker is in view
     if (this.vistaK > 0.01) tp += (-0.32 - tp) * this.vistaK; // a summit: look out and down over the city
+    this.revealT = Math.max(0, (this.revealT || 0) - dt);
+    this.revealK = damp(this.revealK || 0, this.revealT > 0 && p.mode === 'air' ? 1 : 0, this.revealT > 0 ? 3 : 2, dt);
+    if (this.revealK > 0.01) tp += (-0.62 - tp) * this.revealK * 0.55; // a drop opening up: tip down to show it
+    if (this.sweepK > 0.01) tp += (-0.5 - tp) * this.sweepK * 0.4; // (and the sweep looks down on the hero a little)
     spring(this, 'pitch', 'pitchV', tp, p.mode === 'wall' ? 10 : 5.5, dt);
     const g = p.gForce;
     // on foot the camera comes down and in, so the street is a place and not a flat field under the hero
@@ -174,7 +156,14 @@ export class ChaseCamera {
     const vis = this.vistaT > 0 && p.mode === 'ground' ? 1 : 0;
     this.vistaK = damp(this.vistaK || 0, vis, vis ? 1.6 : 3, dt);
     const td =
-      (portrait ? 8.6 : 7.3) - 1.2 * this.footK + clamp(sp * 0.06, 0, 3) + (p.mode === 'wall' ? 2 : 0) + clamp((g - 1) * 0.6, -0.5, 1.5) + this.vistaK * 9;
+      (portrait ? 8.6 : 7.3) -
+      1.2 * this.footK +
+      clamp(sp * 0.06, 0, 3) +
+      (p.mode === 'wall' ? 2 : 0) +
+      clamp((g - 1) * 0.6, -0.5, 1.5) +
+      this.vistaK * 9 +
+      (this.revealK || 0) * 2.5 +
+      this.sweepK * 2;
     spring(this, 'dist', 'distV', td, 6, dt);
     this.kick = damp(this.kick, 0, 5, dt);
     const motion = this.motionScale === undefined ? 1 : this.motionScale; // the reduce-motion setting scales every kick
@@ -283,22 +272,6 @@ export class ChaseCamera {
       const need = v.z < 0 && ang < floor ? Math.min(0.9, floor - ang) : 0;
       spring(this, 'frameAdj', 'frameAdjV', need, need > (this.frameAdj || 0) ? 16 : 6, dt);
       if (this.frameAdj > 0.001) cam.rotation.set(this.pitch + (portrait ? 0.07 : 0) - this.frameAdj, this.yaw, this.roll);
-    }
-    if (this.cutShot) {
-      // the cut: hold the low, wide angle on the hero, then cut straight back
-      const c = this.cutShot;
-      c.t += dt;
-      if (c.t >= c.dur) this.cutShot = null;
-      else {
-        cam.position.copy(c.pos);
-        cam.lookAt(p.pos.x, p.pos.y + 0.4, p.pos.z);
-        const f = portrait ? 86 : 64;
-        if (Math.abs(cam.fov - f) > 0.05) {
-          cam.fov = f;
-          cam.updateProjectionMatrix();
-        }
-        return;
-      }
     }
     if (this.intro) {
       // the first second of play swoops down from high above the hero into the chase position

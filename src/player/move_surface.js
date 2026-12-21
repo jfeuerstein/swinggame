@@ -2,10 +2,17 @@
 // awning, standing on a crown, whipping round a building corner onto the cross street, kicking off a wall, rolling
 // out of a landing and skimming the roofs of the traffic.
 // Mixed into Player (src/player/player.js): `this` is the hero.
-import { clamp } from '../core/util.js';
+import { angDiff, clamp } from '../core/util.js';
 import { railY } from '../world/surfaces.js';
 import { G, R, TRICKS } from './physics.js';
 
+// a corner whip wants this much speed, and a steer this hard toward the corner to arm it
+export const WHIP_MIN = 15,
+  WHIP_ARM = 0.45,
+  WHIP_CUE = 28; // the corner is marked, and the line goes onto it, from this far out
+// how far ahead of touching down a tap (a roll) or a press (into an awning) counts: long enough to see the cue and act
+const PRESS_AHEAD = 0.42;
+const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const BOUNCE_NAMES = ['BOUNCE', 'DOUBLE BOUNCE', 'TRIPLE BOUNCE', 'AWNING RUN'];
 // roof height of each kind of traffic (src/world/traffic.js TYPES): taxi, sedan, suv, van, police, truck, delivery, bus
 export const CAR_TOP = [1.5, 1.45, 1.8, 2.2, 1.5, 3.3, 2.7, 3.2];
@@ -156,15 +163,15 @@ export class SurfaceMoves {
     if (ph.t >= give) this._padLaunch();
   }
 
-  /** An awning under the feet that you will be on within a fifth of a second. */
+  /** An awning under the feet that you will be on in the next moment (a press now sinks you into it). */
   _padSoon() {
     const S = this.surfaces,
       v = this.vel;
     if (!S || !S.on || v.y > -2.5) return false;
     const p = this.pos,
-      pd = S.padAt(p.x + v.x * 0.12, p.z + v.z * 0.12, 0.2),
+      pd = S.padAt(p.x + v.x * 0.15, p.z + v.z * 0.15, 0.2),
       gap = p.y - R - (pd ? pd.top : 0);
-    return !!pd && gap > -0.1 && gap / -v.y < 0.22;
+    return !!pd && gap > -0.1 && gap / -v.y < PRESS_AHEAD;
   }
 
   _padLaunch() {
@@ -204,113 +211,233 @@ export class SurfaceMoves {
 
   // ------------------------------------------------------------------ corner whip
   /**
-   * Holding a line hard over to one side as you pass a building's corner at an intersection: the line catches the
-   * corner, wraps round it and slings you onto the cross street at full speed.
+   * The next building corner you could whip round, on either side: one face runs back along the way you are going and
+   * the other off down the cross street, the building stands above you, and the turn round it is open air.  Measured
+   * along the way you are travelling (not the way you face), so steering toward a corner does not lose it.
+   * Returns { cx, cz, side, along, lat, ex, ez, phi } or null.  It only looks; nothing changes.
    */
-  _tryWhip(inp) {
-    if (this.whipCd > 0 || !inp.hold || Math.abs(inp.steer) < 0.62 || this.speed < 17 || this.diving) return false;
-    if (this.mode !== 'swing' && this.mode !== 'air') return false;
+  whipScan(reach = 34) {
     const p = this.pos,
-      side = inp.steer > 0 ? 1 : -1,
-      fx = this.fx,
-      fz = this.fz,
-      rx = -fz * side,
-      rz = fx * side;
-    let best = null,
-      bl = 1e9;
-    this.city.forNear(p.x, p.z, 24, (pr) => {
+      v = this.vel,
+      hs = Math.hypot(v.x, v.z);
+    if (hs < WHIP_MIN || this.diving || (this.mode !== 'swing' && this.mode !== 'air')) return null;
+    const dx = v.x / hs,
+      dz = v.z / hs,
+      city = this.city;
+    let best = null;
+    city.forNear(p.x + dx * reach * 0.45, p.z + dz * reach * 0.45, reach * 0.8, (pr) => {
       if (pr.clutter || pr.y1 < p.y + 3 || pr.y0 > p.y - 1) return;
       const n = pr.n,
         pts = pr.pts;
       for (let i = 0; i < n; i++) {
         const cx = pts[i * 2],
           cz = pts[i * 2 + 1],
-          dx = cx - p.x,
-          dz = cz - p.z,
-          lat = dx * rx + dz * rz,
-          along = dx * fx + dz * fz;
-        if (lat < 3.5 || lat > 20 || along < -2 || along > 8 || lat >= bl) continue;
-        // a corner whose one face runs back along the way you came and whose other runs off down the cross street
-        const a = (i + n - 1) % n,
-          b = (i + 1) % n;
-        let back = false,
-          cross = false;
-        for (const j of [a, b]) {
-          const ex = pts[j * 2] - cx,
-            ez = pts[j * 2 + 1] - cz,
-            el = Math.hypot(ex, ez) || 1;
-          if ((-ex * fx - ez * fz) / el > 0.8) back = true;
-          if ((ex * rx + ez * rz) / el > 0.8) cross = true;
+          ox = cx - p.x,
+          oz = cz - p.z;
+        if (ox * dx + oz * dz < -1 || ox * dx + oz * dz > reach) continue;
+        // the face that runs back the way you came gives the street (s: along it, toward the corner)
+        const nb = [(i + n - 1) % n, (i + 1) % n];
+        let sx = 0,
+          sz = 0,
+          other = -1;
+        for (let k = 0; k < 2; k++) {
+          const j = nb[k],
+            qx = pts[j * 2] - cx,
+            qz = pts[j * 2 + 1] - cz,
+            ql = Math.hypot(qx, qz) || 1;
+          if ((-qx * dx - qz * dz) / ql > 0.75) {
+            sx = -qx / ql;
+            sz = -qz / ql;
+            other = nb[1 - k];
+          }
         }
-        if (!back || !cross) continue;
-        // and open air round it: the cross street, clear of anything as high as you
-        if (this.city.heightAt(cx + fx * 5 + rx * 4, cz + fz * 5 + rz * 4) > p.y - 3) continue;
-        if (this.city.heightAt(cx + fx * 4 - rx * 2, cz + fz * 4 - rz * 2) > p.y - 3) continue;
-        bl = lat;
-        best = { cx, cz };
+        if (other < 0) continue;
+        // measured in the street: how far along to the corner, how far out from the face
+        const along = ox * sx + oz * sz,
+          lat = -ox * sz + oz * sx,
+          side = lat > 0 ? 1 : -1,
+          la = Math.abs(lat);
+        if (along < -1 || along > reach || la < 3.5 || la > 22 || (best && along >= best.along)) continue;
+        const rx = -sz * side,
+          rz = sx * side;
+        // heading in toward the face: the line straightens you along the street, and there has to be room to
+        if (la - (hs * Math.max(0, dx * rx + dz * rz)) / 8 < 2.5) continue;
+        // the other face runs off down the cross street (square, or at Broadway's slant)
+        const qx = pts[other * 2] - cx,
+          qz = pts[other * 2 + 1] - cz,
+          ql = Math.hypot(qx, qz) || 1,
+          ex = qx / ql,
+          ez = qz / ql,
+          phi = Math.atan2(ex * rx + ez * rz, ex * sx + ez * sz);
+        if (phi < 0.85 || phi > 2.3) continue;
+        // and the run in along the street, the way round it and on down the cross street, clear of anything as high as you
+        let clear = true;
+        for (const k of [0.3, 0.6, 0.9]) if (city.heightAt(p.x + sx * along * k, p.z + sz * along * k) > p.y - 2.5) clear = false;
+        // (the turn runs a little wide as it eases off, so its far half and the run out are checked a few metres out too)
+        for (const [k, out, on] of [
+          [0.34, 0, 0],
+          [0.67, 0, 0],
+          [0.67, 3, 0],
+          [1, 0, 0],
+          [1, 0, 5],
+          [1, 0, 10],
+          [1, 3, 0],
+          [1, 3, 5],
+          [1, 3, 10],
+        ]) {
+          const th = phi * k,
+            rr = la + out,
+            px = cx + rr * (-rx * Math.cos(th) + sx * Math.sin(th)) + ex * on,
+            pz = cz + rr * (-rz * Math.cos(th) + sz * Math.sin(th)) + ez * on;
+          if (city.heightAt(px, pz) > p.y - 2.5) {
+            clear = false;
+            break;
+          }
+        }
+        if (clear) best = { cx, cz, side, along, lat: la, ex, ez, phi, sx, sz };
       }
     });
-    if (!best) return false;
+    return best;
+  }
+
+  /**
+   * Each frame in the air or on a line: look out for the next corner (the cue marks it), and when you hold and steer
+   * toward it the line goes onto it.  Returns true when the whip has fired.
+   */
+  _whipTick(dt, inp, hold) {
+    if ((this.whipLook -= dt) <= 0) {
+      this.whipLook = 0.08;
+      const s = this.whipCd > 0 ? null : this.whipScan(),
+        was = this.whipSeen;
+      if (s && was && s.cx === was.cx && s.cz === was.cz) s.seenT = was.seenT;
+      this.whipSeen = s;
+    }
+    const c = this.whipSeen;
+    if (!c) return false;
+    const p = this.pos;
+    c.along = (c.cx - p.x) * c.sx + (c.cz - p.z) * c.sz;
+    c.seenT = (c.seenT || 0) + dt;
+    if (c.along < 0 || this.diving) {
+      this.whipSeen = null;
+      return false;
+    }
+    // (only once its mark has had a moment on screen: no whip comes without its cue)
+    return hold && inp.steer * c.side >= WHIP_ARM && c.along <= WHIP_CUE && c.seenT >= 0.06 && !this.lineBlocked ? this._whipFire(c) : false;
+  }
+
+  _whipFire(c) {
     if (this.mode === 'swing') this._release(false, true);
-    const dx = p.x - best.cx,
-      dz = p.z - best.cz,
-      r = Math.hypot(dx, dz);
-    // turning toward the corner: the circle round it, the sense that starts along the way you are going
-    const ux = dx / r,
-      uz = dz / r,
-      sense = -uz * fx + ux * fz > 0 ? 1 : -1;
-    this.whip = { cx: best.cx, cz: best.cz, r: clamp(r, 4, 20), ux, uz, sense, ang: 0, sp: Math.max(this.speed, 24) + 3, y: p.y, side };
-    this.anchor.set(best.cx, p.y + 7, best.cz);
+    const p = this.pos,
+      v = this.vel,
+      hs = Math.hypot(v.x, v.z) || 1;
+    this.whip = {
+      cx: c.cx,
+      cz: c.cz,
+      sx: c.sx,
+      sz: c.sz,
+      side: c.side,
+      phi: c.phi,
+      sp: Math.max(hs, 24) + 3,
+      y: p.y,
+      t: 0,
+      taut: false,
+      r: 0,
+      turn: 0,
+      dx: v.x / hs,
+      dz: v.z / hs,
+    };
+    this.whipSeen = null;
+    this.anchor.set(c.cx, p.y + 5, c.cz);
     this.pivot.copy(this.anchor);
     this.mode = 'whip';
     this.modeTime = 0;
     this.diving = this.gliding = this.tucking = false;
-    this.emit('whipStart', best, side);
+    this.emit('whipStart', c, c.side);
     return true;
   }
 
-  _whip(h) {
+  /**
+   * The whip: the line is on the corner and carries you on, level, until you draw level with it, where it goes taut
+   * and swings you round onto the cross street.  The curve comes on as the line bites (a tenth of a second) and eases
+   * off over the last of the turn, like a road's transition curve, so the pull never arrives or leaves all at once;
+   * the pace builds and the line lifts you as it lets go.  Nothing about the way you are moving jumps.
+   */
+  _whip(h, hold, steer) {
     const w = this.whip,
       p = this.pos,
       v = this.vel;
-    w.ang += (w.sp * h) / w.r;
-    const a = w.ang * w.sense,
-      c = Math.cos(a),
-      s = Math.sin(a);
-    // the radius vector, turned; the hero travels along the circle's tangent
-    const ux = w.ux * c - w.uz * s,
-      uz = w.ux * s + w.uz * c,
-      tx = -uz * w.sense,
-      tz = ux * w.sense;
-    const nx = w.cx + ux * w.r,
-      nz = w.cz + uz * w.r,
-      ny = w.y - Math.sin(Math.min(w.ang, Math.PI / 2) * 2) * 1.5;
-    if (this.city.solidAt(nx, ny, nz)) return this._whipOut(false);
-    p.set(nx, ny, nz);
-    v.set(tx * w.sp, 0, tz * w.sp);
-    this.heading = Math.atan2(-tx, -tz);
-    this.turnRate = 0;
-    this.anchor.set(w.cx, w.y + 7, w.cz);
-    if (w.ang >= Math.PI / 2) this._whipOut(true);
+    w.t += h;
+    let hs = Math.hypot(v.x, v.z) || 1,
+      ux = v.x / hs,
+      uz = v.z / hs;
+    const late = w.taut && w.turn > w.phi - 0.55;
+    // (on the way in the line hauls you to the corner; through the turn the pace holds, and builds into the sling)
+    hs += ((late ? w.sp + 6 : w.taut ? w.sp : w.sp + 5) - hs) * (1 - Math.exp(-(late ? 7 : 4) * h));
+    v.y += ((late ? 3.5 : -1) - v.y) * (1 - Math.exp(-6 * h));
+    const ox = w.cx - p.x,
+      oz = w.cz - p.z;
+    if (!w.taut && ox * ux + oz * uz <= 0) {
+      // level with the corner: the line goes taut at the length it has
+      w.taut = true;
+      w.tt = 0;
+      w.r = clamp(Math.hypot(ox, oz), 3.5, 20);
+      w.sgn = ux * oz - uz * ox > 0 ? 1 : -1;
+    }
+    if (w.taut) {
+      w.tt += h;
+      const a = (hs / w.r) * smooth(w.tt / 0.12) * (0.3 + 0.7 * smooth((w.phi - w.turn) / 0.4)) * h * w.sgn,
+        c = Math.cos(a),
+        sn = Math.sin(a),
+        nx = ux * c - uz * sn;
+      uz = ux * sn + uz * c;
+      ux = nx;
+      w.turn += Math.abs(a);
+    } else {
+      // on the way in, the line straightens you along the street
+      const k = 1 - Math.exp(-8 * h);
+      ux += (w.sx - ux) * k;
+      uz += (w.sz - uz) * k;
+      const ul = Math.hypot(ux, uz) || 1;
+      ux /= ul;
+      uz /= ul;
+    }
+    const x = p.x + ux * hs * h,
+      y = p.y + v.y * h,
+      z = p.z + uz * hs * h;
+    if (this.city.solidAt(x, y, z)) return this._whipOut(false);
+    p.set(x, y, z);
+    v.x = ux * hs;
+    v.z = uz * hs;
+    // the body turns with the way it is going (the camera leans with it)
+    const dh = angDiff(this.heading, Math.atan2(-ux, -uz)) * (1 - Math.exp(-(w.taut ? 30 : 12) * h));
+    this.heading += dh;
+    this.turnRate = dh / h;
+    this.anchor.set(w.cx, w.y + 5, w.cz);
+    if (w.taut && w.turn >= w.phi - 0.02) return this._whipOut(true);
+    // let go and you fly off where you are pointing (round far enough, it still counts); steer hard away before the
+    // line bites and it lets go of the corner
+    if (!hold || (!w.taut && steer * w.side < -0.6)) return this._whipOut(w.taut && w.turn > w.phi * 0.6);
+    if (w.taut ? w.tt > 1.2 : w.t > 1.4) this._whipOut(false);
   }
 
   _whipOut(clean) {
-    const w = this.whip,
-      v = this.vel;
+    const w = this.whip;
     this.whip = null;
     this.mode = 'air';
     this.airTime = 0;
     this.modeTime = 0;
-    this.whipCd = 1.4;
+    this.whipCd = 1.2;
+    this.turnRate *= 0.5;
     if (clean) {
-      const hs = Math.hypot(v.x, v.z) || 1,
-        sp = w.sp + 6;
-      v.set((v.x / hs) * sp, 3.5, (v.z / hs) * sp);
+      // a breath of free flight on the sling before the next line can catch
       this.floatT = 0.35;
-      this.swingLock = 0.12;
+      this.swingLock = 0.3;
       this._link('whip');
       this.emit('whip', w.side);
-    } else this.swingLock = 0.1;
+    } else {
+      this.swingLock = 0.1;
+      this.emit('whipOff');
+    }
   }
 
   // ------------------------------------------------------------------ walls
@@ -395,14 +522,19 @@ export class SurfaceMoves {
       this._roll(false);
       return true;
     }
+    if (!this.rollSoon()) return false;
+    this.rollQ = PRESS_AHEAD + 0.1;
+    return true;
+  }
+
+  /** Coming down onto something solid in the next moment: a tap now rolls out of the landing. */
+  rollSoon() {
     if (this.mode !== 'air' || this.vel.y > -3) return false;
     const p = this.pos,
       v = this.vel,
       below = this.city.heightAt(p.x + v.x * 0.15, p.z + v.z * 0.15),
       gap = p.y - R - below;
-    if (gap < 0 || gap / Math.max(1, -v.y) > 0.3) return false;
-    this.rollQ = 0.4;
-    return true;
+    return gap >= 0 && gap / Math.max(1, -v.y) <= PRESS_AHEAD;
   }
 
   _roll(atTouch) {

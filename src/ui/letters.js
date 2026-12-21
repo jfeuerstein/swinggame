@@ -876,6 +876,9 @@ export class Letters {
     this.cd = 0;
     this.wordCd = {};
     this.title = null;
+    // a move cue on screen fades the title card back, so the sign over the hero is never read through a place name
+    this.dimTitle = false;
+    this.titleK = 1;
     // words drawn before the lettering face has loaded would keep the fallback face: draw them again once it is in
     for (const f of ['64px Letter', '64px Marker', '64px Banknote', '64px Deco', '64px Brush', '64px Wood'])
       document.fonts?.load(f).then(
@@ -1009,6 +1012,7 @@ export class Letters {
       this.titleCard(h.name, h.accent, true, h.at);
     }
     for (const k in this.wordCd) this.wordCd[k] -= dt;
+    this.titleK += ((this.dimTitle ? 0.3 : 1) - this.titleK) * Math.min(1, dt * 8);
     for (const l of [...this.live]) {
       l.t += dt;
       if (l.t >= l.life) {
@@ -1021,7 +1025,7 @@ export class Letters {
       if (l.title) this._place(l, pop);
       else this._frame(l, pop);
       const out = l.title ? 0.5 : 0.22;
-      l.sp.material.opacity = Math.min(1, (l.life - t) / out);
+      l.sp.material.opacity = Math.min(1, (l.life - t) / out) * (l.title ? this.titleK : 1);
     }
   }
 

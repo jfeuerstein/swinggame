@@ -901,6 +901,11 @@ export class Menus {
           ['up', 'Flick up', 'Boost in the air, jump on the ground or off a wall.'],
           ['down', 'Flick down', 'Dive straight down onto a pin. Hold on the way down to catch a line out of the fall.'],
           ['tap', 'Tap', 'Zip to a ledge. On the street, tap to jump, then hold to swing.'],
+          [
+            'corner',
+            'Steer toward a marked corner',
+            'Corner whip: your line goes onto the corner and slings you round it onto the cross street. A sign over your hero shows each move as it comes up.',
+          ],
         ].map(([gph, a, b]) => h('div', { class: 'how' }, h('div', { class: 'g' }, icon(gph)), h('div', {}, h('b', {}, a), h('span', {}, b)))),
         h('div', { class: 'note' }, 'Keyboard: Space = hold, A/D = steer, W = boost, S = dive, E = tap.'),
       ),
@@ -976,6 +981,17 @@ export class Menus {
           'div',
           { class: 'note', style: 'margin:5px 0 0' },
           'On a shift the dispatch card points the way as the crow flies and names the cross streets. Assist adds an arrow at the edge of the screen.',
+        ),
+        h('div', { class: 'setl' }, 'Move cues'),
+        seg('cues', [
+          ['learn', 'While learning'],
+          ['always', 'Always'],
+          ['off', 'Off'],
+        ]),
+        h(
+          'div',
+          { class: 'note', style: 'margin:5px 0 0' },
+          'A small sign over your hero shows the move you can make right now and the gesture for it. While learning, its words go once you have done that move a few times, and the sign once it is second nature. Corners you can whip round keep their mark.',
         ),
         h('div', { class: 'setl' }, 'Camera motion'),
         seg('motion', [

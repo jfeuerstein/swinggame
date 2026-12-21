@@ -115,6 +115,9 @@ export class Hud {
         })),
         (this.wayM = h('div', { class: 'm' })),
       )),
+      // a move cue (src/player/cues.js): the sign over the hero, and the mark on the place a move is aimed at
+      (this.cueMark = h('div', { id: 'cuemark', 'aria-hidden': 'true' }, h('i'))),
+      (this.cueEl = h('div', { id: 'cue', 'aria-hidden': 'true' })),
       (this.stick = h('div', { id: 'stick' }, (this.stickKnob = h('i')))),
       (this.promptEl = h(
         'div',
@@ -616,6 +619,9 @@ export class Hud {
       this.hint.textContent = 'No anchor in reach';
     this.hint.classList.toggle('on', this.hintT > 0 || (p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed));
 
+    // --- move cue
+    this._cue(dt, g.state === 'play' && g.cues ? g.cues.cur : null, p);
+
     // --- minimap turns with the camera every frame (cheap: a compositor transform), the arrow with the hero
     this.mini.style.transform = 'rotate(' + g.cam.yaw.toFixed(3) + 'rad)';
     this.miniArrow.style.transform = 'rotate(' + (g.cam.yaw - p.heading).toFixed(3) + 'rad)';
@@ -666,6 +672,58 @@ export class Hud {
       }
       this.speed.innerHTML = Math.round(p.speed * 2.237) + '<small>MPH</small><em>' + Math.round(Math.max(0, p.pos.y - 0.55) * 3.281) + ' FT</em>';
       this._minimap(wp);
+    }
+  }
+
+  /**
+   * The move cue: a sign over the hero with the gesture (and, while you are learning it, its words), and a mark on the
+   * place the move is aimed at: the corner a whip goes round (locked, in yellow, once the line is on it) or the ledge
+   * a tap would zip to.  Both ride on compositor transforms, eased so they never jitter.
+   */
+  _cue(dt, c, p) {
+    const sign = !!(c && c.level > 0 && c.items.length);
+    if (sign) {
+      const key = c.key + c.level;
+      if (this.cache.cue !== key) {
+        this.cache.cue = key;
+        this.cueEl.replaceChildren(...c.items.map(([g, words]) => h('span', { class: 'it' }, icon(g), c.level > 1 ? h('b', {}, words) : null)));
+        this.cueEl.classList.toggle('g', c.level < 2);
+        // its width, read once per new sign (it is hidden by opacity, so it has one), keeps all of it on screen
+        this.cueW = this.cueEl.offsetWidth;
+      }
+      const o = (this._co ||= { x: 0, y: 0 });
+      if (this.project(p.pos.x, p.pos.y + 1.2, p.pos.z, o)) {
+        const W = view.w,
+          H = view.h,
+          half = Math.min(W / 2, (this.cueW || 140) / 2 + 8),
+          x = clamp(o.x, half, W - half),
+          y = clamp(o.y - 34, H * 0.26, H - 150),
+          fresh = !this.cueOn;
+        this.cueX = fresh ? x : this.cueX + (x - this.cueX) * Math.min(1, dt * 16);
+        this.cueY = fresh ? y : this.cueY + (y - this.cueY) * Math.min(1, dt * 16);
+        this.cueEl.style.transform = `translate(${this.cueX.toFixed(0)}px,${this.cueY.toFixed(0)}px) translate(-50%,-100%)`;
+      }
+    }
+    if (this.cueOn !== sign) {
+      this.cueOn = sign;
+      this.cueEl.classList.toggle('on', sign);
+      if (this.game.letters) this.game.letters.dimTitle = sign;
+    }
+    // the mark: a whip corner always (unless cues are off), a ledge while zipping is still being learned
+    const mk = c && c.at && c.level >= 0 && (c.mark === 'corner' || c.level > 0) ? c : null;
+    const o = (this._cm ||= { x: 0, y: 0 });
+    const shown = !!mk && this.project(mk.at.x, mk.at.y, mk.at.z, o) && o.x > -20 && o.x < view.w + 20 && o.y > -20 && o.y < view.h + 20;
+    if (shown) {
+      const cls = mk.mark + (mk.side < 0 ? ' left' : '') + (mk.lock ? ' lock' : '');
+      if (this.cache.cueM !== cls) {
+        this.cache.cueM = cls;
+        this.cueMark.className = 'on ' + cls;
+        this.cueMark.firstChild.replaceChildren(icon(mk.mark));
+      }
+      this.cueMark.style.transform = `translate(${o.x.toFixed(0)}px,${o.y.toFixed(0)}px)`;
+    } else if (this.cache.cueM !== '') {
+      this.cache.cueM = '';
+      this.cueMark.className = '';
     }
   }
 

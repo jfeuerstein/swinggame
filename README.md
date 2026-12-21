@@ -67,11 +67,13 @@ python3 -m http.server 8080        # then open http://localhost:8080
 | **Swipe sideways** (in the air, quick stroke and lift) | A trick: a corkscrew that way, a switch flip the other way (swiped off a line, it lets go into the trick). Chain them, then catch a line, a wall or the ground to bank the chain; land mid-whip and you bail |
 | **Tap** | Zip to a ledge · on the ground, jump · just before touching down, roll out of the landing with your speed (it saves a fragile package too) · on a washing line, hop off |
 | **Drag up / down on a held line** | Reel in (a tighter, faster arc) / let out (lower, down to cab-roof height) |
-| **Hold hard over past a corner** | Corner whip: the line wraps the building's corner and slings you onto the cross street |
+| **Steer toward a marked corner** (holding, at speed) | Corner whip: your line goes onto the corner and slings you round it onto the cross street |
 | **Drag down on a wall** | Cling where you are · then swipe to kick off that way |
 | **Press as you land on an awning** | Sink into it for a higher bounce |
 
 The city's own surfaces are things to move on: ride the sag of a washing line, bounce off awnings and canopies, run up scaffolds and fire escapes like ladders, catch a crane's jib (it slews round with you) or a spire's tip (it whips you round), stand on a crown, skim bus and cab roofs. Perfect releases back to back build a tempo that adds your own beat over the music.
+
+You don't have to remember any of this: when a move can be made, a sign over the hero shows the gesture for it (and, while you are learning it, its name), and the corner or ledge it goes to is marked. The signs fade once you know a move; Settings → Comfort → *Move cues* keeps them on or turns them off.
 
 On the ground a hold never fires a line by itself: tap (or flick up) to jump, then hold. The one exception is a committed sprint off a roof edge, which carries straight into a swing. A short press is a single careful step; pull the thumb down while holding to stay at a walk. Kerbs and steps are stepped up without a jump, and low walls are vaulted at a run.
 
@@ -124,7 +126,7 @@ Desktop testing: `Space` hold, `A`/`D` steer, `W` boost, `S` dive, `E` tap, `Q`/
 - **The open city.** One continuous Manhattan with a persistent position, wallet and clock. 38 neighbourhoods (the city's own Neighborhood Tabulation Areas), 119 subway station complexes with their real names and lines, 132 repeatable jobs and 15 courses with medals, walking crowds that react to you, cabs you can ride, a day and night cycle, and a full map with waypoints and fast travel. Everything is placed deterministically from the real map, so every player's city is the same.
 - **Modes.** Dispatch shifts and showdowns, rain shifts, a seeded Daily Shift, and the open city.
 - **PWA.** Manifest, icons, safe-area aware portrait UI, adaptive resolution. Each build is cached as one consistent, hash-checked set, so it plays offline and a bad deploy can never replace a working one; new builds are offered in the hub, never forced mid-shift.
-- **Comfort.** Reduced camera motion (follows the device setting), steering sensitivity, a left-handed layout, a 30 fps battery mode, replayable training, 44 px touch targets, and a backup code to move progress between devices.
+- **Comfort.** Move cues that fade as you learn (or always on, or off), reduced camera motion (follows the device setting), steering sensitivity, a left-handed layout, a 30 fps battery mode, replayable training, 44 px touch targets, and a backup code to move progress between devices.
 - **Sound.** Music rotates through the open city with quiet stretches between tracks (calmer at night) and swells when you take a job; a traffic bed and distant horns follow your height above the street. Each district's shift has its own take on the music (track, speed, a filtered colour, the key of the perfect-release stab), and the mix opens up as the multiplier climbs.
 
 Design rationale and tuning numbers are in [`docs/DESIGN.md`](docs/DESIGN.md). The research behind the hero's motion, and what is next for it, is in [`docs/ANIMATION.md`](docs/ANIMATION.md). Asset sources and licences are in [`CREDITS.md`](CREDITS.md).
@@ -321,6 +323,7 @@ node tools/test/control.js              # precise movement: dives land under the
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 34 camera set-ups every run (every district by day and night too) (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type, the Summit Runs, cab surfing, the Album's district pages, fast travel, map, clock
+node tools/test/cues.js                 # move cues: each shows while its move works (a tap on the roll cue rolls, a press on the awning cue sinks in, a tap on the zip cue zips to the marked ledge), fading as you learn; the corner whip marked, then smooth round onto the cross street, with no camera cut
 node tools/test/surfaces.js             # the city's surfaces: washing lines, awnings, crowns, jibs, spires, corner whips, reeling, clinging and kicking, rolls, the tempo, steam, the courses (Summit Runs included) and their ghosts
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap, the scene budget over Bryant Park

@@ -1,0 +1,368 @@
+// Move cues and readable moves: each move's cue shows while its gesture works (and only then), the gesture done while
+// it shows does the move, the cues step back as you learn, and the corner whip and the camera never jerk or cut.
+//   node tools/test/cues.js
+const { open } = require('./harness');
+(async () => {
+  const { browser, page, errors } = await open();
+  const rows = await page.evaluate(async () => {
+    const out = [],
+      ok = (check, pass, info = {}) => out.push({ check, pass: !!pass, ...info });
+    game.save.data.settings.tutorialDone = true;
+    game.save.data.settings.cues = 'learn';
+    game.save.data.cues = {};
+    game.startRoam();
+    game.state = 'draft';
+    const p = game.player,
+      S = game.surfaces,
+      city = world.city,
+      cues = game.cues,
+      cam = game.cam,
+      camera = game.camera,
+      ev = [];
+    for (const k of ['whipStart', 'whip', 'whipOff', 'roll', 'bounce', 'zip', 'rail', 'wallrun', 'land']) p.on(k, (...a) => ev.push([k, ...a]));
+    const has = (k) => ev.some((e) => e[0] === k);
+    const I = (o = {}) => ({ hold: !!o.hold, steer: o.steer || 0, lift: o.lift || 0, events: o.events || [] });
+    // one frame the way the game runs it: the step, the cue, the body and the camera
+    const frame = (o = {}) => {
+      game.step(1 / 60, I(o));
+      cues.update(1 / 60, !!o.hold);
+      game.avatar.update(1 / 60);
+      cam.update(1 / 60);
+    };
+    const settle = (x, z) => {
+      p.reset(x, 400, z, 0);
+      p.mode = 'air';
+      for (let i = 0; i < 40; i++) S.update(1 / 60, p);
+    };
+
+    // ---- the corner whip: swing down the street holding, steer toward the corner once its mark is up
+    const mid = world.project(40.7505, -73.989);
+    let whip = null,
+      tried = 0;
+    const shown = [];
+    for (const pr of city.prisms) {
+      if (whip || tried > 60) break;
+      if (pr.clutter || pr.y1 < 40 || pr.y0 > 0 || pr.n !== 4 || Math.hypot(pr.cx - mid.x, pr.cz - mid.z) > 900) continue;
+      const pts = pr.pts;
+      for (let i = 0; i < 4 && !whip; i++) {
+        const cx = pts[i * 2],
+          cz = pts[i * 2 + 1],
+          ax = pts[((i + 3) % 4) * 2] - cx,
+          az = pts[((i + 3) % 4) * 2 + 1] - cz,
+          al = Math.hypot(ax, az),
+          bx = pts[((i + 1) % 4) * 2] - cx,
+          bz = pts[((i + 1) % 4) * 2 + 1] - cz,
+          bl = Math.hypot(bx, bz);
+        const fx = -ax / al,
+          fz = -az / al,
+          ox = -bx / bl,
+          oz = -bz / bl;
+        for (const side of [1, -1]) {
+          if (whip) break;
+          if (-fz * side * -ox + fx * side * -oz < 0.7) continue;
+          const sx = cx + ox * 8 - fx * 30,
+            sz = cz + oz * 8 - fz * 30;
+          if (city.heightAt(sx, sz) > 4 || city.heightAt(cx + ox * 8 + fx * 6, cz + oz * 8 + fz * 6) > 4) continue;
+          tried++;
+          p.reset(sx, 22, sz, Math.atan2(-fx, -fz));
+          p.mode = 'air';
+          p.vel.set(fx * 26, 0, fz * 26);
+          p.whipCd = 0;
+          cues.cur = null;
+          cam.yaw = p.heading;
+          cam.yawV = 0;
+          for (let k = 0; k < 10; k++) cam.update(1 / 60);
+          ev.length = 0;
+          let marked = false,
+            startedBeforeMark = null,
+            glyph = null,
+            maxTurn = 0,
+            maxDv = 0,
+            maxCamMove = 0,
+            maxCamTurn = 0,
+            prevV = p.vel.clone(),
+            prevC = camera.position.clone();
+          const prevQ = camera.quaternion.clone();
+          for (let t = 0; t < 2.6 && !has('whip') && !has('whipOff'); t += 1 / 60) {
+            const c = cues.cur;
+            const mine = c && c.mark === 'corner' && Math.hypot(c.at.x - cx, c.at.z - cz) < 0.5;
+            if (mine && !marked) (marked = true), (startedBeforeMark = has('whipStart')), (glyph = c.items[0] && c.items[0][0]);
+            frame({ hold: true, steer: marked ? side : 0 });
+            if (has('whipStart')) {
+              const v = p.vel,
+                a0 = Math.atan2(prevV.x, prevV.z),
+                a1 = Math.atan2(v.x, v.z);
+              if (Math.hypot(prevV.x, prevV.z) > 3) maxTurn = Math.max(maxTurn, Math.abs(((a1 - a0 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI));
+              maxDv = Math.max(maxDv, Math.abs(v.length() - prevV.length()));
+              maxCamMove = Math.max(maxCamMove, camera.position.distanceTo(prevC));
+              maxCamTurn = Math.max(maxCamTurn, camera.quaternion.angleTo(prevQ) * 60);
+            }
+            prevV.copy(p.vel);
+            prevC.copy(camera.position);
+            prevQ.copy(camera.quaternion);
+          }
+          shown.push(marked);
+          if (marked && has('whipStart'))
+            whip = {
+              start: { sx, sz, fx, fz },
+              startedBeforeMark,
+              glyph,
+              side,
+              done: has('whip'),
+              cross: +(p.vel.x * -ox + p.vel.z * -oz).toFixed(2) / Math.hypot(p.vel.x, p.vel.z),
+              maxTurnDeg: +((maxTurn * 180) / Math.PI).toFixed(1),
+              maxDv: +maxDv.toFixed(2),
+              maxCamMove: +maxCamMove.toFixed(2),
+              maxCamTurnDeg: Math.round((maxCamTurn * 180) / Math.PI),
+            };
+        }
+      }
+    }
+    ok(
+      'a corner you can whip round is marked, with the way to steer, before the line goes onto it',
+      whip && !whip.startedBeforeMark && whip.glyph === (whip.side > 0 ? 'steerR' : 'steerL'),
+      whip || { tried, shown: shown.filter(Boolean).length },
+    );
+    ok('steering toward the marked corner whips you round it onto the cross street', whip && whip.done && whip.cross > 0.9, whip || {});
+    ok(
+      'the whip never jerks: frame to frame the way you go turns under 6° and the speed changes under 1.2 m/s, and the camera follows (no cut: under 1.5 m and 360°/s)',
+      whip && whip.maxTurnDeg < 6 && whip.maxDv < 1.2 && whip.maxCamMove < 1.5 && whip.maxCamTurnDeg < 360,
+      whip || {},
+    );
+    ok('the camera has no hard cuts left', typeof cam.cut !== 'function' && typeof cam.reveal === 'function');
+
+    // the same approach with the thumb centred: the corner is marked, but nothing fires unless you steer for it
+    if (whip) {
+      const { sx, sz, fx, fz } = whip.start;
+      p.reset(sx, 22, sz, Math.atan2(-fx, -fz));
+      p.mode = 'air';
+      p.vel.set(fx * 26, 0, fz * 26);
+      p.whipCd = 0;
+      cues.cur = null;
+      ev.length = 0;
+      let marked = false;
+      for (let t = 0; t < 2; t += 1 / 60) {
+        if (cues.cur && cues.cur.mark === 'corner') marked = true;
+        frame({ hold: true });
+      }
+      ok('holding a line past a marked corner without steering for it does not whip', marked && !has('whipStart'), { marked, fired: has('whipStart') });
+      for (let i = 0; i < 60; i++) frame();
+    }
+
+    // ---- a roll: the cue shows as the ground comes up at speed; a tap while it shows rolls out of the landing
+    const q = world.project(40.7484, -73.9857),
+      st = world.streets.nearest(q.x, q.z, 150),
+      L = Math.hypot(st.dx, st.dz);
+    const dropRoll = (tapOnCue) => {
+      p.reset(st.x, 9, st.z, Math.atan2(-st.dx, -st.dz));
+      p.mode = 'air';
+      p.vel.set((-st.dx / L) * 16, -13, (-st.dz / L) * 16);
+      cues.cur = null;
+      ev.length = 0;
+      let seen = 0,
+        tapped = false,
+        seenAt = null;
+      for (let t = 0; t < 1.5 && p.mode !== 'ground'; t += 1 / 60) {
+        const c = cues.cur,
+          on = c && c.id === 'roll';
+        if (on && !seen) seenAt = +((p.pos.y - p.radius - city.heightAt(p.pos.x, p.pos.z)) / -p.vel.y).toFixed(2);
+        if (on) seen++;
+        frame({ events: tapOnCue && on && !tapped ? ((tapped = true), ['tap']) : [] });
+      }
+      for (let i = 0; i < 10; i++) frame();
+      return { seen, seenAt, rolled: has('roll') };
+    };
+    const r1 = dropRoll(true);
+    ok(
+      'coming down fast, the roll cue shows a moment before touching down, and a tap the moment it shows rolls',
+      r1.seen >= 4 && r1.seenAt > 0.25 && r1.rolled,
+      r1,
+    );
+
+    // ---- an awning: the cue shows on the way down onto it; a press while it shows sinks in for the high bounce
+    const les = world.project(40.7205, -73.9888),
+      near = S.around(les.x, les.z, 400),
+      pd = near.pads.find((x) => x.kind === 'awning');
+    if (pd) {
+      settle(pd.x, pd.z);
+      const u0 = -pd.half * 0.4,
+        cx = pd.x + pd.nx * pd.d1 * 0.6 + pd.tx * u0,
+        cz = pd.z + pd.nz * pd.d1 * 0.6 + pd.tz * u0;
+      p.reset(cx, pd.top + p.radius + 3.5, cz, Math.atan2(-pd.tx, -pd.tz));
+      p.mode = 'air';
+      p.vel.set(pd.tx * 2.5, -7, pd.tz * 2.5);
+      cues.cur = null;
+      ev.length = 0;
+      let pressed = false,
+        seen = false;
+      for (let t = 0; t < 1.2 && !has('bounce'); t += 1 / 60) {
+        const on = cues.cur && cues.cur.id === 'bounce';
+        if (on) seen = true;
+        if (on && !pressed) pressed = true;
+        frame({ hold: pressed });
+      }
+      const b = ev.find((e) => e[0] === 'bounce');
+      ok('dropping onto an awning shows the press cue, and pressing the moment it shows sinks in for the high bounce', seen && b && b[2] === true, {
+        seen,
+        deep: b && b[2],
+      });
+    } else ok('dropping onto an awning shows the press cue', false, { note: 'no awning' });
+
+    // ---- a washing line: on it, the cue lists the three ways off
+    const rl = near.rails.sort((a, b) => b.len - a.len)[0];
+    if (rl) {
+      settle(rl.cx, rl.cz);
+      const { railY } = await import('./src/world/surfaces.js');
+      const s0 = rl.len * 0.2;
+      p.reset(rl.ax + rl.dx * s0, railY(rl, s0) + p.radius + 0.4, rl.az + rl.dz * s0, Math.atan2(-rl.dx, -rl.dz));
+      p.mode = 'air';
+      p.vel.set(rl.dx * 10, -3, rl.dz * 10);
+      p.railCd = 0;
+      cues.cur = null;
+      for (let t = 0; t < 0.6 && p.mode !== 'rail'; t += 1 / 60) frame();
+      for (let i = 0; i < 6; i++) frame();
+      const c = cues.cur;
+      ok('riding a washing line, the cue shows the hop, the jump and the spin', c && c.id === 'rail' && c.items.map((x) => x[0]).join() === 'tap,up,swipe', {
+        mode: p.mode,
+        cue: c && c.id,
+      });
+      for (let i = 0; i < 200 && p.mode === 'rail'; i++) frame();
+    }
+
+    // ---- a ledge to zip to: falling free, the cue marks the ledge a tap would take you to, and the tap goes there
+    p.reset(mid.x, 60, mid.z, 0);
+    p.mode = 'air';
+    p.vel.set(0, 4, -16);
+    p.airTime = 0.3;
+    cues.cur = null;
+    let zipAt = null;
+    for (let t = 0; t < 1.2 && !zipAt; t += 1 / 60) {
+      frame();
+      if (cues.cur && cues.cur.id === 'zip') zipAt = { ...cues.cur.at };
+    }
+    if (zipAt) {
+      ev.length = 0;
+      frame({ events: ['tap'] });
+      const zt = p.zipTarget;
+      ok('falling free, the zip cue marks a ledge and a tap zips to that ledge', has('zip') && Math.hypot(zt.x - zipAt.x, zt.y - zipAt.y, zt.z - zipAt.z) < 3, {
+        off: +Math.hypot(zt.x - zipAt.x, zt.y - zipAt.y, zt.z - zipAt.z).toFixed(2),
+      });
+      for (let i = 0; i < 120 && p.mode === 'zip'; i++) frame();
+    } else ok('falling free, the zip cue marks a ledge and a tap zips to that ledge', false, { note: 'no zip cue' });
+
+    // ---- learning: the words go after a few goes, the sign once it is second nature; a whip corner keeps its mark
+    const { KNOW } = await import('./src/player/cues.js');
+    game.save.data.cues = {};
+    const lv = (id) => cues.level(id);
+    const l0 = lv('roll');
+    for (let i = 0; i < KNOW.words; i++) cues.did('roll');
+    const l1 = lv('roll');
+    for (let i = KNOW.words; i < KNOW.sign; i++) cues.did('roll');
+    const l2 = lv('roll');
+    game.save.data.settings.cues = 'always';
+    const la = lv('roll');
+    game.save.data.settings.cues = 'off';
+    const lo = lv('roll');
+    game.save.data.settings.cues = 'learn';
+    ok(
+      'a cue shows its words while you learn the move, then just the glyph, then nothing; Always keeps the words, Off shows nothing',
+      l0 === 2 && l1 === 1 && l2 === 0 && la === 2 && lo === -1,
+      {
+        l0,
+        l1,
+        l2,
+        always: la,
+        off: lo,
+      },
+    );
+
+    // ---- the HUD draws it: the sign over the hero with the words, the mark on the corner
+    game.save.data.cues = {};
+    game.state = 'play';
+    // (the corner 20 m in front of the camera)
+    const ahead = camera.getWorldDirection(camera.position.clone()).multiplyScalar(20).add(camera.position);
+    cues.cur = {
+      id: 'whip',
+      key: 'whipR',
+      items: [['steerR', 'CORNER WHIP']],
+      level: 2,
+      at: { x: ahead.x, y: ahead.y, z: ahead.z },
+      mark: 'corner',
+      side: 1,
+      lock: false,
+    };
+    cues.update = () => cues.cur;
+    game.hud.update(1 / 60);
+    const sign = document.getElementById('cue'),
+      mark = document.getElementById('cuemark');
+    ok(
+      'the HUD shows the sign (glyph and words) and the mark on the corner',
+      sign.classList.contains('on') &&
+        /CORNER WHIP/.test(sign.textContent) &&
+        sign.querySelector('svg') &&
+        mark.classList.contains('on') &&
+        mark.classList.contains('corner'),
+      {
+        sign: sign.className,
+        text: sign.textContent,
+        mark: mark.className,
+      },
+    );
+    // a wide sign (three moves) over a hero at the very edge of the screen still shows whole
+    const project = game.hud.project.bind(game.hud);
+    game.hud.project = (x, y, z, o) => ((o.x = 4), (o.y = innerHeight * 0.6), true);
+    cues.cur = {
+      id: 'rail',
+      key: 'rail',
+      items: [
+        ['tap', 'HOP OFF'],
+        ['up', 'JUMP'],
+        ['swipe', 'SPIN'],
+      ],
+      level: 2,
+      at: null,
+      mark: null,
+      side: 0,
+      lock: false,
+    };
+    for (let i = 0; i < 30; i++) game.hud.update(1 / 60);
+    const box = sign.getBoundingClientRect();
+    game.hud.project = project;
+    ok('a wide sign over a hero at the edge of the screen stays on screen', box.left >= 0 && box.right <= innerWidth && box.width > 150, {
+      left: Math.round(box.left),
+      right: Math.round(box.right),
+      width: innerWidth,
+    });
+    // a place name lettered across the frame fades back while a cue shows, and comes back once it goes
+    const lt = game.letters;
+    lt.on = true;
+    lt.titleCard('Chelsea', '#ffe14a', true);
+    for (let i = 0; i < 30; i++) game.hud.update(1 / 60), lt.update(1 / 60);
+    const dimmed = lt.title && lt.title.sp.material.opacity;
+    cues.cur = null;
+    for (let i = 0; i < 30; i++) game.hud.update(1 / 60), lt.update(1 / 60);
+    const back = lt.title && lt.title.sp.material.opacity;
+    ok('a place name lettered over the frame fades back while a cue shows, and comes back after', dimmed < 0.45 && back > 0.9, {
+      dimmed: dimmed && +dimmed.toFixed(2),
+      back: back && +back.toFixed(2),
+    });
+    lt.clear();
+    cues.cur = null;
+    game.hud.update(1 / 60);
+    ok('with nothing to do, the HUD shows no cue', !sign.classList.contains('on') && !mark.classList.contains('on'), {
+      sign: sign.className,
+      mark: mark.className,
+    });
+    game.state = 'draft';
+    return out;
+  });
+  let ok = errors.length === 0;
+  for (const r of rows) {
+    ok = ok && r.pass;
+    const { check, pass, ...info } = r;
+    console.log((pass ? 'ok   ' : 'FAIL ') + check + '  ' + JSON.stringify(info));
+  }
+  if (errors.length) console.log('PAGE ERRORS:', errors.slice(0, 5));
+  process.exitCode = ok ? 0 : 1;
+  await browser.close();
+})();

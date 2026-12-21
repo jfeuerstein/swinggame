@@ -57,8 +57,10 @@ function fresh() {
       looksV: 3,
       anim: 'smooth',
       nav: 'bearing', // a shift's waypoint: 'bearing' (the needle and the address) or 'arrow' (Assist: the full arrow)
+      cues: 'learn', // move cues (src/player/cues.js): 'learn' (they step back as you learn each move), 'always' or 'off'
     },
     seenIntro: false,
+    cues: {}, // how many times each move has been done (the move cues step back as you learn them)
   };
 }
 
