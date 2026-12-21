@@ -86,6 +86,8 @@ export class Player extends Emitter {
     this.wallDir = 1;
     this.zipTarget = new THREE.Vector3();
     this.zipLaunch = false;
+    this.zipS = null; // the zip under way (src/player/move_reach.js)
+    this.zipShot = 0; // how far the zip's line has flown out (0..1)
     this.invuln = 0;
     this.hurtT = 0;
     this.onRoof = false;

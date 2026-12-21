@@ -676,13 +676,14 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
   .screen:not(.mapscreen){zoom:1.55}
   #hud .top,#stack,#prompt,#loc,#speed,#hint{zoom:1.5}
 }
-/* Below the window.  iOS can show the page in a window shorter than the screen: an iPhone home-screen app is
-   handed one a status bar short (src/core/viewport.js), and Safari's toolbar floats over the page.  Nothing the page
-   draws reaches below the window's edge except its own background, so the background prints that strip as the
-   page's bottom margin: ink under a paper keyline, the game a panel on the page rather than a picture that stops
-   short.  Where the window fills the screen the keyline sits off the edge and is never seen.  (The root background
-   is painted over the whole screen but placed by the root's box, so 100% + 3px is just below the window.) */
-html{background:linear-gradient(var(--paper),var(--paper)) 0 calc(100% + 3px)/100% 3px no-repeat,var(--ink)}
+/* An iPhone home-screen app can be launched in a window a status bar shorter than the screen, and WebKit keeps it that
+   short only while the page is no taller than the window (src/core/viewport.js).  So an installed app's page is as
+   tall as the screen from the first paint: the window plus the status bar above it, held to the screen's height once
+   the window has grown (100lvh), and never less than the window (where lvh is unknown the rule is dropped).  Until
+   the window grows, or if it never does, the page's ink shows below it, as under Safari's floating toolbar. */
+@media (display-mode:standalone),(display-mode:fullscreen){
+  html{height:max(100%,min(100lvh,calc(100% + env(safe-area-inset-top,0px))))}
+}
 /* a home-screen app handed a short window: its bottom edge already clears the home indicator, so the HUD needs no
-   room for it and sits down on the margin */
+   room for it and sits down on the edge */
 html.strip{--sab:0px}

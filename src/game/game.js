@@ -325,9 +325,16 @@ export class Game {
       hp.tick('light');
     });
     p.on('jump', () => a.play('jump', 0.5));
+    // a zip: the line flies (its whizz), bites (a tick in the thumb, the lens punching in a touch) and hauls you up
     p.on('zip', () => {
       a.play('zip', 0.6);
       t.zip++;
+    });
+    p.on('zipBite', () => {
+      a.play('tab', 0.35, 0.9);
+      hp.tick('light');
+      this.cam.punch(1.6);
+      this.speedLines.burst = Math.max(this.speedLines.burst, 0.3);
     });
     p.on('launch', () => {
       a.play('dash', 0.7, 1.2);
@@ -363,6 +370,7 @@ export class Game {
     p.on('roll', () => cu.did('roll'));
     p.on('bounce', (pd, deep) => deep && cu.did('bounce'));
     p.on('zip', () => cu.did('zip'));
+    p.on('launch', () => cu.did('launch'));
     p.on('railOff', () => cu.did('rail'));
     p.on('wallKick', () => cu.did('wall'));
     p.on('jump', (kind) => kind === 'wall' && cu.did('wall'));

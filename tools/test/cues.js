@@ -19,7 +19,8 @@ const { open } = require('./harness');
       cam = game.cam,
       camera = game.camera,
       ev = [];
-    for (const k of ['whipStart', 'whip', 'whipOff', 'roll', 'bounce', 'zip', 'rail', 'wallrun', 'land']) p.on(k, (...a) => ev.push([k, ...a]));
+    for (const k of ['whipStart', 'whip', 'whipOff', 'roll', 'bounce', 'zip', 'zipBite', 'launch', 'vault', 'bonk', 'rail', 'wallrun', 'land'])
+      p.on(k, (...a) => ev.push([k, ...a]));
     const has = (k) => ev.some((e) => e[0] === k);
     const I = (o = {}) => ({ hold: !!o.hold, steer: o.steer || 0, lift: o.lift || 0, events: o.events || [] });
     // one frame the way the game runs it: the step, the cue, the body and the camera
@@ -249,6 +250,63 @@ const { open } = require('./harness');
       });
       for (let i = 0; i < 120 && p.mode === 'zip'; i++) frame();
     } else ok('falling free, the zip cue marks a ledge and a tap zips to that ledge', false, { note: 'no zip cue' });
+
+    // ---- the zip itself: the line flies out, bites and hauls you up smoothly, over the lip and onto the roof
+    const zipRun = (la, lo, y, vz, hd, holdTop) => {
+      const m = world.project(la, lo);
+      settle(m.x, m.z);
+      p.reset(m.x, y, m.z, hd);
+      p.mode = 'air';
+      p.vel.set(-Math.sin(hd) * vz, 3, -Math.cos(hd) * vz);
+      p.airTime = 0.3;
+      cues.cur = null;
+      ev.length = 0;
+      let tapped = false;
+      const r = { shots: 0, dv: [], launchCue: false, cueAfter: false, endY: 0, roof: 0, over: null };
+      for (let t = 0; t < 4 && !(tapped && p.mode !== 'zip' && p.mode !== 'air'); t += 1 / 60) {
+        const c = cues.cur,
+          v0 = p.vel.clone(),
+          was = p.mode;
+        if (was === 'zip' && !p.zipS.bit) r.shots++;
+        if (was === 'zip' && c && c.id === 'launch') r.launchCue = true;
+        if (tapped && was !== 'zip' && c && c.id === 'launch') r.cueAfter = true;
+        const go = !tapped && c && c.id === 'zip';
+        if (go) tapped = true;
+        frame({ events: go ? ['tap'] : [], hold: !!holdTop && was === 'zip' && p.zipS && p.zipS.over === false && p.zipS.bit });
+        if (was === 'zip' && p.mode === 'zip' && p.zipS.bit) r.dv.push(p.vel.distanceTo(v0));
+        if (was === 'zip' && p.mode !== 'zip' && !r.over) r.over = { speed: +p.vel.length().toFixed(1), y: +p.pos.y.toFixed(1) };
+        if (tapped && p.mode === 'air' && has('launch')) break;
+      }
+      r.dv.sort((a, b) => a - b);
+      r.p95 = +(r.dv[Math.floor(r.dv.length * 0.95)] || 0).toFixed(2);
+      r.endY = +p.pos.y.toFixed(1);
+      r.mode = p.mode;
+      r.roof = p.onRoof;
+      r.bonk = has('bonk');
+      r.launch = has('launch') ? +p.vel.y.toFixed(1) : null;
+      r.tapped = tapped;
+      delete r.dv;
+      return r;
+    };
+    const zips = [zipRun(40.7505, -73.989, 60, 16, 0), zipRun(40.7484, -73.9857, 45, 14, 1.2), zipRun(40.7205, -73.9888, 30, 12, 0.6)];
+    ok(
+      'a zip ends on the roof it was aimed at, never bonking off the building on the way',
+      zips.every((r) => r.tapped && !r.bonk && r.mode === 'ground' && r.roof && r.endY > 8),
+      { zips },
+    );
+    ok(
+      'the line flies out before it bites (several frames), then hauls without a jolt (95% of frames change the velocity under 5 m/s), and you come over gently (under 13 m/s)',
+      zips.every((r) => r.shots >= 3 && r.p95 < 5 && r.over && r.over.speed < 13),
+      { zips: zips.map((r) => ({ shots: r.shots, p95: r.p95, over: r.over })) },
+    );
+    ok(
+      'hauled up, the cue shows HOLD · LAUNCH, and it goes the moment the zip ends',
+      zips.every((r) => r.launchCue && !r.cueAfter),
+      { zips: zips.map((r) => ({ cue: r.launchCue, after: r.cueAfter })) },
+    );
+    const zl = zipRun(40.7484, -73.9857, 45, 14, 1.2, true);
+    ok('holding as you come up to the lip springs you up and off it (a point launch)', zl.launch > 10, zl);
+    for (let i = 0; i < 90; i++) frame();
 
     // ---- learning: the words go after a few goes, the sign once it is second nature; a whip corner keeps its mark
     const { KNOW } = await import('./src/player/cues.js');
