@@ -301,6 +301,27 @@ export class Player extends Emitter {
     this.emit('dash');
   }
 
+  /**
+   * Thrown along (vx, vy, vz) by something in the world (a race's start gate): off the ground or the line and into the
+   * air with that velocity.  Only from the ground, the air or a swing; anything riding a surface keeps its own way.
+   */
+  fling(vx, vy, vz) {
+    if (this.mode === 'swing') this._release(true, true);
+    else if (this.mode !== 'ground' && this.mode !== 'air') return false;
+    this.platform = null;
+    this.sliding = false;
+    this.slideT = 0;
+    this.diving = false;
+    this.mode = 'air';
+    this.airTime = 0;
+    this.modeTime = 0;
+    this.vel.set(vx, vy, vz);
+    this.swingLock = 0.25;
+    this.lineBlocked = false;
+    this.emit('fling');
+    return true;
+  }
+
   /** Put the hero down on a surface at centre-height y (used for things the city data does not know about). */
   land(y, roof = true) {
     const impact = -this.vel.y;

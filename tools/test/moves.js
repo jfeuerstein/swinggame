@@ -441,6 +441,39 @@ const { open } = require('./harness');
     inp.enabled = false;
     game.update = upd;
     game.render = ren;
+    // a good swing is a beat of slow motion, eased in and out, with gold lines and a trail of after-images; nothing
+    // flashes (the old two-ink impact frame read as a glitch)
+    {
+      const p = game.player;
+      game.beatS = null;
+      game.speedLines.glint = 0;
+      game.avatar.ghostT = 0;
+      p.vel.set(30, 12, 0);
+      p.emit('release', true);
+      const ks = [];
+      let flashed = game.misprint.active;
+      for (let i = 0; i < 60; i++) {
+        ks.push(game._beatK(1 / 60));
+        flashed = flashed || game.misprint.active;
+      }
+      let step = 0;
+      for (let i = 1; i < ks.length; i++) step = Math.max(step, Math.abs(ks[i] - ks[i - 1]));
+      const low = Math.min(...ks),
+        back = ks.findIndex((k, i) => i > 5 && k === 1);
+      ok(
+        'a perfect release eases into a beat of slow motion and back, with gold lines and after-images, and no flash',
+        low > 0.35 && low < 0.75 && step < 0.22 && back > 0 && back / 60 < 0.75 && game.speedLines.glint > 0 && game.avatar.ghostT > 0 && !flashed,
+        { low: +low.toFixed(2), maxStep: +step.toFixed(3), backSecs: +(back / 60).toFixed(2), flashed },
+      );
+      // a heavy catch: deeper and shorter, still eased
+      game.hitStop(0.04);
+      const hs = [];
+      for (let i = 0; i < 30; i++) hs.push(game._beatK(1 / 60));
+      ok('hit-stop is a short eased dip, not a frozen frame', Math.min(...hs) <= 0.25 && hs[hs.length - 1] === 1 && hs[0] > 0.3, {
+        first: +hs[0].toFixed(2),
+        low: +Math.min(...hs).toFixed(2),
+      });
+    }
     return out;
   });
   let ok = errors.length === 0;

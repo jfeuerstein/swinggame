@@ -14,7 +14,7 @@
 //                          leaves a teal glow behind
 import * as THREE from 'three';
 import { MEDIA } from '../world/media.js';
-import { CALLS, Call, streetPath, samplePath } from './calls.js';
+import { CALLS, Call, streetPath, samplePath, courseRings, gateFling } from './calls.js';
 import { mulberry32, hashStr, clamp, TAU } from '../core/util.js';
 
 /**
@@ -976,7 +976,7 @@ export class RivalCall extends Call {
         REMATCH_TIERS +
         ': they have been training' +
         (rec.best ? '. Your best: ' + fmtTime(rec.best) : '')
-      : 'Thread every ring before ' + m.rival + ' does.';
+      : 'Through the start gate together, then thread every ring before ' + m.rival + ' does.';
     for (let i = 0; i < 14; i++) {
       const a = run.rnd() * TAU;
       const path = streetPath(run.game.world.streets, site.x, site.z, 760, run.rnd, Math.cos(a), Math.sin(a));
@@ -989,17 +989,13 @@ export class RivalCall extends Call {
     return false;
   }
   begin(run) {
-    const pts = samplePath(this.path, 48, 16),
-      city = run.game.world.city;
+    const pts = samplePath(this.path, 48, 16);
     const phase = run.rnd() * TAU,
       amp = 4 + run.rnd() * 5;
-    this.rings = pts.slice(1).map((q, i) => {
-      const local = city.maxHeightNear(q.x, q.z, 60);
-      const y = clamp(Math.min(local * 0.7, 44) + Math.sin(i * 0.9 + phase) * amp, 12, Math.max(14, local - 4));
-      return run.ents.spawnRing(q.x, y, q.z, q.yaw, 7.5, this.spec.ring);
-    });
+    this.rings = courseRings(run, pts, phase, amp, 44, this.spec.ring);
     this.i = 0;
     this.total = this.rings.length;
+    this.gated = false;
     if (this.rings[0]) this.rings[0].active = true;
     // the rival's line: from the start, through every ring's centre
     const s = this.start;
@@ -1009,7 +1005,9 @@ export class RivalCall extends Call {
       this.route.push({ x: r.pos.x, y: r.pos.y, z: r.pos.z, s: p.s + Math.hypot(r.pos.x - p.x, r.pos.y - p.y, r.pos.z - p.z) });
     }
     this.len = this.route[this.route.length - 1].s;
-    this.par = { gold: this.len / 23, silver: this.len / 17.5 };
+    // the race is timed from the gate
+    const raced = this.len - this.route[1].s;
+    this.par = { gold: raced / 23, silver: raced / 17.5 };
     this.rm = rematchPace(this.wins);
     this.pace = (17 + (this.site.level || 2) * 1.1) * this.rm.k;
     this.rs = 0;
@@ -1026,6 +1024,12 @@ export class RivalCall extends Call {
       run.addFlow(5);
       run.game.audio.play('ring', 1, 1 + this.i * 0.04);
       if (this.rings[this.i]) this.rings[this.i].active = true;
+      if (!this.gated) {
+        // through the gate side by side: from here it is a race
+        this.gated = true;
+        this.wait = 0;
+        if (this.rings[this.i]) gateFling(run, this.rings[this.i]);
+      }
     });
     run.toast(
       this.m.rival + ': "' + (this.wins && this.spec.again ? this.spec.again : this.spec.taunt) + '"',
@@ -1050,14 +1054,16 @@ export class RivalCall extends Call {
   }
 
   update(run, dt) {
-    this.elapsed = (this.elapsed || 0) + dt;
+    if (this.gated) this.elapsed = (this.elapsed || 0) + dt;
     if (this.i >= this.total) return run.finishCall(true, 14 + this.total * 0.5, 'You beat ' + this.m.rival);
     // how far along the course the hero is: the last ring threaded, plus the way to the next
     const p = run.player.pos,
       nx = this.route[this.i + 1];
     const ps = this.route[this.i].s + Math.max(0, this.route[this.i + 1].s - this.route[this.i].s - Math.hypot(nx.x - p.x, nx.y - p.y, nx.z - p.z));
+    // up to the gate the rival keeps alongside, a couple of metres back; after it they race
+    if (!this.gated) this.rs = clamp(ps - 2, 0, this.route[1].s);
     this.gap = ps - this.rs;
-    if ((this.wait -= dt) <= 0) this.rs += this.pace * clamp(1 + this.gap * 0.0014, this.rm.ease, 1.16) * dt;
+    if (this.gated && (this.wait -= dt) <= 0) this.rs += this.pace * clamp(1 + this.gap * 0.0014, this.rm.ease, 1.16) * dt;
     if (this.rs >= this.len) {
       this.rs = this.len;
       this._place(run, dt);
@@ -1076,8 +1082,9 @@ export class RivalCall extends Call {
     }
   }
   progress() {
+    if (!this.gated) return 'Through the start gate with ' + this.m.rival;
     const g = Math.round(this.gap);
-    return `Rings ${this.i}/${this.total} · ` + (g >= 0 ? 'ahead by ' + g + ' m' : this.m.rival + ' ahead by ' + -g + ' m');
+    return `Rings ${this.i - 1}/${this.total - 1} · ` + (g >= 0 ? 'ahead by ' + g + ' m' : this.m.rival + ' ahead by ' + -g + ' m');
   }
 }
 CALLS.rival = RivalCall;

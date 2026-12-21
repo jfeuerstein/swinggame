@@ -169,7 +169,6 @@ export class Run {
       g.haptic(10);
       if (b.links >= 3) {
         g.impact(1);
-        g.hitStop(0.06);
         g.letters.sfx('chain', p.pos);
       }
       if (b.links >= 2) g.snap(b.names.slice(-3).join(' · '), b.pts);

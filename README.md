@@ -14,7 +14,7 @@ You are a rooftop courier with a pair of tether reels, and Halcyon's delivery dr
 
 Skyhook is drawn as an animated comic book: every frame should read as a still from a comic-book film. Each district is one print in a dozen flat inks with light in three steps, the skyline stacks up in paper layers, and every roof edge and building corner carries an ink line. On top of that:
 
-- **Timing.** The hero flows at the full frame rate and holds a pose dead on the accents (a trick landing, the line biting, a hard landing, a hit); posing on twos, twelve drawings a second, is a choice in the settings. Tricks wind up, whip round and fling open into a held shape, smeared by after-images. Big hits hold the game for a few frames and flash a two-ink impact frame. The camera and the body ride springs, so nothing lurches.
+- **Timing.** The hero flows at the full frame rate and holds a pose dead on the accents (a trick landing, the line biting, a hard landing, a hit); posing on twos, twelve drawings a second, is a choice in the settings. Tricks wind up, whip round and fling open into a held shape, smeared by after-images. A good swing (a perfect release) eases the world into a beat of slow motion as you leave the line, with gold lines and a trail of after-images; other big moments get the same beat. The camera and the body ride springs, so nothing lurches.
 - **Colour.** Shadows take a hue from the district's sky instead of going grey, the darkest values crush to flat ink, the crew carry a coloured rim light, and Flow heats the frame toward gold and magenta.
 - **Paint and paper.** Thousands of painted wall ads for invented brands, graffiti pieces at the parapets and wheat-pasted bills at street level, all from one atlas painted at load.
 - **Lettering.** Original sound words (TWANG!, FWOOSH!, KRAK!, THOOM!) stamp beside the hero on big moments, neighbourhoods get their name lettered across the skyline, and narration arrives in yellow caption boxes.
@@ -34,7 +34,7 @@ Skyhook is drawn as an animated comic book: every frame should read as a still f
   - a copier-scan wipe;
   - locals dressed from its rail;
   - 24 zine pages and 12 gig flyers to find, on Downtown's page of the Album (the whole zine unlocks a variant hub cover and can be read);
-  - PASTE, a rival who races you through rings in the Village (beat them for the Photocopy plate, which prints your hero in the medium if you pick it in the Crew screen);
+  - PASTE, a rival who races you through rings in the Village from a start gate on the street (beat them for the Photocopy plate, which prints your hero in the medium if you pick it in the Crew screen);
   - GRIDLOCK under pasted notices that tear away;
   - Chinatown's shop signs in Traditional Chinese and English.
 - **Across the six.** The Album has a page per district: its postcards and, with the media on, its sets, cover and rival, laid out in its medium. Every quarter of a set pays a milestone, and a finished main set can be read and unlocks a cover. Beaten rivals train for faster rematches. **The Broadway Line** is a 21.7 km delivery up the real Broadway, from the Battery to Inwood, through all six media in one run.
@@ -95,7 +95,7 @@ Every third delivery brings a draft of three mods (package mods only come up whe
 
 | Look for | What it is |
 | --- | --- |
-| **Teal diamond marker on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs, signal sweeps, pursuits (swing through the thief three times), tower climbs. Each pays a bronze, silver or gold medal against its target times (shown on the marker), and can be replayed for a better one. |
+| **Teal diamond marker on a street corner** | A job. Stand on the marker and hold still to start it: deliveries, ring runs (through the start gate on the street and up), signal sweeps, pursuits (swing through the thief three times), tower climbs. Each pays a bronze, silver or gold medal against its target times (shown on the marker), and can be replayed for a better one. |
 | **Mint ring marker at street level** | A subway station. Pass it once and you can fast travel to it from the map. |
 | **Gold square marker on a landmark** | A postcard. Touch the landmark to add it to your Album. |
 | **A yellow cab or a bus** | Land on its roof and ride it (the driver honks). Jump off and you keep its speed. |
@@ -167,7 +167,7 @@ src/world/                  the city
   signs.js                  Chinatown's shop signs: the bilingual signboard atlas and the facade shader's lookup
   billboards.js             Halcyon's grey billboards on a held district's towers, peeled off by the liberation wave
 src/player/                 player.js (the movement state machine), physics.js (its constants), move_swing / move_ground / move_wall / move_tricks / move_reach / move_surface.js (each mode's update, mixed into Player; move_surface is the city's surfaces: rails, awnings, climbs, perches, jibs, whips, skims), avatar.js (the crew member being played, clip choice, inked line), motion.js (dead blending, springs and IK on top of the clips), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
-  motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass, colour grade, impact frames and misprint flash
+  motionfx.js               speed lines, landing rings and cracks, the line-bite star, the comic-print pass, colour grade and misprint slip
   mediumpass.js             the district media, drawn in the print pass: each pixel put back in the world and reprinted in its district's medium; the held districts' machine print
 src/game/
   game.js                   state machine: hub ↔ shift ↔ draft ↔ summary
@@ -181,6 +181,7 @@ src/game/
   openworld.js              the open city: what exists, what is nearby, discovery, jobs, the summits, clock   ← add activities here
   calls.js                  the open city's job types   ← add new ones here
   portfolio.js              each medium's collectable sets (Downtown: zine, flyers; FiDi: bonds, parade plaques; Chelsea: artist's proofs, opening invitations; Midtown: a sign's letters, show cards; Uptown: pressed leaves, bird sketches; Harlem: linocut blocks, record labels, bird plates), placed by neighbourhood; the object each main set makes
+  bench.js                  the performance test: a hands-off flight down Broadway and its report
   rival.js                  each medium's rival and their ring race (PASTE, BURIN, PROOF, HEADLINER, FIELD NOTES, SUGAR), with rematches that get faster
   courses.js                the timed courses (Laundry Day, Crown Tour, Awning Alley, the no-ground Sky Routes, the Summit Runs): routes from the surfaces, ghost tapes and the ghost figure
   broadway.js               the Broadway Line: the route traced up the real Broadway, its beacons, legs and splits
@@ -305,6 +306,8 @@ Tripo's own exports are meshopt-compressed; decode them first (for example with 
 
 [`docs/PLAYTEST.md`](docs/PLAYTEST.md) is the kit for a round of phone playtests: how to get the game onto a phone, a 25-minute session script, what to watch for and what to send back. With `?playtest` in the address a flag button (⚑) sits in the corner: a tap notes the moment (where, what mode, how fast). **More → Copy playtest notes** then gives one block of text with the build, device, settings, progress, frame rate, the session's shifts, the flagged moments and any errors.
 
+For numbers to compare between phones, **More → Playtesting → Run the performance test** (or `?bench` in the address) flies hands-off down Broadway from Times Square to Houston Street for about a minute and then shows a block of text to copy: the device and GPU, settings, frame intervals (median to worst), missed frames and hitches, game code time, draw calls and triangles, by stretch, and the slowest frames. It leaves the save as it was (`src/game/bench.js`).
+
 Add `?stats` to the address (for example `https://jfeuerstein.github.io/swinggame/?stats`) for a corner readout of the frame rate and the slowest frame, the canvas size and the resolution scale auto quality has settled on, and the scene's draw calls and triangles. `?noquality` holds the resolution fixed. The budget these are read against is in [`docs/DESIGN.md`](docs/DESIGN.md) under World; nothing has been measured on a phone yet, so a reading from a mid-range Android phone and an older iPhone is the most useful thing to send back.
 
 ### Tests
@@ -322,11 +325,11 @@ node tools/test/facing.js               # the hero faces the way he travels; no 
 node tools/test/control.js              # precise movement: dives land under the dive point, ground holds never fire a line
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 34 camera set-ups every run (every district by day and night too) (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
-node tools/test/world.js                # the open city: content counts and placement, discovery, every job type, the Summit Runs, cab surfing, the Album's district pages, fast travel, map, clock
+node tools/test/world.js                # the open city: content counts and placement, discovery, every job type, the ring races' start gate, the Summit Runs, cab surfing, the Album's district pages, fast travel, map, clock
 node tools/test/cues.js                 # move cues: each shows while its move works (a tap on the roll cue rolls, a press on the awning cue sinks in, a tap on the zip cue zips to the marked ledge), fading as you learn; the zip hauls smoothly onto the roof it was aimed at, and holding at the top launches; the corner whip marked, then smooth round onto the cross street, with no camera cut
 node tools/test/surfaces.js             # the city's surfaces: washing lines, awnings, crowns, jibs, spires, corner whips, reeling, clinging and kicking, rolls, the tempo, steam, the courses (Summit Runs included) and their ghosts
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
-node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap, the scene budget over Bryant Park
+node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap, the scene budget over Bryant Park, a second of the performance test
 node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, each district's music and the layers the multiplier opens, decoded-track eviction, suspended contexts
 node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss, a short home-screen window, and the game following it when it grows
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out

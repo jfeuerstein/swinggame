@@ -754,6 +754,56 @@ export class Menus {
     );
   }
 
+  /** The performance test (src/game/bench.js): not in the middle of a shift. */
+  _bench() {
+    const g = this.game;
+    if (g.run && !g.run.roam) return g.hud.toast('Finish the shift first', 'The performance test flies over the open city');
+    this.closeOverlay();
+    g.bench.run();
+  }
+
+  /** The performance test's report, with a copy button. */
+  benchResults(text) {
+    const ta = h('textarea', { class: 'code', readonly: true, rows: 16, 'aria-label': 'Performance test results' });
+    ta.value = text;
+    const copy = h(
+      'button',
+      {
+        class: 'btn sm',
+        onclick: async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            copy.textContent = 'Copied';
+          } catch (e) {
+            ta.select();
+            copy.textContent = 'Select and copy';
+          }
+        },
+      },
+      'Copy results',
+    );
+    this._overlay(
+      'solid',
+      h(
+        'div',
+        { class: 'body' },
+        h('div', { class: 'sec', style: 'margin-top:calc(var(--sat) + 18px)' }, 'Performance test'),
+        h(
+          'div',
+          { class: 'card' },
+          h('div', { class: 'note', style: 'margin:0 0 10px' }, 'Paste these into a message to say how the game runs on this device.'),
+          ta,
+          h(
+            'div',
+            { class: 'btnrow', style: 'margin-top:10px' },
+            copy,
+            h('button', { class: 'btn sm g', onclick: this.click(() => this.closeOverlay(), 'back') }, 'Done'),
+          ),
+        ),
+      ),
+    );
+  }
+
   /** Show the backup code, with a copy button. */
   _backup() {
     const code = this.save.exportCode();
@@ -1041,6 +1091,12 @@ export class Menus {
           'Testing on a phone? After a few shifts, copy the notes (this device, your settings, how each shift went, the frame rate) and paste them into a message. Open the game with ?playtest for a flag button that marks confusing moments.',
         ),
         h('button', { class: 'btn sm g', onclick: this.click(() => this._playtestNotes()) }, 'Copy playtest notes'),
+        h(
+          'div',
+          { class: 'note', style: 'margin:14px 0 10px' },
+          'Choppy? The performance test flies the same minute down Broadway on autopilot and times every frame. Keep the phone still and hands off; afterwards, copy the results into a message.',
+        ),
+        h('button', { class: 'btn sm g', onclick: this.click(() => this._bench()) }, 'Run the performance test'),
       ),
       h('div', { class: 'sec' }, 'Your progress'),
       h(
