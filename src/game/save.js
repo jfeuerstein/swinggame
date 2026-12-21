@@ -2,6 +2,7 @@
 // from the route tools + the crew member's knack + in-run mods.
 import { BASE_STATS } from '../player/player.js';
 import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL } from './mods.js';
+import { TOOL_BY_ID } from './gear.js';
 import { LANDMARKS } from './landmarks.js';
 import { CHAPTERS, xpForLevel } from './chapters.js';
 import { Emitter } from '../core/util.js';
@@ -257,12 +258,15 @@ export class Save extends Emitter {
   }
 
   // ---------------------------------------------------------------- stats
-  /** Builds { stats, mods } from the route tools, the crew member's knack and held run mods. */
-  build(held = {}) {
+  /**
+   * Builds { stats, mods } from the route tools, the crew member's knack and held run mods.  `kit` (a list of tool
+   * ids) replaces the first two: the daily shift hands everyone the same tools, whatever they own and whoever flies.
+   */
+  build(held = {}, kit = null) {
     const stats = { ...BASE_STATS },
       mods = baseRunMods();
-    for (const t of ownedTools(this)) t.apply(stats, mods); // the kit: always on
-    const knack = CREW_PERK[this.data.suit];
+    for (const t of kit ? kit.map((id) => TOOL_BY_ID[id]) : ownedTools(this)) t.apply(stats, mods); // the kit: always on
+    const knack = kit ? null : CREW_PERK[this.data.suit];
     if (knack) knack.apply(stats, mods); // the courier on the line: their knack
     for (const [id, n] of Object.entries(held)) {
       const m = MOD_BY_ID[id];

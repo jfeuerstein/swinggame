@@ -23,6 +23,8 @@ const DWELL = 1.2; // seconds a drone hangs over a pickup
 const REACH = 12; // how close (across) to a pin counts
 const PICK_H = 32; // ...and how far above it (a courier can drop through the column from a swing)
 const DEPOTS = 3;
+const STACK = 1.2, // two orders in the bag at once both pay this much more
+  PAIR = 1.1; // ...and two of a kind this much again
 
 /** A drone's route between two spots: straight up to a cruising height clear of the roofs, across, straight down. */
 function legPath(city, a, b) {
@@ -75,8 +77,10 @@ export class Dispatch {
     this.player = run.player;
     this.district = run.chapter.id;
     this.L = Math.max(1, ORDER.indexOf(this.district) + 1);
-    this.rain = !!opts.rain;
-    this.sky = hasTool(run.save, 'g_long'); // the Long Line reaches the supertalls' roofs: sky drops come up
+    // the daily: a day whose kit has the grip for it is a wet one
+    this.rain = !!opts.rain || !!(run.kit && run.kit.includes('b_gecko'));
+    this.sky = run.kit ? run.kit.includes('g_long') : hasTool(run.save, 'g_long'); // the Long Line reaches the supertalls' roofs: sky drops come up
+    this.deal = run.daily ? [] : null; // the daily's orders, dealt in one fixed sequence (see _roll)
     this.clock = SHIFT_TIME;
     this.overtime = false;
     this.done = false;
@@ -90,7 +94,7 @@ export class Dispatch {
     this.pool = packagePool(this.district, ORDER);
     this.rnd = mulberry32(run.seed ^ 0x2c1b3c6d);
     this.crnd = mulberry32(run.seed ^ 0x51a7e5); // customers' notes and regulars: their own stream, so the orders stay as tuned
-    this.tally = { delivered: 0, late: 0, broken: 0, lost: 0, pay: 0, tips: 0, lead: 0, stacked: 0, photo: 0, combos: 0, best: null, byType: {} };
+    this.tally = { delivered: 0, late: 0, broken: 0, lost: 0, left: 0, pay: 0, tips: 0, lead: 0, stacked: 0, photo: 0, combos: 0, best: null, byType: {} };
     this.combos = []; // what the packages in the bag are doing together (packages.js bagCombos)
     // a courier's first shift is coached: one line the first time each idea comes up (see _coach)
     this.coaching = run.save.data.stats.shifts < 1 && !run.daily;
@@ -144,29 +148,46 @@ export class Dispatch {
   }
 
   // ------------------------------------------------------------------ orders
-  _newOrder() {
+  /** What an order is and where: its package, pickup and drop, or null when nowhere fits. */
+  _roll() {
+    if (!this.deal) return this._place(this.player.pos, this.rnd, this.run.rnd, 8, (q) => this._crowded(q));
+    // The daily is one deck, dealt the same to everyone: each order has dice of its own and starts from where the
+    // order two before it ended (the first two from the start), never from where this courier happens to be.
+    for (let guard = 0; guard < 6; guard++) {
+      const i = this.deal.length,
+        dice = mulberry32(this.run.seed ^ Math.imul(i + 1, 0x9e3779b1)),
+        near = this.deal.slice(-3).filter(Boolean),
+        prev = i > 1 && this.deal[i - 2],
+        crowded = (q) => near.some((o) => Math.hypot(o.pick.x - q.x, o.pick.z - q.z) < 60 || Math.hypot(o.drop.x - q.x, o.drop.z - q.z) < 60),
+        out = this._place(prev ? prev.drop : this.run.start0, dice, dice, 20, crowded);
+      this.deal.push(out);
+      if (out) return out;
+    }
+    return null;
+  }
+
+  /** Rolls a package and its two addresses, the pickup a short way from `p`: `rnd` for what, `spot` for where. */
+  _place(p, rnd, spot, most, crowded) {
     const r = this.run,
-      p = this.player.pos,
       L = this.L;
-    const type = pickPackage(this.pool, this.rnd);
-    const def = PACKAGES[type];
+    const type = pickPackage(this.pool, rnd);
     // hot food and coffee come out of a street-level shop door; the rest from wherever
     const street = type === 'hot' || type === 'coffee';
     let pick = null,
       drop = null,
       sky = false;
-    for (let tries = 0; tries < 8 && !drop; tries++) {
-      pick = r.pickSpot(150, 420, street ? 'street' : 'any', { x: p.x, z: p.z });
-      if (!pick || this._crowded(pick)) {
+    for (let tries = 0; tries < most && !drop; tries++) {
+      pick = r.pickSpot(150, 420, street ? 'street' : 'any', { x: p.x, z: p.z }, spot);
+      if (!pick || crowded(pick)) {
         pick = null;
         continue;
       }
       // a sky drop, onto a supertall's roof, pays more (and only a courier with the line to reach it gets one)
-      if (this.sky && this.rnd() < 0.25) {
-        drop = this._skyRoof(pick);
+      if (this.sky && rnd() < 0.25) {
+        drop = this._skyRoof(pick, rnd);
         sky = !!drop;
       }
-      if (!drop) drop = r.pickSpot(320 + 40 * L, 600 + 60 * L, 'any', pick);
+      if (!drop) drop = r.pickSpot(320 + 40 * L, 600 + 60 * L, 'any', pick, spot);
       // not over a supertall: a drone that has to climb three hundred metres and come back down for a short hop
       // cannot be timed fairly (it would be late however fast it flew), so that drop is drawn again
       if (drop && !sky) {
@@ -174,8 +195,16 @@ export class Dispatch {
         if (lp.len > 1.9 * courierDist(pick, drop) + 120) drop = null;
       }
     }
-    if (!pick || !drop) return null;
-    const streets = this.world.streets;
+    return pick && drop ? { type, pick, drop, sky } : null;
+  }
+
+  _newOrder() {
+    const L = this.L,
+      roll = this._roll();
+    if (!roll) return null;
+    const { type, pick, drop, sky } = roll,
+      def = PACKAGES[type],
+      streets = this.world.streets;
     const o = {
       id: this.nextId++,
       type,
@@ -208,11 +237,11 @@ export class Dispatch {
   }
 
   /** A roof on a supertall (150 m and up) a fair way from the pickup, or null. */
-  _skyRoof(pick) {
+  _skyRoof(pick, rnd) {
     const city = this.world.city;
     for (let i = 0; i < 40; i++) {
-      const a = this.rnd() * TAU,
-        d = 300 + this.rnd() * 500,
+      const a = rnd() * TAU,
+        d = 300 + rnd() * 500,
         x = pick.x + Math.cos(a) * d,
         z = pick.z + Math.sin(a) * d,
         h = city.heightAt(x, z);
@@ -335,7 +364,7 @@ export class Dispatch {
       this.spawnT -= dt;
       if (this.board.length < BOARD && this.spawnT <= 0) {
         this._newOrder();
-        this.spawnT = 9 + this.rnd() * 6;
+        this.spawnT = this.deal ? 11 : 9 + this.rnd() * 6;
       }
     }
     // the packages in the bag: cooling, spilling, and how the bag flies
@@ -512,7 +541,7 @@ export class Dispatch {
     this.board.splice(this.board.indexOf(o), 1);
     this.ents.removeBeacon(o.pin);
     o.state = 'carried';
-    o.parcel = new Parcel(o.type, r.mods, this.rnd);
+    o.parcel = new Parcel(o.type, r.mods, mulberry32(r.seed ^ Math.imul(o.id, 0x51ed27))) /* dice of its own: a trick cannot change the next order */;
     o.got = o.t;
     // theatre tickets lose most of their worth once the curtain is up, at four fifths of the drone's time to the door:
     // a good route makes it, a fall on the way does not
@@ -540,7 +569,7 @@ export class Dispatch {
     g.audio.play('signal', 0.8);
     g.haptic(12);
     g.hud.toast(o.def.name + ' to ' + o.drop.addr, Math.round(o.dist) + ' m · Halcyon drone ' + Math.round(this.droneETA(o)) + ' s');
-    if (this.board.length < BOARD) this.spawnT = Math.min(this.spawnT, 3 + this.rnd() * 3);
+    if (this.board.length < BOARD) this.spawnT = Math.min(this.spawnT, this.deal ? 4.5 : 3 + this.rnd() * 3);
     this.lastEvent = { kind: 'collect', o };
   }
 
@@ -563,8 +592,8 @@ export class Dispatch {
     const photo = lead < 1.2 && o.drone && o.drone.phase === 'fly2';
     const worth = o.parcel.worth;
     let pay = o.pay * worth;
-    if (o.stacked) pay *= 1.2; // two at once: the stack bonus
-    if (o.pair) pay *= 1.1; // two of a kind (the Pair combo)
+    if (o.stacked) pay *= STACK; // two at once: the stack bonus
+    if (o.pair) pay *= PAIR; // two of a kind (the Pair combo)
     let tip = Math.max(0, r.tier - 1) * 6 * (1 + (r.mods.styleTip || 0)) + Math.min(20, lead * 0.5);
     if (r.mods.highRoller && r.tier >= 5) tip *= 1.5; // High Roller
     const paid = r.addCoins(pay + tip);
@@ -610,7 +639,27 @@ export class Dispatch {
     if (t.delivered % 3 === 0 && !this.overtime) r.offerDraft();
   }
 
+  /**
+   * What an order pays as things stand (before the tip): its price, what is left of the package, and the bonuses it
+   * has earned.  `extra`: what taking it now, on top of the one in the bag, would add across the two of them.
+   */
+  quote(o) {
+    const k = this.run.mods.coinMult,
+      now = (q) => q.pay * (q.parcel ? q.parcel.worth : 1) * k,
+      open = o.state === 'open';
+    const pay = now(o) * (o.stacked ? STACK : 1) * (o.pair ? PAIR : 1);
+    let extra = 0;
+    if (open && this.bag.length && this.bag.length < this.player.stats.bag) {
+      extra = now(o) * (STACK - 1);
+      for (const b of this.bag) if (!b.stacked) extra += now(b) * (STACK - 1);
+    }
+    return { pay, extra };
+  }
+
   _lose(o) {
+    // was it one you were after?  Then you hear about it; the rest of the board goes quietly (its chip is struck out)
+    const p = this.player.pos,
+      chased = this.focusId === o.id && !this.bag.length && Math.hypot(p.x - o.pick.x, p.z - o.pick.z) < 220;
     this.board.splice(this.board.indexOf(o), 1);
     this.ents.removeBeacon(o.pin);
     o.pin = null;
@@ -618,9 +667,11 @@ export class Dispatch {
     this.gone.push(o);
     this.tally.lost++;
     if (this.focusId === o.id) this.focusId = this._urgent()?.id ?? null;
-    this.game.hud.toast('Halcyon took it', o.def.name + ' at ' + o.pick.addr);
+    if (chased) {
+      this.game.hud.toast('Halcyon got there first', o.def.name + ' at ' + o.pick.addr);
+      this.game.audio.play('deny', 0.4);
+    }
     this._coach('lost', 'Orders you leave go to a drone, and Halcyon keeps the district');
-    this.game.audio.play('deny', 0.4);
     this.lastEvent = { kind: 'lost', o };
   }
 
@@ -758,6 +809,14 @@ export class Dispatch {
     this.gone = [];
   }
 
+  /** The shift is being left early: what is open goes to Halcyon, and what is in the bag never arrives. */
+  walkOut() {
+    if (this.done) return;
+    this.done = true;
+    this.tally.lost += this.board.length;
+    this.tally.left += this.bag.length;
+  }
+
   /** The shift report's numbers. */
   report() {
     const t = this.tally;
@@ -766,6 +825,7 @@ export class Dispatch {
       late: t.late,
       broken: t.broken,
       lost: t.lost,
+      left: t.left,
       pay: Math.round(t.pay),
       tips: Math.round(t.tips),
       lead: t.delivered ? t.lead / t.delivered : 0,

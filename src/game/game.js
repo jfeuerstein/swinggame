@@ -777,7 +777,7 @@ export class Game {
 
   /** Rebuilds the hero's stats from the save (the kit, the sets, the crew member's knack) and the run's mods. */
   applyLoadout() {
-    const { stats } = this.save.build(this.run ? this.run.held : {});
+    const { stats } = this.save.build(this.run ? this.run.held : {}, this.run ? this.run.kit : null);
     this.player.stats = stats;
     if (!this.run) this.player.dash = stats.dashCharges;
   }
@@ -1175,7 +1175,10 @@ export class Game {
           this.toHub();
         } else this.run.end(false, 'Shift ended early');
       },
-      onRestart: () => this._begin(this.lastStart.ch, this.lastStart.opts),
+      onRestart: () => {
+        this.run.abandon();
+        this._begin(this.lastStart.ch, this.lastStart.opts);
+      },
       onMap: () => {
         this.state = 'play';
         this.openMap();

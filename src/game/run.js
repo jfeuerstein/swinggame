@@ -5,12 +5,13 @@
 import * as THREE from 'three';
 import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
 import { CALLS } from './calls.js';
-import { rollDraft } from './mods.js';
+import { rollDraft, MOD_BY_ID } from './mods.js';
 import { xpForLevel, CHAPTERS } from './chapters.js';
 import { Dispatch, SHIFT_TIME } from './dispatch.js';
 import { Showdown } from './showdown.js';
-import { recordShift, free, share, ORDER } from './campaign.js';
+import { recordShift, against, free, share, ORDER } from './campaign.js';
 import { CARRY_NONE } from './packages.js';
+import { TOOLS, TOOL_BY_ID } from './gear.js';
 
 const _UP = new THREE.Vector3(0, 1, 0);
 
@@ -41,6 +42,8 @@ export class Run {
     this.center = chapter ? game.world.project(chapter.lat, chapter.lon) : { x: 0, z: 0 };
     this.areaRadius = chapter && !opts.roam ? chapter.radius : 1e9; // where calls may place things
     this.held = {};
+    this.kit = this.daily ? dailyKit(this.seed) : null; // the daily flies on the day's tools, not your own (and no knack)
+    this.start0 = { x: this.player.pos.x, y: this.player.pos.y, z: this.player.pos.z }; // where the shift began
     this.coins = 0; // what this run has paid so far (in the open city tips go straight to the wallet instead)
     this.flow = 0;
     this.tier = 1;
@@ -62,20 +65,20 @@ export class Run {
     this.rebuild(true);
     this._hooks = [];
     this._wire();
-    if (this.daily) {
-      // the daily shift hands everyone the same two starting mods
-      for (const m of rollDraft(this.draftRnd, 99, {}, 2, 1)) this.held[m.id] = 1;
-      this.rebuild(true);
-    }
     // what kind of run this is: the open city, a showdown, or (anything else) a dispatch shift
     this.dispatch = !this.roam && !opts.showdown ? new Dispatch(this, opts) : null;
+    if (this.daily) {
+      // the daily shift hands everyone the same two starting mods
+      for (const m of rollDraft(this.draftRnd, 99, {}, 2, 1, this.player.stats, this.dispatch.pool)) this.held[m.id] = 1;
+      this.rebuild(true);
+    }
     this.showdown = opts.showdown ? new Showdown(this) : null;
     this.player.carry = CARRY_NONE;
   }
 
   // ------------------------------------------------------------------ build
   rebuild(full = false) {
-    const { stats, mods } = this.save.build(this.held);
+    const { stats, mods } = this.save.build(this.held, this.kit);
     const p = this.player;
     this.mods = mods;
     p.stats = stats;
@@ -278,17 +281,16 @@ export class Run {
 
   /**
    * A reachable spot inside the district, between minD and maxD metres from
-   * `from` (default: the player).  kind: 'street' | 'roof' | 'any'.
+   * `from` (default: the player).  kind: 'street' | 'roof' | 'any'.  `rnd`: the dice (default: the run's own).
    */
-  pickSpot(minD, maxD, kind = 'any', from = null) {
+  pickSpot(minD, maxD, kind = 'any', from = null, rnd = this.rnd) {
     const w = this.game.world,
       c = this.center,
       R = this.areaRadius;
-    // the daily measures from the district centre, so every player's calls land in the same places
-    const o = from || (this.daily ? { x: c.x, z: c.z } : this.player.pos);
+    const o = from || this.player.pos;
     for (let i = 0; i < 60; i++) {
-      const a = this.rnd() * TAU,
-        d = minD + this.rnd() * (maxD - minD);
+      const a = rnd() * TAU,
+        d = minD + rnd() * (maxD - minD);
       let x = o.x + Math.cos(a) * d,
         z = o.z + Math.sin(a) * d;
       if (Math.hypot(x - c.x, z - c.z) > R) {
@@ -306,7 +308,7 @@ export class Run {
       }
       if (!w.isMainland(x, z) || w.media.isQuiet(x, z, 30)) continue; // never a call on quiet ground (memorials, burial grounds)
       const h = w.city.heightAt(x, z);
-      const want = kind === 'any' ? (this.rnd() < 0.5 ? 'roof' : 'street') : kind;
+      const want = kind === 'any' ? (rnd() < 0.5 ? 'roof' : 'street') : kind;
       if (want === 'roof') {
         if (h < 8 || h > 110) continue;
         return { x, y: h, z };
@@ -350,7 +352,18 @@ export class Run {
       panels = [
         { kicker: this.daily ? 'Daily shift' : this.dispatch.rain ? 'Rain shift' : 'District ' + at, head: ch.name, sub: ch.sub, tone: 'a' },
         { kicker: 'Halcyon holds', head: 100 - pct + '%', sub: 'of the deliveries here', tone: 'b' },
-        { kicker: 'On the line', head: who, sub: mins + ' minutes · bag of ' + this.player.stats.bag, tone: 'c' },
+        this.kit
+          ? {
+              kicker: 'Today’s kit',
+              head: this.kit.map((id) => TOOL_BY_ID[id].name).join(' + '),
+              sub:
+                'with ' +
+                Object.keys(this.held)
+                  .map((id) => MOD_BY_ID[id].name)
+                  .join(' and '),
+              tone: 'c',
+            }
+          : { kicker: 'On the line', head: who, sub: mins + ' minutes · bag of ' + this.player.stats.bag, tone: 'c' },
       ];
       banner = [ch.name.toUpperCase(), (this.daily ? 'Daily shift' : 'Dispatch shift') + ' · ' + mins + ' minutes · beat the drones'];
     }
@@ -388,6 +401,14 @@ export class Run {
   /** The dispatch shift's clock ran out and the bag is empty. */
   endShift() {
     if (!this.over) this.end(true);
+  }
+  /** Starting over: a shift under way is over the same as one quit, so the board it leaves counts (no report shown). */
+  abandon() {
+    if (this.over || this.daily || !this.dispatch?.started) return;
+    this.dispatch.walkOut();
+    const t = this.dispatch.tally;
+    recordShift(this.save, this.chapter.id, t.delivered, against(t));
+    this.save.commit();
   }
   endShowdown(won, reason) {
     if (!this.over) this.end(won, reason);
@@ -631,6 +652,8 @@ export class Run {
       this.call.cleanup(this);
       this.call = null;
     }
+    // walking out (or being pulled off) hands Halcyon whatever was still on the board and in the bag
+    if (!victory) this.dispatch?.walkOut();
     const report = this.dispatch ? this.dispatch.report() : null;
     this.dispatch?.dispose();
     this.showdown?.cleanup();
@@ -665,14 +688,15 @@ export class Run {
     // the district's share of deliveries, and freeing it
     let market = null,
       freed = false;
-    if (!this.daily && report) market = recordShift(this.save, ch.id, report.delivered, report.lost * LOST_WEIGHT + report.late + report.broken);
+    if (!this.daily && report) market = recordShift(this.save, ch.id, report.delivered, against(report));
     if (!this.daily && this.showdown && victory) {
       freed = true;
       unlocked.push(...free(this.save, ch.id));
       this.game.world.media.liberate?.(ch.id, this.player.pos.x, this.player.pos.z);
     }
     const s = d.stats;
-    s.shifts++;
+    // (a shift left before anything was delivered is not one worked: the first one's coaching and slack still wait)
+    if (victory || this.callsDone || this.showdown) s.shifts++;
     s.calls += this.callsDone;
     s.distance += this.stat.distance;
     s.perfects += this.stat.perfects;
@@ -710,14 +734,16 @@ export class Run {
   }
 }
 
-/**
- * How much an order left on the board counts to Halcyon's share: it was never yours, and the board always holds
- * more than one courier can do, so it counts for a quarter of one you dropped.
- */
-export const LOST_WEIGHT = 0.25;
 /** Deliveries in a shift for two stars, and (with no strikes) for three. */
 export const QUOTA = [5, 8];
 
+/** The daily's tools: two of the six, by the day.  The same for everyone, so it is a fair board to compare. */
+export function dailyKit(seed) {
+  const rnd = mulberry32(seed ^ 0x3d9a71),
+    ids = TOOLS.map((t) => t.id);
+  while (ids.length > 2) ids.splice(Math.floor(rnd() * ids.length), 1);
+  return ids;
+}
 export function dailySeed(dateStr) {
   return hashStr('skyhook-daily-' + dateStr);
 }

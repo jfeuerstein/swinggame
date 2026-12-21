@@ -184,6 +184,15 @@ export class Hud {
     }
     this._placeBanner();
   }
+  /** How far down the stacked panels reach (px), measured a few times a second rather than every frame. */
+  _stackBottom() {
+    if (!(this.t - this._stackAt < 0.2) || this._stackAt > this.t) {
+      this._stackAt = this.t;
+      const r = this.stack.getBoundingClientRect();
+      this._stackB = r.height > 4 ? r.bottom : 0;
+    }
+    return this._stackB;
+  }
   /** Banners sit a little above the middle, or just under the stacked panels when those reach further down. */
   _placeBanner() {
     const r = this.stack.getBoundingClientRect(),
@@ -376,7 +385,7 @@ export class Hud {
       px = W - px;
       py = H * 2;
     }
-    const top = Math.min(H * 0.42, Math.max(m + 150, (this._stackB || 0) + 30));
+    const top = Math.min(H * 0.6, Math.max(m + 150, this._stackBottom() + 30));
     out.edge = px < m || px > W - m || py < top || py > H - m - 70;
     if (out.edge) {
       const cx = W / 2,
@@ -570,12 +579,8 @@ export class Hud {
       const m = 34,
         W = view.w,
         H = view.h;
-      // keep below the stacked panels (the call card, a notice): measured a few times a second, not every frame
-      if ((this._stackT = (this._stackT || 0) - 1) <= 0) {
-        this._stackT = 15;
-        this._stackB = this.stack.childElementCount ? this.stack.getBoundingClientRect().bottom : 0;
-      }
-      const top = Math.min(H * 0.42, Math.max(m + 150, (this._stackB || 0) + 30));
+      // keep below the stacked panels (the call card, a notice)
+      const top = Math.min(H * 0.6, Math.max(m + 150, this._stackBottom() + 30));
       let x = o.x,
         y = o.y,
         edge = false;
@@ -690,6 +695,7 @@ export class Hud {
         this.cueEl.classList.toggle('g', c.level < 2);
         // its width, read once per new sign (it is hidden by opacity, so it has one), keeps all of it on screen
         this.cueW = this.cueEl.offsetWidth;
+        this.cueH = this.cueEl.offsetHeight;
       }
       const o = (this._co ||= { x: 0, y: 0 });
       if (this.project(p.pos.x, p.pos.y + 1.2, p.pos.z, o)) {
@@ -697,7 +703,9 @@ export class Hud {
           H = view.h,
           half = Math.min(W / 2, (this.cueW || 140) / 2 + 8),
           x = clamp(o.x, half, W - half),
-          y = clamp(o.y - 34, H * 0.26, H - 150),
+          // clear of whatever is stacked under the top bar (the order card, a lesson): under it, never across it
+          top = Math.max(H * 0.26, this._stackBottom() + 12 + (this.cueH || 30)),
+          y = clamp(o.y - 34, Math.min(top, H - 150), H - 150),
           fresh = !this.cueOn;
         this.cueX = fresh ? x : this.cueX + (x - this.cueX) * Math.min(1, dt * 16);
         this.cueY = fresh ? y : this.cueY + (y - this.cueY) * Math.min(1, dt * 16);

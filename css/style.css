@@ -124,9 +124,9 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 #dispatch .grow{flex:1;min-width:0}
 #dispatch .l1{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
 #dispatch .l1 b{font:400 17px/1 var(--display);letter-spacing:.04em;text-transform:uppercase}
-#dispatch .l1 .k{font-size:9.5px;color:var(--ink2)}
-#dispatch .focus.carried .l1 .k{color:var(--teal)}
 #dispatch .addr{font:700 12.5px/1.25 var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dispatch .addr .k{font-size:9.5px;color:var(--ink2);margin-right:5px}
+#dispatch .focus.carried .addr .k{color:var(--teal)}
 #dispatch .note{font:italic 600 11.5px/1.25 var(--text);opacity:.8;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:1px}
 #dispatch .note.reg{opacity:1;color:var(--ink);border-left:3px solid var(--yel);padding-left:5px}
 #dispatch .note.hide{display:none}
@@ -174,10 +174,21 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 @keyframes ptflag{0%{transform:scale(1.25);background:var(--yel)}100%{transform:none}}
 #dispatch .combo{margin-top:5px;font:400 13px/1 var(--display);letter-spacing:.05em;text-transform:uppercase;color:var(--ink);background:var(--yel);display:inline-block;padding:3px 7px;transform:rotate(-1.5deg)}
 #dispatch .combo.hide{display:none}
-#dispatch .chip{--pc:var(--gold);pointer-events:auto;display:flex;align-items:center;gap:4px;padding:3px 7px 3px 4px;border:2px solid var(--ink);background:var(--paper2);font:700 11px var(--text);color:var(--ink)}
-#dispatch .chip .ic{font-size:15px;color:var(--ink);background:var(--pc);padding:1px;border-radius:2px}
-#dispatch .chip span{color:var(--redt)}
-#dispatch .chip.carried{background:var(--tealb)}
+/* a chip: what it is, what it pays, and under that how far and how long its drone needs */
+#dispatch .chip{--pc:var(--gold);position:relative;pointer-events:auto;display:grid;grid-template-columns:auto auto;align-items:center;column-gap:5px;padding:3px 6px 3px 4px;border:2px solid var(--ink);background:var(--paper2);font:700 10.5px/1.15 var(--text);color:var(--ink);text-align:left}
+#dispatch .chip .ic{grid-row:1/3;font-size:18px;color:var(--ink);background:var(--pc);padding:1px;border-radius:2px}
+#dispatch .chip b{font:400 15px/1 var(--display);letter-spacing:.03em}
+#dispatch .chip b em{font-style:normal;color:var(--teal);font-size:12.5px;margin-left:3px}
+#dispatch .chip span i{font-style:normal;color:var(--redt);margin-left:4px}
+#dispatch .chip.carried{background:var(--tealb)}#dispatch .chip.carried b em{color:var(--ink)}
+/* one Halcyon got to first: struck through and gone, with no noise about it */
+#dispatch .chip.gone{pointer-events:none;background:var(--paper);animation:chipgone 1.1s forwards}
+#dispatch .chip.gone:after{content:'';position:absolute;left:-3px;right:-3px;top:50%;height:3px;background:var(--red);transform:rotate(-8deg)}
+@keyframes chipgone{0%{transform:none}12%{transform:translateY(-3px) rotate(-2deg)}55%{opacity:1;transform:none}100%{opacity:0;transform:translateY(10px)}}
+.reduced #dispatch .chip.gone{animation-name:countfade}
+#dispatch .price{margin-left:auto;font:400 17px/1 var(--display);letter-spacing:.03em;white-space:nowrap}
+#dispatch .price .ic{font-size:14px;color:#b97d08;vertical-align:-.04em}
+#dispatch .price em{font-style:normal;font-size:12.5px;color:var(--teal);margin-left:4px}
 #wind{position:absolute;right:10px;bottom:calc(var(--sab) + 66px);padding:3px 9px 3px;font:700 10.5px var(--text);letter-spacing:.16em;text-transform:uppercase;color:var(--mint)}
 #wind.head{color:#ff9a86}
 #bossbar{text-align:center}
@@ -353,6 +364,8 @@ body.reduced #cuemark.lock i{animation:none}
 .card.sel{box-shadow:5px 5px 0 var(--red)}
 /* the campaign board (the City tab): who holds the district, and what it brings into the bag */
 .suit .perk{font:400 12px/1.3 var(--text);margin-top:3px;color:var(--ink2)}.suit .perk b{font-weight:700;color:var(--teal)}
+.district.strip{margin:0 0 12px;padding:8px 9px 9px;flex:none}.district.strip h3{font-size:22px;line-height:1}.district.strip .mkt{margin-top:6px}
+.body>.btn,.body>.btnrow{flex:none}
 .district .mkt{display:flex;align-items:center;gap:7px;margin-top:9px}
 .district .mkt .st{font:700 10.5px var(--text);letter-spacing:.14em;text-transform:uppercase;padding:2px 6px;background:var(--ink2);color:var(--paper);white-space:nowrap}
 .district.ready .mkt .st{background:var(--red)}.district.freed .mkt .st{background:var(--teal)}

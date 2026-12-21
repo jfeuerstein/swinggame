@@ -16,7 +16,7 @@ import { MEDIA } from '../world/media.js';
 import { wonPlates, applyPlate } from '../game/plates.js';
 import { OBJECTS } from '../game/portfolio.js';
 import { RIVALS, REMATCH_TIERS } from '../game/rival.js';
-import { share, isFreed, showdownReady, district, ownedTools, hasTool, RECRUIT, SHOWDOWN_SHARE } from '../game/campaign.js';
+import { share, isFreed, showdownReady, district, ownedTools, hasTool, frontline, RECRUIT, SHOWDOWN_SHARE } from '../game/campaign.js';
 import { PACKAGES, DISTRICT_PACKAGE } from '../game/packages.js';
 import { CREW_PERK } from '../player/crew.js';
 import { SHIFT_TIME } from '../game/dispatch.js';
@@ -128,28 +128,12 @@ export class Menus {
   _shift(body) {
     const d = this.save.data,
       g = this.game;
-    const pr = g.open.progress();
-    // the postcard view fills the top of the screen; the menu sits at the bottom, above the tabs
+    const pr = g.open.progress(),
+      rookie = d.stats.shifts < 1; // nothing worked yet: one big button, and nothing to weigh up
+    // the postcard view fills the top of the screen; the menu sits at the bottom, above the tabs: the shift first,
+    // then the other ways to spend five minutes, then (below the fold) what the district is about
     body.style.display = 'flex';
     body.style.flexDirection = 'column';
-    // the hub is the cover of this week's comic: the masthead, an issue box (the courier's level) and a blurb
-    body.append(
-      h(
-        'div',
-        { class: 'title cover' },
-        h('div', { class: 'issue', 'aria-hidden': 'true' }, 'No.', h('b', {}, String(d.level)), h('small', {}, 'Courier ed.')),
-        h('h1', {}, 'Skyhook', h('small', {}, 'New York')),
-        h('div', { class: 'blurb' }, pr.pct < 0.02 ? 'The whole city is your line!' : Math.round(pr.pct * 100) + '% of the city on the map!'),
-      ),
-      h('div', { style: 'flex:1 0 14vh' }),
-      h(
-        'button',
-        { class: 'btn', style: 'margin-bottom:14px', onclick: this.click(() => g.transition(() => g.startRoam(), g.roamMedium()), 'start') },
-        'Scout New York',
-        h('small', {}, Math.round(pr.pct * 100) + '% explored · shortcuts you find go on the dispatch map'),
-      ),
-      h('div', { class: 'sec', style: 'color:var(--gold);margin-top:4px' }, 'The campaign · win the city back from Halcyon'),
-    );
     const today = todayStr(),
       dailyBest = d.daily[today];
     const ch = CHAPTERS[this.chapter],
@@ -167,90 +151,116 @@ export class Menus {
       who = RECRUIT[ch.id],
       reward = TOOL_BY_ID[ch.reward];
     // where the district stands: held, contested (its flagship will race you) or free
-    const status = !unlocked ? 'Locked' : freed ? 'Free' : ready ? 'Contested' : 'Held by Halcyon';
-    const picker = h(
-      'div',
-      { class: 'card sel district' + (freed ? ' freed' : ready ? ' ready' : '') },
+    const status = !unlocked ? 'Locked' : freed ? 'Free' : ready ? 'Contested' : 'Halcyon’s';
+    // the hub is the cover of this week's comic: the masthead, an issue box (the courier's level) and a blurb
+    body.append(
       h(
         'div',
-        { class: 'row' },
-        h('button', { class: 'ibtn', 'aria-label': 'Previous district', onclick: step(-1) }, icon('left')),
+        { class: 'title cover' },
+        h('div', { class: 'issue', 'aria-hidden': 'true' }, 'No.', h('b', {}, String(d.level)), h('small', {}, 'Courier ed.')),
+        h('h1', {}, 'Skyhook', h('small', {}, 'New York')),
+        h('div', { class: 'blurb' }, freed && !frontline(this.save) ? 'The city is yours. Keep it that way!' : 'One courier against a sky full of drones!'),
+      ),
+      h('div', { style: 'flex:1 0 12vh' }),
+      h(
+        'div',
+        { class: 'card sel district strip' + (freed ? ' freed' : ready ? ' ready' : '') },
         h(
           'div',
-          { class: 'grow', style: 'text-align:center' },
-          h('div', { class: 'rar', style: '--rc:var(--red)' }, 'District ' + (this.chapter + 1) + ' of ' + CHAPTERS.length + ' · ' + TIMES[ch.time].label),
-          h('h3', {}, ch.name),
-          h('div', { class: 's' }, ch.sub),
+          { class: 'row' },
+          h('button', { class: 'ibtn', 'aria-label': 'Previous district', onclick: step(-1) }, icon('left')),
+          h(
+            'div',
+            { class: 'grow', style: 'text-align:center' },
+            h('h3', {}, ch.name),
+            h(
+              'div',
+              { class: 'mkt' },
+              h('span', { class: 'st' }, status),
+              h('div', { class: 'sb' }, h('i', { style: 'width:' + pct + '%' }), h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' })),
+              h('span', { class: 'k' }, 'You ' + pct + '%'),
+            ),
+          ),
+          h('button', { class: 'ibtn', 'aria-label': 'Next district', onclick: step(1) }, icon('right')),
         ),
-        h('button', { class: 'ibtn', 'aria-label': 'Next district', onclick: step(1) }, icon('right')),
       ),
-      h(
-        'div',
-        { class: 'mkt' },
-        h('span', { class: 'st' }, status),
-        h('div', { class: 'sb' }, h('i', { style: 'width:' + pct + '%' }), h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' })),
-        h('span', { class: 'k' }, 'You ' + pct + '%'),
-      ),
-      h(
-        'div',
-        { class: 'brings' },
-        h('span', { class: 'pk', style: '--pc:' + pkg.ink }, icon(DISTRICT_PACKAGE[ch.id])),
-        h('div', {}, h('b', {}, pkg.name + ' comes in'), h('span', {}, pkg.desc)),
-      ),
-      h(
-        'div',
-        { class: 'note', style: 'margin:6px 0 0;text-align:center' },
-        freed
-          ? ['Free since you beat ' + ch.boss.name + '. Best shift ', ...coins(rec.best || 0), '.']
-          : ready
-            ? ch.boss.name + ' will race you for it: first to most stops frees ' + ch.name + '.'
-            : 'Out-deliver Halcyon here (' + Math.round(SHOWDOWN_SHARE * 100) + '% of the deliveries) and ' + ch.boss.name + ' comes out to race.',
-        !freed && who ? ' Free it and ' + CREW[who].name + ' joins (' + CREW_PERK[who].name + ')' + (reward ? ', with ' + reward.name : '') + '.' : '',
-      ),
-      h('div', { class: 'row', style: 'margin-top:6px;justify-content:center' }, stars(rec.stars || 0)),
-      ...this._coverPick(),
     );
     const grip = hasTool(this.save, 'b_gecko');
     const go = (opts) => this.click(() => g.transition(() => g.startShift(this.chapter, opts), g.chapterMedium(CHAPTERS[this.chapter])), 'start');
-    body.append(
-      picker,
+    const mins = Math.round(SHIFT_TIME / 60) + ' minutes';
+    const main = !unlocked
+      ? h('button', { class: 'btn', disabled: true }, icon('lock'), ' Locked', h('small', {}, 'Free ' + CHAPTERS[this.chapter - 1].name + ' first'))
+      : ready
+        ? h('button', { class: 'btn', onclick: go({ showdown: true }) }, 'Showdown', h('small', {}, 'Race ' + ch.boss.name + ' for ' + ch.name))
+        : h(
+            'button',
+            { class: 'btn', onclick: go({}) },
+            rookie ? 'First shift' : 'Start shift',
+            h('small', {}, rookie ? 'Learn the line, then take the city back' : mins + ' · beat the drones'),
+          );
+    const more = [
+      ready && unlocked ? h('button', { class: 'btn y', onclick: go({}) }, 'Shift', h('small', {}, mins)) : null,
       h(
-        'div',
-        { class: 'btnrow', style: 'margin-top:0' },
-        unlocked
-          ? h('button', { class: 'btn y', onclick: go({}) }, 'Start shift', h('small', {}, Math.round(SHIFT_TIME / 60) + ' minutes · beat the drones'))
-          : h('button', { class: 'btn', disabled: true }, icon('lock'), ' Locked', h('small', {}, 'Free ' + CHAPTERS[this.chapter - 1].name + ' first')),
-        unlocked && ready
-          ? h('button', { class: 'btn r', onclick: go({ showdown: true }) }, 'Showdown', h('small', {}, 'Race ' + ch.boss.name))
-          : h(
-              'button',
-              { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') },
-              'Daily',
-              h('small', {}, ...(dailyBest ? ['Best ', ...coins(dailyBest)] : ['Same shift for everyone'])),
-            ),
+        'button',
+        { class: 'btn g', onclick: this.click(() => g.transition(() => g.startRoam(), g.roamMedium()), 'start') },
+        'Scout',
+        h('small', {}, pr.pct < 0.005 ? 'No clock, no drones' : Math.round(pr.pct * 100) + '% explored'),
       ),
-      unlocked
-        ? h(
+      rookie
+        ? null
+        : h(
+            'button',
+            { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') },
+            'Daily',
+            h('small', {}, ...(dailyBest ? ['Best ', ...coins(dailyBest)] : ['Same for everyone'])),
+          ),
+    ].filter(Boolean);
+    body.append(main, h('div', { class: 'btnrow' }, ...more));
+    if (!rookie)
+      body.append(
+        h('div', { class: 'sec' }, ch.name),
+        h(
+          'div',
+          { class: 'card district' },
+          h(
             'div',
-            { class: 'btnrow' },
-            h(
-              'button',
-              { class: 'btn g', disabled: !grip, onclick: grip ? go({ rain: true }) : null },
-              icon('rain'),
-              ' Rain shift',
-              h('small', {}, grip ? 'Half as much pay again · slick walls' : 'Needs grip: Gecko Soles (free ' + DISTRICT.downtown + ')'),
-            ),
-            ready
-              ? h(
-                  'button',
-                  { class: 'btn g', onclick: this.click(() => g.transition(() => g.startShift(null, { daily: today })), 'start') },
-                  'Daily',
-                  h('small', {}, ...(dailyBest ? ['Best ', ...coins(dailyBest)] : ['Same shift for everyone'])),
-                )
-              : null,
-          )
-        : null,
-    );
+            { class: 'rar', style: '--rc:var(--red);text-align:center' },
+            'District ' + (this.chapter + 1) + ' of ' + CHAPTERS.length + ' · ' + TIMES[ch.time].label,
+          ),
+          h('div', { class: 's', style: 'text-align:center' }, ch.sub),
+          h(
+            'div',
+            { class: 'brings' },
+            h('span', { class: 'pk', style: '--pc:' + pkg.ink }, icon(DISTRICT_PACKAGE[ch.id])),
+            h('div', {}, h('b', {}, pkg.name + ' comes in'), h('span', {}, pkg.desc)),
+          ),
+          h(
+            'div',
+            { class: 'note', style: 'margin:6px 0 0;text-align:center' },
+            freed
+              ? ['Free since you beat ' + ch.boss.name + '. Best shift ', ...coins(rec.best || 0), '.']
+              : ready
+                ? ch.boss.name + ' will race you for it: first to most stops frees ' + ch.name + '.'
+                : 'Out-deliver Halcyon here (' + Math.round(SHOWDOWN_SHARE * 100) + '% of the deliveries) and ' + ch.boss.name + ' comes out to race.',
+            !freed && who ? ' Free it and ' + CREW[who].name + ' joins (' + CREW_PERK[who].name + ')' + (reward ? ', with ' + reward.name : '') + '.' : '',
+          ),
+          h('div', { class: 'row', style: 'margin-top:6px;justify-content:center' }, stars(rec.stars || 0)),
+          ...this._coverPick(),
+        ),
+        unlocked
+          ? h(
+              'div',
+              { class: 'btnrow' },
+              h(
+                'button',
+                { class: 'btn g', disabled: !grip, onclick: grip ? go({ rain: true }) : null },
+                icon('rain'),
+                ' Rain shift',
+                h('small', {}, grip ? 'Half as much pay again · slick walls' : 'Needs grip: Gecko Soles (free ' + DISTRICT.downtown + ')'),
+              ),
+            )
+          : '',
+      );
     g.previewChapter(this.chapter);
   }
 
@@ -1334,6 +1344,10 @@ export class Menus {
             run.roam ? 'To hub' : 'End shift',
           ),
         ),
+        // leaving early is allowed, and costs what it says
+        run.dispatch && run.dispatch.started && !run.daily
+          ? h('div', { class: 'sub', style: 'margin-top:12px;opacity:.85' }, 'Leave now and the open orders go to Halcyon.')
+          : null,
       ),
     );
   }
@@ -1381,6 +1395,7 @@ export class Menus {
           ['Late (Halcyon first)', D.late],
           ['Broken or spilled', D.broken],
           ['Left to Halcyon', D.lost],
+          D.left ? ['Still in the bag', D.left] : null,
           ['Pay', coins(D.pay)],
           ['Tips (style, lead)', coins(D.tips)],
           ['Average lead on the drone', D.delivered ? Math.round(D.lead) + ' s' : '—'],

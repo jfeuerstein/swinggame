@@ -2,8 +2,9 @@
 //
 // Every district keeps a tally of who delivered there: H for the crew, A for Halcyon.  Each dispatch shift adds its
 // deliveries to H and the orders Halcyon got (the ones left on the board, the ones its drone beat you to, the ones
-// broken on the way) to A, after halving what was there before, so the share follows how you have been doing lately
-// rather than how long you have played.  Out-deliver Halcyon (a share of half or more) and the district's flagship
+// broken on the way, the ones still in the bag or on the board when you walked out) to A, after fading what was there
+// before (by half for a full shift's work, by less for a short one), so the share follows how you have been doing
+// lately rather than how long you have played, and a shift with nothing delivered can only lose ground.  Out-deliver Halcyon (a share of half or more) and the district's flagship
 // comes out for a showdown; beat it and the district is free: its colour comes back, a new courier joins the crew, its
 // route tool goes in the kit (src/game/gear.js) and the next district opens.
 import { CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
@@ -73,6 +74,31 @@ export function frontline(save) {
 }
 
 /**
+ * How much an order left on the board counts to Halcyon's share: it was never yours, and the board always holds
+ * more than one courier can do, so it counts for a quarter of one you dropped.
+ */
+export const LOST_WEIGHT = 0.25;
+/** What a shift's work counts for Halcyon: the board it took, and in full the ones that were yours and went wrong. */
+export const against = (t) => t.lost * LOST_WEIGHT + t.late + t.broken + (t.left || 0);
+
+/** Orders settled (yours and Halcyon's, as weighed below) that make a full shift: that much halves the old tally. */
+const FULL_SHIFT = 4;
+/**
+ * Where a district's tally { H, A } would stand after a shift of `got` and `lost` (the dispatch card shows it live).
+ * What was there fades with the work done, not with the visit: a shift abandoned at the door barely moves it, and
+ * one that delivered nothing never moves it your way.
+ */
+export function tallied(r, got, lost) {
+  const H = r.H ?? H0,
+    A = r.A ?? A0,
+    k = 1 - 0.5 * Math.min(1, (got + lost) / FULL_SHIFT);
+  // never quite all one way: a very good shift cannot make the next bad one free
+  const h = Math.max(0.5, H * k + got),
+    a = Math.max(0.5, A * k + lost);
+  return got <= 0 && h * A > H * a ? { H: h, A: (h * A) / H } : { H: h, A: a };
+}
+
+/**
  * Adds a shift's work to a district's tally.  `got` is what the crew delivered; `lost` what Halcyon took (src/game/run.js weighs it:
  * an order left on the board counts a quarter, a late or broken one in full).  Returns the share before and after, and whether the showdown just opened.
  */
@@ -80,13 +106,7 @@ export function recordShift(save, id, got, lost) {
   const r = district(save, id),
     before = share(save, id),
     wasReady = showdownReady(save, id);
-  if (!r.freed) {
-    r.H = r.H * 0.5 + got;
-    r.A = r.A * 0.5 + lost;
-    // never quite all one way: a very good shift cannot make the next bad one free
-    r.H = Math.max(0.5, r.H);
-    r.A = Math.max(0.5, r.A);
-  }
+  if (!r.freed) Object.assign(r, tallied(r, got, lost));
   r.shifts = (r.shifts || 0) + 1;
   return { before, after: share(save, id), opened: !wasReady && showdownReady(save, id) };
 }

@@ -113,6 +113,77 @@ const ok = (cond, name, info) => {
       );
     await page.evaluate(() => game.toHub());
   }
+  // the daily is one deck: whoever flies it, wherever they are and whatever they own, the same orders in the same
+  // sequence with the same kit
+  const deck = await page.evaluate(() => {
+    const play = (who, tools, at) => {
+      const d = game.save.data;
+      d.suit = who;
+      d.suits[who] = 1;
+      for (const id of ['midtown', 'chelsea', 'downtown', 'fidi', 'uptown', 'harlem'])
+        d.chapters[id] = { stars: 0, best: 0, clears: 0, H: 1, A: 9, shifts: 0, freed: tools };
+      game.startShift(null, { daily: '2026-12-18' });
+      const r = game.run,
+        p = game.player,
+        D = r.dispatch,
+        home = p.pos.clone(),
+        seen = new Map();
+      for (let k = 0; k < 60 * 80 && seen.size < 5 && !r.over; k++) {
+        if (k % 30 === 0) {
+          p.reset(home.x + at, 220, home.z + at, 0);
+          p.mode = 'air';
+        }
+        game.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+        for (const o of [...D.board, ...D.gone])
+          if (!seen.has(o.id))
+            seen.set(o.id, [o.type, o.sky, Math.round(o.pick.x), Math.round(o.pick.z), Math.round(o.drop.x), Math.round(o.drop.z), Math.round(o.pay)].join());
+      }
+      const s = p.stats,
+        out = {
+          orders: [...seen.values()].slice(0, 6),
+          kit: r.kit.join(),
+          held: Object.keys(r.held).join(),
+          s: [s.bag, s.tether, s.dashCharges, s.sweet, s.glide, s.doubleJump].join(),
+        };
+      game.toHub();
+      return out;
+    };
+    return [play('tobi', false, 0), play('nico', true, 260), play('rosa', false, -300)];
+  });
+  ok(
+    deck[0].orders.length === 5 && deck.every((d) => JSON.stringify(d) === JSON.stringify(deck[0])),
+    'the daily deals everyone the same orders and the same kit',
+    { orders: deck.map((d) => d.orders.length), kit: deck[0].kit, held: deck[0].held },
+  );
+  // quitting: what was on the board and in the bag goes to Halcyon, and it is not a shift worked
+  const quit = await page.evaluate(() => {
+    const d = game.save.data;
+    d.chapters.midtown = { stars: 0, best: 0, clears: 0, H: 1, A: 9, shifts: 0, freed: false };
+    const n = d.stats.shifts;
+    game.startShift(0, { seed: 5 });
+    const r = game.run,
+      D = r.dispatch,
+      p = game.player;
+    const go = (q) => {
+      p.reset(q.x, q.y + 3, q.z, p.heading);
+      p.mode = 'air';
+      for (let i = 0; i < 5; i++) game.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+    };
+    for (let i = 0; i < 60 * 4 && !D.started; i++) game.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+    go(D.board[0].pick);
+    const open = D.board.length,
+      bag = D.bag.length;
+    game.pause();
+    r.end(false, 'Shift ended early');
+    const m = r.result.market,
+      rep = r.result.dispatch;
+    return { open, bag, lost: rep.lost, left: rep.left, before: m.before, after: m.after, counted: d.stats.shifts - n };
+  });
+  ok(
+    quit.bag === 1 && quit.lost === quit.open && quit.left === 1 && quit.after < quit.before && quit.counted === 0,
+    'a shift quit hands Halcyon what was open',
+    quit,
+  );
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3));
   await browser.close();
   process.exit(fails ? 1 : 0);

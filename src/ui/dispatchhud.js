@@ -8,12 +8,12 @@
 import { h } from './hud.js';
 import { icon } from './icons.js';
 import { fmtTime, clamp } from '../core/util.js';
-import { share } from '../game/campaign.js';
+import { share, tallied, against } from '../game/campaign.js';
 import { V_REF } from '../game/dispatch.js';
 import { CONDITION } from '../game/packages.js';
 
-/** How long a courier who swings well takes from p to a spot: across, plus a little for the climb or the drop. */
-const paceTo = (p, s) => (Math.hypot(s.x - p.x, s.z - p.z) + Math.abs(s.y - p.y) * 0.5) / V_REF;
+/** The flying distance from p to a spot: across, plus a little for the climb or the drop. */
+const toGo = (p, s) => Math.hypot(s.x - p.x, s.z - p.z) + Math.abs(s.y - p.y) * 0.5;
 
 export class DispatchHud {
   constructor(hud) {
@@ -42,8 +42,8 @@ export class DispatchHud {
         h(
           'div',
           { class: 'grow' },
-          h('div', { class: 'l1' }, (this.fName = h('b')), (this.fWhat = h('span', { class: 'k' }))),
-          (this.fAddr = h('div', { class: 'addr' })),
+          h('div', { class: 'l1' }, (this.fName = h('b')), (this.fPay = h('span', { class: 'price' }))),
+          h('div', { class: 'addr' }, (this.fWhat = h('span', { class: 'k' })), (this.fAddr = h('span'))),
           (this.fNote = h('div', { class: 'note' })),
           (this.fCond = h('div', { class: 'cond' }, h('i'))),
         ),
@@ -106,10 +106,9 @@ export class DispatchHud {
       c.shareT = 1;
       // the share as it would stand if the shift ended now
       const r = run.save.data.chapters[run.chapter.id] || {},
-        t2 = D.tally,
-        H = (r.H ?? 1) * 0.5 + t2.delivered,
-        A = (r.A ?? 9) * 0.5 + t2.lost * 0.25 + t2.late + t2.broken,
-        k = run.daily ? share(run.save, run.chapter.id) : clamp(H / (H + A), 0, 1);
+        q = D.tally,
+        s2 = tallied(r, q.delivered, against(q)),
+        k = run.daily || r.freed ? share(run.save, run.chapter.id) : clamp(s2.H / (s2.H + s2.A), 0, 1);
       this.barYou.style.width = (k * 100).toFixed(0) + '%';
       this.pct.textContent = 'You ' + Math.round(k * 100) + '%';
     }
@@ -146,6 +145,13 @@ export class DispatchHud {
         else if (pc.def.clean) what = pc.street ? 'Scuffed' : 'Sealed';
         this.hud.set('dFWhat', this.fWhat, what);
       }
+      // what it pays as it stands, and what taking it on top of the one in the bag adds
+      const q = D.quote(o),
+        pk = Math.round(q.pay) + '+' + Math.round(q.extra);
+      if (c.fpay !== pk) {
+        c.fpay = pk;
+        this.fPay.replaceChildren(icon('coin'), ' ' + Math.round(q.pay), q.extra >= 1 ? h('em', {}, '+' + Math.round(q.extra) + ' stacked') : '');
+      }
       const dx = s.x - p.pos.x,
         dz = s.z - p.pos.z,
         d = Math.hypot(dx, dz);
@@ -159,9 +165,24 @@ export class DispatchHud {
       }
       const eta = D.droneETA(o);
       this.hud.set('dFEta', this.fEta, Math.ceil(eta) + 's');
-      // the strip: both runners in seconds to the door at a good pace, on a scale set when this leg began
-      const mine = paceTo(p.pos, s);
-      if (c.rid !== c.fid || !(c.rs > 0)) {
+      // the strip: both runners in seconds to the door, on a scale set when this leg began.  Yours is at the pace you
+      // have been making good toward it over the last few seconds (a swing's own ups and downs average out), starting
+      // from a good courier's
+      const far = toGo(p.pos, s),
+        leg = c.rid !== c.fid;
+      if (leg || !(c.pace > 0)) {
+        c.pace = V_REF;
+        c.far = far;
+        c.behind = false;
+        c.behindT = 0;
+      }
+      if (dt > 0 && g.state === 'play') {
+        const v = clamp((c.far - far) / dt, -10, 60);
+        c.pace += (v - c.pace) * Math.min(1, dt / 4);
+      }
+      c.far = far;
+      const mine = far / clamp(c.pace, 9, 34);
+      if (leg || !(c.rs > 0)) {
         c.rid = c.fid;
         c.rs = Math.max(mine, eta, 4) * 1.08;
         this.race.classList.toggle('carried', carried);
@@ -171,9 +192,13 @@ export class DispatchHud {
         kDr = (100 * (1 - eta / c.rs)).toFixed(1);
       if (c.kMe !== kMe) this.rMe.style.left = (c.kMe = kMe) + '%';
       if (c.kDr !== kDr) this.rDr.style.left = (c.kDr = kDr) + '%';
-      // is the drone winning?  At the speed you are making, would you get there before it?
-      const yours = d / Math.max(8, p.speed);
-      const behind = yours > eta;
+      // is the drone winning?  It takes a clear second either way to change its mind, so the warning never flickers
+      c.behindT = mine > eta + (c.behind ? -1.2 : 1.2) === c.behind ? 0 : c.behindT + dt;
+      if (c.behindT > 0.7) {
+        c.behind = !c.behind;
+        c.behindT = 0;
+      }
+      const behind = c.behind;
       this.card.classList.toggle('behind', behind);
       this.race.classList.toggle('behind', behind);
       // how the package is holding up
@@ -199,8 +224,20 @@ export class DispatchHud {
     const key = others.map((q) => q.id + q.state).join(',');
     if (c.chips !== key) {
       c.chips = key;
-      this.chips.innerHTML = '';
+      c.chipT = 0;
+      const had = new Map();
+      for (const b of [...this.chips.children])
+        if (b._gone) continue;
+        else if (others.includes(b._o)) had.set(b._o, b);
+        else if (b._o.state === 'lost') this._gone(b);
+        else b.remove();
       for (const q of others) {
+        const old = had.get(q);
+        if (old) {
+          old.classList.toggle('carried', q.state === 'carried');
+          this.chips.append(old);
+          continue;
+        }
         const b = h(
           'button',
           { class: 'chip' + (q.state === 'carried' ? ' carried' : ''), 'aria-label': q.def.name + (q.state === 'carried' ? ' in the bag' : ' on the board') },
@@ -221,13 +258,22 @@ export class DispatchHud {
     if ((c.chipT = (c.chipT || 0) - dt) <= 0) {
       c.chipT = 0.25;
       for (const b of this.chips.children) {
+        if (b._gone) continue;
         const q = b._o,
           s = q.state === 'carried' ? q.drop : q.pick,
-          d = Math.hypot(s.x - p.pos.x, s.z - p.pos.z);
-        b.children[1].textContent = Math.round(d / 10) * 10 + 'm';
-        b.children[2].textContent = Math.ceil(D.droneETA(q)) + 's';
+          d = Math.hypot(s.x - p.pos.x, s.z - p.pos.z),
+          w = D.quote(q);
+        b.children[1].replaceChildren(String(Math.round(w.pay)), w.extra >= 1 ? h('em', {}, '+' + Math.round(w.extra)) : '');
+        b.children[2].replaceChildren(Math.round(d / 10) * 10 + 'm', h('i', {}, Math.ceil(D.droneETA(q)) + 's'));
       }
     }
+  }
+
+  /** An order Halcyon took off the board: its chip is struck through and drops away. */
+  _gone(b) {
+    b._gone = true;
+    b.classList.add('gone');
+    setTimeout(() => b.remove(), 1100);
   }
 
   /** A drone (the focused order's, or a showdown's flagship) while it is off the screen: a red tick at the edge of

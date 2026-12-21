@@ -408,6 +408,25 @@ const camp = await import('../../src/game/campaign.js');
   const bad = camp.recordShift(sv, id, 1, 3 + 10 * 0.25);
   ok(bad.after < two.after && !camp.showdownReady(sv, id), 'a bad shift closes the showdown again', +bad.after.toFixed(2));
   camp.recordShift(sv, id, 9, 2);
+  // walking out never pays: a shift left at the door, over and over, only loses ground, however the share stood
+  const quits = (s, n) => {
+    const out = [camp.share(s, id)];
+    for (let i = 0; i < n; i++) out.push(camp.recordShift(s, id, 0, camp.against({ lost: 3, late: 0, broken: 0, left: i % 2 })).after);
+    return out;
+  };
+  const falling = (a) => a.every((v, i) => !i || v <= a[i - 1] + 1e-9);
+  const cold = quits(fake(), 12),
+    up = fake();
+  camp.recordShift(up, id, 9, 1);
+  const warm = quits(up, 12);
+  ok(falling(cold) && falling(warm) && !camp.showdownReady(up, id), 'a shift with nothing delivered never raises the share', {
+    cold: +cold.at(-1).toFixed(3),
+    warm: [warm[0], warm.at(-1)].map((v) => +v.toFixed(3)),
+  });
+  // ...and one delivery on the way out is worth less than a shift's work
+  const dash = fake();
+  for (let i = 0; i < 6; i++) camp.recordShift(dash, id, 1, camp.against({ lost: 3, late: 0, broken: 0, left: 1 }));
+  ok(camp.share(dash, id) < camp.SHOWDOWN_SHARE, 'one delivery and out does not open a showdown', +camp.share(dash, id).toFixed(2));
   const un = camp.free(sv, id);
   ok(
     camp.isFreed(sv, id) && camp.share(sv, id) === 1 && camp.unlocked(sv, 1) && sv.data.suits[camp.RECRUIT[id]] === 1,
