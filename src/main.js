@@ -100,7 +100,7 @@ async function boot() {
 
   // presses in the system home-indicator strip belong to the OS gesture, not the game
   const probe = document.createElement('div');
-  probe.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none';
+  probe.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:var(--sab);visibility:hidden;pointer-events:none';
   document.body.append(probe);
   const inset = () => {
     game.input.bottomInset = probe.offsetHeight;

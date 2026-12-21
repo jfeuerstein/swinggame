@@ -28,7 +28,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--ink);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
   font-family:var(--text);color:var(--ink);overscroll-behavior:none;-webkit-font-smoothing:antialiased}
-#gl{position:fixed;inset:0;display:block;touch-action:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #ui{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 #ui [data-ui]{pointer-events:auto}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
@@ -660,7 +660,13 @@ textarea.code{width:100%;font:12px/1.35 ui-monospace,Menlo,monospace;color:var(-
   .screen:not(.mapscreen){zoom:1.55}
   #hud .top,#stack,#prompt,#loc,#speed,#hint{zoom:1.5}
 }
-/* Everything that covers the screen is sized to it: the window's size, or on an iPhone home-screen app the screen's,
-   where WebKit's viewport stops short of the bottom by about a status bar (src/core/viewport.js).  With top and left
-   at 0 the height and width win over inset's bottom and right. */
-#gl,#ui,#loading,.notice,#rotate,#wipe{width:var(--vw,100%);height:var(--vh,100%)}
+/* Below the window.  iOS can show the page in a window shorter than the screen: an iPhone home-screen app is
+   handed one a status bar short (src/core/viewport.js), and Safari's toolbar floats over the page.  Nothing the page
+   draws reaches below the window's edge except its own background, so the background prints that strip as the
+   page's bottom margin: ink under a paper keyline, the game a panel on the page rather than a picture that stops
+   short.  Where the window fills the screen the keyline sits off the edge and is never seen.  (The root background
+   is painted over the whole screen but placed by the root's box, so 100% + 3px is just below the window.) */
+html{background:linear-gradient(var(--paper),var(--paper)) 0 calc(100% + 3px)/100% 3px no-repeat,var(--ink)}
+/* a home-screen app handed a short window: its bottom edge already clears the home indicator, so the HUD needs no
+   room for it and sits down on the margin */
+html.strip{--sab:0px}
