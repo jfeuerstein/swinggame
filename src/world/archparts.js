@@ -20,6 +20,25 @@ import { edgeProbe, parapetOf, edgeSegments, ROOF_PART, GRADE_GLSL, archUniforms
 import { loadKits, batchGeometry } from './fixtures.js';
 import { RoofSpace, boxCorners } from './roofspace.js';
 
+/** The modelled landmark pieces, in the order world.json's marks name them by. */
+export const LANDMARK_PIECES = [
+  'esb_mast',
+  'chrysler_crown',
+  'wtc_spire',
+  'woolworth_crown',
+  'metlife_top',
+  'nylife_pyramid',
+  'wall40_top',
+  'clock_face',
+  'radiocity_marquee',
+  'radiocity_sign',
+  'gct_facade',
+  'wsq_arch',
+  'stpat_front',
+  'stpat_roof',
+  'oculus',
+  'liberty',
+];
 // Each group draws out to its own reach (lo, at most cap of them, the reach pulled in to the cap'th nearest) and in
 // full detail inside hi (at most hiCap); edge is the dissolve band at the far end, which the facade shader's band for
 // the painted version matches.  outline: which levels carry an ink hull [lo, hi].
@@ -53,6 +72,9 @@ const GROUPS = [
     global: true,
   },
   { name: 'crane', parts: ['crane_mast', 'crane_top'], lo: 2600, cap: 420, hi: 260, hiCap: 60, edge: 260, outline: [false, false], global: true },
+  // the landmarks' own pieces (tools/blender/landmark_kit.py), where tools/build_city.py puts them: seen from
+  // anywhere on the island
+  { name: 'landmark', parts: LANDMARK_PIECES, lo: 16000, cap: 48, hi: 450, hiCap: 16, edge: 400, outline: [false, true], global: true },
 ];
 const G = Object.fromEntries(GROUPS.map((g, i) => [g.name, i]));
 /** The groups by name and how many there are, for the surfaces a hero uses (src/world/surfaces.js). */
@@ -149,7 +171,7 @@ const h2 = (a, b) => {
  * canopies out to them and to keep washing lines off the streets.
  */
 export function layoutPrism(p, city, zone, out, streets = null) {
-  if (p.clutter || p.y1 - p.y0 < 3) return;
+  if (p.clutter || p.top || p.y1 - p.y0 < 3) return;
   const L = lookFor(p, zone),
     { pts, n, y0, y1 } = p;
   if (p.style > 3 && p.style !== 5) return;
@@ -479,10 +501,15 @@ export function layoutScaffold(tile, ix, iz, ts, street, city, out) {
 }
 
 /** The tops of the towers and the cranes over the big building sites: laid out once for the whole island. */
-export function layoutGlobal(city, zone, named, plan, out) {
+export function layoutGlobal(city, zone, named, plan, out, marks = []) {
+  // the landmarks' pieces, floodlit warm after dark (the colour index in the trim's low bits)
+  for (const [piece, x, y, z, yaw] of marks) {
+    const v = LANDMARK_PIECES.indexOf(piece);
+    if (v >= 0) out[G.landmark].push(v, x, y, z, yaw, 1, 1, 1, 0, 1);
+  }
   const famous = named.filter((b) => b.h >= 80);
   for (const p of city.prisms) {
-    if (p.clutter || p.y1 < 90 || p.style > 2) continue;
+    if (p.clutter || p.top || p.y1 < 90 || p.style > 2) continue;
     // only the topmost tier (nothing stands higher at its middle), wide enough to carry it, not a named tower
     if (city.heightAt(p.cx, p.cz) !== p.y1) continue;
     if (famous.some((b) => b.x > p.minx - 15 && b.x < p.maxx + 15 && b.z > p.minz - 15 && b.z < p.maxz + 15)) continue;
@@ -576,6 +603,7 @@ export class ArchParts {
     this.streets = world.streets;
     this.street = world.street;
     this.named = world.named || [];
+    this.marks = (world.meta && world.meta.marks) || [];
     this.plan = world.plan || { tiles: [] };
     // which way the southern sky is, for the dishes
     const a = world.project(40.75, -73.98),
@@ -593,8 +621,9 @@ export class ArchParts {
 
   async load() {
     if (!this.on) return;
-    const kit = await loadKits('assets/models/arch.glb').catch(() => null);
-    if (!kit) return;
+    const [arch, marks] = await Promise.all([loadKits('assets/models/arch.glb').catch(() => null), loadKits('assets/models/landmarks.glb').catch(() => ({}))]);
+    if (!arch) return;
+    const kit = { ...arch, ...marks };
     // per group and variant, its geometry at each level; and the modelled size of the roof parts
     this.geo = GROUPS.map(() => []);
     this.size = GROUPS.map(() => []);
@@ -756,11 +785,16 @@ export class ArchParts {
             : t < 30.5 ? grade(vWall, band)                                                                // the building's wall
             : t < 31.5 ? grade(vTrim, band)                                                                // ... and its trim
             : t < 32.5 ? grade(vec3(.62, .3, .2), band)                                                    // terracotta
-            : grade(vec3(.16, .16, .18), band);                                                            // tar and roofing felt
+            : t < 33.5 ? grade(vec3(.16, .16, .18), band)                                                  // tar and roofing felt
+            : t < 34.5 ? grade(vec3(.84, .86, .9), band)                                                   // stainless steel
+            : t < 35.5 ? grade(vec3(.95, .74, .22), band)                                                  // gold leaf
+            : t < 36.5 ? grade(vec3(.88, .85, .78), band)                                                  // pale stone
+            : t < 37.5 ? mix(grade(vec3(.84, .14, .16), band), vec3(1.0, .16, .22) * 2.2, uNight)          // neon, lit after dark
+            : mix(grade(vec3(.24, .29, .35), band), vec3(1.0, .93, .78) * 1.5, uNight);                    // a window, lit after dark
           // a tower's crown floodlit after dark (all but its glass, bulbs and beacons) in the colour the facade shader
           // washes its top with
           float fl = vFl;
-          if (abs(vGrp - ${G.tower}.0) < .5 && fl > .5 && uNight > .01 && t > 13.5 && abs(t - 20.0) > .5) {
+          if ((abs(vGrp - ${G.tower}.0) < .5 || abs(vGrp - ${G.landmark}.0) < .5) && fl > .5 && uNight > .01 && t > 13.5 && t < 36.5 && abs(t - 20.0) > .5) {
             vec3 cc = fl < 1.5 ? mix(uAccent, vec3(1.0, .92, .75), .5) : fl < 2.5 ? vec3(.92, .95, 1.0) : fl < 3.5 ? uAccent : mix(uDisc, vec3(1.0), .3);
             // lit from the roofs below, stronger from one side, so each face keeps its own shade and the tops catch least
             float fs = n.y > .5 ? .5 : mix(.58, 1.0, .5 + .5 * dot(n.xz, vec2(.6, -.8)));
@@ -813,7 +847,7 @@ export class ArchParts {
     this._cand = GROUPS.map((g) => ({ k: new Float64Array(g.cap * 6), n: 0 }));
     // the tower tops and the cranes, laid out once for the whole island
     const glob = GROUPS.map(() => []);
-    layoutGlobal(this.city, this.zone, this.named, this.plan, glob);
+    layoutGlobal(this.city, this.zone, this.named, this.plan, glob, this.marks);
     this._global = glob.map((a) => Float32Array.from(a));
   }
 

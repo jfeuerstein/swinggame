@@ -402,6 +402,40 @@ const { open } = require('./harness');
         { off: pages.off.map((q) => q.id + ' ' + q.cards), on: pages.on.map((q) => q.id + ' ' + q.sets + ' rows') },
       );
     }
+    // --- the landmarks are built as themselves (tools/build_city.py LANDMARKS): their modelled pieces placed and
+    // drawn from anywhere, felt through hidden stand-ins (the Empire State's mast, the arch over Washington Square,
+    // with its opening clear), One World Trade's tapered glass drawn as lofted walls, and the needles to whip round
+    {
+      const A = await import('/src/world/archparts.js'),
+        G = A.ARCH_G,
+        city = world.city,
+        marks = world.meta.marks || [],
+        ar = game.arch,
+        lm = ar && ar._global ? ar._global[G.landmark] : [],
+        p = { x: 78.8, z: 2131.2 }, // the arch's middle
+        wtc = city.prisms.filter((q) => q.top && Math.abs(q.cx + 129.7) < 3 && Math.abs(q.cz - 4551.4) < 3);
+      ok('the landmark pieces are placed', marks.length >= 19 && marks.every((m) => A.LANDMARK_PIECES.includes(m[0])) && lm.length / 10 === marks.length, {
+        marks: marks.length,
+        placed: lm.length / 10,
+      });
+      ok(
+        'every landmark piece is modelled at both levels',
+        !!ar && ar.geo[G.landmark].length === A.LANDMARK_PIECES.length && ar.geo[G.landmark].every((ids) => ids && ids[0] >= 0 && ids[1] >= 0),
+        { pieces: ar && ar.geo[G.landmark].map((ids) => ids && ids.join('/')).join(' ') },
+      );
+      ok(
+        'the landmarks are felt where they are modelled',
+        city.heightAt(0.6, -0.3) > 440 && city.heightAt(-129.7, 4551.4) > 540 && city.solidAt(p.x, 18, p.z) && !city.solidAt(p.x, 5, p.z),
+        { esb: city.heightAt(0.6, -0.3), wtc: city.heightAt(-129.7, 4551.4), arch: [city.solidAt(p.x, 18, p.z), city.solidAt(p.x, 5, p.z)] },
+      );
+      ok('One World Trade tapers as it rises', wtc.length === 1 && wtc[0].y0 === 57 && wtc[0].y1 > 416 && city.prisms.every((q) => q.id >= 0), {
+        lofted: wtc.length,
+      });
+      const tops = game.surfaces.tops.filter((t) => t.pivot && t.top > 300);
+      ok('the Empire State mast and the Chrysler needle are pivots to whip round', tops.length >= 3, {
+        tops: tops.map((t) => t.kind + ' ' + Math.round(t.top)),
+      });
+    }
     // --- the modelled window units and awnings go where the facade shader paints them: the shader's hash, run on the
     // GPU over a grid of window ids, and its single-precision port in archparts.js make the same choices
     {

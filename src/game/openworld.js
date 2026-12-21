@@ -198,7 +198,7 @@ export class OpenWorld {
     // --- summits: the highest roofs on the island, spaced out so each is its own climb, and then each district's own
     // tallest until it has six, so every district has roofs for a Summit Run (src/game/courses.js) to chain together
     const tops = this.city.prisms
-      .filter((p) => p.y1 >= 90 && p.style !== 4 && Math.abs(city.heightAt(p.cx, p.cz) - p.y1) <= 0.6) // the top tier at its own centre
+      .filter((p) => p.y1 >= 90 && p.style !== 4 && !p.top && Math.abs(city.heightAt(p.cx, p.cz) - p.y1) <= 0.6) // the top tier at its own centre
       .sort((a, b) => b.y1 - a.y1);
     const summit = (p) => {
       const named = this.game.nearestNamed(p.cx, p.cz, 70);

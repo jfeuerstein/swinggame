@@ -121,22 +121,183 @@ def ngon(c, r, n=8):
 
 
 # ---------------------------------------------------------------- landmarks
-# Hand authored massing for the most recognisable towers.  The footprint data
-# only carries one roof height per lot, so setbacks / crowns / spires are
-# described here as tiers: ('s', y0, y1, sx, sz) scales the lot polygon about
-# its centroid, ('o', y0, y1, radius) is an octagonal shaft at the centroid.
-LANDMARK_TIERS = [
-    ('Empire State Building', 40.74844, -73.98566, 5, [
-        ('s', 0, 24, 1, 1), ('s', 24, 90, .74, .86), ('s', 90, 300, .47, .70), ('s', 300, 320, .40, .60),
-        ('o', 320, 345, 11), ('o', 345, 373, 8), ('o', 373, 381, 5), ('o', 381, 443, 1.4)]),
-    ('Chrysler Building', 40.75160, -73.97535, 5, [
-        ('s', 0, 60, 1, 1), ('s', 60, 120, .8, .8), ('s', 120, 238, .52, .52),
-        ('s', 238, 252, .44, .44), ('s', 252, 264, .35, .35), ('s', 264, 274, .26, .26), ('s', 274, 282, .16, .16),
-        ('o', 282, 319, 1.1)]),
-    ('One World Trade Center', 40.71300, -74.01320, 2, [
-        ('s', 0, 57, 1, 1), ('s', 57, 150, .96, .96), ('s', 150, 240, .90, .90), ('s', 240, 330, .83, .83),
-        ('s', 330, 417, .75, .75), ('o', 417, 441, 3.2), ('o', 441, 541, 1.2)]),
+# The buildings that make the skyline New York's, built by hand.  A footprint carries one roof height per lot, so
+# their setbacks, slopes and tapers are described here, and what no extruded outline can be (the Chrysler crown, the
+# Empire State mast, the Radio City marquee, the Grand Central front, the statue in the harbour) is modelled in
+# tools/blender/landmark_kit.py and placed from here (world.json 'marks', drawn by src/world/archparts.js).
+# Each landmark is found by its building id (BIN); its parts are in metres from its footprint's centroid, x east,
+# z south (the game's frame), turned by `rot` degrees (x towards z) when the building stands off the grid:
+#   L(y0, y1)                  the lot's own outline
+#   R(y0, y1, x0, x1, z0, z1)  a rectangle
+#   O(y0, y1, r, x, z, n)      a regular polygon (an octagon unless n says otherwise)
+#   P(y0, y1, pts)             any outline
+#   T(y0, y1, bottom, top)     walls ruled from one outline up to another with as many corners, each top corner at
+#                              its own height (x, z, y): drawn only, its shape felt through solid parts
+#   M(piece, x, y, z, yaw)     a modelled piece (yaw in degrees, the way three.js turns about y)
+# solid=True: felt (collisions, roofs, rope anchors) but not drawn, standing in for a modelled piece or a taper;
+# st= the facade style of that part (style_for when the landmark gives none).
+SOLID, LOFT = 64, 128             # flag bits over the style byte in city.bin
+
+
+def L(y0, y1, **o): return dict(o, f='lot', y0=y0, y1=y1)
+def R(y0, y1, x0, x1, z0, z1, **o): return dict(o, f='poly', y0=y0, y1=y1, pts=[(x0, z0), (x1, z0), (x1, z1), (x0, z1)])
+def O(y0, y1, r, x=0.0, z=0.0, n=8, **o): return dict(o, f='poly', y0=y0, y1=y1, pts=ngon((x, z), r, n))
+def P(y0, y1, pts, **o): return dict(o, f='poly', y0=y0, y1=y1, pts=pts)
+def T(y0, y1, bottom, top, **o): return dict(o, f='loft', y0=y0, y1=y1, pts=bottom, top=top)
+def M(piece, x, y, z, yaw=0.0): return dict(f='mark', piece=piece, x=x, y=y, z=z, yaw=yaw)
+
+
+def box_steps(x, z, steps, y=0.0, **o):
+    """Stacked squares (width, height) centred on (x, z): the solid stand-in for a stepped crown."""
+    out = []
+    for w, h in steps:
+        out.append(R(y, y + h, x - w / 2, x + w / 2, z - w / 2, z + w / 2, solid=True, **o))
+        y += h
+    return out
+
+
+def wtc_taper():
+    # One World Trade: a 200 ft square that turns as it rises into a 145 ft square at 45 degrees, eight tall triangles
+    # of glass.  The bottom keeps each square corner twice and the top each diamond corner twice, so the faces pair up:
+    # one rising from each side of the square to a diamond corner, one hanging from each diamond side to a square corner.
+    a, d, y0, y1 = 30.5, 31.25, 57.0, 417.0
+    C = [(a, a), (-a, a), (-a, -a), (a, -a)]
+    D = [(0, d), (-d, 0), (0, -d), (d, 0)]
+    bottom = [C[0], C[1], C[1], C[2], C[2], C[3], C[3], C[0]]
+    top = [(x, z, y1) for x, z in (D[0], D[0], D[1], D[1], D[2], D[2], D[3], D[3])]
+    parts = [T(y0, y1, bottom, top)]
+    n = 18
+    for k in range(n):                      # felt as octagonal slabs, each its mid-height section
+        t = (k + .5) / n
+        sec = [(bx + (tx - bx) * t, bz + (tz - bz) * t) for (bx, bz), (tx, tz, _) in zip(bottom, top)]
+        parts.append(P(y0 + (y1 - y0) * k / n, y0 + (y1 - y0) * (k + 1) / n, sec, solid=True))
+    return parts
+
+
+def citi_tower(cx, cz, h=23.95, y0=35.0, yn=279.0, ys=231.0):
+    # Citigroup Center: a 157 ft square tower held 114 ft up on four columns at the middle of its sides and a core,
+    # its crown sliced off at 45 degrees towards the south
+    x0, x1, z0, z1 = cx - h, cx + h, cz - h, cz + h
+    parts = [T(y0, yn, [(x0, z0), (x1, z0), (x1, z1), (x0, z1)], [(x0, z0, yn), (x1, z0, yn), (x1, z1, ys), (x0, z1, ys)], st=2),
+             R(y0, ys, x0, x1, z0, z1, solid=True)]
+    c = 3.65
+    for sx, sz in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+        px, pz = cx + sx * (h - c), cz + sz * (h - c)
+        parts.append(R(0, y0, px - c, px + c, pz - c, pz + c, st=3))
+    parts.append(R(0, y0, cx - 6, cx + 6, cz - 6, cz + 6, st=3))
+    n = 6
+    for k in range(n):                      # the slope, felt as steps
+        ya, yb = ys + (yn - ys) * k / n, ys + (yn - ys) * (k + 1) / n
+        zf = z0 + (z1 - z0) * (yn - (ya + yb) / 2) / (yn - ys)
+        parts.append(R(ya, yb, x0, x1, z0, zf, solid=True))
+    return parts
+
+
+ESB = (4.3, -0.85)                    # the tower's centre on its lot
+CHR = (2.6, 1.15)
+WOOL = 14.2
+W40 = (3.5, 2.5)                     # its tower on the main block, square to Wall and Pine Streets
+STP = -52.0                           # St Patrick's west front
+LANDMARKS = [
+    dict(bin=1015862, name='Empire State Building', st=5, roof=381, parts=[
+        L(0, 24),
+        R(24, 90, ESB[0] - 46.4, ESB[0] + 46.4, ESB[1] - 25.45, ESB[1] + 25.45),
+        R(90, 265, ESB[0] - 31, ESB[0] + 31, ESB[1] - 21, ESB[1] + 21),
+        R(265, 300, ESB[0] - 27, ESB[0] + 27, ESB[1] - 18, ESB[1] + 18),
+        R(300, 315, ESB[0] - 23, ESB[0] + 23, ESB[1] - 15, ESB[1] + 15),
+        R(315, 320, ESB[0] - 19, ESB[0] + 19, ESB[1] - 12, ESB[1] + 12),
+        M('esb_mast', ESB[0], 320, ESB[1]),
+        R(320, 326, ESB[0] - 10, ESB[0] + 10, ESB[1] - 10, ESB[1] + 10, solid=True),
+        O(326, 368, 6.8, *ESB, solid=True), O(368, 381, 3.6, *ESB, solid=True), O(381, 443, 0.8, *ESB, solid=True)]),
+    dict(bin=1036156, name='Chrysler Building', st=5, roof=282, parts=[
+        L(0, 60),
+        R(60, 120, CHR[0] - 24, CHR[0] + 24, CHR[1] - 24, CHR[1] + 24),
+        R(120, 200, CHR[0] - 18, CHR[0] + 18, CHR[1] - 18, CHR[1] + 18),
+        R(200, 238, CHR[0] - 16, CHR[0] + 16, CHR[1] - 16, CHR[1] + 16),
+        M('chrysler_crown', CHR[0], 238, CHR[1]),
+        *box_steps(*CHR, [(30, 10.5), (26.4, 4.7), (22.8, 4.8), (19.2, 4.7), (15.6, 4.8), (12, 4.7), (8.4, 4.7)], y=238),
+        O(276.9, 319, 1.2, *CHR, solid=True)]),
+    dict(bin=1088469, name='One World Trade Center', st=2, roof=417, parts=[
+        L(0, 57), *wtc_taper(), M('wtc_spire', 0, 417, 0),
+        O(417, 425, 4.5, solid=True), O(425, 541, 1.0, solid=True)]),
+    # the slab with its sheer east face over the plaza, stepping back on its long sides; the annex to Sixth Avenue
+    dict(bin=1076262, name='Rockefeller Center', roof=259, parts=[
+        L(0, 22), R(22, 70, -60, -20, -28, 28),
+        R(22, 100, -20, 79, -25, 25), R(100, 165, -12, 79, -22, 22), R(165, 215, -4, 79, -19, 19), R(215, 259, 6, 79, -15.5, 15.5)]),
+    dict(bin=1083861, name=None, parts=[L(0, 123.7)], marks=[
+        M('radiocity_marquee', -18.9, 0, 30.35), M('radiocity_sign', -18.9, 0, 30.35)]),
+    dict(bin=1083862, name='Radio City Music Hall', parts=None),
+    dict(bin=1036474, name='Citigroup Center', st=3, roof=279, parts=[
+        P(0, 25, [(-14.8, -26.5), (60.8, -26.9), (60.9, 3.9), (32.4, 4.0), (32.5, 33.8), (1.2, 33.9), (1.2, 31.7), (-14.8, 31.8)]),
+        P(0, 20, [(-45.1, -10.1), (-57.0, -10.0), (-62.7, -14.6), (-62.7, -25.0), (-60.3, -27.1), (-45.1, -27.2)]),
+        *citi_tower(-38.75, -3.05)]),
+    dict(bin=1036465, name='Seagram Building', st=2, roof=157, parts=[
+        R(0, 157, -32.8, -6.1, -21.5, 21.5), R(0, 150, -6.1, 2.1, -13.2, 13.2), R(0, 40, 2.1, 27.6, -30.0, 30.0)]),
+    dict(bin=1083875, name='United Nations Secretariat', st=2, roof=154, parts=[L(0, 154)]),
+    dict(bin=1016278, name='Flatiron Building', st=0, roof=87, parts=[L(0, 87)]),
+    dict(bin=1085630, name='MetLife Building', st=1, roof=246, parts=[
+        L(0, 40), P(40, 246, [(44, -8), (44, 8), (30, 21), (-30, 21), (-44, 8), (-44, -8), (-30, -21), (30, -21)])]),
+    dict(bin=1035381, name='Grand Central Terminal', st=5, parts=[
+        L(0, 33), R(33, 40, -26, 26, -35, 18), M('gct_facade', 0.05, 0, 43.8)]),
+    dict(bin=1081150, name='St. Patrick\'s Cathedral', st=5, parts=[
+        L(0, 22),
+        P(22, 33, [(-41.6, -8), (-1.7, -8), (-1.7, -23), (14.3, -23), (14.3, -8), (42.6, -8), (42.6, 8), (14.3, 8),
+                   (14.3, 23), (-1.7, 23), (-1.7, 8), (-41.6, 8)]),
+        M('stpat_front', STP, 0, 0.3), M('stpat_roof', STP, 0, 0.3),
+        *[q for s in (-1, 1) for q in (
+            R(22, 48, STP - 0.6, STP + 10.5, min(8.8 * s, 19.3 * s) + .3, max(8.8 * s, 19.3 * s) + .3, solid=True),
+            O(48, 60, 4.75, STP + 5.0, 14.05 * s + .3, solid=True), O(60, 80, 3.0, STP + 5.0, 14.05 * s + .3, solid=True),
+            O(80, 100, 1.2, STP + 5.0, 14.05 * s + .3, solid=True))],
+        R(33, 38, -41.6, 42.6, -5.5, 6.1, solid=True), R(38, 43, -41.6, 42.6, -2.2, 2.8, solid=True),
+        R(33, 38, -0.2, 12.8, -20.7, 21.3, solid=True), R(38, 43, 3.4, 9.2, -20.7, 21.3, solid=True),
+        O(43, 60, 0.7, STP + 58.4, 0.3, solid=True)]),
+    dict(bin=1016741, name='MetLife Tower', st=0, roof=213, parts=[
+        L(0, 160), M('metlife_top', 0.2, 160, 0),
+        *[M('clock_face', x, 104, z, yaw) for x, z, yaw in ((0.2, 11.15, 0), (0.2, -11.15, 180), (13.4, 0, 90), (-13.2, 0, -90))],
+        R(160, 168, -12.75, 13.15, -10.85, 10.85, solid=True),
+        *box_steps(0.2, 0, [(20, 8), (14, 8), (8, 8)], y=168), O(192, 206, 2.6, 0.2, 0, solid=True),
+        O(206, 213, 0.6, 0.2, 0, solid=True)]),
+    dict(bin=1016880, name='New York Life Building', st=0, roof=143, parts=[
+        L(0, 95), R(95, 112, -50, 50, -24, 24), R(112, 128, -32, 32, -20, 20), R(128, 143, -15, 15, -15, 15),
+        M('nylife_pyramid', 0, 143, 0), *box_steps(0, 0, [(30, 3), (24, 9), (16, 9), (9, 9), (4, 6)], y=143),
+        O(179, 187, 0.4, solid=True)]),
+    dict(bin=1001018, name='40 Wall Street', st=0, rot='edge', roof=246, parts=[
+        L(0, 110), R(110, 175, W40[0] - 19, W40[0] + 19, W40[1] - 23, W40[1] + 23),
+        R(175, 215, W40[0] - 16, W40[0] + 16, W40[1] - 17, W40[1] + 17), R(215, 246, W40[0] - 14, W40[0] + 14, W40[1] - 14, W40[1] + 14),
+        M('wall40_top', W40[0], 246, W40[1]), *box_steps(*W40, [(27, 7), (19, 7), (11, 7), (5, 5)], y=246),
+        O(272, 283, 0.4, *W40, solid=True)]),
+    dict(bin=1087167, name='Woolworth Building', st=0, rot='edge', roof=200, parts=[
+        L(0, 112), R(112, 182, 1.4, 27.0, -12.8, 12.8), R(182, 200, 3.4, 25.0, -10.8, 10.8),
+        M('woolworth_crown', WOOL, 200, 0), *box_steps(WOOL, 0, [(21.6, 10), (16.4, 7), (13, 8), (8, 8), (5, 5)], y=200),
+        O(238, 241, 0.4, WOOL, 0, solid=True)]),
+    dict(bin=1088400, name='Washington Square Arch', rot='edge', parts=[
+        R(0, 14.35, -9.7, -4.55, -3.55, 3.55, solid=True), R(0, 14.35, 4.55, 9.7, -3.55, 3.55, solid=True),
+        R(14.35, 23.5, -9.7, 9.7, -3.55, 3.55, solid=True), M('wsq_arch', 0, 0, 0)]),
+    # the spine arches from 12 m at the ends to 29 m mid-length; the wings are only drawn
+    dict(bin=1089309, name='Oculus', rot='pca', parts=[
+        L(0, 12, solid=True), R(12, 20, -46, 46, -10, 10, solid=True), R(20, 26, -36, 36, -6, 6, solid=True),
+        R(26, 29, -22, 22, -3, 3, solid=True), M('oculus', 0, 0, 0)]),
+    # the statue faces south-east (compass 135, 106 on the grid), down the harbour to the Narrows
+    dict(bin=1000002, name='Statue of Liberty', st=5, parts=[
+        L(0, 8), M('liberty', 0, 8, 0, 74),
+        R(8, 20, -14, 14, -14, 14, solid=True), R(20, 47, -9.5, 9.5, -9.5, 9.5, solid=True),
+        O(47, 85, 4.0, solid=True), O(85, 93, 1.2, solid=True)]),
 ]
+
+
+def lot_angle(poly, how):
+    """The angle (degrees, x towards z) a lot stands off the grid: its longest side's, or its principal axis's."""
+    if how == 'pca':
+        c = centroid(poly)
+        sxx = sum((x - c[0]) ** 2 for x, z in poly)
+        szz = sum((z - c[1]) ** 2 for x, z in poly)
+        sxz = sum((x - c[0]) * (z - c[1]) for x, z in poly)
+        return math.degrees(.5 * math.atan2(2 * sxz, sxx - szz))
+    best = max(range(len(poly)), key=lambda i: math.dist(poly[i], poly[(i + 1) % len(poly)]))
+    (ax, az), (bx, bz) = poly[best], poly[(best + 1) % len(poly)]
+    a = math.degrees(math.atan2(bz - az, bx - ax))
+    return (a + 45) % 90 - 45
+
 
 # (name, lat, lon, spire top (m) or 0, tower scale or 0) – light touch fixes
 LANDMARK_SPIRES = [
@@ -144,7 +305,6 @@ LANDMARK_SPIRES = [
     ('Bank of America Tower', 40.75560, -73.98450, 366, 0),
     ('New York Times Building', 40.75615, -73.99010, 319, 0),
     ('Conde Nast Building', 40.75590, -73.98600, 341, 0),
-    ('Woolworth Building', 40.71230, -74.00810, 241, 0),
     ('30 Hudson Yards', 40.75385, -74.00090, 387, 0),
 ]
 
@@ -287,21 +447,27 @@ def find_near(lat, lon, rad=90.0, tallest=True):
     return best[1] if best else None
 
 
-for name, lat, lon, style, tiers in LANDMARK_TIERS:
-    b = find_near(lat, lon)
-    if not b:
-        print('  !! landmark not found', name); continue
-    b['name'] = name; b['tiers'] = tiers; b['lstyle'] = style
-    b['top'] = max(t[2] for t in tiers)
-    print('  landmark', name, 'bin', b['bin'], 'h %.0f area %.0f' % (b['h'], b['area']))
+by_bin = {}
+for b in blds:
+    by_bin.setdefault(b['bin'], []).append(b)
+for lm in LANDMARKS:
+    cand = by_bin.get(lm['bin'])
+    if not cand:
+        print('  !! landmark not found', lm['name'], lm['bin']); continue
+    b = max(cand, key=lambda q: q['area'])
+    b['lm'] = lm
+    if lm['name']:
+        b['name'] = lm['name']
+    print('  landmark', lm['name'] or lm['bin'], 'h %.0f area %.0f' % (b['h'], b['area']))
 for name, lat, lon, top, _ in LANDMARK_SPIRES:
     b = find_near(lat, lon)
-    if not b:
+    if not b or b.get('lm'):
         print('  !! spire target not found', name); continue
     b['name'] = name
     if top > b['h'] + 4:
         b['spire'] = top
     print('  spire', name, 'bin', b['bin'], 'h %.0f -> %.0f' % (b['h'], top))
+lm_names = {lm['name'] for lm in LANDMARKS}
 for name, lat, lon in EXTRA_NAMES:
     low = name in ('Grand Central Terminal', 'New York Public Library', 'The Vessel', 'Federal Hall', 'Trinity Church',
                    'City Hall', 'Castle Clinton', 'Washington Square Arch', 'Gracie Mansion', 'Dyckman Farmhouse',
@@ -313,36 +479,70 @@ for name, lat, lon in EXTRA_NAMES:
                    'South Street Seaport', 'Staten Island Ferry Terminal', 'Cooper Union', 'New Museum', 'Hotel Chelsea',
                    'Lever House', 'The Dakota', 'The Plaza Hotel', 'Bloomingdale\'s', 'Port Authority Bus Terminal')
     b = find_near(lat, lon, 60.0 if low else 90.0, tallest=not low)
-    if b and not b.get('tiers'):
+    if b and not b.get('lm') and name not in lm_names:
         b['name'] = name
 
 # ---------------------------------------------------------------- prisms
-prisms = []      # (poly, y0, y1, style, seed, building index)
+prisms = []      # (poly, y0, y1, style, seed, building index, flags (SOLID, LOFT), a loft's top corners (x, z, y))
 named = []
+marks = []       # the modelled landmark pieces: [piece, x, y, z, yaw (radians, as three.js turns about y)]
+
+
+def landmark(b, bi, seed, st, parts=True):
+    """A hand-built landmark's prisms and pieces; returns its highest point."""
+    lm, c = b['lm'], b['c']
+    rot = lm.get('rot', 0)
+    th = math.radians(lot_angle(b['poly'], rot) if isinstance(rot, str) else rot)
+    cs, sn = math.cos(th), math.sin(th)
+
+    def W(x, z):
+        return (c[0] + x * cs - z * sn, c[1] + x * sn + z * cs)
+    top, roof = 0.0, 0.0
+    for q in ((lm['parts'] or []) if parts else []) + lm.get('marks', []):
+        if q['f'] == 'mark':
+            wx, wz = W(q['x'], q['z'])
+            marks.append([q['piece'], round(wx, 2), round(q['y'], 2), round(wz, 2), round(math.radians(q['yaw']) - th, 4)])
+            continue
+        flags = SOLID if q.get('solid') else 0
+        if q['f'] == 'lot':
+            poly, tp = b['poly'], None
+        else:
+            poly = [W(x, z) for x, z in q['pts']]
+            tp = [W(x, z) + (y,) for x, z, y in q['top']] if q['f'] == 'loft' else None
+        y1 = max(t[2] for t in tp) if tp else q['y1']
+        if tp:
+            flags |= LOFT
+        if area2(poly) < 0:
+            poly, tp = poly[::-1], tp[::-1] if tp else None
+        prisms.append((poly, q['y0'], y1, q.get('st', lm.get('st', st)), seed, bi, flags, tp))
+        top = max(top, y1)
+        if not flags & SOLID:
+            roof = max(roof, y1)
+    b['top'] = lm.get('roof', roof or b['h'])
+    return top
+
+
 for bi, b in enumerate(blds):
     seed = (b['bin'] * 2654435761) & 0xFFFF
     st = style_for(b['year'], b['h'])
     c = b['c']
     top = b['h']
-    if b.get('tiers'):
-        for t in b['tiers']:
-            if t[0] == 's':
-                p = b['poly'] if t[3] == 1 and t[4] == 1 else scaled(b['poly'], c, t[3], t[4])
-                prisms.append((p, t[1], t[2], b['lstyle'], seed, bi))
-            else:
-                prisms.append((ngon(c, t[3]), t[1], t[2], 4, seed, bi))
-        top = b['top']
+    if b.get('lm') and b['lm']['parts'] is not None:
+        top = landmark(b, bi, seed, st)
     else:
         for p, y0, y1 in generic_tiers(b['poly'], b['h'], b['year'], b['area']):
-            prisms.append((p, y0, y1, st, seed, bi))
+            prisms.append((p, y0, y1, st, seed, bi, 0, None))
         if b.get('spire'):
             r = max(1.0, min(2.2, math.sqrt(b['area']) * .03))
-            prisms.append((ngon(c, r * 2.2), b['h'], b['h'] + (b['spire'] - b['h']) * .3, 4, seed, bi))
-            prisms.append((ngon(c, r), b['h'] + (b['spire'] - b['h']) * .3, b['spire'], 4, seed, bi))
+            prisms.append((ngon(c, r * 2.2), b['h'], b['h'] + (b['spire'] - b['h']) * .3, 4, seed, bi, 0, None))
+            prisms.append((ngon(c, r), b['h'] + (b['spire'] - b['h']) * .3, b['spire'], 4, seed, bi, 0, None))
             top = b['spire']
+        if b.get('lm'):
+            landmark(b, bi, seed, st, parts=False)
+            b.pop('top', None)
     if b.get('name'):
         named.append({'n': b['name'].strip(), 'x': round(c[0], 1), 'z': round(c[1], 1), 'h': round(top, 1)})
-print('  prisms', len(prisms), 'named', len(named))
+print('  prisms', len(prisms), 'named', len(named), 'landmark pieces', len(marks))
 
 # ---------------------------------------------------------------- land + parks
 boro = json.load(open(os.path.join(RAW, 'boro.geojson')))
@@ -402,7 +602,7 @@ for f in pk['features']:
 print('parks', len(parks))
 
 world = {'origin': {'lat': LAT0, 'lon': LON0, 'rotDeg': 29.0, 'mLat': M_LAT, 'mLon': M_LON},
-         'land': land, 'parks': parks, 'named': named}
+         'land': land, 'parks': parks, 'named': named, 'marks': marks}
 s = json.dumps(world, separators=(',', ':'))
 open(os.path.join(OUT, 'world.json'), 'w').write(s)
 print('world.json %.2f MB' % (len(s) / 1e6))
@@ -484,7 +684,7 @@ if os.path.isdir(RAW_STREET):
     info = [lots.info(b) for b in blds]
     grounds = {}
     for pi, p in enumerate(prisms):
-        if p[1] < 0.5:
+        if p[1] < 0.5 and not p[6]:
             grounds.setdefault(p[5], []).append((pi, p[0]))
     for bi, b in enumerate(blds):
         lots.layout(b, grounds.get(bi, []))
@@ -520,10 +720,11 @@ else:
 # ---------------------------------------------------------------- city.bin
 # header  : 'NYC2' f32 tile f32 q u32 tileCount
 # index   : tileCount x (i16 tx, i16 tz, u32 byteOffset, u32 prismCount)
-# prism   : u8 nverts, u8 style, u16 y0 (dm), u16 y1 (dm), u16 seed,
+# prism   : u8 nverts, u8 style (+ 64 felt only, not drawn; + 128 lofted, drawn only), u16 y0 (dm), u16 y1 (dm), u16 seed,
 #           u8 class letter (1 = A .. 26 = Z, 0 unknown), u8 floor height (2.5 cm, 0 unknown), u8 year - 1800 (0 unknown),
 #           u8 feature bits (lots.py),
 #           nverts x (i16 x, i16 z) in q units from tile origin,
+#           lofted only: nverts x (i16 x, i16 z, u16 y (dm)), the top corner over each bottom one,
 #           u8 span count, spans x (u8 edge, u8 category, u8 sign word, u8 variant, u16 u0 (dm), u16 u1 (dm))
 tiles = {}
 for pi, p in enumerate(prisms):
@@ -539,13 +740,15 @@ for key in sorted(tiles):
     ox, oz = key[0] * TILE, key[1] * TILE
     lst = sorted(tiles[key], key=lambda i: -prisms[i][2])        # tallest first (lets the LOD mesh stop early)
     for pi in lst:
-        poly, y0, y1, st, seed, bi = prisms[pi]
+        poly, y0, y1, st, seed, bi, flags, tp = prisms[pi]
         n = len(poly)
-        body += struct.pack('<BBHHH', n, st, int(round(y0 * 10)), min(65535, int(round(y1 * 10))), seed)
+        body += struct.pack('<BBHHH', n, st | flags, int(round(y0 * 10)), min(65535, int(round(y1 * 10))), seed)
         body += struct.pack('<BBBB', *info[bi])
         for x, z in poly:
             body += struct.pack('<hh', int(round((x - ox) / Q)), int(round((z - oz) / Q)))
-        sp = spans.get(pi, [])[:255]
+        for x, z, y in tp or []:
+            body += struct.pack('<hhH', int(round((x - ox) / Q)), int(round((z - oz) / Q)), int(round(y * 10)))
+        sp = spans.get(pi, [])[:255] if not flags else []
         body += struct.pack('<B', len(sp))
         for e, cat, word, var, u0, u1 in sp:
             body += struct.pack('<BBBBHH', e, cat, word, var, int(round(u0 * 10)), int(round(u1 * 10)))

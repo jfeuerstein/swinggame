@@ -1014,6 +1014,119 @@ class MassBuf {
   }
 }
 
+/** A landmark's lofted prism (tools/build_city.py LANDMARKS: One World Trade's glass triangles, Citigroup's sliced
+ * crown): each face ruled from a side of its outline up to the side of the top over it, its windows kept level and
+ * centred on the face; the top capped, and a soffit under one held up off the ground.  setV is the building's vertex
+ * constants (buildPrismGeometry). */
+function loftShell(p, B, setV, cell, K) {
+  const { pts, n, y0, y1, top } = p;
+  const emit = (c, uv, nx, ny, nz, kind, out) => {
+    const m = c.length / 3;
+    B.need(m, (m - 2) * 3);
+    const v = B.v;
+    B.pos.set(c, v * 3);
+    B.uv.set(uv, v * 2);
+    for (let q = 0; q < m; q++) {
+      B.nrm[(v + q) * 3] = Math.round(nx * 127);
+      B.nrm[(v + q) * 3 + 1] = Math.round(ny * 127);
+      B.nrm[(v + q) * 3 + 2] = Math.round(nz * 127);
+      setV(v + q, kind, y1);
+    }
+    return v;
+  };
+  for (let a = 0; a < n; a++) {
+    const b = (a + 1) % n,
+      ax = pts[a * 2],
+      az = pts[a * 2 + 1],
+      bx = pts[b * 2],
+      bz = pts[b * 2 + 1],
+      tax = top[a * 3],
+      tay = top[a * 3 + 1],
+      taz = top[a * 3 + 2],
+      tbx = top[b * 3],
+      tby = top[b * 3 + 1],
+      tbz = top[b * 3 + 2];
+    const lb = Math.hypot(bx - ax, bz - az),
+      lt = Math.hypot(tbx - tax, tbz - taz);
+    if (lb < 0.05 && lt < 0.05) continue;
+    // along the face (the longer of its two sides), and out from it as the outline winds
+    const len = Math.max(lb, lt),
+      ex = (lb >= lt ? bx - ax : tbx - tax) / len,
+      ez = (lb >= lt ? bz - az : tbz - taz) / len;
+    const c = [ax, y0, az, bx, y0, bz, tbx, tby, tbz, tax, tay, taz];
+    // the face's normal (Newell's, so a side shrunk to a point still gives it), turned outward
+    let nx = 0,
+      ny = 0,
+      nz = 0;
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      nx += (c[i * 3 + 1] - c[j * 3 + 1]) * (c[i * 3 + 2] + c[j * 3 + 2]);
+      ny += (c[i * 3 + 2] - c[j * 3 + 2]) * (c[i * 3] + c[j * 3]);
+      nz += (c[i * 3] - c[j * 3]) * (c[i * 3 + 1] + c[j * 3 + 1]);
+    }
+    const nl = Math.hypot(nx, ny, nz) || 1,
+      out = nx * ez - nz * ex >= 0;
+    nx /= out ? nl : -nl;
+    ny /= out ? nl : -nl;
+    nz /= out ? nl : -nl;
+    // windows level and centred on the face, as on any other wall (gridOf)
+    const grid = gridOf(a, len, cell),
+      mx = (ax + bx + tax + tbx) / 4,
+      mz = (az + bz + taz + tbz) / 4,
+      u = (x, z) => grid.u0 + len / 2 + (x - mx) * ex + (z - mz) * ez;
+    const v = emit(c, [u(ax, az), y0, u(bx, bz), y0, u(tbx, tbz), tby, u(tax, taz), tay], nx, ny, nz, Math.abs(ny) < 0.35 ? K.WALL : K.PLAIN);
+    const fc = [Math.min(255, grid.cells), Math.round((grid.margin / cell) * 250), 0, Math.min(255, Math.round(y0 * 2))];
+    for (let q = 0; q < 4; q++) B.face.set(fc, (v + q) * 4);
+    const I = B.idx;
+    let i = B.i;
+    if (out) I.set([v, v + 1, v + 2, v, v + 2, v + 3], i);
+    else I.set([v, v + 2, v + 1, v, v + 3, v + 2], i);
+    B.i = i + 6;
+    B.v = v + 4;
+  }
+  // the top (flat, or One World Trade's diamond; sloped on Citigroup) and, held up on columns, the soffit under it
+  for (const up of [true, false]) {
+    if (!up && y0 < 0.5) continue;
+    const ring = [];
+    for (let a = 0; a < n; a++) {
+      const x = up ? top[a * 3] : pts[a * 2],
+        y = up ? top[a * 3 + 1] : y0,
+        z = up ? top[a * 3 + 2] : pts[a * 2 + 1],
+        l = ring[ring.length - 1];
+      if (!l || Math.hypot(l[0] - x, l[2] - z) > 0.05) ring.push([x, y, z]);
+    }
+    if (ring.length > 1 && Math.hypot(ring[0][0] - ring[ring.length - 1][0], ring[0][2] - ring[ring.length - 1][2]) < 0.05) ring.pop();
+    if (ring.length < 3) continue;
+    let nx = 0,
+      ny = 0,
+      nz = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const A = ring[i],
+        C = ring[(i + 1) % ring.length];
+      nx += (A[1] - C[1]) * (A[2] + C[2]);
+      ny += (A[2] - C[2]) * (A[0] + C[0]);
+      nz += (A[0] - C[0]) * (A[1] + C[1]);
+    }
+    const nl = Math.hypot(nx, ny, nz) || 1,
+      sg = ny >= 0 === up ? 1 / nl : -1 / nl;
+    const flat = ring.every((q) => Math.abs(q[1] - ring[0][1]) < 0.05);
+    const v = emit(
+      ring.flat(),
+      ring.flatMap((q) => [q[0], q[2]]),
+      nx * sg,
+      ny * sg,
+      nz * sg,
+      up && flat ? K.ROOF : K.PLAIN,
+    );
+    const faces = THREE.ShapeUtils.triangulateShape(
+      ring.map((q) => new THREE.Vector2(q[0], q[2])),
+      [],
+    );
+    for (const f of faces) B.idx.set(up ? [v + f[0], v + f[2], v + f[1]] : [v + f[0], v + f[1], v + f[2]], (B.i += 3) - 3);
+    B.v = v + ring.length;
+  }
+}
+
 /** Build one merged geometry for a list of prisms.  `zone(x, z)` names the neighbourhood (optional); with the
  * `city` the faces are probed for their neighbours (hidden ones are left out) and, with `detail`, the roofline and
  * ledges are modelled.  Prisms in `extras` get only those (their walls and roof are drawn elsewhere, plain: the
@@ -1045,9 +1158,10 @@ export function buildPrismGeometry(prisms, zone = null, city = null, detail = tr
     if (p.maxz > maxz) maxz = p.maxz;
     const cell = cellOf(p, L);
     // what the roofline does on each face
-    const P = city && detail ? parapetOf(p, L) : 0,
+    const loft = p.top,
+      P = city && detail && !loft ? parapetOf(p, L) : 0,
       corn = P > 0 && L.corn > 0,
-      probe = P > 0 || (city && !p.clutter) ? edgeProbe(p, city) : null;
+      probe = !loft && (P > 0 || (city && !p.clutter)) ? edgeProbe(p, city) : null;
     const hidden = new Uint8Array(n),
       open = new Uint8Array(n),
       party = new Uint8Array(n),
@@ -1075,7 +1189,7 @@ export function buildPrismGeometry(prisms, zone = null, city = null, detail = tr
       baseTop = Math.max(shopH, L.flags & 2 ? baseQ : 0);
     const shopEdge = new Uint8Array(n),
       beltEdge = new Uint8Array(n);
-    if (city && detail && !p.clutter && style <= 5 && style !== 4) {
+    if (city && detail && !p.clutter && !loft && style <= 5 && style !== 4) {
       for (let a = 0; a < n; a++) {
         if (hidden[a]) continue;
         const b = (a + 1) % n,
@@ -1160,6 +1274,10 @@ export function buildPrismGeometry(prisms, zone = null, city = null, detail = tr
       B.i = i;
       B.v = v + 4;
     };
+    if (loft) {
+      if (!only) loftShell(p, B, setV, cell, K);
+      continue;
+    }
     // the offset of an edge's ends by d along its normal, mitred where the next face carries the same feature
     const NRM = new Float32Array(n * 2);
     for (let a = 0; a < n; a++) {
@@ -1486,7 +1604,7 @@ export function roofClutter(prisms, city, tanks = null, parts = null) {
   const spaces = parts ? (parts.spaces ||= new Map()) : null;
   for (const p of prisms) {
     pid = p.id === undefined ? -1 : p.id;
-    if (p.style > 3 || p.y0 > 0) continue;
+    if (p.style > 3 || p.y0 > 0 || p.top) continue;
     const w = p.maxx - p.minx,
       d = p.maxz - p.minz,
       y = p.y1,

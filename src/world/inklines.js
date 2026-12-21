@@ -61,7 +61,7 @@ export function makeLineMaterial(env) {
 /** `extras`: prisms whose walls are drawn (and lined) elsewhere, so only their roofline is lined here. */
 export function buildLineGeometry(prisms, extras = null) {
   let segs = 0;
-  for (const p of prisms) segs += p.n * 2;
+  for (const p of prisms) segs += p.n * (p.top ? 3 : 2);
   const pos = new Float32Array(segs * 12),
     b = new Float32Array(segs * 12),
     side = new Float32Array(segs * 4),
@@ -87,6 +87,20 @@ export function buildLineGeometry(prisms, extras = null) {
       cz = p.cz !== undefined ? p.cz : (p.minz + p.maxz) / 2;
     const T = p._top; // the roofline as built: per face, its outer ends and height (a parapet's coping, a cornice)
     fold = p.fold ? 2 : 0;
+    if (p.top) {
+      // a landmark's lofted prism: its top outline, the folds running up from each bottom corner to the top one
+      // over it, and the soffit's outline when it is held up off the ground (all drawn with its walls, never as an extra)
+      const t = p.top;
+      for (let a = 0; a < n && !(extras && extras.has(p)); a++) {
+        const c = (a + 1) % n;
+        if (Math.hypot(t[c * 3] - t[a * 3], t[c * 3 + 2] - t[a * 3 + 2]) > 0.05)
+          seg(t[a * 3], t[a * 3 + 1], t[a * 3 + 2], t[c * 3], t[c * 3 + 1], t[c * 3 + 2], cx, cz);
+        seg(pts[a * 2], y0, pts[a * 2 + 1], t[a * 3], t[a * 3 + 1], t[a * 3 + 2], cx, cz);
+        if (y0 > 0.5 && Math.hypot(pts[c * 2] - pts[a * 2], pts[c * 2 + 1] - pts[a * 2 + 1]) > 0.05)
+          seg(pts[a * 2], y0, pts[a * 2 + 1], pts[c * 2], y0, pts[c * 2 + 1], cx, cz);
+      }
+      continue;
+    }
     for (let a = 0; a < n; a++) {
       const c = (a + 1) % n,
         pr = (a + n - 1) % n;
