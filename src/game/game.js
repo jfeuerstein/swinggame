@@ -109,6 +109,7 @@ export class Game {
     this.misprint.attachEnv(world.env.uniforms);
     this.misprint.attachMedia(world.media);
     this.letters = new Letters(scene, camera);
+    this.letters.onWord = () => this.run && (this.run.hush = Math.max(this.run.hush, 0.7)); // a word in the air and a move sign over the hero: one at a time
     this.letters.busy = () => this.hud?.bannerT > 0;
     this.letters.quietAt = (x, z) => world.media.isQuiet(x, z, 20);
     this.letters.mediumAt = (x, z) => this.mediumIdAt(x, z);
@@ -383,6 +384,7 @@ export class Game {
     p.on('jump', (kind) => kind === 'wall' && cu.did('wall'));
     p.on('trickHit', () => cu.did('trick'));
     p.on('reel', () => cu.did('reel'));
+    p.on('knock', () => cu.did('knock'));
     p.on('release', (perfect, auto, kind) => (kind === 'jib' || kind === 'spire') && cu.did(kind));
   }
 

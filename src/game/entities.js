@@ -652,6 +652,11 @@ export class Entities extends Emitter {
       const face = e.track ? (Math.hypot(e.vel.x, e.vel.z) > 0.5 ? Math.atan2(e.vel.x, e.vel.z) : e.yaw) : Math.atan2(dx, dz);
       e.yaw += angDiff(e.yaw, face) * Math.min(1, dt * 5);
       e.holder.rotation.y = e.yaw;
+      // knocked for a loop (src/game/knock.js): it spins on its way down and shakes itself level on the way back up
+      if (e.spin > 0) {
+        e.holder.rotation.y = e.yaw + e.spin * 11;
+        e.holder.rotation.z = Math.sin(e.spin * 9) * Math.min(1, e.spin * 0.6) * 0.9;
+      } else if (e.holder.rotation.z) e.holder.rotation.z = 0;
       if (e.flash > 0) {
         e.flash -= dt;
         e.inst.traverse((o) => {

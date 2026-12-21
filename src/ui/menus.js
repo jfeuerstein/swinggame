@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { fmtNum } from '../core/util.js';
 import { CHAPTERS, ROAM_START, xpForLevel } from '../game/chapters.js';
 import { TOOLS, TOOL_BY_ID } from '../game/gear.js';
-import { MODS, RARITY, TAGS, MOD_UNLOCK_LEVEL, MOD_BY_ID } from '../game/mods.js';
+import { MODS, RARITY, TAGS, MOD_UNLOCK_LEVEL, MOD_BY_ID, rollDraft } from '../game/mods.js';
 import { LANDMARKS } from '../game/landmarks.js';
 import { CREW, CREW_HINT, CREW_PRICE } from '../player/crew.js';
 import { TIMES } from '../world/sky.js';
@@ -16,8 +16,8 @@ import { MEDIA } from '../world/media.js';
 import { wonPlates, applyPlate } from '../game/plates.js';
 import { OBJECTS } from '../game/portfolio.js';
 import { RIVALS, REMATCH_TIERS } from '../game/rival.js';
-import { share, isFreed, showdownReady, district, ownedTools, hasTool, frontline, RECRUIT, SHOWDOWN_SHARE } from '../game/campaign.js';
-import { PACKAGES, DISTRICT_PACKAGE } from '../game/packages.js';
+import { share, isFreed, showdownReady, district, ownedTools, hasTool, frontline, RECRUIT, SHOWDOWN_SHARE, ORDER } from '../game/campaign.js';
+import { PACKAGES, DISTRICT_PACKAGE, packagePool } from '../game/packages.js';
 import { CREW_PERK } from '../player/crew.js';
 import { SHIFT_TIME } from '../game/dispatch.js';
 
@@ -200,6 +200,8 @@ export class Menus {
     );
     const grip = hasTool(this.save, 'b_gecko');
     const go = (opts) => this.click(() => g.transition(() => g.startShift(this.chapter, opts), g.chapterMedium(CHAPTERS[this.chapter])), 'start');
+    // a shift is packed for before it starts: one mod of three (not the first shift of all: it has a lesson in it)
+    const pack = (opts) => (rookie ? go(opts) : this.click(() => this.pack(this.chapter, (m) => go(m ? { ...opts, mods: [m.id] } : opts)())));
     const mins = Math.round(SHIFT_TIME / 60) + ' minutes';
     const main = !unlocked
       ? h('button', { class: 'btn', disabled: true }, icon('lock'), ' Locked', h('small', {}, 'Free ' + CHAPTERS[this.chapter - 1].name + ' first'))
@@ -207,12 +209,12 @@ export class Menus {
         ? h('button', { class: 'btn', onclick: go({ showdown: true }) }, 'Showdown', h('small', {}, 'Race ' + ch.boss.name + ' for ' + ch.name))
         : h(
             'button',
-            { class: 'btn', onclick: go({}) },
+            { class: 'btn', onclick: pack({}) },
             rookie ? 'First shift' : 'Start shift',
             h('small', {}, before ? 'Learn the line over Midtown' : rookie ? 'Take the city back' : mins + ' · beat the drones'),
           );
     const more = [
-      ready && unlocked ? h('button', { class: 'btn y', onclick: go({}) }, 'Shift', h('small', {}, mins)) : null,
+      ready && unlocked ? h('button', { class: 'btn y', onclick: pack({}) }, 'Shift', h('small', {}, mins)) : null,
       h(
         'button',
         { class: 'btn g', onclick: this.click(() => g.transition(() => g.startRoam(), g.roamMedium()), 'start') },
@@ -267,7 +269,7 @@ export class Menus {
               { class: 'btnrow' },
               h(
                 'button',
-                { class: 'btn g', disabled: !grip, onclick: grip ? go({ rain: true }) : null },
+                { class: 'btn g', disabled: !grip, onclick: grip ? pack({ rain: true }) : null },
                 icon('rain'),
                 ' Rain shift',
                 h('small', {}, grip ? 'Half as much pay again · slick walls' : 'Needs grip: Gecko Soles (free ' + DISTRICT.downtown + ')'),
@@ -1232,16 +1234,35 @@ export class Menus {
     );
   }
 
+  /**
+   * Packing for a shift: the first mod of the build, chosen on the ground.  The three on offer stay the same until a
+   * shift has been worked, so backing out does not deal again.
+   */
+  pack(chapter, onPick) {
+    const d = this.save.data,
+      ch = CHAPTERS[chapter],
+      key = d.stats.shifts + ':' + chapter + ':' + Math.round(share(this.save, ch.id) * 1000);
+    if (!this._packed || this._packed.key !== key)
+      this._packed = {
+        key,
+        choices: rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, packagePool(ch.id, ORDER)),
+      };
+    if (!this._packed.choices.length) return onPick(null);
+    this._draft(this._packed.choices, {}, 'Pack for ' + ch.name, 'One mod to set off with. More come with your deliveries', onPick, () => this.closeOverlay());
+  }
   draft(choices, run, onPick) {
+    this._draft(choices, run.held, 'Pick a mod', (run.dispatch ? run.dispatch.tally.delivered + ' delivered' : 'Showdown') + ' · your build so far', onPick);
+  }
+  _draft(choices, held, title, sub, onPick, onBack = null) {
     const opened = performance.now();
     this._overlay(
       'inkbg',
       h(
         'div',
         { class: 'center draft' },
-        h('h2', {}, 'Pick a mod'),
-        h('div', { class: 'sub' }, (run.dispatch ? run.dispatch.tally.delivered + ' delivered' : 'Showdown') + ' · your build so far'),
-        this.heldRow(run.held),
+        h('h2', {}, title),
+        h('div', { class: 'sub' }, sub),
+        onBack ? '' : this.heldRow(held),
         h('div', { style: 'height:16px' }),
         // a tap meant for the game (a zip, a jump) can land on the cards as they appear: ignore taps until they have risen
         ...choices.map((m) =>
@@ -1265,11 +1286,12 @@ export class Menus {
               h(
                 'div',
                 { class: 'st' },
-                run.held[m.id] ? 'Owned x' + run.held[m.id] + ', becomes x' + (run.held[m.id] + 1) : m.max > 1 ? 'Stacks up to x' + m.max : 'One of a kind',
+                held[m.id] ? 'Owned x' + held[m.id] + ', becomes x' + (held[m.id] + 1) : m.max > 1 ? 'Stacks up to x' + m.max : 'One of a kind',
               ),
             ),
           ),
         ),
+        onBack ? h('button', { class: 'btn g', style: 'max-width:420px;margin:4px auto 0', onclick: this.click(onBack, 'back') }, 'Back') : '',
       ),
     );
   }
@@ -1412,6 +1434,7 @@ export class Menus {
           ['Late (Halcyon first)', D.late],
           ['Broken or spilled', D.broken],
           ['Left to Halcyon', D.lost],
+          D.knocks ? ['Drones knocked down', D.knocks] : null,
           D.left ? ['Still in the bag', D.left] : null,
           ['Pay', coins(D.pay)],
           ['Tips (style, lead)', coins(D.tips)],

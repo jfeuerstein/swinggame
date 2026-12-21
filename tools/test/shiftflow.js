@@ -48,19 +48,25 @@ const ok = (cond, name, info) => {
         }
         return { state: g.state, run: r.state, over: r.over, tally: { ...D.tally }, bag: D.bag.length };
       }, want);
-    let s = await work(3);
-    ok(s.tally.delivered >= 3 && s.state === 'draft', label + ': three deliveries bring up a mod draft', s);
-    const shown = await page.evaluate(() => document.querySelectorAll('.draft .mod').length);
-    if (shown) {
-      await page.waitForTimeout(520); // the cards ignore taps until they have risen
-      await page.evaluate(() => document.querySelector('.draft .mod').click());
-    }
-    const after = await page.evaluate(() => {
-      game.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] }); // 'between' hands back to the board
-      return { state: game.state, run: game.run.state, held: Object.keys(game.run.held).length };
-    });
+    const pick = async () => {
+      const shown = await page.evaluate(() => document.querySelectorAll('.draft .mod').length);
+      if (shown) {
+        await page.waitForTimeout(520); // the cards ignore taps until they have risen
+        await page.evaluate(() => document.querySelector('.draft .mod').click());
+      }
+      return page.evaluate(() => {
+        game.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] }); // 'between' hands back to the board
+        return { state: game.state, run: game.run.state, held: Object.values(game.run.held).reduce((a, b) => a + b, 0) };
+      });
+    };
+    let s = await work(2);
+    ok(s.tally.delivered === 2 && s.state === 'draft', label + ': two deliveries bring up a mod draft', s);
+    const after = await pick();
     ok(after.state === 'play' && after.run === 'shift' && after.held >= 1, label + ': a picked mod is held and the shift goes on', after);
     s = await work(4);
+    const again = await pick();
+    ok(s.tally.delivered === 4 && s.state === 'draft' && again.held === after.held + 1, label + ': ...and two more bring up another', { s: s.state, ...again });
+    s = await work(5);
     ok(s.tally.stacked >= 2, label + ': two orders in the bag at once are stacked', s.tally);
     // pick something up and run the clock out: the board closes, the bag goes out in overtime, then the report
     const ot = await page.evaluate(() => {

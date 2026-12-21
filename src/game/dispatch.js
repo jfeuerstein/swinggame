@@ -23,6 +23,15 @@ const DWELL = 1.2; // seconds a drone hangs over a pickup
 const REACH = 12; // how close (across) to a pin counts
 const PICK_H = 32; // ...and how far above it (a courier can drop through the column from a swing)
 const DEPOTS = 3;
+/** Deliveries that bring up a mod draft: soon and often to begin with. */
+const DRAFTS = new Set([2, 4, 7, 10, 14, 18]);
+/** Seconds a knocked drone is out of the race for. */
+const DOWN = 5;
+/** What happens on the clock's way down: two of these a shift, at these seconds left (see _event). */
+const EVENTS = ['priority', 'payroll', 'blackout'],
+  EVENT_AT = [212, 104];
+const PRIORITY = 3, // how much more a priority order pays
+  DARK = 18; // seconds Halcyon's drones hang in the air for when its network goes down
 /** A save's first order: a box, close by, both ends on the street. */
 const FIRST = { type: 'parcel', pick: [90, 190], drop: [220, 340] };
 const STACK = 1.2, // two orders in the bag at once both pay this much more
@@ -83,7 +92,7 @@ export class Dispatch {
     this.rain = !!opts.rain || !!(run.kit && run.kit.includes('b_gecko'));
     this.sky = run.kit ? run.kit.includes('g_long') : hasTool(run.save, 'g_long'); // the Long Line reaches the supertalls' roofs: sky drops come up
     this.deal = run.daily ? [] : null; // the daily's orders, dealt in one fixed sequence (see _roll)
-    this.clock = SHIFT_TIME;
+    this.clock = SHIFT_TIME - (run.mods.rush ? 60 : 0);
     this.overtime = false;
     this.done = false;
     this.started = false;
@@ -96,11 +105,32 @@ export class Dispatch {
     this.pool = packagePool(this.district, ORDER);
     this.rnd = mulberry32(run.seed ^ 0x2c1b3c6d);
     this.crnd = mulberry32(run.seed ^ 0x51a7e5); // customers' notes and regulars: their own stream, so the orders stay as tuned
-    this.tally = { delivered: 0, late: 0, broken: 0, lost: 0, left: 0, pay: 0, tips: 0, lead: 0, stacked: 0, photo: 0, combos: 0, best: null, byType: {} };
+    this.tally = {
+      delivered: 0,
+      late: 0,
+      broken: 0,
+      lost: 0,
+      left: 0,
+      pay: 0,
+      tips: 0,
+      lead: 0,
+      stacked: 0,
+      photo: 0,
+      combos: 0,
+      knocks: 0,
+      best: null,
+      byType: {},
+    };
     this.combos = []; // what the packages in the bag are doing together (packages.js bagCombos)
     // a courier's first shift is coached: one line the first time each idea comes up (see _coach)
     this.coaching = run.save.data.stats.shifts < 1 && !run.daily;
     this.lead = false; // the first order of all, on its own: no clock, no strike, a drone that dawdles (see begin)
+    // the shift's two surprises, from dice of their own (a courier's first shift has enough going on without them)
+    const ev = mulberry32(run.seed ^ 0x3e7e27),
+      kinds = [...EVENTS];
+    this.events = run.save.data.stats.shifts < 1 && !run.daily ? [] : EVENT_AT.map((at) => ({ at, kind: kinds.splice(Math.floor(ev() * kinds.length), 1)[0] }));
+    this.dark = 0; // Halcyon's network is down: seconds left of it
+    this.payroll = null; // the payroll drone, while there is one to chase
     this.said = {};
     this.lines = [];
     this.depots = this._depots();
@@ -216,9 +246,14 @@ export class Dispatch {
     return pick && drop ? { type, pick, drop, sky } : null;
   }
 
-  _newOrder() {
+  /** Takes seconds off the clock (Rush Hour). */
+  cutClock(s) {
+    if (!this.overtime) this.clock = Math.max(25, this.clock - s);
+  }
+
+  _newOrder(priority = false) {
     const L = this.L,
-      roll = this._roll();
+      roll = priority ? this._place(this.player.pos, this.rnd, this.run.rnd, 12, (q) => this._crowded(q)) : this._roll();
     if (!roll) return null;
     const { type, pick, drop, sky } = roll,
       def = PACKAGES[type],
@@ -234,6 +269,7 @@ export class Dispatch {
       t: 0,
       parcel: null,
       stacked: false,
+      priority,
     };
     o.dist = Math.hypot(drop.x - pick.x, drop.z - pick.z);
     // who it is for: a note from the customer, and now and then one of the district's regulars with the next line of
@@ -244,7 +280,7 @@ export class Dispatch {
       const busy = [...this.board, ...this.bag].map((q) => q.regular && q.regular.id).filter(Boolean);
       o.regular = pickRegular(this.district, (save.regulars ||= {}), isFreed(this.run.save, this.district), this.crnd, busy);
     }
-    o.pay = (def.pay + 0.06 * o.dist) * (1 + 0.08 * (L - 1)) * (sky ? 1.6 : 1) * (this.rain ? 1.5 : 1);
+    o.pay = (def.pay + 0.06 * o.dist) * (1 + 0.08 * (L - 1)) * (sky ? 1.6 : 1) * (this.rain ? 1.5 : 1) * (priority ? PRIORITY : 1);
     this._fly(o);
     o.pin = this.ents.spawnBeacon(pick.x, pick.y, pick.z, hex(PICK_COLOR), 7, 120, 0);
     this.board.push(o);
@@ -408,8 +444,11 @@ export class Dispatch {
       const dx = pp.x - o.drop.x,
         dz = pp.z - o.drop.z,
         dy = pp.y - 0.55 - o.drop.y;
-      if (dx * dx + dz * dz < REACH * REACH && dy > -4 && dy < PICK_H) this._deliver(o);
+      const arm = r.mods.throw || 0; // Good Arm
+      if (dx * dx + dz * dz < (REACH + arm) * (REACH + arm) && dy > -4 - arm && dy < PICK_H + arm) this._deliver(o);
     }
+    this._events(dt);
+    r.knocker.update(dt, this._targets());
     this._closeCalls();
     this._hum();
     if (this.overtime && !this.bag.length) {
@@ -466,10 +505,18 @@ export class Dispatch {
   }
 
   _drone(o, dt) {
+    if (this.dark > 0) return; // its network is down: every one of them hangs where it was, and its time with it
     o.t += dt;
     const d = o.drone;
     if (!d || !d.e || d.e.dead) return;
     const e = d.e;
+    if (d.down > 0) {
+      // knocked: it drops, spins, and climbs back to where it was (its times already allow for it: _knock)
+      d.down = Math.max(0, d.down - dt);
+      e.spin = d.down;
+      d.pos.y = d.y0 - 7 * Math.sin(Math.PI * (d.down / d.downT));
+      return;
+    }
     switch (d.phase) {
       case 'wait':
         d.t += dt;
@@ -531,6 +578,159 @@ export class Dispatch {
     }
   }
 
+  /** What there is to knock out of the sky (src/game/knock.js): every drone on its way somewhere, once each, and the payroll. */
+  _targets() {
+    const out = (this._tg ||= []);
+    out.length = 0;
+    for (const list of [this.board, this.bag, this.gone])
+      for (const o of list) {
+        const d = o.drone;
+        if (!d || !d.e || d.e.dead || d.hit || d.phase === 'wait' || d.phase === 'leave') continue;
+        out.push((d.target ||= { key: o.id, pos: d.pos, r: 2.2, knock: () => this._knock(o) }));
+      }
+    if (this.payroll && !this.payroll.leaving) out.push(this.payroll.target);
+    return out;
+  }
+
+  /** A drone has been hit: out of the race for a few seconds, once each. */
+  _knock(o) {
+    const d = o.drone,
+      r = this.run,
+      more = r.mods.bumper, // Bumper
+      down = DOWN * (more ? 2 : 1);
+    d.hit = true;
+    d.down = d.downT = down;
+    d.y0 = d.pos.y;
+    d.e.flash = 0.25;
+    if (d.phase === 'fly1') d.atPick += down;
+    d.atDrop += down;
+    this.tally.knocks++;
+    const tips = r.addCoins(more ? 20 : 5);
+    // it had got to the pickup first and was making off with the order: now you have it, and it has to catch you
+    if (o.state === 'lost' && !this.overtime && this.bag.length < this.player.stats.bag) {
+      this.gone.splice(this.gone.indexOf(o), 1);
+      this.tally.lost--;
+      this.tally.stolen = (this.tally.stolen || 0) + 1;
+      if (d.e.cargo) d.e.cargo.visible = false;
+      this._take(o, 'STOLEN BACK!');
+      this.game.snap('Stolen back from a drone', 5);
+      this.lastEvent = { kind: 'steal', o };
+      return;
+    }
+    this.game.hud.toast('Knocked off course', '+' + Math.round(down) + ' s on the drone · +' + Math.round(tips) + ' tips');
+    this.lastEvent = { kind: 'knock', o };
+  }
+
+  // ------------------------------------------------------------------ the shift's surprises
+  _events(dt) {
+    if (this.dark > 0 && (this.dark -= dt) <= 0) {
+      this.dark = 0;
+      this.game.hud.toast('Halcyon is back online', 'The race is on again');
+      this.game.audio.play('beep', 0.6);
+    }
+    this._payday(dt);
+    const e = this.events[0];
+    if (!e || this.overtime || this.lead || this.clock > e.at || (this.eventT = (this.eventT || 0) - dt) > 0) return;
+    if (this._event(e.kind)) {
+      this.events.shift();
+      this.eventT = 25; // never two on top of each other
+    } else this.eventT = 1.5; // nowhere for it just now: try again in a moment
+  }
+  _event(kind) {
+    const g = this.game;
+    if (kind === 'priority') {
+      const o = this._newOrder(true);
+      if (!o) return false;
+      if (!this.bag.length) this.focusId = o.id;
+      g.hud.banner('PRIORITY', 'Pays triple · ' + o.def.name + ' at ' + o.pick.addr, 'good');
+      g.audio.play('call', 0.8);
+    } else if (kind === 'blackout') {
+      this.dark = DARK;
+      g.hud.banner('SIGNAL LOST', 'Every Halcyon drone is stuck for ' + DARK + ' seconds', 'good');
+      g.audio.play('zap', 0.8, 0.6);
+    } else if (!this._sendPayroll()) return false;
+    g.haptic(20);
+    this.lastEvent = { kind };
+    return true;
+  }
+
+  /** The payroll drone: it comes past and makes off down the longest street there is.  Knock it down and it is yours. */
+  _sendPayroll() {
+    const p = this.player,
+      city = this.world.city,
+      y = clamp(p.pos.y, 24, 62),
+      hit = {};
+    let best = null;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU,
+        dx = -Math.sin(a),
+        dz = -Math.cos(a),
+        free = city.raycast(p.pos.x, y, p.pos.z, dx, 0, dz, 640, hit, false) ? hit.t : 640,
+        k = free + 160 * (dx * p.fx + dz * p.fz);
+      if (free > 240 && this.world.isMainland(p.pos.x + dx * (free - 30), p.pos.z + dz * (free - 30)) && (!best || k > best.k)) best = { k, dx, dz, free };
+    }
+    if (!best) return false;
+    const pos = { x: p.pos.x + best.dx * 48, y, z: p.pos.z + best.dz * 48 },
+      e = this.ents.spawnDrone(pos.x, pos.y, pos.z, { kind: 'courier', track: pos, cargo: 0xf5b83d, tint: '#f5b83d', scale: 1.5, coins: 0 });
+    e.cargo.visible = true;
+    const pay = 45 + 10 * this.L;
+    this.payroll = {
+      e,
+      pos,
+      dx: best.dx,
+      dz: best.dz,
+      left: best.free - 48 - 30,
+      t: 0,
+      pin: this.ents.spawnBeacon(pos.x, pos.y, pos.z, 0xf5b83d, 5, 30, 3),
+      target: { key: 'payroll', pos, r: 3, knock: () => this._robbed(pay) },
+    };
+    this.game.hud.banner('PAYROLL DRONE', 'Catch it and knock it down: ' + pay + ' tips', 'good');
+    this.game.audio.play('ring', 0.8);
+    return true;
+  }
+  _payday(dt) {
+    const q = this.payroll;
+    if (!q) return;
+    q.t += dt;
+    if (!q.leaving) {
+      // it hurries when you close in, and never quite enough
+      const p = this.player.pos,
+        d = Math.hypot(q.pos.x - p.x, q.pos.z - p.z),
+        v = (d < 30 ? 18 : d > 90 ? 11 : 15) * Math.min(1, 0.3 + q.t * 0.4);
+      q.pos.x += q.dx * v * dt;
+      q.pos.z += q.dz * v * dt;
+      q.left -= v * dt;
+      q.pin.pos.set(q.pos.x, q.pos.y, q.pos.z);
+      if (q.left <= 0 || q.t > 45) {
+        q.leaving = true;
+        q.t = 0;
+        this.ents.removeBeacon(q.pin);
+        q.pin = null;
+        this.game.hud.toast('The payroll got away', 'Next time');
+      }
+    } else {
+      q.pos.y += 16 * dt;
+      if (q.t > 4) {
+        this.ents.removeEnemy(q.e);
+        this.payroll = null;
+      }
+    }
+  }
+  _robbed(pay) {
+    const q = this.payroll,
+      got = this.run.addCoins(pay);
+    if (q.pin) this.ents.removeBeacon(q.pin);
+    this.ents.kill(q.e);
+    this.payroll = null;
+    this.tally.knocks++;
+    this.tally.payroll = Math.round(got);
+    this.game.hud.banner('PAYDAY', '+' + Math.round(got) + ' tips off the back of a drone', 'good');
+    this.game.audio.play('coin', 1);
+    this.game.audio.play('success', 0.6);
+    this.game.snap('The payroll drone', 6);
+    this.lastEvent = { kind: 'payday' };
+  }
+
   /** Combos forming and breaking as the bag changes: a caption when one forms, and the Pair bonus marked on its orders. */
   _combos(list) {
     const had = this.combos.map((c) => c.id);
@@ -560,6 +760,17 @@ export class Dispatch {
     }
     this.board.splice(this.board.indexOf(o), 1);
     this.ents.removeBeacon(o.pin);
+    // snatched from under the drone at the pickup
+    const snatch = o.drone && o.drone.phase === 'fly1' && o.drone.atPick - o.t < 1.2;
+    this._take(o, snatch ? 'SNATCHED!' : 'PICKED UP');
+    if (snatch) g.snap('Snatched from a drone', 4);
+    this.lastEvent = { kind: 'collect', o };
+  }
+
+  /** Into the bag it goes, from its pickup or out of the claws of the drone that beat you there (_knock). */
+  _take(o, how) {
+    const g = this.game,
+      r = this.run;
     o.state = 'carried';
     o.parcel = new Parcel(o.type, r.mods, mulberry32(r.seed ^ Math.imul(o.id, 0x51ed27))) /* dice of its own: a trick cannot change the next order */;
     o.got = o.t;
@@ -582,15 +793,11 @@ export class Dispatch {
     o.pin = this.ents.spawnBeacon(o.drop.x, o.drop.y, o.drop.z, hex(DROP_COLOR), 7, 120, 1);
     this.focusId = this._urgent()?.id ?? o.id;
     r.addFlow(6);
-    // snatched from under the drone at the pickup
-    const snatch = o.drone && o.drone.phase === 'fly1' && o.drone.atPick - o.t < 1.2;
-    r.pop(snatch ? 'SNATCHED!' : 'PICKED UP', o.def.ink);
-    if (snatch) g.snap('Snatched from a drone', 4);
+    r.pop(how, o.def.ink);
     g.audio.play('signal', 0.8);
     g.haptic(12);
     g.hud.toast(o.def.name + ' to ' + o.drop.addr, Math.round(o.dist) + ' m · Halcyon drone ' + Math.round(this.droneETA(o)) + ' s');
     if (this.board.length < BOARD) this.spawnT = Math.min(this.spawnT, this.deal ? 4.5 : 3 + this.rnd() * 3);
-    this.lastEvent = { kind: 'collect', o };
   }
 
   _deliver(o) {
@@ -611,10 +818,9 @@ export class Dispatch {
     const lead = Math.max(0, o.drone ? o.drone.atDrop - o.t : 0);
     const photo = lead < 1.2 && o.drone && o.drone.phase === 'fly2';
     const worth = o.parcel.worth;
-    let pay = o.pay * worth;
-    if (o.stacked) pay *= STACK; // two at once: the stack bonus
-    if (o.pair) pay *= PAIR; // two of a kind (the Pair combo)
-    let tip = Math.max(0, r.tier - 1) * 6 * (1 + (r.mods.styleTip || 0)) + Math.min(20, lead * 0.5);
+    const pay = o.pay * worth * this._stackK(o);
+    // the tip: a share of the pay for every tier of Flow, and a little for the lead on the drone
+    let tip = pay * this._flowK() + Math.min(20, lead * 0.5);
     if (r.mods.highRoller && r.tier >= 5) tip *= 1.5; // High Roller
     const paid = r.addCoins(pay + tip);
     t.delivered++;
@@ -665,15 +871,36 @@ export class Dispatch {
       g.hud.toast('That is how we take it back', 'Every delivery prints a piece of the city in colour. Five minutes: go');
       return;
     }
-    // a mod draft after every third delivery
-    if (t.delivered % 3 === 0 && !this.overtime) r.offerDraft();
+    // what the mods make of it
+    if (r.mods.extra && !this.overtime) {
+      this.clock += r.mods.extra; // Time and a Half
+      r.pop('+' + r.mods.extra + ' S', '#39c9bd');
+    }
+    if (r.mods.relay) {
+      // Relay: boosts back, and thrown on the way he was going
+      const p = this.player;
+      p.dash = p.stats.dashCharges;
+      if (p.mode === 'air' || p.mode === 'ground') p.fling(p.fx * Math.max(24, p.speed + 4), 15, p.fz * Math.max(24, p.speed + 4));
+    }
+    if (DRAFTS.has(t.delivered) && !this.overtime) r.offerDraft();
+  }
+
+  /** What carrying two at a time is worth to an order: the stack bonus, and a little more for two of a kind (Pair). */
+  _stackK(o) {
+    const dbl = this.run.mods.double; // Double Up
+    return (o.stacked ? (dbl ? 1.7 : STACK) : dbl ? 0.75 : 1) * (o.pair ? PAIR : 1);
+  }
+  /** What the Flow adds to an order's pay, as a share of it: an eighth for every tier past the first. */
+  _flowK() {
+    const r = this.run;
+    return 0.125 * (r.tier - 1) * (1 + (r.mods.styleTip || 0));
   }
 
   /** A delivery prints the blocks round its door back in colour, more of them the better it was done. */
   _print(o, photo) {
     const r = this.run,
       g = this.game,
-      R = 215 + 22 * (r.tier - 1) + (o.stacked ? 35 : 0) + (photo ? 40 : 0),
+      R = (215 + 22 * (r.tier - 1) + (o.stacked ? 35 : 0) + (photo ? 40 : 0)) * (1 + 0.33 * r.mods.ink),
       q = g.world.media.splash(o.drop.x, o.drop.z, R);
     if (!q) return;
     r.ink.push(q);
@@ -683,18 +910,20 @@ export class Dispatch {
   }
 
   /**
-   * What an order pays as things stand (before the tip): its price, what is left of the package, and the bonuses it
-   * has earned.  `extra`: what taking it now, on top of the one in the bag, would add across the two of them.
+   * What an order pays as things stand: its price, what is left of the package, the bonuses it has earned and what
+   * the Flow adds (all but the tip for the lead).  `extra`: what taking it now, on top of the one in the bag, would add across the two of them.
    */
   quote(o) {
-    const k = this.run.mods.coinMult,
+    const k = this.run.mods.coinMult * (1 + this._flowK()),
       now = (q) => q.pay * (q.parcel ? q.parcel.worth : 1) * k,
-      open = o.state === 'open';
-    const pay = now(o) * (o.stacked ? STACK : 1) * (o.pair ? PAIR : 1);
+      open = o.state === 'open',
+      dbl = this.run.mods.double,
+      gain = dbl ? 1.7 - 0.75 : STACK - 1;
+    const pay = now(o) * this._stackK(o);
     let extra = 0;
     if (open && this.bag.length && this.bag.length < this.player.stats.bag) {
-      extra = now(o) * (STACK - 1);
-      for (const b of this.bag) if (!b.stacked) extra += now(b) * (STACK - 1);
+      extra = now(o) * gain;
+      for (const b of this.bag) if (!b.stacked) extra += now(b) * gain;
     }
     return { pay, extra };
   }
@@ -854,6 +1083,12 @@ export class Dispatch {
       if (o.pin) this.ents.removeBeacon(o.pin);
       if (o.drone && o.drone.e && !o.drone.e.dead) this.ents.removeEnemy(o.drone.e);
     }
+    if (this.payroll) {
+      if (this.payroll.pin) this.ents.removeBeacon(this.payroll.pin);
+      this.ents.removeEnemy(this.payroll.e);
+      this.payroll = null;
+    }
+    this.player.knockAt = null;
     this.board = [];
     this.bag = [];
     this.gone = [];
@@ -882,6 +1117,8 @@ export class Dispatch {
       stacked: t.stacked,
       photo: t.photo,
       combos: t.combos,
+      knocks: t.knocks,
+      payroll: t.payroll || 0,
       regulars: t.regulars || 0,
       best: t.best,
       byType: { ...t.byType },

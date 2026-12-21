@@ -280,6 +280,214 @@ const ok = (cond, name, info) => {
   });
   ok(grid.street < grid.base * 0.75, 'down on the street a shift wades through gridlock', grid);
 
+  // ---------------------------------------------------------------- knocking the drones about, and the shift's surprises
+  const kn = await page.evaluate(() => {
+    const g = game,
+      p = g.player,
+      out = {},
+      idle = { hold: false, steer: 0, lift: 0, events: [] };
+    const step = (s, inp = idle) => {
+      for (let i = 0; i < s * 60; i++) g.step(1 / 60, inp);
+    };
+    const fly = (o) => {
+      // its drone, up and on its way
+      for (let i = 0; i < 60 * 40 && o.drone.phase === 'wait'; i++) g.run.dispatch._drone(o, 1 / 60);
+      for (let i = 0; i < 90; i++) g.run.dispatch._drone(o, 1 / 60);
+    };
+    // through a drone at speed
+    const ram = (d) => {
+      p.reset(d.pos.x - 2.5, d.pos.y, d.pos.z, 0);
+      p.mode = 'air';
+      p.vel.set(26, 0, 0);
+      step(0.15);
+    };
+    let D = window.__shift(0);
+    D.events = [];
+    let o = D._newOrder();
+    fly(o);
+    const eta0 = D.droneETA(o),
+      at0 = o.t;
+    ram(o.drone);
+    out.knock = {
+      hit: !!o.drone.hit,
+      cost: +(D.droneETA(o) - (eta0 - (o.t - at0))).toFixed(1),
+      up: p.vel.y > 0,
+      knocks: D.tally.knocks,
+      hop: g.run.stat.knocks,
+    };
+    // it is hit once, and still gets there when its card says
+    out.again = D._targets().length;
+    let t = 0;
+    const eta1 = D.droneETA(o);
+    while (o.state === 'open' && t < 60) {
+      D._drone(o, 1 / 60);
+      t += 1 / 60;
+    }
+    out.honest = +(t - eta1).toFixed(2);
+
+    // an order it has made off with comes back into the bag, and off Halcyon's tally
+    while (o.drone.phase !== 'fly2') D._drone(o, 1 / 60);
+    for (let i = 0; i < 60; i++) D._drone(o, 1 / 60);
+    const lost = D.tally.lost;
+    o.drone.hit = false;
+    ram(o.drone);
+    out.steal = { state: o.state, bag: D.bag.length, lost: [lost, D.tally.lost], pin: !!o.pin };
+
+    // a boost goes for a drone in front of the hero
+    D = window.__shift(0);
+    D.events = [];
+    o = D._newOrder();
+    fly(o);
+    o.drone.v = 0;
+    p.reset(o.drone.pos.x, o.drone.pos.y - 9, o.drone.pos.z + 26, 0);
+    p.mode = 'air';
+    p.vel.set(0, 0, -14);
+    p.dash = 1;
+    step(0.2);
+    out.sign = !!p.knockAt && g.cues && g.cues.cur ? g.cues.cur.id : !!p.knockAt;
+    g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: ['boost'] });
+    step(1);
+    out.boost = !!o.drone.hit;
+
+    // Halcyon's network down: every drone stops, and the race with it
+    D = window.__shift(0);
+    D.events = [];
+    o = D._newOrder();
+    fly(o);
+    const was = { ...o.drone.pos },
+      e0 = D.droneETA(o);
+    D._event('blackout');
+    p.reset(D.run.center.x, 200, D.run.center.z, 0);
+    step(5);
+    out.dark = { moved: Math.hypot(o.drone.pos.x - was.x, o.drone.pos.z - was.z), eta: D.droneETA(o) - e0 };
+    step(14);
+    out.back = D.dark === 0 && D.droneETA(o) < e0;
+
+    // a priority order pays three times over
+    const pr = D._event('priority') && D.board.find((q) => q.priority);
+    out.priority = pr ? +(pr.pay / ((pr.def.pay + 0.06 * pr.dist) * (pr.sky ? 1.6 : 1))).toFixed(2) : 0;
+
+    // the payroll drone runs down a street, and pays when it is brought down
+    D = window.__shift(0);
+    D.events = [];
+    out.sent = D._event('payroll');
+    if (out.sent) {
+      const q = D.payroll,
+        from = { ...q.pos };
+      step(4);
+      out.ran = Math.round(Math.hypot(q.pos.x - from.x, q.pos.z - from.z));
+      const coins = g.run.coins;
+      ram(q);
+      out.paid = [D.payroll === null, Math.round(g.run.coins - coins)];
+    }
+    // each shift has two of the three, the same for the same seed; a first shift has none
+    const deck = (seed) => {
+      g.startShift(0, { seed });
+      return g.run.dispatch.events.map((e) => e.kind).join();
+    };
+    out.decks = [deck(5), deck(5), deck(6), deck(7), deck(8)];
+    const n = g.save.data.stats.shifts;
+    g.save.data.stats.shifts = 0;
+    out.first = deck(5);
+    g.save.data.stats.shifts = n;
+    return out;
+  });
+  ok(
+    kn.knock.hit && Math.abs(kn.knock.cost - 5) < 0.2 && kn.knock.up && kn.knock.knocks === 1,
+    'flying through a drone knocks it five seconds back and bounces the hero up',
+    kn.knock,
+  );
+  ok(kn.again === 0 && Math.abs(kn.honest) < 0.2, '...once an order, and its time to the door is still the truth', { targets: kn.again, off: kn.honest });
+  ok(
+    kn.steal.state === 'carried' && kn.steal.bag === 1 && kn.steal.lost[1] === kn.steal.lost[0] - 1 && kn.steal.pin,
+    'knock one that has your order and you have it back',
+    kn.steal,
+  );
+  ok(kn.sign && kn.boost, 'a boost goes for the drone in front of you', { sign: kn.sign, hit: kn.boost });
+  ok(kn.dark.moved < 0.01 && Math.abs(kn.dark.eta) < 0.01 && kn.back, 'a blackout stops every drone and its clock, then lets them go', kn.dark);
+  ok(kn.priority === 3, 'a priority order pays three times over', kn.priority);
+  ok(kn.sent && kn.ran > 25 && kn.paid[0] && kn.paid[1] >= 45, 'the payroll drone runs, and pays when it is caught', { ran: kn.ran, paid: kn.paid });
+  ok(
+    kn.decks[0] === kn.decks[1] && kn.decks[0].split(',').length === 2 && new Set(kn.decks).size > 1 && kn.first === '',
+    'two surprises a shift, from its seed, and none on a first',
+    {
+      decks: kn.decks,
+    },
+  );
+
+  // ---------------------------------------------------------------- the mods that change the rules
+  const md = await page.evaluate(() => {
+    const g = game,
+      p = g.player,
+      out = {};
+    const go = (q, up = 3) => {
+      p.reset(q.x, q.y + up, q.z, 0);
+      p.mode = 'air';
+      for (let i = 0; i < 4; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+    };
+    const shift = (...mods) => {
+      const D = window.__shift(0, { mods });
+      D.events = [];
+      return D;
+    };
+    // Good Arm: from 25 m off
+    let D = shift('goodarm');
+    let o = D._newOrder();
+    go(o.pick);
+    p.reset(o.drop.x + 25, o.drop.y + 6, o.drop.z, 0);
+    p.mode = 'air';
+    g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+    out.arm = o.state;
+    // Relay and Time and a Half
+    D = shift('relay', 'extratime');
+    o = D._newOrder();
+    go(o.pick);
+    p.dash = 0;
+    const c0 = D.clock;
+    go(o.drop);
+    out.relay = [p.dash, p.stats.dashCharges, p.vel.y > 5];
+    out.extra = +(D.clock - c0).toFixed(1);
+    // Double Up: alone, then together
+    D = shift('double');
+    o = D._newOrder();
+    out.alone = +D._stackK(o).toFixed(2);
+    o.stacked = true;
+    out.two = +D._stackK(o).toFixed(2);
+    // Rush Hour, packed or picked
+    D = shift('rush');
+    out.rush = [Math.round(D.clock), g.run.mods.coinMult];
+    D = shift();
+    const c1 = D.clock;
+    g.run.pickMod({ id: 'rush', onPick: (r) => r.dispatch.cutClock(60) });
+    out.cut = Math.round(c1 - D.clock);
+    // Insurance
+    D = shift('insurance');
+    g.run.strike('LATE', 'x');
+    const s1 = g.run.strikes;
+    g.run.strike('LATE', 'x');
+    out.insured = [s1, g.run.strikes];
+    // the Flow is a share of the pay, and the card says so
+    D = shift();
+    o = D._newOrder();
+    const a = D.quote(o).pay;
+    g.run.tier = 5;
+    out.flow = +(D.quote(o).pay / a).toFixed(2);
+    return out;
+  });
+  ok(md.arm === 'done', 'Good Arm delivers from 25 m away', md.arm);
+  ok(
+    md.relay[0] === md.relay[1] && md.relay[2] && Math.abs(md.extra - 7) < 0.5,
+    'Relay refills the boosts and throws the hero on; Time and a Half puts seconds back',
+    { ...md.relay, extra: md.extra },
+  );
+  ok(md.alone === 0.75 && md.two === 1.7, 'Double Up: less alone, far more together', [md.alone, md.two]);
+  ok(md.rush[0] <= 240 && md.rush[0] > 230 && md.rush[1] === 1.5 && md.cut === 60, 'Rush Hour takes a minute and pays half as much again', {
+    ...md.rush,
+    cut: md.cut,
+  });
+  ok(md.insured[0] === 0 && md.insured[1] === 1, 'Insurance forgives one strike', md.insured);
+  ok(md.flow === 1.5, 'top Flow is worth half as much again, and the card shows it', md.flow);
+
   // ---------------------------------------------------------------- the showdown
   const sd = await page.evaluate(() => {
     const g = game,
@@ -323,6 +531,30 @@ const ok = (cond, name, info) => {
   });
   ok(sd.lose.over && !sd.lose.victory && sd.lose.theirs >= sd.lose.need && !sd.lose.freed, 'a showdown the flagship wins leaves the district held', sd.lose);
   ok(sd.win.over && sd.win.victory && sd.win.mine >= sd.win.need && sd.win.freed, 'taking most of the stops frees the district', sd.win);
+  const sk = await page.evaluate(() => {
+    const g = game;
+    g.save.data.chapters.midtown = { stars: 0, best: 0, clears: 0, H: 9, A: 1, shifts: 2, freed: false };
+    g.startShift(0, { showdown: true, seed: 5 });
+    const S = g.run.showdown,
+      p = g.player;
+    const step = (s) => {
+      for (let i = 0; i < s * 60; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+    };
+    for (let i = 0; i < 60 * 12 && !(S.path && S.s > 60); i++) step(1 / 60);
+    p.reset(S.track.x - 9, S.track.y, S.track.z, 0);
+    p.mode = 'air';
+    p.vel.set(28, 0, 0);
+    step(0.4);
+    const s0 = S.s,
+      live = S.live;
+    step(2);
+    const held = S.s - s0;
+    step(2.5);
+    const out = { down: S.knocked === live, held: +held.toFixed(1), on: S.s > s0 || S.live !== live, rule: S.rule.name, dark: !!S.rule.dark };
+    g.toHub();
+    return out;
+  });
+  ok(sk.down && sk.held < 0.1 && sk.on && !sk.dark, 'the first flagship can be knocked back, and its race has a marker to follow', sk);
   ok(sd.chelsea && sd.rosa, 'freeing Midtown opens Chelsea and Rosa joins', { chelsea: sd.chelsea, rosa: sd.rosa });
 
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3));

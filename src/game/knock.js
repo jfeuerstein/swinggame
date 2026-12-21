@@ -1,0 +1,109 @@
+// Knocking Halcyon's machines about.  They fly straight, they are light, and they look where they are going rather
+// than at you: hit one at speed and it tumbles, loses a few seconds, and gives you a bounce and a boost back.  A
+// boost fired at one in front of you goes for it.  A shift's couriers (dispatch.js), its payroll drone and the
+// showdown's flagships (showdown.js) all come down the same way: each hands over its targets every frame.
+
+const LOCK = 42, // metres: how far off a boost can pick one out
+  SPEED = 9, // m/s it takes to do any harm
+  HOME = 1.4, // seconds a boost keeps after its drone
+  CHASE = 50; // m/s it does it at: a drone cruises at twenty or so
+
+export class Knocker {
+  constructor(run) {
+    this.run = run;
+    this.lock = null; // the target a boost would go for now
+    this.home = null; // ...and the one it is going for
+    this.homeT = 0;
+    this.scanT = 0;
+    this.hit = {};
+  }
+
+  /** `targets`: a list of { key, pos: {x, y, z}, r: metres, knock() }; an entry's `key` is what it is from frame to frame. */
+  update(dt, targets) {
+    const p = this.run.player,
+      fly = p.mode === 'air' || p.mode === 'swing';
+    // the pick: the nearest one ahead with nothing in the way
+    if ((this.scanT -= dt) <= 0) {
+      this.scanT = 0.1;
+      this.lock = fly && p.dash > 0 ? this._pick(targets) : null;
+    }
+    if (this.lock && !targets.some((t) => t.key === this.lock.key)) this.lock = null;
+    p.knockAt = this.lock && !this.home ? this.lock.pos : null; // the move sign (src/player/cues.js)
+    // a boost that has one to go for bends its flight onto it
+    if (this.home) {
+      const t = targets.find((q) => q.key === this.home);
+      if (!t || (this.homeT -= dt) <= 0 || p.mode !== 'air') this.home = null;
+      else this._bend(t);
+    }
+    if (p.mode === 'ground' || p.speed < SPEED) return;
+    for (const t of targets) {
+      const dx = p.pos.x - t.pos.x,
+        dy = p.pos.y - t.pos.y,
+        dz = p.pos.z - t.pos.z,
+        r = t.r + 1.6;
+      if (dx * dx + dy * dy + dz * dz < r * r) {
+        this._hit(t);
+        break;
+      }
+    }
+  }
+
+  _pick(targets) {
+    const p = this.run.player,
+      city = this.run.game.world.city;
+    let best = null,
+      bd = LOCK;
+    for (const t of targets) {
+      const dx = t.pos.x - p.pos.x,
+        dy = t.pos.y - p.pos.y,
+        dz = t.pos.z - p.pos.z,
+        d = Math.hypot(dx, dy, dz),
+        flat = Math.hypot(dx, dz) || 1;
+      if (d >= bd || d < 3 || (dx * p.fx + dz * p.fz) / flat < 0.55 || Math.abs(dy) > flat * 1.6 + 6) continue;
+      if (city.raycast(p.pos.x, p.pos.y, p.pos.z, dx / d, dy / d, dz / d, d - 2, this.hit, false)) continue;
+      bd = d;
+      best = t;
+    }
+    return best;
+  }
+
+  /** The hero has just boosted (a player 'dash' event). */
+  dashed() {
+    if (!this.lock) return;
+    this.home = this.lock.key;
+    this.homeT = HOME;
+    this._bend(this.lock);
+  }
+  _bend(t) {
+    const p = this.run.player,
+      dx = t.pos.x - p.pos.x,
+      dy = t.pos.y - p.pos.y,
+      dz = t.pos.z - p.pos.z,
+      d = Math.hypot(dx, dy, dz) || 1,
+      v = Math.max(CHASE, p.speed);
+    p.vel.set((dx / d) * v, (dy / d) * v, (dz / d) * v);
+  }
+
+  _hit(t) {
+    const run = this.run,
+      g = run.game,
+      p = run.player;
+    this.home = null;
+    this.lock = null;
+    // up and over it, with the boost it took handed back: one drone can be a step to the next
+    if (p.mode === 'air') p.vel.set(p.vel.x * 0.75, Math.max(p.vel.y * 0.3, 0) + 10, p.vel.z * 0.75);
+    p.dash = Math.min(p.stats.dashCharges, p.dash + 1);
+    run.addFlow(10);
+    run.hush = 0.8;
+    g.impact(0.9);
+    g.cam.addShake(0.45);
+    g.haptic(35);
+    g.audio.play('impact', 0.8, 1.15);
+    g.audio.play('zap', 0.45, 0.8);
+    g.letters.sfx('klonk', p.pos, 1.2);
+    run.ents.fx.burst(t.pos.x, t.pos.y, t.pos.z, 0xf5b83d, 26, 17, 0.6, 0.7, 6);
+    run.stat.knocks = (run.stat.knocks || 0) + 1;
+    p.emit('knock');
+    t.knock();
+  }
+}

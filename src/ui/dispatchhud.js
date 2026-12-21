@@ -117,7 +117,12 @@ export class DispatchHud {
     this.card.classList.toggle('hide', !o);
     this.race.classList.toggle('hide', !o || !o.drone);
     const dr = o && o.drone;
-    this.pointAt(dr && dr.e && !dr.e.dead && (dr.phase === 'fly1' || dr.phase === 'dwell' || dr.phase === 'fly2') ? dr.pos : null);
+    // (the payroll drone comes first while there is one to chase)
+    const rich = D.payroll && !D.payroll.leaving;
+    this.pointAt(rich ? D.payroll.pos : dr && dr.e && !dr.e.dead && (dr.phase === 'fly1' || dr.phase === 'dwell' || dr.phase === 'fly2') ? dr.pos : null);
+    if (c.rich !== !!rich) this.dpt.classList.toggle('rich', (c.rich = !!rich));
+    const off = D.dark > 0;
+    if (c.off !== off) this.el.classList.toggle('off', (c.off = off));
     if (o) {
       const carried = o.state === 'carried',
         s = carried ? o.drop : o.pick;
@@ -126,7 +131,7 @@ export class DispatchHud {
         this.fIcon.innerHTML = '';
         this.fIcon.append(icon(o.type));
         this.fIcon.style.setProperty('--pc', o.def.ink);
-        this.fName.textContent = o.def.name;
+        this.fName.textContent = (o.priority ? 'Priority: ' : '') + o.def.name;
         this.fWhat.textContent = carried ? (o.sky ? 'Sky drop' : 'Drop off') : 'Pick up';
         delete this.hud.cache.dFWhat;
         this.fAddr.textContent = s.addr;
@@ -136,6 +141,7 @@ export class DispatchHud {
         this.fNote.classList.toggle('reg', !!rg);
         this.fNote.classList.toggle('hide', !this.fNote.textContent);
         this.card.classList.toggle('carried', carried);
+        this.card.classList.toggle('prio', o.priority);
         c.noteT = rg ? 7 : 4.5;
       }
       // the note is read once, then folds away: the card goes back to being two lines and a race
@@ -152,7 +158,16 @@ export class DispatchHud {
       const q = D.quote(o),
         pk = Math.round(q.pay) + '+' + Math.round(q.extra);
       if (c.fpay !== pk) {
+        // it ticks up as the Flow builds: that is what the Flow is for
+        const up = c.fpid === c.fid && q.pay > c.fpn + 1.5;
         c.fpay = pk;
+        c.fpid = c.fid;
+        c.fpn = q.pay;
+        if (up) {
+          this.fPay.classList.remove('up');
+          void this.fPay.offsetWidth;
+          this.fPay.classList.add('up');
+        }
         this.fPay.replaceChildren(icon('coin'), ' ' + Math.round(q.pay), q.extra >= 1 ? h('em', {}, '+' + Math.round(q.extra) + ' stacked') : '');
       }
       const dx = s.x - p.pos.x,
@@ -167,7 +182,7 @@ export class DispatchHud {
         this.needle.style.transform = 'rotate(' + ak + 'rad)';
       }
       const eta = D.droneETA(o);
-      this.hud.set('dFEta', this.fEta, Math.ceil(eta) + 's');
+      this.hud.set('dFEta', this.fEta, off ? 'Stuck' : dr && dr.down > 0 ? 'Down!' : Math.ceil(eta) + 's');
       // the strip: both runners in seconds to the door, on a scale set when this leg began.  Yours is at the pace you
       // have been making good toward it over the last few seconds (a swing's own ups and downs average out), starting
       // from a good courier's
@@ -243,7 +258,10 @@ export class DispatchHud {
         }
         const b = h(
           'button',
-          { class: 'chip' + (q.state === 'carried' ? ' carried' : ''), 'aria-label': q.def.name + (q.state === 'carried' ? ' in the bag' : ' on the board') },
+          {
+            class: 'chip' + (q.state === 'carried' ? ' carried' : '') + (q.priority ? ' prio' : ''),
+            'aria-label': q.def.name + (q.state === 'carried' ? ' in the bag' : ' on the board'),
+          },
           icon(q.type),
           h('b'),
           h('span'),

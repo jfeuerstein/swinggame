@@ -38,6 +38,7 @@ const CUE = {
   zip: [['tap', 'ZIP UP']],
   launch: [['hold', 'HOLD · LAUNCH']],
   trick: [['swipe', 'TRICK']],
+  knock: [['up', 'KNOCK IT']],
   reel: [['reel', 'REEL']],
 };
 
@@ -113,6 +114,8 @@ export class MoveCues {
       c = p.whipSeen;
     if (c && c.along <= WHIP_CUE && (air || m === 'swing'))
       return this._cue('whip', c.side > 0 ? 'whipR' : 'whipL', { at: { x: c.cx, y: p.pos.y, z: c.cz }, mark: 'corner', side: c.side });
+    // a Halcyon drone within a boost's reach (src/game/knock.js), marked for as long as it is
+    if (p.knockAt && p.dash > 0 && (air || m === 'swing')) return this._cue('knock', 'knock', { at: p.knockAt, mark: 'drone' });
     if (air && Math.hypot(p.vel.x, p.vel.z) > 9 && p.rollSoon()) return this._cue('roll', 'roll');
     if (air && p._padSoon()) return this._cue('bounce', 'bounce');
     if (m === 'swing' && p.ride) return this._cue(p.ride.kind === 'jib' ? 'jib' : 'spire', p.ride.kind === 'jib' ? 'jib' : 'spire');

@@ -22,6 +22,8 @@ export function h(tag, attrs = {}, ...kids) {
 const _v = new THREE.Vector3();
 
 const BASIC = new Set(['hold', 'steer', 'release']);
+/** Signs whose moment will not wait for a word in the air to clear. */
+const URGENT = new Set(['roll', 'whip', 'bounce']);
 
 export class Hud {
   constructor(root, game) {
@@ -699,7 +701,7 @@ export class Hud {
    */
   _cue(dt, c, p) {
     // (one thing at a time: while a first lesson is up, no signs for other moves)
-    const sign = !!(c && c.level > 0 && c.items.length) && !BASIC.has(this.lesson) && !(this.game.run?.hush > 0);
+    const sign = !!(c && c.level > 0 && c.items.length) && !BASIC.has(this.lesson) && !(this.game.run?.hush > 0 && !URGENT.has(c.id));
     if (sign) {
       const key = c.key + c.level;
       if (this.cache.cue !== key) {
@@ -717,7 +719,8 @@ export class Hud {
           half = Math.min(W / 2, (this.cueW || 140) / 2 + 8),
           x = clamp(o.x, half, W - half),
           // clear of whatever is stacked under the top bar (the order card, a lesson): under it, never across it
-          top = Math.max(H * 0.26, this._stackBottom() + 12 + (this.cueH || 30)),
+          // (nor across a headline)
+          top = Math.max(H * 0.26, Math.max(this._stackBottom(), this.bannerT > 0 ? this.banBottom : 0) + 12 + (this.cueH || 30)),
           y = clamp(o.y - 34, Math.min(top, H - 150), H - 150),
           fresh = !this.cueOn;
         this.cueX = fresh ? x : this.cueX + (x - this.cueX) * Math.min(1, dt * 16);
@@ -731,7 +734,7 @@ export class Hud {
       if (this.game.letters) this.game.letters.dimTitle = sign;
     }
     // the mark: a whip corner always (unless cues are off), a ledge while zipping is still being learned
-    const mk = c && c.at && c.level >= 0 && (c.mark === 'corner' || c.level > 0) ? c : null;
+    const mk = c && c.at && c.level >= 0 && (c.mark === 'corner' || c.mark === 'drone' || c.level > 0) ? c : null;
     const o = (this._cm ||= { x: 0, y: 0 });
     const shown = !!mk && this.project(mk.at.x, mk.at.y, mk.at.z, o) && o.x > -20 && o.x < view.w + 20 && o.y > -20 && o.y < view.h + 20;
     if (shown) {

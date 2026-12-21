@@ -21,6 +21,7 @@ const REACH = 13,
 
 /**
  * Each flagship races by a rule of its own, so the six showdowns play differently:
+ *   (none)    a straight race, and the one it is worth learning to knock the flagship about in (Midtown, the first)
  *   dark      no marker on screen: the stop is a searchlight on the skyline (the bearing on the card still points)
  *   high      every stop is on a tall roof, and the flagship cruises higher and quicker to reach it
  *   jam       the avenues are jammed: on foot in the street a courier barely moves
@@ -28,11 +29,11 @@ const REACH = 13,
  *   rain      a downpour for the whole race: slick walls, heavy air
  */
 export const RULES = {
-  midtown: { name: 'Lights out', text: 'No marker. Follow the searchlight', dark: true },
+  midtown: { name: 'Opening night', text: 'A straight race. Knock it and it loses its place' },
   chelsea: { name: 'High line', text: 'Every stop is a tall roof', high: true },
   downtown: { name: 'Gridlock', text: 'The streets are jammed. Stay off them', jam: true },
   fidi: { name: 'Compound interest', text: 'Each stop it takes makes it quicker', interest: true },
-  uptown: { name: 'Storm front', text: 'Rain for the whole race', rain: true },
+  uptown: { name: 'Storm front', text: 'Rain, and no marker. Follow the searchlight', rain: true, dark: true },
   harlem: { name: 'The whole board', text: 'Jammed streets, rain, and it gets quicker', jam: true, rain: true, interest: true },
 };
 
@@ -147,6 +148,7 @@ export class Showdown {
   update(dt) {
     if (this.done || !this.boss) return;
     this.disguise?.update(dt);
+    if (this.boss && !this.target) this.target = { key: 'boss', pos: this.boss.pos, r: 5, knock: () => this._knock() };
     if (this.count > 0) {
       const before = Math.ceil(this.count);
       this.count -= dt;
@@ -174,8 +176,12 @@ export class Showdown {
     this.mineT = mine;
     this.theirT = theirs;
     this._hum();
-    // the flagship flies its route
-    if (this.path) {
+    this.run.knocker.update(dt, this.knocked === this.live ? [] : [this.target]);
+    // the flagship flies its route (unless it has just been hit: it wallows for a moment, shaking it off)
+    if (this.down > 0) {
+      this.down -= dt;
+      this.boss.spin = Math.max(0, this.down) * 0.4;
+    } else if (this.path) {
       this.s = Math.min(this.path.len, this.s + this.v * this.pace * dt);
       let s = this.s,
         i = 0;
@@ -195,6 +201,16 @@ export class Showdown {
       dz = p.z - st.z,
       dy = p.y - 0.55 - st.y;
     if (dx * dx + dz * dz < REACH * REACH && dy > -4 && dy < REACH_H) this._claim('me');
+  }
+
+  /** Hit at speed, a flagship loses a few seconds: once for every stop. */
+  _knock() {
+    const r = this.run;
+    this.knocked = this.live;
+    this.down = 3.2;
+    this.boss.flash = 0.3;
+    r.addCoins(8);
+    this.game.hud.toast(r.chapter.boss.name + ' knocked back', 'Three seconds: go');
   }
 
   _claim(who) {
@@ -274,6 +290,7 @@ export class Showdown {
   }
 
   cleanup() {
+    this.run.player.knockAt = null;
     this.game.audio.drone(0);
     this.disguise?.dispose();
     this.disguise = null;

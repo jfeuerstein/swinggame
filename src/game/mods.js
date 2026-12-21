@@ -1,5 +1,5 @@
-// In-run upgrades ("Mods").  After every third delivery the courier drafts one
-// of three: a knack for the swing, or something for the bag and the route.  Each mod mutates the player's stats and/or the run modifiers; all
+// In-run upgrades ("Mods").  Before a shift, and every couple of deliveries through it (dispatch.js DRAFTS), the
+// courier drafts one of three: a knack for the swing, or something for the bag and the route.  Each mod mutates the player's stats and/or the run modifiers; all
 // effects stack linearly with the number of copies held.
 //
 // A mod changes what you do, not how big a number is: flat percentages (reach, tips,
@@ -41,6 +41,14 @@ export function baseRunMods() {
     head: 1, // ...and a headwind
     gridlock: 1, // how much the street slows a courier on foot
     drafting: 0, // a push in a Halcyon drone's wake
+    throw: 0, // extra metres round a drop that count as there
+    relay: 0, // a delivery refills the boosts and throws the hero on
+    double: 0, // stacked orders pay far more, one alone less
+    rush: 0, // a shorter shift that pays half as much again
+    extra: 0, // seconds each delivery puts back on the clock
+    insure: 0, // strikes forgiven
+    ink: 0, // bigger splashes, and faster over ground that is back in colour
+    bumper: 0, // knocked drones stay down longer and drop more
     scout: 0, // hidden perches on the minimap (Ari)
   };
 }
@@ -148,7 +156,53 @@ export const MODS = [
       m.styleTip += 0.5 * n;
     },
   },
+  {
+    id: 'double',
+    name: 'Double Up',
+    tag: 'flow',
+    rarity: 'rare',
+    max: 1,
+    desc: 'Orders carried two at a time pay 70% more instead of 20%. One on its own pays a quarter less.',
+    apply: (s, m) => {
+      m.double = 1;
+    },
+  },
+  {
+    id: 'rush',
+    name: 'Rush Hour',
+    tag: 'flow',
+    rarity: 'rare',
+    max: 1,
+    desc: 'A minute off the clock, now. Everything after it pays half as much again.',
+    apply: (s, m) => {
+      m.rush = 1;
+      m.coinMult *= 1.5;
+    },
+    onPick: (run) => run.dispatch?.cutClock(60),
+  },
+  {
+    id: 'freshink',
+    name: 'Fresh Ink',
+    tag: 'flow',
+    rarity: 'common',
+    max: 2,
+    desc: 'Your splashes of colour are a third bigger, and you swing 3 m/s faster over blocks that are back in colour.',
+    apply: (s, m, n) => {
+      m.ink += n;
+    },
+  },
   // ---- the bag
+  {
+    id: 'insurance',
+    name: 'Insurance',
+    tag: 'pack',
+    rarity: 'common',
+    max: 2,
+    desc: 'The next late or broken order is not a strike.',
+    apply: (s, m, n) => {
+      m.insure += n;
+    },
+  },
   {
     id: 'insulated',
     name: 'Insulated Liner',
@@ -210,6 +264,50 @@ export const MODS = [
   },
   // ---- the route
   {
+    id: 'goodarm',
+    name: 'Good Arm',
+    tag: 'route',
+    rarity: 'rare',
+    max: 1,
+    desc: 'Throw it: a delivery counts from 30 m away.',
+    apply: (s, m) => {
+      m.throw = 18;
+    },
+  },
+  {
+    id: 'relay',
+    name: 'Relay',
+    tag: 'route',
+    rarity: 'common',
+    max: 1,
+    desc: 'Every delivery refills your boosts and throws you on toward the next.',
+    apply: (s, m) => {
+      m.relay = 1;
+    },
+  },
+  {
+    id: 'extratime',
+    name: 'Time and a Half',
+    tag: 'route',
+    rarity: 'common',
+    max: 2,
+    desc: 'Every delivery puts 7 s back on the clock.',
+    apply: (s, m, n) => {
+      m.extra += 7 * n;
+    },
+  },
+  {
+    id: 'bumper',
+    name: 'Bumper',
+    tag: 'route',
+    rarity: 'common',
+    max: 1,
+    desc: 'A drone you knock stays down twice as long and drops 15 tips.',
+    apply: (s, m) => {
+      m.bumper = 1;
+    },
+  },
+  {
     id: 'headstart',
     name: 'Head Start',
     tag: 'route',
@@ -267,6 +365,14 @@ export const MOD_UNLOCK_LEVEL = {
   lids: 1,
   tipjar: 1,
   streetwise: 1,
+  relay: 1,
+  insurance: 1,
+  extratime: 1,
+  freshink: 1,
+  bumper: 2,
+  goodarm: 2,
+  double: 3,
+  rush: 4,
   slipstream: 2,
   springheels: 2,
   afterburner: 3,
@@ -294,9 +400,9 @@ export function modPool(level, stats = null, packages = null) {
   );
 }
 
-/** Roll `count` distinct draft choices. `held` maps mod id -> stacks. */
-export function rollDraft(rnd, level, held, count = 3, luck = 0, stats = null, packages = null) {
-  const pool = modPool(level, stats, packages).filter((m) => (held[m.id] || 0) < m.max);
+/** Roll `count` distinct draft choices. `held` maps mod id -> stacks; `skip` leaves out mods that make no sense now. */
+export function rollDraft(rnd, level, held, count = 3, luck = 0, stats = null, packages = null, skip = []) {
+  const pool = modPool(level, stats, packages).filter((m) => (held[m.id] || 0) < m.max && !skip.includes(m.id));
   const out = [];
   while (out.length < count && pool.length) {
     let total = 0;

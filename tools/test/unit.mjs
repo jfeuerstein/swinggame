@@ -190,7 +190,7 @@ const { xpForLevel } = await import('../../src/game/chapters.js');
     bare.includes('wingsuit') && bare.includes('springheels') && !pool.includes('wingsuit') && !pool.includes('springheels'),
     'the wingsuit and springheels mods drop out of the draft once the kit grants them',
   );
-  ok(mods.MODS.length === 18, 'there are eighteen run mods', mods.MODS.length);
+  ok(mods.MODS.length === 26, 'there are twenty-six run mods', mods.MODS.length);
 }
 {
   const ids = new Set(mods.MODS.map((m) => m.id)),

@@ -11,6 +11,7 @@ import { Dispatch, SHIFT_TIME } from './dispatch.js';
 import { Showdown } from './showdown.js';
 import { recordShift, against, free, share, district, isFreed, ORDER } from './campaign.js';
 import { CARRY_NONE } from './packages.js';
+import { Knocker } from './knock.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
 
 const _UP = new THREE.Vector3(0, 1, 0);
@@ -42,7 +43,7 @@ export class Run {
     this.level = chapter ? chapter.level : 1;
     this.center = chapter ? game.world.project(chapter.lat, chapter.lon) : { x: 0, z: 0 };
     this.areaRadius = chapter && !opts.roam ? chapter.radius : 1e9; // where calls may place things
-    this.held = {};
+    this.held = Object.fromEntries((opts.mods || []).map((id) => [id, 1])); // what was packed before setting off (src/ui/menus.js pack)
     this.kit = this.daily ? dailyKit(this.seed) : null; // the daily flies on the day's tools, not your own (and no knack)
     this.start0 = { x: this.player.pos.x, y: this.player.pos.y, z: this.player.pos.z }; // where the shift began
     this.coins = 0; // what this run has paid so far (in the open city tips go straight to the wallet instead)
@@ -66,6 +67,7 @@ export class Run {
     this.rebuild(true);
     this._hooks = [];
     this._wire();
+    this.knocker = this.roam ? null : new Knocker(this); // Halcyon's machines can be hit (src/game/knock.js)
     // what kind of run this is: the open city, a showdown, or (anything else) a dispatch shift
     this.dispatch = !this.roam && !opts.showdown ? new Dispatch(this, opts) : null;
     if (this.daily) {
@@ -137,6 +139,7 @@ export class Run {
         }
       }
     });
+    on(p, 'dash', () => this.knocker?.dashed());
     on(p, 'wallrun', () => this.addFlow(3));
     on(p, 'nearmiss', () => {
       this.addFlow(3);
@@ -409,7 +412,7 @@ export class Run {
     g.cam.addShake(0.35);
   }
 
-  /** A mod draft (a dispatch shift offers one after every third delivery). */
+  /** A mod draft (a dispatch shift offers one before it starts and as deliveries go in: dispatch.js DRAFTS). */
   offerDraft() {
     const choices = rollDraft(
       this.draftRnd,
@@ -419,15 +422,24 @@ export class Run {
       this.callsDone * 0.03,
       this.player.stats,
       this.dispatch?.pool,
+      // (an hour's rush needs an hour to cut)
+      this.dispatch && this.dispatch.clock < 130 ? ['rush'] : [],
     );
-    if (!choices.length) return;
+    if (!choices.length) return false;
     this.state = 'draft';
     this.game.openDraft(choices);
+    return true;
   }
 
   /** A strike: a late or broken order.  Three and dispatch pulls you off the shift. */
   strike(title, sub) {
     const g = this.game;
+    if (this.mods.insure > (this.insured || 0)) {
+      this.insured = (this.insured || 0) + 1;
+      g.hud.banner(title, sub + ' · insured: no strike', 'warn');
+      g.audio.play('deny');
+      return;
+    }
     this.strikes++;
     g.hud.banner(title, sub + ' · strike ' + this.strikes + ' of ' + MAX_STRIKES, 'bad');
     g.audio.play('fail');
@@ -546,7 +558,11 @@ export class Run {
     if (this.state === 'draft' || this.state === 'outro') decay = 0;
     this.addFlow(-decay * this.mods.flowDecay * dt, true);
     if (p.mode === 'ground' || p.mode === 'wall') this.pumpN = 0;
-    p.stats.swingSpeed = this.baseSwingSpeed + (this.tier - 1) * 1.2 + (this.pumpN || 0);
+    if (this.mods.ink && (this.inkT = (this.inkT || 0) - dt) <= 0) {
+      this.inkT = 0.25;
+      this.onInk = !w.media.isHeld(p.pos.x, p.pos.z);
+    }
+    p.stats.swingSpeed = this.baseSwingSpeed + (this.tier - 1) * 1.2 + (this.pumpN || 0) + (this.mods.ink && this.onInk ? 3 * this.mods.ink : 0); // Fresh Ink
     if (this.dispatch) {
       // the bag: how it flies, and how fast it lets the hero pump
       p.carry = this.dispatch.carry;
