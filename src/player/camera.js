@@ -88,14 +88,15 @@ export class ChaseCamera {
     const sp = p.speed;
     if (this.postcard) {
       // hub postcard: a composed shot past the hero toward a landmark, the horizon raised into the top of the
-      // screen (lens shift) so the skyline sits behind the title and above the menus
+      // screen (lens shift) so the hero stands between the title and the menus, the skyline behind the title
       const o = this.postcard;
       o.clock = (o.clock || 0) + dt;
       cam.position.copy(o.from).addScaledVector(o.side, Math.sin(o.clock * 0.22) * 0.18);
       cam.position.y += Math.sin(o.clock * 0.31) * 0.08;
       cam.lookAt(o.to);
-      cam.fov = portrait ? 74 : 42;
-      if (portrait) cam.setViewOffset(view.w, view.h * 1.44, 0, view.h * 0.44, view.w, view.h);
+      const up = 0.17; // how far the lens is shifted; the hero stays the size a 0.44 shift at 74 degrees gives
+      cam.fov = portrait ? 2 * THREE.MathUtils.RAD2DEG * Math.atan((Math.tan(37 * THREE.MathUtils.DEG2RAD) * (1 + up)) / 1.44) : 42;
+      if (portrait) cam.setViewOffset(view.w, view.h * (1 + up), 0, view.h * up, view.w, view.h);
       else if (cam.view && cam.view.enabled) {
         cam.aspect = cam.view.width / cam.view.height;
         cam.clearViewOffset();

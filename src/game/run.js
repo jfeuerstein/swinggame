@@ -9,7 +9,7 @@ import { rollDraft, MOD_BY_ID } from './mods.js';
 import { xpForLevel, CHAPTERS } from './chapters.js';
 import { Dispatch, SHIFT_TIME } from './dispatch.js';
 import { Showdown } from './showdown.js';
-import { recordShift, against, free, share, ORDER } from './campaign.js';
+import { recordShift, against, free, share, district, isFreed, ORDER } from './campaign.js';
 import { CARRY_NONE } from './packages.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
 
@@ -17,6 +17,7 @@ const _UP = new THREE.Vector3(0, 1, 0);
 
 export const FLOW_TIERS = [0, 20, 40, 60, 80];
 export const MAX_STRIKES = 3;
+const FIRST_BLOT = 150; // metres of colour left round the courier when Halcyon takes the rest
 /** XP per tip of a shift's pay.  Calibrated with tools/test/shift.js against the points a shift used to score: over
  * the finished shifts of eight seeds, points/90 came to about 2.6 per tip of delivery pay, so a finished shift gives
  * about the XP it did (a poor one a little less: its points came from swinging about, not from deliveries). */
@@ -74,6 +75,16 @@ export class Run {
     }
     this.showdown = opts.showdown ? new Showdown(this) : null;
     this.player.carry = CARRY_NONE;
+    this.hush = 0; // seconds the HUD's move signs keep quiet for, while something big is on the page
+    this.ink = []; // the blots of colour this run's deliveries have printed (src/world/media.js splash)
+    // The first shift of a save is when Halcyon comes: the city is in full colour until then.  A courier who has not
+    // had the basics yet gets them first, over that city, with nothing on the clock (states 'lesson' and 'fall').
+    this.fall = !!this.dispatch && !this.daily && this.save.data.fell === false && !/[?&]held=/.test(globalThis.location?.search || '');
+    this.prologue = this.fall && !this.save.data.settings.tutorialDone && (this.save.data.settings.tutorialStep || 0) < 3;
+  }
+  /** The page is kept nearly bare: before the first order has come (the lesson, the fall), and until it is delivered. */
+  get bare() {
+    return this.state === 'lesson' || this.state === 'fall' || !!this.dispatch?.lead;
   }
 
   // ------------------------------------------------------------------ build
@@ -330,8 +341,9 @@ export class Run {
       this.state = 'roam';
       return;
     }
-    this.state = 'intro';
+    this.state = this.prologue ? 'lesson' : 'intro';
     this.stateT = 0;
+    if (this.prologue) return; // no panels: straight onto the line
     const ch = this.chapter,
       at = ORDER.indexOf(ch.id) + 1,
       who = (g.avatar.suit && g.avatar.suit.name) || 'You',
@@ -371,6 +383,32 @@ export class Run {
     else g.hud.banner(banner[0], banner[1]);
   }
 
+  /**
+   * Halcyon takes the city: the colour drains out of every district, the last of it running in toward the courier and
+   * stopping round their feet.  Once per save, and saved at once (it has happened, however the shift goes).
+   */
+  _fall() {
+    const g = this.game,
+      d = this.save.data,
+      id = this.chapter.id,
+      p = this.player.pos,
+      m = g.world.media;
+    this.state = 'fall';
+    this.stateT = 0;
+    this.hush = 3.4;
+    this.fall = false;
+    d.fell = true;
+    district(this.save, id).ink = [[Math.round(p.x), Math.round(p.z), FIRST_BLOT]];
+    this.save.commit();
+    m.setHeld(ORDER.filter((q) => q !== id && !isFreed(this.save, q)));
+    m.drain(id, p.x, p.z, FIRST_BLOT);
+    g.boards?.setHeld(m.held);
+    g.hud.banner('HALCYON AIR', 'Every delivery in New York, now by drone', 'bad');
+    g.audio.play('bigboom', 0.55, 0.7);
+    g.haptic(40);
+    g.cam.addShake(0.35);
+  }
+
   /** A mod draft (a dispatch shift offers one after every third delivery). */
   offerDraft() {
     const choices = rollDraft(
@@ -407,7 +445,7 @@ export class Run {
     if (this.over || this.daily || !this.dispatch?.started) return;
     this.dispatch.walkOut();
     const t = this.dispatch.tally;
-    recordShift(this.save, this.chapter.id, t.delivered, against(t));
+    recordShift(this.save, this.chapter.id, t.delivered, against(t), this.ink);
     this.save.commit();
   }
   endShowdown(won, reason) {
@@ -491,6 +529,7 @@ export class Run {
       w = g.world;
     this.stateT += dt;
     this.stat.time += dt;
+    this.hush -= dt;
     this.frame++;
     this.stat.distance += p.speed * dt;
     if (p.speed > this.stat.topSpeed) this.stat.topSpeed = p.speed;
@@ -607,13 +646,24 @@ export class Run {
     switch (this.state) {
       case 'intro':
         if (this.stateT > 2.2) {
-          if (this.dispatch) {
+          if (this.fall) this._fall();
+          else if (this.dispatch) {
             this.state = 'shift';
             this.dispatch.begin();
           } else if (this.showdown) {
             this.state = 'race';
             this.showdown.begin();
           }
+        }
+        break;
+      case 'lesson':
+        // the first three moves are known (or enough time has gone by swinging)
+        if (g.tut.step >= 3 || (this.stateT > 80 && this.stat.swings > 2)) this._fall();
+        break;
+      case 'fall':
+        if (this.stateT > 4) {
+          this.state = 'shift';
+          this.dispatch.begin();
         }
         break;
       case 'shift':
@@ -688,7 +738,7 @@ export class Run {
     // the district's share of deliveries, and freeing it
     let market = null,
       freed = false;
-    if (!this.daily && report) market = recordShift(this.save, ch.id, report.delivered, against(report));
+    if (!this.daily && report) market = recordShift(this.save, ch.id, report.delivered, against(report), this.ink);
     if (!this.daily && this.showdown && victory) {
       freed = true;
       unlocked.push(...free(this.save, ch.id));
@@ -720,6 +770,7 @@ export class Run {
       total: report ? report.delivered + report.late + report.broken : this.showdown ? this.showdown.K : 0,
       dispatch: report,
       market,
+      ink: this.ink,
       showdown: this.showdown ? { mine: this.showdown.mine, theirs: this.showdown.theirs, K: this.showdown.K, need: this.showdown.need } : null,
       stat: this.stat,
       held: { ...this.held },

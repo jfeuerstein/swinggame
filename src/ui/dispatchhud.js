@@ -136,7 +136,10 @@ export class DispatchHud {
         this.fNote.classList.toggle('reg', !!rg);
         this.fNote.classList.toggle('hide', !this.fNote.textContent);
         this.card.classList.toggle('carried', carried);
+        c.noteT = rg ? 7 : 4.5;
       }
+      // the note is read once, then folds away: the card goes back to being two lines and a race
+      if (c.noteT > 0 && g.state === 'play' && (c.noteT -= dt) <= 0) this.fNote.classList.add('hide');
       // curtain tickets count down to the curtain; a sealed bid owns up once it has touched the street
       if (carried && o.parcel) {
         const pc = o.parcel;

@@ -63,9 +63,17 @@ export function hasTool(save, id) {
   return !!t && isFreed(save, t.district);
 }
 
-/** The districts Halcyon still holds (for the city's look: src/world/media.js). */
+/** The districts Halcyon still holds (for the city's look: src/world/media.js): none until it has come (save.data.fell). */
 export function heldIds(save) {
-  return ORDER.filter((id) => !isFreed(save, id));
+  return save.data.fell === false ? [] : ORDER.filter((id) => !isFreed(save, id));
+}
+/** How many of a district's deliveries keep their blot of colour (the oldest go first). */
+const INK_MAX = 60;
+/** The held ground deliveries have printed back in colour, over every district: blots [x, z, radius]. */
+export function inkMarks(save) {
+  const out = [];
+  for (const id of ORDER) if (!isFreed(save, id)) out.push(...(district(save, id).ink || []));
+  return out;
 }
 
 /** The district being fought for now: the first one not yet free (null once the whole city is). */
@@ -100,13 +108,19 @@ export function tallied(r, got, lost) {
 
 /**
  * Adds a shift's work to a district's tally.  `got` is what the crew delivered; `lost` what Halcyon took (src/game/run.js weighs it:
- * an order left on the board counts a quarter, a late or broken one in full).  Returns the share before and after, and whether the showdown just opened.
+ * an order left on the board counts a quarter, a late or broken one in full); `ink` the blots its deliveries left.  A share that slips
+ * takes the oldest colour with it.  Returns the share before and after, and whether the showdown just opened.
  */
-export function recordShift(save, id, got, lost) {
+export function recordShift(save, id, got, lost, ink = []) {
   const r = district(save, id),
     before = share(save, id),
     wasReady = showdownReady(save, id);
-  if (!r.freed) Object.assign(r, tallied(r, got, lost));
+  if (!r.freed) {
+    Object.assign(r, tallied(r, got, lost));
+    const old = r.ink || [],
+      kept = Math.round(old.length * Math.min(1, share(save, id) / Math.max(before, 0.01)));
+    r.ink = [...old.slice(old.length - kept), ...ink].slice(-INK_MAX);
+  }
   r.shifts = (r.shifts || 0) + 1;
   return { before, after: share(save, id), opened: !wasReady && showdownReady(save, id) };
 }
@@ -117,6 +131,7 @@ export function free(save, id) {
     out = [];
   if (r.freed) return out;
   r.freed = true;
+  delete r.ink; // all of it is in colour now
   r.clears = (r.clears || 0) + 1;
   const ch = CHAPTER_BY_ID[id];
   if (ch && TOOL_BY_ID[ch.reward]) out.push({ type: 'gear', gear: TOOL_BY_ID[ch.reward] }); // in the kit from now on: ownedTools()

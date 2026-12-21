@@ -184,6 +184,69 @@ const ok = (cond, name, info) => {
     'a shift quit hands Halcyon what was open',
     quit,
   );
+  // ---------------------------------------------------------------- a save's first shift
+  {
+    const r = await page.evaluate(() => {
+      const g = game,
+        d = g.save.data,
+        m = g.world.media,
+        was = [d.fell, d.settings.tutorialDone, d.settings.tutorialStep, d.stats.shifts, JSON.stringify(d.chapters)],
+        out = {};
+      const step = (s) => {
+        for (let i = 0; i < s * 60; i++) {
+          g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+          if (m.wave) m.tick(1 / 60);
+        }
+      };
+      d.fell = false;
+      d.settings.tutorialDone = false;
+      d.settings.tutorialStep = 0;
+      d.stats.shifts = 0;
+      d.chapters = {};
+      g.syncHeld();
+      g.startShift(0, { seed: 3 });
+      const R = g.run,
+        D = R.dispatch;
+      step(3);
+      out.lesson = [R.state, m.held.length, D.board.length, R.bare, d.fell];
+      g.skipLesson();
+      step(5);
+      out.fell = [R.state, m.held.length, D.board.length, D.lead, d.fell, D.clock];
+      // the first order cannot be lost: another comes up, and Halcyon gets nothing for it
+      D._lose(D.board[0]);
+      step(0.5);
+      out.practice = [D.board.length, D.tally.lost, R.strikes];
+      const o = D.board[0],
+        p = g.player,
+        put = (q) => {
+          p.reset(q.x, q.y + 4, q.z, 0);
+          p.mode = 'air';
+        };
+      out.leg = Math.round(Math.hypot(o.drop.x - o.pick.x, o.drop.z - o.pick.z));
+      put(o.pick);
+      step(0.5);
+      put(o.drop);
+      const before = m.isHeld(o.drop.x, o.drop.z);
+      step(0.5);
+      step(2);
+      out.delivered = [D.tally.delivered, before, m.isHeld(o.drop.x, o.drop.z), D.lead, D.board.length >= 2, R.ink.length, D.clock < 300];
+      // what it printed is kept
+      R.abandon();
+      out.kept = (d.chapters.midtown.ink || []).length;
+      g.toHub();
+      out.hub = [m.held.length, m.isHeld(o.drop.x, o.drop.z)];
+      [d.fell, d.settings.tutorialDone, d.settings.tutorialStep, d.stats.shifts] = was;
+      d.chapters = JSON.parse(was[4]);
+      g.syncHeld();
+      return out;
+    });
+    ok(r.lesson.join() === 'lesson,0,0,true,false', 'a first shift opens in full colour with nothing on the clock', r.lesson);
+    ok(r.fell.join() === 'shift,6,1,true,true,300', '...then Halcyon takes the city, once, and one order comes up', r.fell);
+    ok(r.practice.join() === '1,0,0' && r.leg > 200 && r.leg < 360, '...which cannot be lost for good', { ...r.practice, leg: r.leg });
+    ok(r.delivered.join() === '1,true,false,false,true,1,true', '...and whose delivery brings back colour, the board and the clock', r.delivered);
+    ok(r.kept >= 1 && r.hub.join() === '6,false', 'the colour a shift brings back stays', { kept: r.kept, hub: r.hub });
+  }
+
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3));
   await browser.close();
   process.exit(fails ? 1 : 0);

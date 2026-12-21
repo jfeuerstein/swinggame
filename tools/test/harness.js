@@ -60,6 +60,16 @@ async function open(query = 'autostart&noquality', opts = {}) {
   });
   await page.goto(origin + '/index.html?' + query);
   await page.waitForFunction(() => window.game && window.game.state === 'hub', null, { timeout: 120000 });
+  // a save's first shift opens with practice and Halcyon's arrival (src/game/run.js): the tests start after all that,
+  // with the city held, unless they ask for a fresh save
+  if (!opts.fresh)
+    await page.evaluate(() => {
+      const g = window.game;
+      if (g.save.data.fell !== false) return;
+      g.save.data.fell = true;
+      g.syncHeld();
+      g.menus.showHub();
+    });
   return { browser, ctx, page, errors };
 }
 module.exports = { open };

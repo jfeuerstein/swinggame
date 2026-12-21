@@ -87,7 +87,7 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 #mult.pulse{transform:rotate(-6deg) scale(1.45)}
 #flow{width:72px;height:10px;transform:skewX(-14deg)}
 #flow i{background:var(--yel)}
-.right{width:auto;min-width:92px;display:flex;flex-direction:column;align-items:flex-end;gap:7px}
+.right{width:auto;margin-left:auto;min-width:92px;display:flex;flex-direction:column;align-items:flex-end;gap:7px}
 .pill{display:flex;align-items:center;gap:5px;font:400 19px/1 var(--display);letter-spacing:.03em;color:var(--ink);background:var(--paper);border:2px solid var(--ink);box-shadow:2px 2px 0 var(--ink);padding:3px 9px 0;height:36px}
 .pill .ic{color:#b97d08;font-size:18px;margin-top:-3px}
 .ibtn{position:relative;width:36px;height:36px;background:var(--paper);color:var(--ink);border:2px solid var(--ink);box-shadow:2px 2px 0 var(--ink);font-size:20px;display:flex;align-items:center;justify-content:center}
@@ -207,6 +207,21 @@ h1,h2,h3{font-family:var(--display);font-weight:400;letter-spacing:.03em;margin:
 #tut .g{font-size:28px;line-height:1;color:var(--ink)}
 #tut .a{font:400 24px/1.05 var(--display);letter-spacing:.04em;color:var(--redt);margin-top:4px}
 #tut .b{font:400 14px/1.35 var(--text);margin-top:4px}
+#tut .skip{position:absolute;right:8px;top:7px;padding:8px 9px 6px;font:700 11px/1 var(--text);color:var(--ink2);text-decoration:underline;text-underline-offset:3px;pointer-events:auto}
+#tut .skip:after{content:'';position:absolute;inset:-6px}
+/* on a shift a lesson is one slim line: the glyph, the move, how */
+#tut.slim{display:flex;gap:10px;align-items:center;padding:6px 11px 7px;text-align:left}
+#tut.slim .g{font-size:24px}#tut.slim .a{font-size:18px;margin:0}#tut.slim .b{font-size:12.5px;line-height:1.25;margin-top:1px}
+/* a first shift's page: nothing up there but the way out */
+#hud.bare .vitals,#hud.bare .scorebox,#hud.bare .minibox,#hud.bare #speed,#hud.bare #dispatch .hd{display:none}
+#hud.bare #dispatch .focus{margin-top:0;padding-top:0;border-top:0}
+#hud.bare #stack{top:calc(var(--sat) + 62px)}
+/* the shift report's map: the district's shape, what is back in colour, this shift's blots ringed */
+.inkmap{display:flex;gap:14px;align-items:center;justify-content:center;margin:0 0 12px}
+.inkmap canvas{height:150px;width:auto;max-width:48%;image-rendering:pixelated}
+.inkmap b{display:block;font:400 44px/1 var(--display);color:var(--red)}
+.inkmap span{display:block;font:700 13.5px/1.3 var(--text);max-width:9.5em}
+.inkmap small{display:block;font:500 12px/1.3 var(--text);color:var(--ink2);margin-top:6px;max-width:10em}
 /* a landmark's postcard */
 #post{align-self:center;width:90%;background:var(--paper);color:var(--ink);padding:10px 12px 11px;border:var(--line);box-shadow:5px 5px 0 var(--ink);transform:rotate(-2deg)}
 #post:not(.on){display:none}
@@ -366,6 +381,10 @@ body.reduced #cuemark.lock i{animation:none}
 .suit .perk{font:400 12px/1.3 var(--text);margin-top:3px;color:var(--ink2)}.suit .perk b{font-weight:700;color:var(--teal)}
 .district.strip{margin:0 0 12px;padding:8px 9px 9px;flex:none}.district.strip h3{font-size:22px;line-height:1}.district.strip .mkt{margin-top:6px}
 .body>.btn,.body>.btnrow{flex:none}
+/* the hub's first screen: exactly one screenful, less a peek at what is below it */
+.fold{flex:none;display:flex;flex-direction:column;min-height:calc(100% - 34px)}
+.fold.all{min-height:100%}
+.fold>*{flex:none}
 .district .mkt{display:flex;align-items:center;gap:7px;margin-top:9px}
 .district .mkt .st{font:700 10.5px var(--text);letter-spacing:.14em;text-transform:uppercase;padding:2px 6px;background:var(--ink2);color:var(--paper);white-space:nowrap}
 .district.ready .mkt .st{background:var(--red)}.district.freed .mkt .st{background:var(--teal)}

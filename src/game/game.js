@@ -36,7 +36,7 @@ import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
 import { CityMap } from '../ui/map.js';
 import { MEDIA } from '../world/media.js';
-import { heldIds } from './campaign.js';
+import { heldIds, inkMarks } from './campaign.js';
 import { applyPlate } from './plates.js';
 import { Playtest } from '../ui/playtest.js';
 
@@ -57,7 +57,8 @@ const TUTORIAL = [
     id: 'hold',
     g: 'hold',
     a: 'HOLD TO SWING',
-    b: 'Press and hold. You run off the roof and your tether grabs a real building. From the street, tap to jump first.',
+    b: 'Press and hold: you run off the roof and your line grabs a building.',
+    street: { g: 'tap', a: 'TAP TO JUMP, THEN HOLD', b: 'Down on the street, tap to jump and hold to throw a line.' },
     done: (t) => t.attach >= 1 && t.time > 1.2,
   },
   { id: 'steer', g: 'drag', a: 'DRAG TO STEER', b: 'Keep holding and slide your thumb left or right to follow the street.', done: (t) => t.steer > 1.2 },
@@ -91,6 +92,9 @@ const TUTORIAL = [
     done: (t) => t.zip >= 1 || t.time > 12,
   },
 ];
+
+/** The lessons nobody can play without: hold, steer, let go. */
+const BASICS = 3;
 
 export class Game {
   constructor(renderer, scene, camera, world, save) {
@@ -189,7 +193,7 @@ export class Game {
 
   /** The districts Halcyon still holds wear its grade (src/world/media.js); a `?held=` in the address overrides it. */
   syncHeld() {
-    if (!(typeof location !== 'undefined' && /[?&]held=/.test(location.search))) this.world.media.setHeld?.(heldIds(this.save));
+    if (!(typeof location !== 'undefined' && /[?&]held=/.test(location.search))) this.world.media.setHeld?.(heldIds(this.save), { paint: inkMarks(this.save) });
     this.boards?.setHeld(this.world.media.held || []);
   }
 
@@ -842,6 +846,17 @@ export class Game {
         heading = a;
       }
     }
+    if (ch.edge) {
+      // a first run starts a few strides from the drop, so the first hold is a swing and not a long jog
+      const roof = s.y - 0.56,
+        dx = -Math.sin(heading),
+        dz = -Math.cos(heading);
+      let d = 0;
+      while (d < 90 && Math.abs(this.world.city.heightAt(s.x + dx * d, s.z + dz * d) - roof) < 0.4) d += 0.5;
+      d = Math.max(0, d - ch.edge);
+      s.x += dx * d;
+      s.z += dz * d;
+    }
     p.reset(s.x, s.y, s.z, heading);
     p.mode = 'ground';
     p.onRoof = true;
@@ -873,6 +888,7 @@ export class Game {
     this.player.frozen = true;
     this.applyLoadout();
     this.audio.setScene('menu');
+    this.syncHeld(); // the city as the save has it now: what the last shift printed, less what slipped
     this._previewed = -1;
     this.menus.showHub();
   }
@@ -1060,8 +1076,11 @@ export class Game {
     // training picks up where it was left (a run that ends mid-tutorial does not start it over)
     this.tut.step = this.save.data.settings.tutorialDone ? 99 : Math.min(TUTORIAL.length - 1, this.save.data.settings.tutorialStep || 0);
     this._tutReset();
-    if (this.tut.step < TUTORIAL.length) this.hud.tutorial(TUTORIAL[this.tut.step]);
-    else this.hud.tutorial(null);
+    this.tut.on = this.tut.street = false;
+    this.tut.shown = 0;
+    this.tut.had = false;
+    this.hud.tutorial(null);
+    this._tutorial(0);
   }
   _tutReset() {
     const t = this.tut;
@@ -1075,6 +1094,9 @@ export class Game {
       ch = CHAPTERS[dailySeed(opts.daily) % CHAPTERS.length];
       opts = { ...opts, seed: dailySeed(opts.daily) };
     }
+    // the first shift of all starts where a first swing is easiest: a few strides from the edge, over a wide avenue
+    const d = this.save.data;
+    if (index === 0 && !opts.showdown && d.fell === false && !d.settings.tutorialDone) ch = { ...ch, start: ROAM_START, edge: 9 };
     this._begin(ch, opts);
   }
   /** The open city: pick up where you left off. */
@@ -1225,7 +1247,7 @@ export class Game {
     const p = this.player.pos,
       found = this.save.data.landmarks,
       roam = this.run && this.run.roam;
-    const settle = this.run && this.run.stat.time < 6; // let the shift intro breathe before any postcard pops
+    const settle = this.run && (this.run.stat.time < 6 || this.run.bare); // let the shift intro breathe before any postcard pops
     // district label
     let name = '',
       bd = 1e9;
@@ -1308,13 +1330,54 @@ export class Game {
     if (this.run.state === 'roam') for (const en of e.enemies) if (!en.dead && en.pos.distanceTo(p.pos) > 500) e.removeEnemy(en);
   }
 
+  /**
+   * Is there a lesson to show now?  The first three (hold, steer, let go) come at once, wherever you are; in the open
+   * city the rest follow one after another; on a shift they come one a shift, once a delivery is in, on a small card
+   * that goes away by itself: a courier under a clock has enough to read.
+   */
+  _lesson() {
+    const t = this.tut,
+      r = this.run;
+    if (!r || t.step >= TUTORIAL.length) return false;
+    if (t.step < BASICS) return r.state !== 'fall';
+    if (r.roam) return true;
+    return !!r.dispatch && r.state === 'shift' && !r.dispatch.lead && !r.dispatch.overtime && r.dispatch.tally.delivered > 0 && !t.had && t.shown < 22;
+  }
+  /** The lesson is known already: on with it. */
+  skipLesson() {
+    const t = this.tut;
+    t.step = Math.max(t.step, BASICS);
+    this.save.data.settings.tutorialStep = t.step;
+    this.save.commit();
+    this._tutReset();
+    t.on = false;
+    this.hud.tutorial(null);
+  }
   _tutorial(dt) {
     const t = this.tut;
     if (t.step >= TUTORIAL.length) return;
-    t.time += dt;
+    const on = this._lesson(),
+      slim = t.step >= BASICS && !!this.run && !this.run.roam,
+      p = this.player,
+      skip = this.run && this.run.state === 'lesson' ? () => this.skipLesson() : null;
+    // (while the first moves are being learned, a courier who has ended up in the street is told the way back up)
+    const street = on && t.step < BASICS && p.mode === 'ground' && !p.onRoof && p.groundTime > 0.8,
+      card = () => (street ? { id: 'hold', ...TUTORIAL[0].street } : TUTORIAL[t.step]);
+    if (on !== t.on || street !== t.street) {
+      if (on !== t.on) t.time = 0;
+      t.on = on;
+      t.street = street;
+      this.hud.tutorial(on ? card() : null, slim, skip);
+    }
+    if (on) {
+      t.time += dt;
+      if (slim) t.shown += dt;
+    }
     if (this.player.mode === 'swing' && Math.abs(this.input.steer) > 0.4) t.steer += dt;
     if (TUTORIAL[t.step].done(t)) {
       t.step++;
+      if (slim && on) t.had = true; // one a shift
+      const showing = t.on;
       this._tutReset();
       this.save.data.settings.tutorialStep = t.step;
       this.save.commit();
@@ -1326,7 +1389,11 @@ export class Game {
         this.hud.toast('Training complete', 'Chain swings without touching the street to build Flow.');
         if (this.run && this.run.roam)
           this.hud.toast('New York is yours', 'Tap the minimap for the city map. Diamond markers are jobs; the other shapes are things to find.');
-      } else this.hud.tutorial(TUTORIAL[t.step]);
+      } else if (this._lesson()) this.hud.tutorial(card(), slim, skip);
+      else if (showing) {
+        t.on = false;
+        this.hud.tutorial(null);
+      }
     }
   }
 

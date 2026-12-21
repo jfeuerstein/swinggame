@@ -114,7 +114,8 @@ export class HalcyonBoards {
   setHeld(ids) {
     this.held = new Set(ids);
     for (const b of this.boards) {
-      b.shown = this.held.has(b.id);
+      // (none on ground a delivery has printed back, nor before Halcyon has come: src/world/media.js isHeld)
+      b.shown = this.held.has(b.id) && this.world.media.isHeld(b.x, b.z);
       b.peel = -1;
     }
     this.dirty = true;
@@ -123,17 +124,24 @@ export class HalcyonBoards {
   update(dt) {
     const media = this.world.media,
       w = media.wave;
-    // the wave tears down the freed district's boards as it reaches them
-    if (w) {
-      const r = media.waveRadius();
+    // a wave of colour tears down the boards it reaches (a whole district's, or a delivery's blot); Halcyon's own wave,
+    // the other way about, puts them up behind it
+    if (w || this.waved) {
+      const up = w && w.kind === 'drain';
       for (const b of this.boards) {
-        if (b.id !== w.id || !b.shown || b.peel >= 0) continue;
-        if (w.reduced ? w.t > w.T * 0.5 : Math.hypot(b.x - w.x, b.z - w.z) < r) {
+        if (w && b.id !== w.id) continue;
+        const held = this.held.has(b.id) && media.isHeld(b.x, b.z);
+        if (b.shown && b.peel < 0 && !held && !up) {
           b.peel = 0;
+          this.dirty = true;
+        } else if (!b.shown && held && up) {
+          b.shown = true;
+          b.peel = -1;
           this.dirty = true;
         }
       }
     }
+    this.waved = !!w; // one more look once it has settled
     let moving = false;
     for (const b of this.boards)
       if (b.peel >= 0 && b.peel < PEEL_T) {

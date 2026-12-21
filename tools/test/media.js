@@ -669,6 +669,52 @@ const { open } = require('./harness');
           Math.abs(after.sat - looks['print'].sat) <= looks['print'].sat * 0.02,
         { mid, after: { ...after, freeSat: looks['print'].sat } },
       );
+      // a delivery's blot: a splash frees the ground round it for good, and only that; a drain is the wave backwards
+      // and leaves its own blot; stains hold bits of a free district
+      {
+        const run = (s) => {
+            for (let i = 0; i < s * 60; i++) map.tick(1 / 60);
+          },
+          far = { x: hp.x + 420, z: hp.z };
+        map.setHeld(['midtown']);
+        const q = map.splash(hp.x, hp.z, 200),
+          early = map.isHeld(hp.x + 150, hp.z);
+        run(1.3);
+        const blot = {
+          near: map.isHeld(hp.x, hp.z),
+          side: map.isHeld(hp.x + 150, hp.z),
+          far: map.isHeld(far.x, far.z),
+          inked: map.inked('midtown'),
+          wave: !!map.wave,
+        };
+        ok(
+          'splash: a delivery prints the blocks round it back in colour, and the rest of the district stays held',
+          !!q && early && !blot.near && !blot.side && blot.far && blot.inked > 0.005 && blot.inked < 0.1 && !blot.wave && map.held.join() === 'midtown',
+          { q, early, ...blot },
+        );
+        // the held texture says the same as isHeld (the splash only repaints its own cells)
+        const patched = map.heldTex.image.data.slice();
+        map.setHeld(['midtown'], { paint: [q] });
+        let off = 0;
+        for (let i = 0; i < patched.length; i++) off = Math.max(off, Math.abs(patched[i] - map.heldTex.image.data[i]));
+        ok('...and the map it leaves is the one a reload builds', off <= 2, { off });
+        map.setHeld([]);
+        const none = map.splash(hp.x, hp.z, 200);
+        map.drain('midtown', hp.x, hp.z, 150);
+        run(0.2);
+        const start = { near: map.isHeld(hp.x, hp.z), far: map.isHeld(far.x, far.z) };
+        run(5);
+        const end = { near: map.isHeld(hp.x, hp.z), far: map.isHeld(far.x, far.z), held: map.held.join() };
+        ok(
+          'drain: the colour runs in toward the courier and leaves a blot there; free ground takes no splash',
+          !none && !start.near && !start.far && !end.near && end.far && end.held === 'midtown',
+          { none, start, end },
+        );
+        map.setHeld([], { stain: [[Math.round(far.x), Math.round(far.z), 160]] });
+        ok('stain: a patch of a free district goes grey and the rest does not', map.isHeld(far.x, far.z) && !map.isHeld(hp.x, hp.z) && map.heldActive, {
+          free: map.inked('midtown'),
+        });
+      }
       map.setHeld(['midtown']);
       const again = map.isHeld(hp.x, hp.z);
       // setHeld drops a wave mid-flight; with reduced motion the wave is a quick fade

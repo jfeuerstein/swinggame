@@ -129,7 +129,8 @@ export class Menus {
     const d = this.save.data,
       g = this.game;
     const pr = g.open.progress(),
-      rookie = d.stats.shifts < 1; // nothing worked yet: one big button, and nothing to weigh up
+      rookie = d.stats.shifts < 1, // nothing worked yet: one big button, and nothing to weigh up
+      before = d.fell === false; // Halcyon has not come yet: the city is in colour, and there is nothing to win back
     // the postcard view fills the top of the screen; the menu sits at the bottom, above the tabs: the shift first,
     // then the other ways to spend five minutes, then (below the fold) what the district is about
     body.style.display = 'flex';
@@ -153,37 +154,49 @@ export class Menus {
     // where the district stands: held, contested (its flagship will race you) or free
     const status = !unlocked ? 'Locked' : freed ? 'Free' : ready ? 'Contested' : 'Halcyon’s';
     // the hub is the cover of this week's comic: the masthead, an issue box (the courier's level) and a blurb
-    body.append(
+    // the first screen is all of this and no more: the cover, the hero, and what to press
+    const fold = h('div', { class: 'fold' + (rookie ? ' all' : '') });
+    fold.append(
       h(
         'div',
         { class: 'title cover' },
         h('div', { class: 'issue', 'aria-hidden': 'true' }, 'No.', h('b', {}, String(d.level)), h('small', {}, 'Courier ed.')),
         h('h1', {}, 'Skyhook', h('small', {}, 'New York')),
-        h('div', { class: 'blurb' }, freed && !frontline(this.save) ? 'The city is yours. Keep it that way!' : 'One courier against a sky full of drones!'),
-      ),
-      h('div', { style: 'flex:1 0 12vh' }),
-      h(
-        'div',
-        { class: 'card sel district strip' + (freed ? ' freed' : ready ? ' ready' : '') },
         h(
           'div',
-          { class: 'row' },
-          h('button', { class: 'ibtn', 'aria-label': 'Previous district', onclick: step(-1) }, icon('left')),
-          h(
-            'div',
-            { class: 'grow', style: 'text-align:center' },
-            h('h3', {}, ch.name),
-            h(
-              'div',
-              { class: 'mkt' },
-              h('span', { class: 'st' }, status),
-              h('div', { class: 'sb' }, h('i', { style: 'width:' + pct + '%' }), h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' })),
-              h('span', { class: 'k' }, 'You ' + pct + '%'),
-            ),
-          ),
-          h('button', { class: 'ibtn', 'aria-label': 'Next district', onclick: step(1) }, icon('right')),
+          { class: 'blurb' },
+          before
+            ? 'New York, delivered by hand!'
+            : freed && !frontline(this.save)
+              ? 'The city is yours. Keep it that way!'
+              : 'One courier against a sky full of drones!',
         ),
       ),
+      h('div', { style: 'flex:1 0 12vh' }),
+      before
+        ? ''
+        : h(
+            'div',
+            { class: 'card sel district strip' + (freed ? ' freed' : ready ? ' ready' : '') },
+            h(
+              'div',
+              { class: 'row' },
+              h('button', { class: 'ibtn', 'aria-label': 'Previous district', onclick: step(-1) }, icon('left')),
+              h(
+                'div',
+                { class: 'grow', style: 'text-align:center' },
+                h('h3', {}, ch.name),
+                h(
+                  'div',
+                  { class: 'mkt' },
+                  h('span', { class: 'st' }, status),
+                  h('div', { class: 'sb' }, h('i', { style: 'width:' + pct + '%' }), h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' })),
+                  h('span', { class: 'k' }, 'You ' + pct + '%'),
+                ),
+              ),
+              h('button', { class: 'ibtn', 'aria-label': 'Next district', onclick: step(1) }, icon('right')),
+            ),
+          ),
     );
     const grip = hasTool(this.save, 'b_gecko');
     const go = (opts) => this.click(() => g.transition(() => g.startShift(this.chapter, opts), g.chapterMedium(CHAPTERS[this.chapter])), 'start');
@@ -196,7 +209,7 @@ export class Menus {
             'button',
             { class: 'btn', onclick: go({}) },
             rookie ? 'First shift' : 'Start shift',
-            h('small', {}, rookie ? 'Learn the line, then take the city back' : mins + ' · beat the drones'),
+            h('small', {}, before ? 'Learn the line over Midtown' : rookie ? 'Take the city back' : mins + ' · beat the drones'),
           );
     const more = [
       ready && unlocked ? h('button', { class: 'btn y', onclick: go({}) }, 'Shift', h('small', {}, mins)) : null,
@@ -215,7 +228,8 @@ export class Menus {
             h('small', {}, ...(dailyBest ? ['Best ', ...coins(dailyBest)] : ['Same for everyone'])),
           ),
     ].filter(Boolean);
-    body.append(main, h('div', { class: 'btnrow' }, ...more));
+    fold.append(main, h('div', { class: 'btnrow' }, ...more));
+    body.append(fold);
     if (!rookie)
       body.append(
         h('div', { class: 'sec' }, ch.name),
@@ -1385,7 +1399,10 @@ export class Menus {
                   : ['cards', 'Album page complete: ', DISTRICT_NAME[u.district]];
     const D = r.dispatch,
       sd = r.showdown,
-      m = r.market;
+      m = r.market,
+      media = this.game.world.media;
+    if (m) this.game.syncHeld(); // what this shift printed, less what slipped
+    const inked = m && !isFreed(this.save, r.chapter.id) && media.inked ? Math.round(media.inked(r.chapter.id) * 100) : -1;
     const title = sd ? (r.victory ? r.chapter.name + ' is free' : 'Beaten to the door') : r.victory ? 'Shift report' : 'Off shift';
     // the shift report: what you delivered, what Halcyon got, and where the district stands now
     const report = D
@@ -1438,6 +1455,21 @@ export class Menus {
         ? h(
             'div',
             { class: 'card district' + (m.after >= SHOWDOWN_SHARE ? ' ready' : '') },
+            // the district as it stands: what is back in colour, this shift's deliveries ringed
+            inked >= 0
+              ? h(
+                  'div',
+                  { class: 'inkmap' },
+                  media.sketch(r.chapter.id, 2, r.ink),
+                  h(
+                    'div',
+                    {},
+                    h('b', {}, inked + '%'),
+                    h('span', {}, 'of ' + r.chapter.name + ' back in colour'),
+                    r.ink.length ? h('small', {}, 'Ringed: this shift’s ' + (r.ink.length === 1 ? 'delivery' : r.ink.length + ' deliveries')) : '',
+                  ),
+                )
+              : '',
             h('div', { class: 'rar', style: 'text-align:center' }, 'Market share · ' + r.chapter.name),
             h(
               'div',

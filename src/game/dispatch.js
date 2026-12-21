@@ -23,6 +23,8 @@ const DWELL = 1.2; // seconds a drone hangs over a pickup
 const REACH = 12; // how close (across) to a pin counts
 const PICK_H = 32; // ...and how far above it (a courier can drop through the column from a swing)
 const DEPOTS = 3;
+/** A save's first order: a box, close by, both ends on the street. */
+const FIRST = { type: 'parcel', pick: [90, 190], drop: [220, 340] };
 const STACK = 1.2, // two orders in the bag at once both pay this much more
   PAIR = 1.1; // ...and two of a kind this much again
 
@@ -98,6 +100,7 @@ export class Dispatch {
     this.combos = []; // what the packages in the bag are doing together (packages.js bagCombos)
     // a courier's first shift is coached: one line the first time each idea comes up (see _coach)
     this.coaching = run.save.data.stats.shifts < 1 && !run.daily;
+    this.lead = false; // the first order of all, on its own: no clock, no strike, a drone that dawdles (see begin)
     this.said = {};
     this.lines = [];
     this.depots = this._depots();
@@ -133,6 +136,13 @@ export class Dispatch {
 
   begin() {
     this.started = true;
+    if (this.run.prologue) {
+      // a first shift opens with one box, close by, and nothing else on the page until it is delivered
+      this.lead = true;
+      this._newOrder();
+      this.game.hud.toast('Take it back', 'Pick up at the gold pin before the drone does');
+      return;
+    }
     // two orders to choose between at the start, the third a few seconds in
     this._newOrder();
     this._newOrder();
@@ -150,6 +160,10 @@ export class Dispatch {
   // ------------------------------------------------------------------ orders
   /** What an order is and where: its package, pickup and drop, or null when nowhere fits. */
   _roll() {
+    if (this.lead)
+      return (
+        this._place(this.player.pos, this.rnd, this.run.rnd, 30, () => false, FIRST) || this._place(this.player.pos, this.rnd, this.run.rnd, 8, () => false)
+      );
     if (!this.deal) return this._place(this.player.pos, this.rnd, this.run.rnd, 8, (q) => this._crowded(q));
     // The daily is one deck, dealt the same to everyone: each order has dice of its own and starts from where the
     // order two before it ended (the first two from the start), never from where this courier happens to be.
@@ -167,17 +181,20 @@ export class Dispatch {
   }
 
   /** Rolls a package and its two addresses, the pickup a short way from `p`: `rnd` for what, `spot` for where. */
-  _place(p, rnd, spot, most, crowded) {
+  _place(p, rnd, spot, most, crowded, set = null) {
     const r = this.run,
       L = this.L;
-    const type = pickPackage(this.pool, rnd);
+    const type = set ? set.type : pickPackage(this.pool, rnd),
+      [p0, p1] = set ? set.pick : [150, 420],
+      [d0, d1] = set ? set.drop : [320 + 40 * L, 600 + 60 * L],
+      where = set ? 'street' : 'any';
     // hot food and coffee come out of a street-level shop door; the rest from wherever
     const street = type === 'hot' || type === 'coffee';
     let pick = null,
       drop = null,
       sky = false;
     for (let tries = 0; tries < most && !drop; tries++) {
-      pick = r.pickSpot(150, 420, street ? 'street' : 'any', { x: p.x, z: p.z }, spot);
+      pick = r.pickSpot(p0, p1, street ? 'street' : where, { x: p.x, z: p.z }, spot);
       if (!pick || crowded(pick)) {
         pick = null;
         continue;
@@ -187,7 +204,8 @@ export class Dispatch {
         drop = this._skyRoof(pick, rnd);
         sky = !!drop;
       }
-      if (!drop) drop = r.pickSpot(320 + 40 * L, 600 + 60 * L, 'any', pick, spot);
+      if (!drop) drop = r.pickSpot(d0, d1, where, pick, spot);
+      if (set && drop && !this.game.world.media.isHeld(drop.x, drop.z)) drop = null; // somewhere it will make a difference
       // not over a supertall: a drone that has to climb three hundred metres and come back down for a short hop
       // cannot be timed fairly (it would be late however fast it flew), so that drop is drawn again
       if (drop && !sky) {
@@ -272,7 +290,7 @@ export class Dispatch {
     // a good route's lead: a quarter in the first district, a tenth in the last (as measured by tools/test/dispatch.js:
     // the two seconds on top and the pin's reach add about five points to this); a courier's first two shifts get
     // more slack while they learn the board
-    const margin = 0.23 - 0.03 * L + (this.run.save.data.stats.shifts < 2 && !this.run.daily ? 0.15 : 0);
+    const margin = 0.23 - 0.03 * L + (this.lead ? 0.9 : this.run.save.data.stats.shifts < 2 && !this.run.daily ? 0.15 : 0);
     const leg2 = legPath(city, { ...o.pick, y: o.pick.y + 4 }, { ...o.drop, y: o.drop.y + 4 });
     // when the drone should reach the drop, and the earliest it may reach the pickup
     const atDrop = (tp + t2) * (1 + margin) + 2,
@@ -350,7 +368,7 @@ export class Dispatch {
     if (!this.started || this.done) return;
     const p = this.player,
       r = this.run;
-    if (!this.overtime) {
+    if (!this.overtime && !this.lead) {
       this.clock -= dt;
       if (this.clock <= 0) this._closeBoard();
     }
@@ -360,7 +378,9 @@ export class Dispatch {
       this.coachT = 4.4;
     }
     // new orders while the board has room
-    if (!this.overtime) {
+    if (this.lead) {
+      if (!this.board.length && !this.bag.length) this._newOrder();
+    } else if (!this.overtime) {
       this.spawnT -= dt;
       if (this.board.length < BOARD && this.spawnT <= 0) {
         this._newOrder();
@@ -606,6 +626,7 @@ export class Dispatch {
     if (!t.best || paid > t.best.paid) t.best = { type: o.type, paid: Math.round(paid), addr: o.drop.addr };
     r.addFlow(12);
     r.callsDone++;
+    this._print(o, photo);
     const cond = o.type === 'hot' ? Math.round(o.parcel.temp * 100) + '% hot' : o.parcel.cond < 1 ? Math.round(o.parcel.cond * 100) + '% intact' : '';
     if (photo) {
       t.photo = (t.photo || 0) + 1;
@@ -635,8 +656,30 @@ export class Dispatch {
     }
     this.focusId = this._urgent()?.id ?? null;
     this.lastEvent = { kind: 'deliver', o, paid };
+    if (this.lead) {
+      // that was the first of all: now the board opens and the clock starts
+      this.lead = false;
+      this._newOrder();
+      this._newOrder();
+      this.spawnT = 7;
+      g.hud.toast('That is how we take it back', 'Every delivery prints a piece of the city in colour. Five minutes: go');
+      return;
+    }
     // a mod draft after every third delivery
     if (t.delivered % 3 === 0 && !this.overtime) r.offerDraft();
+  }
+
+  /** A delivery prints the blocks round its door back in colour, more of them the better it was done. */
+  _print(o, photo) {
+    const r = this.run,
+      g = this.game,
+      R = 215 + 22 * (r.tier - 1) + (o.stacked ? 35 : 0) + (photo ? 40 : 0),
+      q = g.world.media.splash(o.drop.x, o.drop.z, R);
+    if (!q) return;
+    r.ink.push(q);
+    r.hush = 1.3;
+    g.letters.sfx('splat', this.player.pos, 1.15);
+    g.audio.play('splash', 0.4, 1.35);
   }
 
   /**
@@ -657,6 +700,7 @@ export class Dispatch {
   }
 
   _lose(o) {
+    if (this.lead) this.tally.lost--; // the first one of all is practice: another comes up
     // was it one you were after?  Then you hear about it; the rest of the board goes quietly (its chip is struck out)
     const p = this.player.pos,
       chased = this.focusId === o.id && !this.bag.length && Math.hypot(p.x - o.pick.x, p.z - o.pick.z) < 220;
@@ -690,6 +734,12 @@ export class Dispatch {
       o.drone.t = 0;
     }
     this.gone.push(o);
+    if (this.lead) {
+      this.focusId = null;
+      this.game.hud.toast(why === 'late' ? 'Halcyon got there first' : 'Broken on the way', 'No harm done: here is another');
+      this.lastEvent = { kind: why, o };
+      return;
+    }
     this.tally[why]++;
     if (this.focusId === o.id) this.focusId = this._urgent()?.id ?? null;
     const what = why === 'late' ? 'Halcyon got there first' : o.type === 'coffee' ? 'Spilled' : o.type === 'fragile' ? 'Broken' : 'Ruined';

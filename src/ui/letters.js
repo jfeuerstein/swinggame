@@ -862,6 +862,7 @@ export const SFX = {
   flap: { text: 'FLAP-FLAP!', fill: '#f6ead0', shade: '#7a8aa8', cd: 6 },
   stick: { text: 'KTHUNK!', fill: '#f6ead0', shade: '#e8452c', cd: 3 },
   jib: { text: 'CREEAK!', fill: '#ffb02e', shade: '#1b1b2a', cd: 6 },
+  splat: { text: 'SPLASH!', fill: '#ffe14a', shade: '#ff3d7f', cd: 0 },
 };
 const GAP = 2;
 

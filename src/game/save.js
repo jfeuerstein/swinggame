@@ -61,6 +61,7 @@ function fresh() {
       cues: 'learn', // move cues (src/player/cues.js): 'learn' (they step back as you learn each move), 'always' or 'off'
     },
     seenIntro: false,
+    fell: false, // whether Halcyon has come: the city starts in colour, and the first shift is when it goes (src/game/run.js)
     cues: {}, // how many times each move has been done (the move cues step back as you learn them)
   };
 }
@@ -152,6 +153,8 @@ export class Save extends Emitter {
       out.chapters = Object.fromEntries(Object.entries(out.chapters || {}).map(([id, r]) => [id, { ...r, best: 0 }]));
       out.daily = {};
     }
+    // a save from before the city had anything to lose: Halcyon is already there if any work has been done
+    if (d.fell === undefined) out.fell = out.stats.shifts > 0 || Object.keys(out.chapters || {}).length > 0;
     out.v = 3;
     return out;
   }

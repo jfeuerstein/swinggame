@@ -21,6 +21,8 @@ export function h(tag, attrs = {}, ...kids) {
 
 const _v = new THREE.Vector3();
 
+const BASIC = new Set(['hold', 'steer', 'release']);
+
 export class Hud {
   constructor(root, game) {
     this.game = game;
@@ -355,15 +357,19 @@ export class Hud {
     this.promptK.style.width = Math.round(clamp(pr.k || 0, 0, 1) * 100) + '%';
   }
 
-  tutorial(step) {
+  /** A lesson's card, or none.  `slim`: the one-line kind a shift gets; `skip`: a way past it, for a courier who knows. */
+  tutorial(step, slim = false, skip = null) {
+    this.lesson = step ? step.id : '';
     this.el.classList.toggle('tut', !!step);
+    this.tut.classList.toggle('slim', !!slim);
     if (!step) {
       this.tut.classList.add('hide');
       return;
     }
     this.tut.classList.remove('hide');
     this.tut.innerHTML = '';
-    this.tut.append(h('div', { class: 'g' }, icon(step.g)), h('div', { class: 'a' }, step.a), h('div', { class: 'b' }, step.b));
+    this.tut.append(h('div', { class: 'g' }, icon(step.g)), h('div', { class: 't' }, h('div', { class: 'a' }, step.a), h('div', { class: 'b' }, step.b)));
+    if (skip) this.tut.append(h('button', { class: 'skip', 'data-ui': true, onclick: skip }, 'I know this'));
   }
 
   /** world position -> screen px; returns false when behind the camera */
@@ -455,6 +461,12 @@ export class Hud {
     if (!run) return;
     this.t += dt;
     this.slow -= dt;
+    // a first shift starts on a bare page: the city and one thing to do (src/game/run.js bare)
+    const bare = run.bare;
+    if (this.cache.bare !== bare) {
+      this.cache.bare = bare;
+      this.el.classList.toggle('bare', bare);
+    }
     if (this.locNewT > 0 && (this.locNewT -= dt) <= 0) this.slow = 0;
     // --- vitals: the boost charges and the strikes
     if (this.pips.children.length !== p.stats.dashCharges) {
@@ -686,7 +698,8 @@ export class Hud {
    * a tap would zip to.  Both ride on compositor transforms, eased so they never jitter.
    */
   _cue(dt, c, p) {
-    const sign = !!(c && c.level > 0 && c.items.length);
+    // (one thing at a time: while a first lesson is up, no signs for other moves)
+    const sign = !!(c && c.level > 0 && c.items.length) && !BASIC.has(this.lesson) && !(this.game.run?.hush > 0);
     if (sign) {
       const key = c.key + c.level;
       if (this.cache.cue !== key) {
