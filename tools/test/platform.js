@@ -1,6 +1,6 @@
 // Platform guards: a crash gets a card (and the game keeps going), a crash every frame offers a restart,
 // storage failures and a second copy of the game are explained, leaving the app saves, a lost WebGL
-// context comes back, and an iPhone home-screen app fills the screen to the bottom edge.
+// context comes back, and an iPhone home-screen app handed a short window prints the strip below it as a margin.
 //   node tools/test/platform.js
 const { open } = require('./harness');
 (async () => {
@@ -110,23 +110,33 @@ const { open } = require('./harness');
   if (real.length) console.log('PAGE ERRORS:', real.slice(0, 5));
   await browser.close();
 
-  // An iPhone home-screen app: WebKit reports a window 47 px (a status bar) shorter than the screen, which left a
-  // strip along the bottom.  The canvas, the HUD layer and the drawing size must reach the screen's bottom edge,
-  // and a plain browser window must be left as it is.
+  // An iPhone home-screen app on iOS 26 and later can be handed a window a status bar (here 47 px) short of the
+  // screen, with the strip at the bottom, where nothing but the page's background is drawn.  The game stays in the
+  // window it is given (canvas, HUD layer, drawing size and the frame's shape), the strip is noticed and the bottom
+  // safe area dropped, since the window's edge already clears the home indicator; a plain browser window is left alone.
   const fit = async (standalone) => {
     const o = await open('autostart&noquality', {
       h: 797,
       screen: { width: 390, height: 844 },
       init: standalone ? () => Object.defineProperty(navigator, 'standalone', { get: () => true }) : undefined,
     });
-    const r = await o.page.evaluate(() => {
-      const box = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height);
+    // an iPhone's safe area (the status bar, the home indicator)
+    const cdp = await o.page.context().newCDPSession(o.page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34, left: 0, right: 0 } });
+    await o.page.evaluate(() => dispatchEvent(new Event('resize')));
+    const r = await o.page.evaluate(async () => {
+      const { view } = await import('./src/core/viewport.js');
+      const box = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height),
+        cam = game.camera;
       return {
-        inner: innerHeight,
         canvas: box('#gl'),
         ui: box('#ui'),
         buffer: game.renderer.domElement.height / game.renderer.getPixelRatio(),
-        aspect: +(game.camera.view && game.camera.view.enabled ? game.camera.view.width / game.camera.view.height : game.camera.aspect).toFixed(3),
+        aspect: +(cam.view && cam.view.enabled ? cam.view.width / cam.view.height : cam.aspect).toFixed(3),
+        strip: view.strip,
+        cls: document.documentElement.classList.contains('strip'),
+        sab: getComputedStyle(document.documentElement).getPropertyValue('--sab').trim(),
+        inset: game.input.bottomInset,
       };
     });
     const errs = o.errors.slice();
@@ -135,16 +145,42 @@ const { open } = require('./harness');
   };
   const app = await fit(true),
     tab = await fit(false);
+  const inWindow = (q) => q.canvas === 797 && q.ui === 797 && q.buffer === 797 && q.aspect === +(390 / 797).toFixed(3) && !q.errs.length;
+  // The strip itself: a window shorter than the screen (the root box 797 px in an 844 px page, every layer hidden)
+  // shows the root background below it, printed as the page's bottom margin: a paper keyline, then ink.
+  const m = await open('autostart&noquality');
+  await m.page.evaluate(() => {
+    document.documentElement.style.height = '797px';
+    for (const el of document.body.children) el.style.visibility = 'hidden';
+  });
+  await m.page.waitForTimeout(100);
+  const shot = (await m.page.screenshot({ clip: { x: 0, y: 790, width: 390, height: 54 } })).toString('base64');
+  const margin = await m.page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + b64;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const k = img.height / 54,
+      at = (y) => Array.from(g.getImageData(Math.round(195 * k), Math.round(y * k), 1, 1).data.slice(0, 3));
+    return { window: at(3), keyline: at(8.5), margin: at(30) };
+  }, shot);
+  await m.browser.close();
+  const near = (a, hex) => a.every((v, i) => Math.abs(v - parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16)) <= 6);
   const fits = [
     [
-      'an iPhone home-screen app fills the screen to the bottom edge',
-      app.canvas === 844 && app.ui === 844 && app.buffer === 844 && app.aspect === +(390 / 844).toFixed(3) && !app.errs.length,
+      'an iPhone home-screen app handed a short window stays in it, notices the strip and drops the bottom safe area',
+      inWindow(app) && app.strip === 47 && app.cls && app.sab === '0px' && app.inset === 0,
       app,
     ],
+    ['a browser window is sized to the window, with no strip', inWindow(tab) && tab.strip === 0 && !tab.cls && tab.inset === 34, tab],
     [
-      'a browser window is sized to the window',
-      tab.canvas === 797 && tab.ui === 797 && tab.buffer === 797 && tab.aspect === +(390 / 797).toFixed(3) && !tab.errs.length,
-      tab,
+      'below a short window the page is printed as a bottom margin: a paper keyline, then ink',
+      near(margin.keyline, '#f6ead0') && near(margin.margin, '#161c36'),
+      margin,
     ],
   ];
   for (const [check, p, info] of fits) {

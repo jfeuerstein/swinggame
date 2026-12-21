@@ -51,7 +51,7 @@ It is a static site. Serve the repo root over HTTP and open it:
 python3 -m http.server 8080        # then open http://localhost:8080
 ```
 
-**On an iPhone:** host it on any HTTPS static host (GitHub Pages works: see below), open the URL in Safari, then Share → **Add to Home Screen**. It launches fullscreen in portrait and plays offline after the first load.
+**On an iPhone:** host it on any HTTPS static host (GitHub Pages works: see below), open the URL in Safari, then Share → **Add to Home Screen**. It launches fullscreen in portrait and plays offline after the first load. Since iOS 26 an app on the home screen can be handed a window a status bar short of the screen, with the strip at the bottom ([WebKit bug 313800](https://bugs.webkit.org/show_bug.cgi?id=313800)). Nothing a page draws reaches into that strip, so the game prints it as the page's bottom margin (ink under a paper keyline) and moves the HUD down to the window's edge (`src/core/viewport.js`).
 
 **GitHub Pages:** `.github/workflows/pages.yml` publishes the repo root. In the repository settings choose *Pages → Build and deployment → Source: GitHub Actions*; it then deploys on every push to `main` (or run it by hand from the Actions tab).
 
@@ -138,7 +138,7 @@ src/main.js                 boot + loading screen
 src/core/util.js            math, seeded RNG, event emitter
 src/core/toon.js            toon materials, ink outlines, the fixed spot inks
 src/core/haptics.js         touch feedback (Android vibrate, iOS switch tick)
-src/core/viewport.js        the screen's real size (an iPhone home-screen app reports one a status bar short)
+src/core/viewport.js        the window's size, and the strip below it when iOS hands a home-screen app a short one
 src/world/                  the city
   citydata.js               parses city.bin; raycast / collision / height queries
   cityrender.js             tile streaming, skyline mesh, cornices, the facade shader (materials, windows, fire escapes, shopfronts)
@@ -325,7 +325,7 @@ node tools/test/surfaces.js             # the city's surfaces: washing lines, aw
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap, the scene budget over Bryant Park
 node tools/test/audio.js                # music scenes, the open-city rotation, job swell, request races, each district's music and the layers the multiplier opens, decoded-track eviction, suspended contexts
-node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss, full-screen fit
+node tools/test/platform.js             # crash card, refused storage, a second tab, saving on exit, WebGL context loss, a short home-screen window
 node tools/test/offline.js              # the real service worker: offline boot, delta updates, the update chip, a broken deploy kept out
 node tools/test/a11y.js                 # tap targets, reduced motion, sensitivity, left-handed layout, contrast, backup codes
 node tools/test/media.js                # the district map covers every neighbourhood once, soft bands along Broadway, the hero at 3:1 in every medium at four hours, no flashing, quiet ground, the comic mask, reduced motion, the clean look; held districts (drained and cool in all four looks, the hero in colour, isHeld against the map, the liberation wave); the six districts' lettering, wipes, wardrobes, drifts, portfolios, cover, rivals, plate and disguises, and Chinatown's signs; set milestones (no stat perks), rematches, the Broadway Line and the Album's district pages
