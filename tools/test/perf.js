@@ -147,6 +147,57 @@ const { open } = require('./harness');
     }
     return out;
   });
+  // the performance test: a few seconds of its flight down Broadway (the real main loop running) gives a report to
+  // paste, puts the game back in the hub and leaves the save as it was
+  {
+    const b = await open('autostart&noquality');
+    const res = await b.page.evaluate(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      await sleep(800);
+      const d = game.save.data;
+      d.settings.tutorialDone = true;
+      d.world.met ||= {}; // the album of who you've met starts empty on any first visit to the city
+      const keep = () => JSON.stringify([d.world, d.landmarks, d.stats, d.level, d.xp]);
+      const before = keep();
+      const states = new Set();
+      const watch = setInterval(() => states.add(game.state), 50);
+      const rep = await game.bench.run({ secs: 1 });
+      clearInterval(watch);
+      await sleep(200);
+      return {
+        report: !!rep,
+        frames: rep && rep.frames,
+        text: rep ? rep.text : '',
+        states: [...states],
+        state: game.state,
+        same: keep() === before,
+        shown: !!document.querySelector('.screen textarea.code') && document.querySelector('.screen textarea.code').value === (rep && rep.text),
+        strip: !!document.getElementById('bench'),
+      };
+    });
+    const errs = b.errors.slice();
+    await b.browser.close();
+    const text = res.text;
+    delete res.text;
+    console.log(text);
+    rows.push({
+      check: 'the performance test flies down Broadway, reports every frame by stretch, and leaves the save as it was',
+      pass:
+        res.report &&
+        res.frames > 10 &&
+        res.states.includes('bench') &&
+        res.state === 'hub' &&
+        res.same &&
+        res.shown &&
+        !res.strip &&
+        /SKYHOOK PERFORMANCE TEST/.test(text) &&
+        /Times Square/.test(text) &&
+        /Frame interval/.test(text) &&
+        !errs.length,
+      ...res,
+      errs: errs.slice(0, 3),
+    });
+  }
   let ok = errors.length === 0;
   for (const r of rows) {
     ok = ok && r.pass;

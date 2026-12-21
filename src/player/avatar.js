@@ -667,6 +667,14 @@ export class Avatar {
       this.trickHold = 0;
       if (impact > 22) this.freeze = Math.max(this.freeze, 0.06);
     });
+    // a good swing leaves a short trail of after-images off the line
+    p.on('release', (perfect) => {
+      if (!perfect) return;
+      this.ghostT = 0.18;
+      this.ghostEvery = 0;
+      this.ghostGap = 0.05;
+      this.ghostLife = 0.26;
+    });
     p.on('dash', () => {
       this.once('NinjaJump_Start', 0.3, 0.05);
       this.ghostT = 0.24;

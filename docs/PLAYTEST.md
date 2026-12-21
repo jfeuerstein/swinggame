@@ -79,7 +79,10 @@ Send back:
 - a screen recording, if the tester agreed to one.
 
 The frame-rate lines from a mid-range Android phone and an older iPhone are the readings the performance budget in
-`docs/DESIGN.md` most needs.
+`docs/DESIGN.md` most needs. For a reading that can be compared between phones and builds, end the session with
+**More → Playtesting → Run the performance test**: a minute's hands-off flight down Broadway, then a block of text
+(device, GPU, frame intervals, hitches, draw calls, slowest frames by place) to copy and send with the notes. Run it
+with the phone cool and on charge if you can, and say if it was not.
 
 ## After a round of tests
 

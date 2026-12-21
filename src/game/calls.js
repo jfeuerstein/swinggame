@@ -8,6 +8,7 @@
 //   progress()               short status string
 // To add a call type, write a class with this shape and register it in CALLS.
 import { TAU, clamp } from '../core/util.js';
+import { G } from '../player/physics.js';
 
 /** Walk the real street graph and return a polyline of roughly `length` metres. */
 export function streetPath(streets, x, z, length, rnd, dirX = 0, dirZ = 0) {
@@ -183,13 +184,57 @@ export class DeliveryCall extends Call {
   }
 }
 
+// ---------------------------------------------------------------- ring courses
+// A ring course starts at a gate.  The first ring stands in the street like an arch, low enough to run, jump or swing
+// through from the start marker, and the clock (and a rival) wait for it: the race starts there, and the gate throws
+// you up the course toward the next ring, so it starts in the air instead of with a climb from the street.  The two
+// rings after it climb to the course's own height, which follows the skyline (with a seeded wave).
+export const GATE_R = 7.5;
+
+/** The course's rings along `pts` (the first point is the start marker): the gate, then the climb, then the course. */
+export function courseRings(run, pts, phase, amp, cap, color) {
+  const city = run.game.world.city;
+  const ys = pts.slice(1).map((q, i) => {
+    const local = city.maxHeightNear(q.x, q.z, 60);
+    return clamp(Math.min(local * 0.7, cap) + Math.sin(i * 0.9 + phase) * amp, 12, Math.max(14, local - 4));
+  });
+  // the gate's foot just under the street; then a ring a little above a swing's low point, and a climb of no more
+  // than 13 m a ring up to the course's height
+  if (ys.length) ys[0] = city.heightAt(pts[1].x, pts[1].z) + GATE_R - 0.8;
+  if (ys.length > 1) ys[1] = Math.min(ys[1], ys[0] + 7);
+  for (let k = 2; k < Math.min(4, ys.length); k++) ys[k] = Math.min(ys[k], ys[k - 1] + 13);
+  return pts.slice(1).map((q, i) => run.ents.spawnRing(q.x, ys[i], q.z, q.yaw, GATE_R, color));
+}
+
+/**
+ * Through the gate: the hero is thrown toward the next ring's centre, fast along the street and high enough to reach
+ * it on a lob.  Nothing is thrown when the hero is riding a surface (a rail, a wall) through the gate.
+ */
+export function gateFling(run, next) {
+  const p = run.player,
+    a = p.pos;
+  const dx = next.pos.x - a.x,
+    dz = next.pos.z - a.z,
+    dh = Math.hypot(dx, dz) || 1;
+  const hs = clamp(Math.hypot(p.vel.x, p.vel.z) + 6, 30, 36),
+    t = dh / hs;
+  const vy = clamp((next.pos.y - a.y + 0.5 * G * t * t) / t, 9, 32);
+  if (!p.fling((dx / dh) * hs, vy, (dz / dh) * hs)) return false;
+  const g = run.game;
+  g.speedLines.burst = Math.max(g.speedLines.burst, 0.7);
+  g.cam.kick = 7;
+  g.audio.play('dash', 0.6);
+  g.haptic(14);
+  return true;
+}
+
 // ---------------------------------------------------------------- ring rush
 export class RingsCall extends Call {
   constructor() {
     super();
     this.type = 'rings';
     this.title = 'Ring Rush';
-    this.brief = 'Thread every ring in order. Each one adds a little time.';
+    this.brief = 'Through the start gate, then thread every ring in order. Each one adds a little time.';
   }
   prepare(run, site) {
     for (let i = 0; i < 12; i++) {
@@ -205,21 +250,16 @@ export class RingsCall extends Call {
     return false;
   }
   begin(run) {
-    const pts = samplePath(this.path, 46, 16 + run.level),
-      city = run.game.world.city;
-    // ring heights follow the skyline around each ring (with a seeded wave), so every one is in swinging reach
+    const pts = samplePath(this.path, 46, 16 + run.level);
     const phase = run.rnd() * TAU,
       amp = 4 + run.rnd() * 6;
-    this.rings = pts.slice(1).map((q, i) => {
-      const local = city.maxHeightNear(q.x, q.z, 60);
-      const y = clamp(Math.min(local * 0.7, 46) + Math.sin(i * 0.9 + phase) * amp, 12, Math.max(14, local - 4));
-      return run.ents.spawnRing(q.x, y, q.z, q.yaw, 7.5);
-    });
+    this.rings = courseRings(run, pts, phase, amp, 46);
     this.i = 0;
     this.total = this.rings.length;
+    this.gated = false;
     if (this.rings[0]) this.rings[0].active = true;
-    // target times come from the course length (each ring tops the clock up, so the clock alone says little)
-    const len = 46 * this.total;
+    // target times come from the course length after the gate (each ring tops the clock up, so the clock alone says little)
+    const len = 46 * (this.total - 1);
     this.par = { gold: len / 23, silver: len / 17.5 };
     this.setTimer(run, 13);
     this.timeMax = 20;
@@ -227,14 +267,18 @@ export class RingsCall extends Call {
       if (r !== this.rings[this.i]) return;
       run.ents.removeRing(r);
       this.i++;
-      this.timer = Math.min(this.timer + 3.4, 20);
       run.addFlow(5);
       run.game.audio.play('ring', 1, 1 + this.i * 0.04);
       if (this.rings[this.i]) this.rings[this.i].active = true;
+      if (!this.gated) {
+        this.gated = true;
+        if (this.rings[this.i]) gateFling(run, this.rings[this.i]);
+      } else this.timer = Math.min(this.timer + 3.4, 20);
     });
   }
   update(run, dt) {
-    if (this.tick(run, dt)) return;
+    // the clock waits at the gate
+    if (this.gated && this.tick(run, dt)) return;
     const r = this.rings[this.i];
     if (!r) return run.finishCall(true, 7 + this.total * 0.4 + this.timer * 0.4, 'Clean run');
     this.target = { x: r.pos.x, y: r.pos.y, z: r.pos.z };
@@ -244,7 +288,7 @@ export class RingsCall extends Call {
     for (const r of this.rings || []) run.ents.removeRing(r);
   }
   progress() {
-    return `Rings ${this.i}/${this.total}`;
+    return this.gated ? `Rings ${this.i - 1}/${this.total - 1}` : 'Through the start gate';
   }
 }
 

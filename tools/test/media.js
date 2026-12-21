@@ -998,6 +998,7 @@ const { open } = require('./harness');
           fig: !!(c1 && c1.fig && c1.fig.group.parent),
           trail: !!(c1 && c1.fig && (c1.fig.trail || !RIVALS[mid].trail)),
         };
+      c1.gated = true;
       c1.wait = 0;
       c1.rs = c1.len - 0.05;
       c1.update(game.run, 0.1);

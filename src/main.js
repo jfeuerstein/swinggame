@@ -164,8 +164,10 @@ async function boot() {
     last = t;
     if (!document.hidden) {
       try {
+        const t0 = performance.now();
         game.update(dt);
         game.render(dt);
+        if (game.bench.on) game.bench.sample(t, performance.now() - t0);
         errRun = 0;
       } catch (e) {
         errRun++;
@@ -193,6 +195,8 @@ async function boot() {
   };
   loading.addEventListener('pointerup', go);
   if (q.has('autostart')) go();
+  // ?bench: the performance test, once the game is on screen
+  if (q.has('bench')) setTimeout(() => game.bench.run(), 800);
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && game.state === 'play') game.pause();

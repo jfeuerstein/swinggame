@@ -1,6 +1,6 @@
 // Motion graphics in the poster's language: speed lines that stream out from where
 // you are heading, printed rings and cracks where you land, a paper star where a line
-// bites, and a print-misregistration flash (the ink layers jump apart) on big moments.
+// bites, and a print-misregistration slip (the ink layers jump apart) on finds.
 import * as THREE from 'three';
 import { INK_GLSL } from '../world/sky.js';
 import { INK, keepComic } from '../core/toon.js';
@@ -78,6 +78,7 @@ export class SpeedLines {
     scene.add(this.mesh);
     this.amt = 0;
     this.burst = 0;
+    this.glint = 0; // seconds the lines print in gold (a good swing)
   }
 
   update(dt, camera, player, tier, active, pr = 1) {
@@ -106,7 +107,8 @@ export class SpeedLines {
       u.x += (tx - u.x) * k;
       u.y += (ty - u.y) * k;
     }
-    this.uniforms.uCol.value.set(tier >= 5 ? INK.red : tier >= 3 ? INK.gold : INK.paper);
+    this.glint = Math.max(0, this.glint - dt);
+    this.uniforms.uCol.value.set(tier >= 5 ? INK.red : tier >= 3 || this.glint > 0 ? INK.gold : INK.paper);
   }
 }
 
@@ -251,8 +253,6 @@ export class Misprint {
     this.scale = 1;
     this.print = false;
     this.heroZ = 10;
-    this.flash = 0;
-    this.flashCd = 0; // impact frames still to draw; time until the next may start
     this.scene = new THREE.Scene();
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.mat = new THREE.ShaderMaterial({
@@ -269,7 +269,6 @@ export class Misprint {
         uPx: { value: 1 },
         uPaper: { value: new THREE.Color(INK.paper) },
         uInk: { value: new THREE.Color(INK.ink) },
-        uImpact: { value: 0 },
         // the grade: the time of day's shade and deep inks (shared with the world, see attachEnv) and the Flow heat
         uShade: { value: new THREE.Color('#3f7198') },
         uDeep: { value: new THREE.Color('#173a5c') },
@@ -300,7 +299,7 @@ export class Misprint {
       depthTest: false,
       depthWrite: false,
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-      fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx, uImpact, uFlow, uNight, uTempo; uniform vec3 uPaper, uInk, uShade, uDeep, uHot, uGold;
+      fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx, uFlow, uNight, uTempo; uniform vec3 uPaper, uInk, uShade, uDeep, uHot, uGold;
         varying vec2 vUv;
         float linZ(vec2 q){ float d = texture2D(tDepth, q).x; return (uNear * uFar) / (uFar - d * (uFar - uNear)); }
         // the grade (comic print only): a film's colour script rather than a photograph's
@@ -384,13 +383,6 @@ export class Misprint {
             m += (vec3(r, g, base.b) - base) * .5 * step(.5, reg);
             c = mix(c, m, mAmt);
           }
-          // impact frame: for a frame or two the page is printed in two inks only (the first frame inverted),
-          // the way a comic film hammers a hit
-          if (uImpact != 0.0) {
-            float s = step(.5 + .14 * (fract(q.x * 1.0) - .5), L);
-            vec3 two = mix(uInk, uPaper, uImpact > 0.0 ? s : 1.0 - s);
-            c = two;
-          }
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
@@ -425,15 +417,8 @@ export class Misprint {
       this.dur = dur;
     }
   }
-  /** A two-ink impact frame (two frames: inverted, then straight).  Off with reduced motion; never more than one every half second. */
-  impact(strength = 1) {
-    if (this.scale <= 0 || this.flashCd > 0 || strength <= 0) return;
-    this.flash = 2;
-    this.flashCd = 0.5;
-    this.hit(Math.min(1, strength), 0.25);
-  }
   get active() {
-    return (this.t < this.dur && this.amp > 0) || this.flash > 0;
+    return this.t < this.dur && this.amp > 0;
   }
   /** The offscreen target (colour and depth) is sized ahead of time, never on the frame of the first hit. */
   _target() {
@@ -459,18 +444,16 @@ export class Misprint {
     const r = this.renderer,
       media = this.media;
     if ((this._chk = (this._chk || 0) + 1) % 30 === 0) this._target(); // follow resizes in quiet frames
-    this.flashCd -= dt;
     // a liberation wave moves on only while the city is drawn (it waits under a paper screen)
     if (media && media.tick) media.tick(dt);
     const hit = this.active,
       held = !!(media && media.heldActive);
     if (!hit && !this.print && !held) {
       r.render(scene, camera);
+      this.sceneInfo = { calls: r.info.render.calls, triangles: r.info.render.triangles };
       return;
     }
     if (hit) this.t += dt;
-    this.mat.uniforms.uImpact.value = this.flash === 2 ? -1 : this.flash === 1 ? 1 : 0;
-    if (this.flash > 0) this.flash--;
     const size = this._target(),
       u = this.mat.uniforms;
     const k = hit ? Math.max(0, 1 - this.t / this.dur) : 0,

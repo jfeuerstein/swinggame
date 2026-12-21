@@ -16,7 +16,7 @@ import { LANDMARKS, placeLandmarks } from './landmarks.js';
 import { Hud } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
-import { clamp } from '../core/util.js';
+import { clamp, smooth } from '../core/util.js';
 import { view } from '../core/viewport.js';
 import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
 import { setLineViewport, lineUniforms } from '../world/inklines.js';
@@ -26,6 +26,7 @@ import { Surfaces } from '../world/surfaces.js';
 import { StreetLife } from '../world/streetlife.js';
 import { CityFX } from '../world/cityfx.js';
 import { addCourses } from './courses.js';
+import { Bench } from './bench.js';
 import { Boats } from '../world/boats.js';
 import { HalcyonBoards } from '../world/billboards.js';
 import { Recruits } from './recruits.js';
@@ -114,7 +115,8 @@ export class Game {
     this.state = 'boot';
     this.run = null;
     this.timeScale = 1;
-    this.stop = 0;
+    this.beatS = null; // a beat of slow motion running (see beat)
+    this.bench = new Bench(this); // the performance test (state 'bench')
     this.districtName = '';
     this.lmT = 0;
     this.roamT = 0;
@@ -289,9 +291,11 @@ export class Game {
       if (perfect) {
         a.beat('perfect');
         t.perfect++;
-        this.misprint.hit(1);
-        this.speedLines.burst = 0.55;
-        if (p.vel.length() > 30) this.impact(0.7);
+        // a good swing: the world eases into a beat of slow motion as you leave the line, the lens breathes out with
+        // the speed, gold lines stream past and the thumb gets a firm tick; the faster the swing, the longer the beat
+        const k = clamp((p.vel.length() - 16) / 28, 0.3, 1);
+        this.impact(k);
+        this.cam.punch(2.5 + 3 * k);
         this.letters.sfx('release', p.pos);
         const mph = Math.round(p.vel.length() * 2.237);
         this.snap('Perfect release · ' + mph + ' mph', mph * 4);
@@ -310,7 +314,7 @@ export class Game {
       t.dive++;
     });
     // a trick: the lens punches in and the frame leans with a twist; when the turn lands its shape the page slips a
-    // little (a signature lands with a full impact frame and a held beat)
+    // little (a signature lands with a beat of slow motion)
     p.on('trick', (name, kind, dir) => {
       const m = p.moves[p.moves.length - 1];
       this.cam.punch(kind === 'sig' ? 3.5 : 2.2, m && m.axis === 'roll' ? -dir * 0.9 : 0);
@@ -319,7 +323,6 @@ export class Game {
     p.on('trickHit', (kind) => {
       if (kind === 'sig') {
         this.impact(0.6);
-        this.hitStop(0.05);
         this.cam.addShake(0.2);
       } else this.misprint.hit(0.3, 0.2);
       hp.tick('light');
@@ -350,7 +353,7 @@ export class Game {
         a.play('slam', 0.8);
         this.cam.addShake(0.45);
         this.haptic(25);
-        if (impact > 36) this.impact(0.8);
+        if (impact > 36) this.impact(0.8, false);
         if (impact > 30) this.letters.sfx('slam', p.pos, 1.1);
       } else if (impact > 4) a.play('land', 0.5);
       this._dust(impact);
@@ -548,8 +551,37 @@ export class Game {
   haptic(ms) {
     this.haptics.tick(ms >= 25 ? 'heavy' : ms >= 14 ? 'medium' : 'light');
   }
+  /** Weight on a moment: the world all but stops for `sec`, eased in and out rather than frozen on a frame. */
   hitStop(sec) {
-    this.stop = sec;
+    this.beat(0.2, sec, 0.12, 0.04);
+  }
+  /**
+   * A beat of slow motion: the world eases down to `k` of its speed over `ease`, holds it for `hold` and eases back
+   * over `out` (all in real time).  A deeper beat already running is kept, held at least as long.
+   */
+  beat(k, hold, out = 0.3, ease = 0.08) {
+    const b = this.beatS;
+    if (b && b.t < b.in + b.hold + b.out) {
+      if (b.k <= k) {
+        if (b.t < b.in + b.hold) b.hold = Math.max(b.hold, b.t - b.in + hold);
+        return;
+      }
+      this.beatS = { k, hold, out, in: ease, t: 0, from: this._beatK(0) };
+      return;
+    }
+    this.beatS = { k, hold, out, in: ease, t: 0, from: 1 };
+  }
+  /** The speed the world runs at in the current beat, after `rawDt` more real time. */
+  _beatK(rawDt) {
+    const b = this.beatS;
+    if (!b) return 1;
+    b.t += rawDt;
+    const t = b.t;
+    if (t < b.in) return b.from + (b.k - b.from) * smooth(t / b.in);
+    if (t < b.in + b.hold) return b.k;
+    if (t < b.in + b.hold + b.out) return b.k + (1 - b.k) * smooth((t - b.in - b.hold) / b.out);
+    this.beatS = null;
+    return 1;
   }
   /** A photo finish: the world runs at `k` for `secs` (real time) and eases back over the last fifth. */
   slowmo(k, secs) {
@@ -646,9 +678,19 @@ export class Game {
       list.splice(list.indexOf(worst), 1);
     }
   }
-  /** A hammered moment: two-ink impact frames and a beat of hit-stop. */
-  impact(strength = 1) {
-    this.misprint.impact(strength);
+  /**
+   * A big moment (a perfect release, a signature trick, a chain banked, a hard landing, a showdown won): a beat of
+   * slow motion, gold lines streaming past (not for a landing) and a firm tick in the thumb.  It used to be two
+   * inverted two-ink frames, which read as a glitch; this is eased in and out, so it never looks like a dropped frame.
+   */
+  impact(strength = 1, lines = true) {
+    const k = clamp(strength, 0, 1);
+    this.beat(1 - 0.6 * k, 0.05 + 0.1 * k, 0.32);
+    if (lines) {
+      this.speedLines.burst = Math.max(this.speedLines.burst, 0.45 + 0.4 * k);
+      this.speedLines.glint = 0.5;
+    }
+    this.haptic(14);
   }
   /** Draws the frame; during a misprint flash the frame goes through the misregistration pass. */
   render(dt) {
@@ -1297,18 +1339,19 @@ export class Game {
   }
 
   update(rawDt) {
-    let dt = rawDt;
-    if (this.stop > 0) {
-      this.stop -= rawDt;
-      dt = rawDt * 0.08;
-    }
+    let dt = rawDt * this._beatK(rawDt);
     if (this.slowT > 0) {
       this.slowT -= rawDt;
       const ease = clamp(this.slowT / (this.slowT0 * 0.2), 0, 1);
       dt *= 1 + (this.slowK - 1) * ease;
     }
-    const playing = this.state === 'play';
-    if (playing) {
+    const playing = this.state === 'play',
+      bench = this.state === 'bench', // the performance test: the world runs as in play, the hero on autopilot
+      live = playing || bench;
+    if (bench) {
+      this.bench.drive(dt);
+      this.entities.fx.update(dt);
+    } else if (playing) {
       this.input.update();
       this.step(dt, { hold: this.input.hold, steer: this.input.steer, lift: this.input.lift, events: this.input.take() });
       this.cues.update(dt, this.input.hold);
@@ -1326,14 +1369,14 @@ export class Game {
       this.entities.update(dt * 0.3);
     } else if (this.state === 'hub') this.entities.fx.update(dt);
     const p = this.player;
-    this.avatar.update(playing || this.state === 'hub' ? dt : 0);
+    this.avatar.update(live || this.state === 'hub' ? dt : 0);
     this.cam.update(rawDt);
     this.world.env.update(rawDt, this.camera);
     this.world.update(this.camera.position);
     const tier = this.run && playing ? this.run.tier : 1;
     // a shift's music builds with the multiplier (src/audio/audio.js flow)
     this.audio.flow(this.run && !this.run.roam ? this.run.tier : 0);
-    this.speedLines.update(rawDt, this.camera, p, tier, playing, this.renderer.getPixelRatio());
+    this.speedLines.update(rawDt, this.camera, p, tier, live, this.renderer.getPixelRatio());
     this.decals.update(dt);
     this.letters.update(dt);
     const fu = this.world.env.uniforms.uFlow;
@@ -1362,25 +1405,25 @@ export class Game {
       h.y = p.pos.y;
       h.z = p.pos.z;
       h.speed = p.speed;
-      this.life.update(playing ? dt : 0, this.camera.position, h);
+      this.life.update(live ? dt : 0, this.camera.position, h);
     }
     if (this.fx) {
       // the wind lanes and the weather: the open city's, and every shift's (a rain shift brings its own downpour)
       const r = this.run,
         shift = !!(r && !r.roam && !r.over);
-      this.fx.enabled = !!(this.open && this.open.active) || shift;
+      this.fx.enabled = (!!(this.open && this.open.active) || shift) && !bench;
       this.fx.showers = !shift;
       this.fx.forceRain = this.fx.urlRain || !!(r && r.dispatch && r.dispatch.rain) || !!(r && r.showdown && r.showdown.rule.rain);
-      this.fx.update(playing ? dt : 0, this.camera.position, p);
+      this.fx.update(live ? dt : 0, this.camera.position, p);
       this.audio.rain(this.fx.rain);
     }
     if (this.boats) this.boats.update(rawDt, this.world.env.uniforms.uTime.value);
     if (this.boards) this.boards.update(rawDt);
     this._heroOnScreen();
     this.world.render.update(p.pos.x, p.pos.z, 1);
-    this.traffic.update(playing || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);
+    this.traffic.update(live || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);
     if (this.state !== 'hub' && this.state !== 'boot') this.hud.update(rawDt);
-    this.audio.wind(playing ? p.speed : 0, p.mode !== 'ground');
+    this.audio.wind(live ? p.speed : 0, p.mode !== 'ground');
     this.audio.strain(playing && p.mode === 'swing' ? p.gForce : 0);
     const run = this.run;
     this.audio.tick(rawDt, {
@@ -1399,7 +1442,7 @@ export class Game {
   _autoQuality(dt) {
     if (this.save.data.settings.quality !== 'auto' || this.noAutoQuality) return;
     const f = this.fps;
-    if (this.state !== 'play' && this.state !== 'hub') {
+    if (this.state !== 'play' && this.state !== 'hub' && this.state !== 'bench') {
       f.acc = 0;
       f.n = 0;
       f.band = 0;

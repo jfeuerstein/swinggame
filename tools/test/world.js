@@ -136,6 +136,64 @@ const { open } = require('./harness');
         tick(0.4);
       }
     }
+    // --- a ring course starts at a gate: low enough to run or jump through from the street, the clock waiting for it;
+    // through it you are thrown up the course into the next ring, with no input at all.  A rival keeps alongside up
+    // to the gate and races from it
+    for (const type of ['rings', 'rival']) {
+      const j = type === 'rings' ? o.jobs.find((x) => x.type === 'rings') : o.jobs.find((x) => x.id === 'rneon');
+      put(j.x + 20, 0.56, j.z);
+      tick(0.2);
+      put(j.x, 0.56, j.z);
+      tick(1.6);
+      const c = g.run.state === 'call' && g.run.call && g.run.call.type === type ? g.run.call : null,
+        res = { started: !!c };
+      if (c) {
+        const gate = c.rings[0],
+          next = c.rings[1],
+          s = c.start;
+        res.gateFoot = +(gate.pos.y - gate.radius - city.heightAt(gate.pos.x, gate.pos.z)).toFixed(2);
+        res.climb = [1, 2, 3, 4].map((k) => Math.round(c.rings[k].pos.y));
+        const timer0 = c.timer;
+        tick(2);
+        res.waited = !c.elapsed && c.timer === timer0 && (type === 'rings' || c.rs < c.route[1].s);
+        // a jump from the street 10 m short of the gate, heading through it
+        const dx = gate.pos.x - s.x,
+          dz = gate.pos.z - s.z,
+          dl = Math.hypot(dx, dz);
+        p.reset(gate.pos.x - (dx / dl) * 10, 1.2, gate.pos.z - (dz / dl) * 10, Math.atan2(-dx, -dz));
+        p.mode = 'air';
+        p.vel.set((dx / dl) * 10, 5, (dz / dl) * 10);
+        let t = 0,
+          thrown = 0;
+        while (t < 4 && c.i < 2 && g.run.call === c) {
+          tick(1 / 60);
+          t += 1 / 60;
+          if (c.gated && !thrown) thrown = Math.round(p.vel.y);
+        }
+        res.through = c.i;
+        res.thrown = thrown;
+        res.secs = +t.toFixed(2);
+        res.clock = +(c.elapsed || 0).toFixed(2);
+        if (type === 'rival') res.rivalGoes = c.rs > c.route[1].s;
+        if (g.run.call === c) g.run.finishCall(false, 0, 'test');
+      }
+      ok(
+        type === 'rings'
+          ? 'a ring course starts at a gate in the street; the clock waits for it, and it throws you into the next ring'
+          : 'a rival keeps alongside to the gate and races from it',
+        res.started &&
+          res.gateFoot < 0 &&
+          res.gateFoot > -1.5 &&
+          res.waited &&
+          res.through === 2 &&
+          res.thrown > 8 &&
+          res.clock > 0 &&
+          res.clock < res.secs &&
+          (type === 'rings' || res.rivalGoes),
+        res,
+      );
+      tick(0.4);
+    }
     // --- Hot Pursuit is a game of tag: swing through the thief three times, a second apart; each tag spurts it away
     // and spills tips, and the third brings it down
     {
