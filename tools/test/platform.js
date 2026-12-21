@@ -110,10 +110,12 @@ const { open } = require('./harness');
   if (real.length) console.log('PAGE ERRORS:', real.slice(0, 5));
   await browser.close();
 
-  // An iPhone home-screen app on iOS 26 and later can be handed a window a status bar (here 47 px) short of the
-  // screen, with the strip at the bottom, where nothing but the page's background is drawn.  The game stays in the
-  // window it is given (canvas, HUD layer, drawing size and the frame's shape), the strip is noticed and the bottom
-  // safe area dropped, since the window's edge already clears the home indicator; a plain browser window is left alone.
+  // An iPhone home-screen app can be launched in a window a status bar (here 47 px) short of the screen, with the
+  // strip at the bottom, where nothing but the page's background is drawn, and WebKit keeps it short only while the
+  // page is no taller than the window.  The page is made as tall as the screen; while the window is short the game
+  // stays in it (canvas, HUD layer, drawing size and the frame's shape), the strip is noticed and the bottom safe area
+  // dropped; when WebKit grows the window (a resize) the game follows it to the screen's bottom edge and the safe area
+  // comes back.  A plain browser window is left alone.
   const fit = async (standalone) => {
     const o = await open('autostart&noquality', {
       h: 797,
@@ -124,30 +126,39 @@ const { open } = require('./harness');
     const cdp = await o.page.context().newCDPSession(o.page);
     await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34, left: 0, right: 0 } });
     await o.page.evaluate(() => dispatchEvent(new Event('resize')));
-    const r = await o.page.evaluate(async () => {
-      const { view } = await import('./src/core/viewport.js');
-      const box = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height),
-        cam = game.camera;
-      return {
-        canvas: box('#gl'),
-        ui: box('#ui'),
-        buffer: game.renderer.domElement.height / game.renderer.getPixelRatio(),
-        aspect: +(cam.view && cam.view.enabled ? cam.view.width / cam.view.height : cam.aspect).toFixed(3),
-        strip: view.strip,
-        cls: document.documentElement.classList.contains('strip'),
-        sab: getComputedStyle(document.documentElement).getPropertyValue('--sab').trim(),
-        inset: game.input.bottomInset,
-      };
-    });
+    const read = () =>
+      o.page.evaluate(async () => {
+        const { view } = await import('./src/core/viewport.js');
+        const box = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height),
+          cam = game.camera;
+        return {
+          page: box('html'),
+          canvas: box('#gl'),
+          ui: box('#ui'),
+          buffer: game.renderer.domElement.height / game.renderer.getPixelRatio(),
+          aspect: +(cam.view && cam.view.enabled ? cam.view.width / cam.view.height : cam.aspect).toFixed(3),
+          strip: view.strip,
+          cls: document.documentElement.classList.contains('strip'),
+          sab: getComputedStyle(document.documentElement).getPropertyValue('--sab').trim(),
+          inset: game.input.bottomInset,
+        };
+      });
+    const r = await read();
+    // WebKit growing the window to the screen
+    await o.page.setViewportSize({ width: 390, height: 844 });
+    await o.page.evaluate(() => dispatchEvent(new Event('resize')));
+    await o.page.waitForTimeout(100);
+    const grown = await read();
     const errs = o.errors.slice();
     await o.browser.close();
-    return { ...r, errs };
+    return { ...r, grown, errs };
   };
   const app = await fit(true),
     tab = await fit(false);
-  const inWindow = (q) => q.canvas === 797 && q.ui === 797 && q.buffer === 797 && q.aspect === +(390 / 797).toFixed(3) && !q.errs.length;
+  const fills = (q, h) => q.canvas === h && q.ui === h && q.buffer === h && q.aspect === +(390 / h).toFixed(3);
+  const inWindow = (q) => fills(q, 797) && !q.errs.length;
   // The strip itself: a window shorter than the screen (the root box 797 px in an 844 px page, every layer hidden)
-  // shows the root background below it, printed as the page's bottom margin: a paper keyline, then ink.
+  // shows the page's ink below it.
   const m = await open('autostart&noquality');
   await m.page.evaluate(() => {
     document.documentElement.style.height = '797px';
@@ -166,22 +177,28 @@ const { open } = require('./harness');
     g.drawImage(img, 0, 0);
     const k = img.height / 54,
       at = (y) => Array.from(g.getImageData(Math.round(195 * k), Math.round(y * k), 1, 1).data.slice(0, 3));
-    return { window: at(3), keyline: at(8.5), margin: at(30) };
+    return { edge: at(8.5), below: at(30) };
   }, shot);
   await m.browser.close();
   const near = (a, hex) => a.every((v, i) => Math.abs(v - parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16)) <= 6);
   const fits = [
     [
-      'an iPhone home-screen app handed a short window stays in it, notices the strip and drops the bottom safe area',
-      inWindow(app) && app.strip === 47 && app.cls && app.sab === '0px' && app.inset === 0,
+      'an iPhone home-screen app handed a short window makes the page as tall as the screen, stays in the window, ' +
+        'notices the strip and drops the bottom safe area',
+      app.page === 844 && inWindow(app) && app.strip === 47 && app.cls && app.sab === '0px' && app.inset === 0,
       app,
     ],
-    ['a browser window is sized to the window, with no strip', inWindow(tab) && tab.strip === 0 && !tab.cls && tab.inset === 34, tab],
     [
-      'below a short window the page is printed as a bottom margin: a paper keyline, then ink',
-      near(margin.keyline, '#f6ead0') && near(margin.margin, '#161c36'),
-      margin,
+      'when the window grows to the screen the game reaches its bottom edge, with no strip and the safe area back',
+      fills(app.grown, 844) && app.grown.page === 844 && app.grown.strip === 0 && !app.grown.cls && app.grown.inset === 34,
+      app.grown,
     ],
+    [
+      'a browser window is sized to the window, with no strip, and the page is left alone',
+      inWindow(tab) && tab.page === 797 && tab.strip === 0 && !tab.cls && tab.inset === 34,
+      tab,
+    ],
+    ['below a short window the page shows its ink', near(margin.edge, '#161c36') && near(margin.below, '#161c36'), margin],
   ];
   for (const [check, p, info] of fits) {
     pass = pass && p;
