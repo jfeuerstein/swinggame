@@ -65,7 +65,7 @@ python3 -m http.server 8080        # then open http://localhost:8080
 | **Flick up** | Air boost · jump from ground or wall |
 | **Flick down** | Drop straight down onto a pin (hold on the way down to catch a line for a speed burst) · on the ground, a power slide (jump out of it for a long jump) |
 | **Swipe sideways** (in the air, quick stroke and lift) | A trick: a corkscrew that way, a switch flip the other way (swiped off a line, it lets go into the trick). Chain them, then catch a line, a wall or the ground to bank the chain; land mid-whip and you bail |
-| **Tap** | Zip to a ledge · on the ground, jump · just before touching down, roll out of the landing with your speed (it saves a fragile package too) · on a washing line, hop off |
+| **Tap** | Zip to a ledge (the line flies out, hauls you up and over onto the roof; hold as you reach the top to spring off it) · on the ground, jump · just before touching down, roll out of the landing with your speed (it saves a fragile package too) · on a washing line, hop off |
 | **Drag up / down on a held line** | Reel in (a tighter, faster arc) / let out (lower, down to cab-roof height) |
 | **Steer toward a marked corner** (holding, at speed) | Corner whip: your line goes onto the corner and slings you round it onto the cross street |
 | **Drag down on a wall** | Cling where you are · then swipe to kick off that way |
@@ -323,7 +323,7 @@ node tools/test/control.js              # precise movement: dives land under the
 node tools/test/clutter.js              # no frame is ever mostly one flat colour (trees, lamps, markers at the camera); boats stay on the water
 node tools/test/visual.js [outDir]      # the same 34 camera set-ups every run (every district by day and night too) (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type, the Summit Runs, cab surfing, the Album's district pages, fast travel, map, clock
-node tools/test/cues.js                 # move cues: each shows while its move works (a tap on the roll cue rolls, a press on the awning cue sinks in, a tap on the zip cue zips to the marked ledge), fading as you learn; the corner whip marked, then smooth round onto the cross street, with no camera cut
+node tools/test/cues.js                 # move cues: each shows while its move works (a tap on the roll cue rolls, a press on the awning cue sinks in, a tap on the zip cue zips to the marked ledge), fading as you learn; the zip hauls smoothly onto the roof it was aimed at, and holding at the top launches; the corner whip marked, then smooth round onto the cross street, with no camera cut
 node tools/test/surfaces.js             # the city's surfaces: washing lines, awnings, crowns, jibs, spires, corner whips, reeling, clinging and kicking, rolls, the tempo, steam, the courses (Summit Runs included) and their ghosts
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap, the scene budget over Bryant Park

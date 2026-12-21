@@ -10,6 +10,9 @@ import { WHIP_CUE } from './move_surface.js';
 // a move done this many times shows its glyph without the words, and this many times only its mark (if it has one)
 export const KNOW = { words: 3, sign: 12 };
 
+// where a ledge is marked: on the lip you will come over (a roof spot as it is)
+const ledgeAt = (l) => ({ x: l.x, y: l.nx !== undefined ? l.y + 0.4 : l.y, z: l.z });
+
 // the cues, each with its gestures: [glyph (src/ui/icons.js), words]
 const CUE = {
   rail: [
@@ -33,6 +36,7 @@ const CUE = {
   jib: [['release', 'LET GO · SLING']],
   spire: [['release', 'LET GO · SLING']],
   zip: [['tap', 'ZIP UP']],
+  launch: [['hold', 'HOLD · LAUNCH']],
   trick: [['swipe', 'TRICK']],
   reel: [['reel', 'REEL']],
 };
@@ -77,7 +81,8 @@ export class MoveCues {
       else if (this.cur && this.cur.id === c.id) this.cur = c;
     } else {
       this.cand = null;
-      if (this.cur && (this.goneT += dt) > 0.18) this.cur = null;
+      // (a locked cue, the move under way, goes the moment the move ends: its gesture no longer does anything)
+      if (this.cur && (this.cur.lock || (this.goneT += dt) > 0.18)) this.cur = null;
     }
     return this.cur;
   }
@@ -92,6 +97,11 @@ export class MoveCues {
     const p = this.p,
       m = p.mode;
     if (p.frozen) return null;
+    // hauled up a zip line: the ledge stays marked (locked), and holding as you come over springs you off it
+    if (m === 'zip' && p.zipS) {
+      const z = p.zipS;
+      return z.bit ? this._cue('launch', 'launch', { at: ledgeAt(z.lip || p.zipTarget), mark: 'ledge', lock: true }) : null;
+    }
     if (m === 'rail') return this._cue('rail', 'rail');
     if (m === 'wall') return p.wallKind === 'up' ? this._cue('wall', 'wall') : this._cue('wall', 'wallrun');
     // the corner a whip is going round stays marked (locked) until it lets you go
@@ -112,7 +122,7 @@ export class MoveCues {
         this.zipT = 0.16;
         this.zip = p.findPerch();
       }
-      if (this.zip) return this._cue('zip', 'zip', { at: this.zip, mark: 'ledge' });
+      if (this.zip) return this._cue('zip', 'zip', { at: ledgeAt(this.zip.lip || this.zip), mark: 'ledge' });
     } else this.zip = null;
     // up in the open after letting go: room for a trick
     if (air && !hold && !p.moves.length && p.airTime > 0.12 && p.airTime < 1.3 && p.vel.y > -12 && p.pos.y - p.city.heightAt(p.pos.x, p.pos.z) > 7)

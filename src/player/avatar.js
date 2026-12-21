@@ -649,6 +649,10 @@ export class Avatar {
       }
     });
     p.on('launch', () => this.once('Point_Launch', 0.5, 0.04));
+    p.on('zipBite', () => {
+      this.ring = 0.6;
+      this.ringT = 0;
+    }); // the zip line rings as it bites
     p.on('taut', (load) => {
       this.ring = 0.25 + load * 0.9;
       this.ringT = 0;
@@ -1271,12 +1275,15 @@ export class Avatar {
       this.ropeTo.copy(p.anchor);
       show = true;
     } else if (p.mode === 'zip') {
-      this.ropeTo.copy(p.zipTarget);
+      // the zip line goes onto the lip you will come over (or the roof spot), and flies out at the line's own speed
+      const lip = p.zipS && p.zipS.lip;
+      if (lip) this.ropeTo.set(lip.x, lip.y + 0.15, lip.z);
+      else this.ropeTo.copy(p.zipTarget);
       show = true;
     }
     if (show) {
       this.ropeFade = 1;
-      this.ropeShow = Math.min(1, this.ropeShow + dt * 14);
+      this.ropeShow = p.mode === 'zip' ? p.zipShot : Math.min(1, this.ropeShow + dt * 14);
     } else {
       this.ropeFade -= dt * 7;
     }
