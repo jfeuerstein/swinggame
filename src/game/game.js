@@ -132,6 +132,7 @@ export class Game {
     this.avatar = new Avatar(scene, this.player, world);
     this.cues = new MoveCues(this.player, save);
     this.entities = new Entities(scene, world, this.player);
+    this.entities.eye = this.camera.position;
     this.traffic = new Traffic(scene, world);
     onProgress(0.92, 'Suiting up');
     this.avatar.setLine(save.data.line);

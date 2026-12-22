@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = 'b782b7bb';
+const VERSION = '1218c4de';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -105,6 +105,7 @@ const PRECACHE = {
   './src/core/toon.js': '568bada24e8b',
   './src/core/util.js': '2e42b3ef4e85',
   './src/core/viewport.js': '93559d95ef81',
+  './src/game/approach.js': 'b345c5251485',
   './src/game/bench.js': '6c461372b0e5',
   './src/game/boards.js': 'b4c783a98cb3',
   './src/game/broadway.js': 'dba4f79be09f',
@@ -113,10 +114,10 @@ const PRECACHE = {
   './src/game/chapters.js': '2e5b06b88243',
   './src/game/courses.js': '0b6a82921899',
   './src/game/customers.js': '16c42181f425',
-  './src/game/dispatch.js': 'f1085de815b5',
-  './src/game/entities.js': '76e7028cd3f7',
+  './src/game/dispatch.js': 'ad3fb00c6a84',
+  './src/game/entities.js': '453417e30880',
   './src/game/flagships.js': 'caa2eccb38a2',
-  './src/game/game.js': '7b15f40d1cd9',
+  './src/game/game.js': '7d88ee5142a8',
   './src/game/gear.js': '05791906de81',
   './src/game/inks.js': 'b391c5d2897d',
   './src/game/keepsakes.js': '42727d1e5e1d',
@@ -126,12 +127,12 @@ const PRECACHE = {
   './src/game/openworld.js': '885edde01767',
   './src/game/packages.js': '4e68275f982f',
   './src/game/portfolio.js': 'a61fcf6af515',
-  './src/game/racer.js': '20a647f9a4db',
+  './src/game/racer.js': '602718eeac9c',
   './src/game/recruits.js': 'df8ea3432234',
   './src/game/rival.js': '7dffd577a019',
   './src/game/run.js': '215063be33fe',
   './src/game/save.js': '9c1b2182ea82',
-  './src/game/showdown.js': 'c2e1ef0d0401',
+  './src/game/showdown.js': '85f9a86bb273',
   './src/main.js': '6726f8a01b86',
   './src/player/avatar.js': 'e1e0334ca025',
   './src/player/camera.js': '2909d322c3d7',
@@ -166,7 +167,7 @@ const PRECACHE = {
   './src/ui/settings.js': '7e99f9663bd3',
   './src/ui/sharecard.js': '11bb34cd6183',
   './src/ui/stats.js': 'b5034ee7b392',
-  './src/version.js': '06e49f45c9b3',
+  './src/version.js': 'fedbbbad2ee7',
   './src/world/adverts.js': '188ecaa5de54',
   './src/world/archparts.js': 'c9c527a69e88',
   './src/world/billboards.js': '7eb1d8848ed9',

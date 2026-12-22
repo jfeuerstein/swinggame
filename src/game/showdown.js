@@ -12,7 +12,8 @@ import { clamp } from '../core/util.js';
 import { Boards } from './boards.js';
 import { ORDER, district, isFreed, RANK } from './campaign.js';
 import { ruleFrom } from './dispatch.js';
-import { Racer } from './racer.js';
+import { Racer, asFlown } from './racer.js';
+import { Approach, wallOn } from './approach.js';
 
 const STOPS = [5, 5, 5, 7, 7, 7];
 /** What a stop taken from the flagship pays, and winning the race (each a little more in the later districts). */
@@ -25,8 +26,9 @@ const REACH = 13,
 /** What each flagship is good for, as the crow flies (m/s: a courier never stops between stops, so more than a drone);
  * how much more for every stop it is behind (and less for every one it is ahead), and how much it eases off for each
  * time it has already won this race. */
-const PACE = [18.6, 17.4, 19.6, 18, 20, 20.2],
-  PRESS = 0.08,
+const PACE = [19.2, 16.6, 19.8, 18.2, 20, 22.5],
+  PRESS = 0.12,
+  LEAD = 30, // the most a stop won or lost is worth on the way to the next (metres): each is a race of its own
   AGAIN = 0.04;
 
 /**
@@ -36,6 +38,8 @@ const PACE = [18.6, 17.4, 19.6, 18, 20, 20.2],
  *   high      every stop is on a tall roof, and the flagship cruises higher and quicker to reach it
  *   jam       the avenues are jammed: on foot in the street a courier barely moves
  *   interest  every stop it takes makes it quicker; every stop you take slows it
+ *   rise      it gets quicker with every stop, whoever takes it: the last race is won at the last door
+ *   press     how much harder it goes for every stop it is behind, where that is not PRESS
  *   rain      a downpour for the whole race: slick walls, heavy air
  */
 export const RULES = {
@@ -44,7 +48,7 @@ export const RULES = {
   downtown: { name: 'Gridlock', text: 'The streets are jammed. Stay off them', jam: true },
   fidi: { name: 'Compound interest', text: 'Each stop it takes makes it quicker', interest: true },
   uptown: { name: 'Storm front', text: 'Rain, and no marker. Follow the searchlight', rain: true, dark: true },
-  harlem: { name: 'The whole board', text: 'Jammed streets, rain, and it gets quicker', jam: true, rain: true, interest: true },
+  harlem: { name: 'The whole board', text: 'Jammed streets, rain, and it gets quicker', jam: true, rain: true, rise: 0.03, press: 0.2 },
 };
 
 const AHEAD = 25, // how far in front of the courier the flagship waits for the start, and how high over them
@@ -122,6 +126,7 @@ export class Showdown {
     this.count = 0;
     this.track = { x: 0, y: 0, z: 0 };
     this.racer = null;
+    this.approach = new Approach(run.game.world); // what is in front of the live stop
     const rec = district(run.save, run.chapter.id);
     this.again = isFreed(run.save, run.chapter.id); // it has come back for a free district: a rematch,
     this.rank = rec.rank || 0; // a little quicker for every one it has lost, and by the rule the shifts there have picked up
@@ -196,9 +201,20 @@ export class Showdown {
     const from = { ...this.track },
       st = this.stops[this.live],
       p = this.run.player.pos,
-      crow = Math.hypot(st.x - from.x, st.z - from.z) + Math.abs(st.y - from.y) * 0.5,
-      press = this.rule.interest ? 0 : PRESS * (this.mine - this.theirs);
-    this.racer = new Racer(this.game.world, from, st, crow / (this.v * (1 + press)) + 0.6, { from, grid: 0, lane: 2, over: 6, level: 24, wide: 13 });
+      mine = asFlown(p, st),
+      crow = clamp(asFlown(from, st), mine - LEAD, mine + LEAD),
+      wall = wallOn(this.game.world, p, st),
+      press = this.rule.interest ? 0 : (this.rule.press || PRESS) * (this.mine - this.theirs);
+    this.racer = new Racer(this.game.world, from, st, crow / (this.v * (1 + press)) + 0.6 + wall, {
+      from,
+      grid: 0,
+      lane: 2,
+      over: 6,
+      level: 24,
+      wide: 13,
+      wall,
+      theirs: crow,
+    });
     this.racer.go(Math.max(0, this.run.mods.droneDelay || 0)); // Head Start, Kenji
     this.far = Math.max(60, Math.hypot(st.x - from.x, st.z - from.z), Math.hypot(st.x - p.x, st.z - p.z)); // the strip's scale (src/ui/hud.js)
     if (this.pin) this.run.ents.removeBeacon(this.pin);
@@ -232,6 +248,7 @@ export class Showdown {
     this._hum();
     this.run.knocker.update(dt, this.knocked === this.live ? [] : [this.target]);
     // the flagship flies its way to the stop (unless it has just been hit: it wallows for a moment, shaking it off)
+    this.racer.round = this.approach.update(dt, this.run.player.pos, this.stops[this.live], this.racer.wall);
     const there = this.racer.update(dt, this.run.player.pos, this.run.player.vel, this.face);
     this.boss.spin = this.racer.down * 0.4;
     Object.assign(this.track, this.racer.pos);
@@ -289,6 +306,7 @@ export class Showdown {
     }
     // Compound interest: the flagship banks every stop it takes, and loses a little for each one you take
     if (this.rule.interest) this.v *= who === 'me' ? 0.97 : 1.07;
+    if (this.rule.rise) this.v *= 1 + this.rule.rise;
     this.live++;
     if (this.mine >= this.need) return this._finish(true);
     if (this.theirs >= this.need || this.live >= this.K) return this._finish(this.mine > this.theirs);

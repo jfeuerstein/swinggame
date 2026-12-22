@@ -39,6 +39,14 @@ const CRUISE = 30, // metres up, in the canyon, before it settles to the courier
 // by it takes it this much easier; and the most it will do of either.
 const PUSH = 0.045,
   EASE = 0.05;
+// What going up is worth: a courier runs up a wall at this (m/s), so a door on a roof is so much further away.  Going down
+// costs a drone something and gives a courier a little speed.
+export const CLIMB = 16;
+const UP = 1,
+  DOWN = 0.5,
+  FALL = 0.15;
+/** How far it is from one place to another for somebody who has to get up there, in metres. */
+export const asFlown = (a, b) => Math.hypot(b.x - a.x, b.z - a.z) + (b.y > a.y ? (b.y - a.y) * UP : (a.y - b.y) * DOWN);
 export const BEHIND = 1.35,
   AHEAD = 0.8;
 
@@ -256,10 +264,12 @@ function straight(city, a, b) {
  * One drone on one order.  `time`: how many seconds the run should take it, left to itself.  `from`: where it is already
  * flying, for one that does not start from a hover (`grid` 0); `lane`, `over`, `level`: metres off the middle of the
  * street it keeps, above the courier it flies and in front of them it is when the race is level.  `wide`: how much
- * higher it goes to get past them, for one too big to do it at their shoulder.
+ * higher it goes to get past them, for one too big to do it at their shoulder.  `wall`: how many of its seconds are for
+ * what stands in front of the door (src/game/approach.js).  `theirs`: how far the courier has to go, when that is not the
+ * same as it has (a showdown, where each sets off from where the last stop left them).
  */
 export class Racer {
-  constructor(world, pick, drop, time, { from = null, grid = GRID, lane = LANE, over = 2.5, level = LEVEL, wide = 0 } = {}) {
+  constructor(world, pick, drop, time, { from = null, grid = GRID, lane = LANE, over = 2.5, level = LEVEL, wide = 0, wall = 0, theirs = 0 } = {}) {
     this.world = world;
     this.lane = lane;
     this.over = over;
@@ -268,7 +278,9 @@ export class Racer {
     this.tail = wide ? TAIL * 2.4 : TAIL;
     this.path = (from && world.city.heightAt(from.x, from.z) < 3 && racePath(world, from, drop, true)) || racePath(world, pick, drop);
     this.drop = drop;
-    this.crow = Math.hypot(drop.x - pick.x, drop.z - pick.z) + Math.abs(drop.y - pick.y) * 0.5;
+    this.crow = asFlown(pick, drop);
+    this.theirs = theirs || this.crow;
+    this.wall = this.round = wall; // (and `round`: what of that the courier still has in front of them, as they come in)
     this.retime(time);
     this.pace = 1; // the rubber band,
     this.load = 1; // and what a second race at the same time holds it up by
@@ -302,7 +314,7 @@ export class Racer {
   /** How long the run should take it. */
   retime(time) {
     this.time = this.left = Math.max(4, time); // `left`: the seconds it still needs, with nothing helping it or holding it up
-    this.par = this.crow / this.time; // the rubber band takes the courier to be as good, over the same ground
+    this.par = this.theirs / Math.max(3, this.time - this.wall); // the rubber band takes the courier to be as good, over the same ground
   }
   get racing() {
     return this.phase === 'race' || this.phase === 'start';
@@ -381,8 +393,8 @@ export class Racer {
   gauge(p) {
     const D = this.drop,
       far = Math.hypot(D.x - p.x, D.z - p.z),
-      up = D.y - p.y, // (height is worth something: it only has to be climbed for, and comes back as speed on the way down)
-      mine = (far + (up > 0 ? up * 0.5 : up * -0.15)) / this.par;
+      up = D.y - p.y,
+      mine = (far + up * (up > 0 ? UP : FALL)) / this.par + this.round;
     return (this.margin = this.down + this.wait + this.left / this.load - mine);
   }
 

@@ -716,13 +716,16 @@ export class Entities extends Emitter {
         e.pos.z += (tz - e.pos.z) * Math.min(1, dt * 1.5);
       }
       e.holder.position.copy(e.pos);
+      // one going by the camera is never drawn bigger than it looks from a few lengths off, or it would be all there was to see
+      const lens = e.track && this.eye ? Math.min(1, Math.max(0.12, this.eye.distanceTo(e.pos) / (5 + e.radius * 6))) : 1;
+      if (e.track && !e.streak) e.holder.scale.setScalar((e.size || 1) * lens);
       if (e.streak) {
         // a drone you are racing never shrinks to a speck: past fifty metres it is drawn larger to hold its size on screen
         const k = Math.min(3.6, Math.max(1, dist / 50)),
           sp = e.vel.length(),
           u = e.streak.material.uniforms,
           back = (e.back ||= new THREE.Vector3());
-        e.holder.scale.setScalar(e.size * k);
+        e.holder.scale.setScalar(e.size * k * lens);
         if (sp > 200)
           back.set(0, 0, 0); // it was put somewhere new, not flown there
         else back.lerp(_v.copy(e.vel).multiplyScalar(-Math.min(1.1, 40 / Math.max(sp, 1)) * k ** 0.5), 1 - Math.exp(-4 * dt));

@@ -22,14 +22,15 @@ import { PACKAGES, Parcel, packagePool, pickPackage, bagCarry, bagSpeed, applyCo
 import { ORDER, district, isFreed, hasTool, raid, washStain, RAID, RANK } from './campaign.js';
 import { KEEP_OF, isCharm } from './keepsakes.js';
 import { noteFor, pickRegular } from './customers.js';
-import { Racer } from './racer.js';
+import { Racer, asFlown } from './racer.js';
+import { Approach, wallOn } from './approach.js';
 import { RUSH } from './mods.js';
 
 export const SHIFT_TIME = 240;
 export const V_REF = 20;
 /** What a drone is good for with no streak behind it, as the crow flies, district by district (each has its own streets:
  * a courier covers the wide-open ones faster), and how long after the courier it leaves the pickup. */
-export const DRONE = { v: [15, 16.6, 17, 15.3, 17.6, 19], start: 0 };
+export const DRONE = { v: [15.5, 17.1, 17.6, 15.8, 18.1, 19.6], start: 0 };
 /** A streak: how much quicker the drones are for each win in it, how much more the orders pay, where it stops, and the
  * lead at the door (seconds) that makes a win worth two. */
 export const HEAT = { speed: 0.05, pay: 0.1, max: 20, clear: 8 };
@@ -103,8 +104,6 @@ const PRIORITY = 3, // how much more a priority order pays
 /** A save's first order: a box, close by, both ends on the street. */
 const FIRST = { type: 'parcel', pick: [90, 190], drop: [220, 340] };
 
-/** A rough flying distance for a courier: across, plus a little for the climb or the drop. */
-const courierDist = (a, b) => Math.hypot(b.x - a.x, b.z - a.z) + Math.abs(b.y - a.y) * 0.5;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const RULE_KEYS = ['chelsea', 'downtown', 'fidi', 'uptown'];
@@ -160,6 +159,7 @@ export class Dispatch {
     this.clock = SHIFT_TIME - (run.mods.rush ? RUSH : 0);
     this.overtime = false; // the clock has run out: what is in the bag, then the last call
     this.last = null; // the last call, once it is up
+    this.approach = new Approach(run.game.world); // what is in front of the door they are racing for
     this.out = false; // three strikes: the board is closed early, and only the last call can save the shift
     this.restT = 0; // seconds for what has just happened to be read, before the last call goes up
     this.done = false;
@@ -487,10 +487,15 @@ export class Dispatch {
       late = 1 + RISE * (1 - clamp(this.clock / SHIFT_TIME, 0, 1));
     return DRONE.v[this.L - 1] * easy * heat * late * o.def.drone * (o.last ? LAST.speed : o.ace ? ACE.speed : 1);
   }
+  /** Seconds the order's drone takes from the pickup to the door. */
+  _time(o) {
+    return o.crow / this._pace(o) + 1 + o.wall;
+  }
   /** Puts the order's drone over its pickup, to wait for whoever takes it. */
   _drone(o) {
-    o.crow = courierDist(o.pick, o.drop);
-    o.drone = new Racer(this.world, o.pick, o.drop, o.crow / this._pace(o) + 1);
+    o.crow = asFlown(o.pick, o.drop);
+    o.wall = wallOn(this.world, o.pick, o.drop); // a door behind a tower takes longer to get to, and the drone is given longer
+    o.drone = new Racer(this.world, o.pick, o.drop, this._time(o), { wall: o.wall });
     const p = o.drone.pos;
     o.drone.e = this.ents.spawnDrone(p.x, p.y, p.z, {
       kind: 'courier',
@@ -511,7 +516,7 @@ export class Dispatch {
   droneETA(o) {
     const d = o.drone;
     if (!d) return 0;
-    return o.state === 'open' ? o.crow / this._pace(o) + 1 : Math.max(0, d.eta);
+    return o.state === 'open' ? this._time(o) : Math.max(0, d.eta);
   }
 
   // ------------------------------------------------------------------ per frame
@@ -566,6 +571,8 @@ export class Dispatch {
       if (r.over) return; // that was the third strike
     }
     // the drones and the races
+    const f = this.focused;
+    this.approach.update(dt, p.pos, f && f.state === 'carried' ? f.drop : null, f ? f.wall : 0);
     for (const o of [...this.board, ...this.bag, ...this.gone]) {
       this._fly(o, dt);
       if (r.over) return;
@@ -696,6 +703,7 @@ export class Dispatch {
       return;
     }
     d.load = this._load(o); // two races at once: they are both held up
+    d.round = o.id === this.focusId && o.state === 'carried' ? this.approach.extra : o.wall;
     const there = d.update(dt, this.player.pos, this.player.vel, this.face);
     e.spin = d.down;
     if (o.state !== 'carried') return;
@@ -912,7 +920,7 @@ export class Dispatch {
     o.state = 'carried';
     o.parcel = new Parcel(o.type, r.mods);
     // the drone is timed now, at the pace the streak has brought it to
-    const time = o.crow / this._pace(o) + 1;
+    const time = this._time(o);
     const after = DRONE.start + (this.lead ? 3 : 0) + (r.mods.droneDelay || 0); // Kenji, Head Start; less than nothing (Nico, the gloves) is a head start of its own
     d.retime(time + Math.min(0, after));
     d.go(after);
@@ -1208,9 +1216,9 @@ export class Dispatch {
     const o = this.focused,
       d = o.drone,
       v = d.par,
-      there = courierDist(this.player.pos, q.pick) / v,
-      one = courierDist(q.pick, o.drop) / v,
-      two = courierDist(o.drop, q.drop) / v,
+      there = asFlown(this.player.pos, q.pick) / v,
+      one = asFlown(q.pick, o.drop) / v + o.wall,
+      two = asFlown(o.drop, q.drop) / v + q.wall,
       mine = d.down + d.wait + Math.max(0, d.left - there * this._load(o)) / LOAD - one,
       theirs = this.droneETA(q) - one * LOAD - two;
     return Math.min(mine, theirs);

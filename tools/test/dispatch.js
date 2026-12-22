@@ -59,8 +59,8 @@ const ok = (cond, name, info) => {
   const race = await page.evaluate(async () => {
     const g = game,
       out = {},
-      { DRONE } = await import('/src/game/dispatch.js');
-    const crow = (a, b) => Math.hypot(b.x - a.x, b.z - a.z) + Math.abs(b.y - a.y) * 0.5;
+      { DRONE } = await import('/src/game/dispatch.js'),
+      { asFlown: crow } = await import('/src/game/racer.js');
     for (const ci of [0, 5]) {
       const runs = { good: [], fall: [], slow: [] };
       for (const [kind, k, stall] of [
@@ -84,7 +84,7 @@ const ok = (cond, name, info) => {
           const waits = o.state === 'open' && o.drone.phase === 'hover';
           const A = { x: o.pick.x, y: o.pick.y + 10, z: o.pick.z },
             dt = 1 / 30,
-            T = crow(o.pick, o.drop) / V + stall;
+            T = crow(o.pick, o.drop) / V + o.wall + stall; // (it flies through walls, so it is charged for them as a courier would be)
           let t = 0,
             seen = 0,
             raced = 0,
@@ -144,6 +144,64 @@ const ok = (cond, name, info) => {
     ok(seen[seen.length >> 1] > 0.6, name + ': the drone is close by for most of the race', seen);
   }
 
+  // ---------------------------------------------------------------- a building in front of the door is in the race's time
+  const way = await page.evaluate(async () => {
+    const g = game,
+      { city, streets } = g.world,
+      { inTheWay, wallOn, Approach } = await import('/src/game/approach.js'),
+      { CLIMB, Racer, asFlown } = await import('/src/game/racer.js'),
+      out = { open: 0, shut: 0, bad: [], jump: 0, long: [], level: [] };
+    // from a street on one side of a block to a street on the other, all over Midtown
+    const c = g.world.project(40.755, -73.984);
+    let sd = 7;
+    const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 160; i++) {
+      const s = streets.nearest(c.x + (rnd() - 0.5) * 1200, c.z + (rnd() - 0.5) * 1200, 200),
+        e = s && streets.nearest(s.x + (rnd() - 0.5) * 800, s.z + (rnd() - 0.5) * 800, 120);
+      if (!e || Math.hypot(e.x - s.x, e.z - s.z) < 180) continue;
+      const a = { x: s.x, y: 1, z: s.z },
+        b = { x: e.x, y: 1, z: e.z },
+        l = Math.hypot(b.x - a.x, b.z - a.z),
+        near = { x: b.x + ((a.x - b.x) * 90) / l, y: 20, z: b.z + ((a.z - b.z) * 90) / l };
+      if (city.heightAt(near.x, near.z) < 3) {
+        const cost = inTheWay(g.world, near, b);
+        let top = 0;
+        for (let k = 0; k < 40; k++) top = Math.max(top, city.heightAt(near.x + ((b.x - near.x) * k) / 40, near.z + ((b.z - near.z) * k) / 40));
+        cost ? out.shut++ : out.open++;
+        if (cost > 9 || cost > Math.max(0, top - 20) / CLIMB + 1 || (top < 3 && cost)) out.bad.push([cost, top]);
+      }
+      // the drone is given what the building is worth, and a courier as good as it is still starts level
+      const wall = wallOn(g.world, a, b),
+        r0 = new Racer(g.world, a, b, 20),
+        r = new Racer(g.world, a, b, 20 + wall, { wall });
+      out.long.push(Math.abs(r.eta - r0.eta - wall));
+      out.level.push(Math.abs(r.gauge(a)));
+      // and the number slides as they come in: it never jumps
+      const w = new Approach(g.world);
+      let was = null;
+      for (let u = 0; u < 1; u += 25 / 60 / l) {
+        const n = w.update(
+          1 / 60,
+          { x: a.x + (b.x - a.x) * u, y: Math.max(12, city.heightAt(a.x + (b.x - a.x) * u, a.z + (b.z - a.z) * u) + 2), z: a.z + (b.z - a.z) * u },
+          b,
+          wall,
+        );
+        if (was !== null) out.jump = Math.max(out.jump, Math.abs(n - was));
+        was = n;
+      }
+    }
+    out.long = Math.max(...out.long);
+    out.level = Math.max(...out.level);
+    return out;
+  });
+  ok(
+    way.open > 8 && way.shut > 8 && !way.bad.length,
+    'a building in front of the door costs what it takes to get over or round it, and an open door nothing',
+    way,
+  );
+  ok(way.long < 0.01 && way.level < 0.01, 'the drone is given that much longer, and a courier as good as it is starts level', [way.long, way.level]);
+  ok(way.jump < 0.5, 'the number slides as they come in', way.jump);
+
   // ---------------------------------------------------------------- the streak, and the way back from a strike
   const heat = await page.evaluate(async () => {
     const g = game,
@@ -172,7 +230,7 @@ const ok = (cond, name, info) => {
     out.want = [1 + 4 * HEAT.speed, 1 + 4 * HEAT.pay].map((v) => +v.toFixed(3));
     D._fail(o, 'late');
     out.lost = [D.streak, r.strikes];
-    out.eased = D._pace(o) / (v0 * o.def.drone * (1 + D.streak * HEAT.speed)) < 0.97;
+    out.eased = +(D._pace(o) / (v0 * o.def.drone * (1 + D.streak * HEAT.speed))).toFixed(3); // three in a hundred for a strike
     win();
     win();
     const two = r.strikes;
@@ -221,7 +279,7 @@ const ok = (cond, name, info) => {
     return out;
   });
   ok(heat.speed === heat.want[0] && heat.pay === heat.want[1], 'a streak brings quicker drones and better pay', heat);
-  ok(heat.lost[0] === 2 && heat.lost[1] === 1 && heat.eased, 'a race lost is a strike and half the streak, and the drones ease off', heat);
+  ok(heat.lost[0] === 2 && heat.lost[1] === 1 && heat.eased === 0.97, 'a race lost is a strike and half the streak, and the drones ease off', heat);
   ok(heat.clear[0] === 2 && heat.clear[1] === 1, 'a clear win counts twice toward the streak', heat.clear);
   ok(heat.ace === 0, 'an ace lost takes the whole streak', heat.ace);
   ok(
