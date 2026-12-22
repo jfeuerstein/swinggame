@@ -38,7 +38,6 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .hide{display:none!important}
 .ic{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.14em;flex:none}
 .ic .f{fill:currentColor;stroke:none}
-.logo{font-weight:800;font-stretch:112%;letter-spacing:-.035em;line-height:.9}
 /* a line of progress */
 .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}
 .bar i{display:block;height:100%;border-radius:2px;background:var(--acc);transition:width .2s}
@@ -53,13 +52,12 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 
 /* ================================================================ loading */
 #loading{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;padding:0 24px calc(var(--sab) + 40px);background:var(--bg);transition:opacity .4s}
-#loading .logo{margin:auto 0 0;font-size:clamp(52px,17vw,84px)}
+#loading .logo{margin:auto 0 0;width:min(84vw,400px)}
 #loading .sub{margin:12px 0 auto;font-size:var(--t3);color:var(--fg2);text-align:center}
 #loading .bar{width:100%;max-width:300px}
 #loading .msg{margin-top:14px;min-height:21px;color:var(--fg2);text-align:center}
 #loading.ready .bar,#loading.ready .msg{display:none}
 #loading .tap{max-width:340px}
-#loading .build{position:absolute;right:16px;bottom:calc(var(--sab) + 10px);font-size:var(--t1);color:var(--fg3)}
 
 /* ================================================================ in play */
 #hud{position:absolute;inset:0;color:var(--fg)}
@@ -271,7 +269,8 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .body::-webkit-scrollbar{display:none}
 .head{display:flex;align-items:center;gap:12px;min-height:60px;padding:calc(var(--sat) + 8px) var(--pad) 8px}
 .head h1{flex:1;min-width:0;font-size:26px;line-height:1.1;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.head h1.logo{font-size:28px;font-weight:800;letter-spacing:-.035em}
+/* (the name is drawn: tools/gen_mark.py) */
+.head h1.logo{overflow:visible}.head .logo img{display:block;width:min(50vw,210px);margin:-2px 0 -14px -8px}
 .head .tips{font-weight:var(--b);font-size:var(--t3);white-space:nowrap}
 .head .ibtn{margin-right:-8px}.head .ibtn.back{margin:0 0 0 -10px}
 .screen:not(.scene) .head .ibtn,.scene .head .ibtn{background:none;font-size:24px}
@@ -378,6 +377,7 @@ textarea.code{width:100%;border:0;border-radius:12px;background:var(--raise);col
 .xp .bar{flex:1}
 
 /* ---------- City: how much has been found, a district at a time */
+.isle{margin:2px 0 14px}.isle canvas{display:block;width:100%}
 .big{font-size:56px;line-height:1;font-weight:800;letter-spacing:-.04em}
 .big small{font-size:var(--t3);font-weight:var(--w);letter-spacing:0;color:var(--fg2);margin-left:8px}
 .found{margin:14px 0 22px}

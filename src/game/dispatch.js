@@ -960,8 +960,9 @@ export class Dispatch {
     if (!q) return;
     r.ink.push(q);
     r.hush = 1.3;
-    this.ents.fx.burst(this.player.pos.x, this.player.pos.y + 0.6, this.player.pos.z, 0x2fc7b5, 26, 13, 0.7, 0.8, 7);
-    this.ents.fx.burst(this.player.pos.x, this.player.pos.y + 0.6, this.player.pos.z, 0xffc72c, 18, 10, 0.55, 0.7, 7);
+    this.ents.fx.burst(this.player.pos.x, this.player.pos.y + 0.6, this.player.pos.z, 0x2fc7b5, 34, 15, 0.7, 0.9, 7);
+    this.ents.fx.burst(this.player.pos.x, this.player.pos.y + 0.6, this.player.pos.z, 0xffc72c, 24, 12, 0.55, 0.8, 7);
+    g.cam.lookOut();
     g.letters.sfx('splat', this.player.pos, 1.15);
     g.audio.play('splash', 0.4, 1.35);
   }

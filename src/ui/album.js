@@ -33,6 +33,8 @@ export function cityTab(m, body) {
   const open = (fn) => m.click(() => (fn(), m.showHub()), 'tab');
   const bad = raid(m.save);
   body.append(
+    // the island as it stands (its own six places, whatever the list below says about them)
+    h('div', { class: 'isle', 'aria-hidden': 'true' }, m.game.world.media.island(Math.round(Math.min(480, innerWidth) * 2), bad?.id)),
     h('div', { class: 'big' }, Math.round(pr.pct * 100) + '%', h('small', {}, 'of New York found')),
     h('div', { class: 'found' }, ...facts(pr.rows.map((r) => [r.label, r.have + ' / ' + r.total]))),
     list(
@@ -42,7 +44,7 @@ export function cityTab(m, body) {
           rec = district(m.save, id);
         return row({
           n: DISTRICT_NAME[id],
-          d: bad && bad.id === id ? 'Raided' : isFreed(m.save, id) ? ['Free ', rec.stars ? stars(rec.stars) : ''] : 'Held by Halcyon',
+          d: bad && bad.id === id ? 'Raided' : isFreed(m.save, id) ? ['Freed ', rec.stars ? stars(rec.stars) : ''] : 'Held by Halcyon',
           v: n.have + ' / ' + n.total,
           bar: n.have / n.total,
           onclick: open(() => (m.folio = mi)),

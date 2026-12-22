@@ -689,6 +689,85 @@ export class MediaMap {
     return c;
   }
 
+  /**
+   * The whole island lying on its side, the Battery to the left: six districts with a line of water between them, in
+   * colour as far as each is yours, in Halcyon's grey where it is not, in coral where it has been raided.
+   * `w` is the width of the canvas in pixels; it is as tall as the island comes out.
+   */
+  island(w, raided = null) {
+    const W = this.HW,
+      H = this.HH,
+      lab = this.dlabel,
+      N = DISTRICTS.length;
+    let x0 = W,
+      x1 = 0,
+      y0 = H,
+      y1 = 0;
+    for (let i = 0; i < lab.length; i++) {
+      if (lab[i] < 0) continue;
+      const x = i % W,
+        y = (i / W) | 0;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    // every other cell is plenty at this size; soft shapes, cut at the half, as on the end-of-shift map
+    const S = 2,
+      gw = Math.ceil((x1 - x0 + 1) / S) + 8,
+      gh = Math.ceil((y1 - y0 + 1) / S) + 8,
+      land = DISTRICTS.map(() => new Float32Array(gw * gh)),
+      mine = DISTRICTS.map(() => new Float32Array(gw * gh));
+    for (let j = 0; j < gh - 8; j++)
+      for (let i = 0; i < gw - 8; i++) {
+        const x = Math.min(x1, x0 + i * S),
+          y = Math.min(y1, y0 + j * S),
+          d = lab[y * W + x];
+        if (d < 0) continue;
+        const held = this.heldSet.has(DISTRICTS[d]),
+          o = (j + 4) * gw + i + 4;
+        land[d][o] = 1;
+        mine[d][o] = this._in(held ? this.paint : this.stain, this.hx0 + (x + 0.5) * HCELL, this.hz0 + (y + 0.5) * HCELL) > 0.5 === held ? 1 : 0;
+      }
+    for (let d = 0; d < N; d++) for (let k = 0; k < 2; k++) (land[d] = blur(land[d], gw, gh, 2)), (mine[d] = blur(mine[d], gw, gh, 2));
+    const k = gh / w, // grid cells to a pixel: the island's length runs along the canvas
+      c = document.createElement('canvas');
+    c.width = w;
+    c.height = Math.round(gw / k);
+    const g = c.getContext('2d'),
+      img = g.createImageData(c.width, c.height),
+      at = (m, x, y) => {
+        const i = Math.min(gw - 2, Math.max(0, Math.floor(x))),
+          j = Math.min(gh - 2, Math.max(0, Math.floor(y))),
+          u = x - i,
+          v = y - j,
+          o = j * gw + i;
+        return (m[o] * (1 - u) + m[o + 1] * u) * (1 - v) + (m[o + gw] * (1 - u) + m[o + gw + 1] * u) * v;
+      },
+      cut = (f, e) => Math.min(1, Math.max(0, f / e + 0.5));
+    for (let py = 0; py < c.height; py++)
+      for (let px = 0; px < c.width; px++) {
+        const x = (py + 0.5) * k, // west is up
+          y = gh - (px + 0.5) * k; // and south is left
+        let best = -1,
+          f = 0,
+          next = 0;
+        for (let d = 0; d < N; d++) {
+          const v = at(land[d], x, y);
+          if (v > f) (next = f), (f = v), (best = d);
+          else if (v > next) next = v;
+        }
+        if (best < 0) continue;
+        const o = (py * c.width + px) * 4,
+          own = DISTRICTS[best] === raided ? 0 : cut(at(mine[best], x, y) / Math.max(f, 0.01) - 0.5, 0.2),
+          off = DISTRICTS[best] === raided ? [255, 112, 92] : [84, 96, 118];
+        for (let q = 0; q < 3; q++) img.data[o + q] = off[q] * (1 - own) + [69, 208, 193][q] * own;
+        img.data[o + 3] = 255 * cut(f - 0.5, k * 0.25) * cut(f - next - 0.22, k * 0.25);
+      }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
   // one district's soft mask at 15 m: the land, reaching two cells out over the water so the land keeps its colour
   // (or its grey) right to the waterline, then blurred into a band of about 40 m
   _maskOf(mi) {

@@ -76,6 +76,16 @@ const rail = (r, y, up) => [
   }),
 ];
 
+/** What they show whoever is behind them: Halcyon's diamond on a plate, and a pair of tail lamps `w` apart (none: 0). */
+const stern = (y, z, r, w = 0) => [
+  part(new THREE.CylinderGeometry(r, r, 0.16, 4).rotateX(Math.PI / 2).translate(0, y, z), CORAL),
+  ...(w ? [-1, 1].map((s) => box(r * 0.9, r * 0.34, 0.16, (s * w) / 2, y, z, CORAL)) : []),
+];
+const sternPlate = (y, z, r) => [
+  part(new THREE.CylinderGeometry(r * 1.34, r * 1.34, 0.1, 4).rotateX(Math.PI / 2).translate(0, y, z), CREAM),
+  part(new THREE.CylinderGeometry(r * 0.42, r * 0.42, 0.2, 4).rotateX(Math.PI / 2).translate(0, y, z - 0.1), DARK),
+];
+
 /** Each body: its dark parts, its coral parts, where the eye sits and how big, its rotors, and the rail the boards hang on. */
 const CRAFT = {
   midtown: () => ({
@@ -105,6 +115,7 @@ const CRAFT = {
       box(5.4, 0.22, 0.1, 0, 0.48, 3.2, DARK),
       box(4.2, 0.22, 0.1, -0.6, 0, 3.2, DARK),
       box(3, 3.4, 1.2, 0, 3, -0.6, DARK),
+      ...sternPlate(0.3, -2.86, 0.95),
       ...Array.from({ length: 11 }, (_, i) => part(new THREE.OctahedronGeometry(0.24).translate(-4 + i * 0.8, 1.72, 3.05), CREAM)),
     ],
     livery: [
@@ -130,6 +141,7 @@ const CRAFT = {
         -0.9,
         CORAL,
       ),
+      ...stern(0.3, -2.9, 0.95, 8.4),
       part(new THREE.TorusGeometry(3.7, 0.5, 4, 14, Math.PI).translate(0, 1.7, -0.3), CORAL),
       ...[-0.9, -0.45, 0, 0.45, 0.9].map((a) => part(new THREE.BoxGeometry(0.42, 2.3, 0.3).translate(0, 5.5, 0).rotateZ(a).translate(0, 1.7, -0.3), CORAL)),
     ],
@@ -203,8 +215,12 @@ const CRAFT = {
       ]),
       box(4.3, 5.2, 2.3, 0, 0.4, 0, HULL),
       box(3, 0.24, 1.4, 0, 3.1, 1.6, DARK),
+      ...sternPlate(0.6, -1.2, 1.15),
     ],
     livery: [
+      ...stern(0.6, -1.25, 1.15),
+      // (its signal heads have a back each: three louvres)
+      ...[-4.9, 4.9].flatMap((x) => [1.9, 0.2, -1.5].map((y) => box(1.7, 0.42, 0.14, x, y, -0.92, CORAL))),
       ...[-6, -3.6, -1.2, 1.2, 3.6, 6].map((x) => box(1.2, 1.06, 1.46, x, 4.4, 0, CORAL)),
       ...[-4.9, 4.9].flatMap((x) => [
         tube(0.74, 0.74, 0.24, x, 0, 0, CORAL)
@@ -232,8 +248,11 @@ const CRAFT = {
       box(6.8, 1.7, 4.4, 0, 3.55, -0.3, HULL),
       box(4.6, 1.7, 3.2, 0, 5.25, -0.3, HULL),
       box(2.6, 1.6, 2, 0, 6.9, -0.3, HULL),
+      ...[-3.5, 3.5].map((x) => box(0.8, 3.4, 0.5, x, 0.2, -2.6, CREAM)),
+      ...sternPlate(0.3, -2.56, 1.15),
     ],
     livery: [
+      ...stern(0.3, -2.6, 1.15, 4.4),
       box(10.8, 0.34, 6.8, 0, 2.86, 0, CORAL),
       box(7.1, 0.3, 4.7, 0, 4.5, -0.3, CORAL),
       box(4.9, 0.3, 3.5, 0, 6.2, -0.3, CORAL),

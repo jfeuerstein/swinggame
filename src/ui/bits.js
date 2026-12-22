@@ -28,7 +28,7 @@ export const head = (title, { back = null, logo = false } = {}, ...right) =>
     'div',
     { class: 'head' },
     back ? h('button', { class: 'ibtn back', 'aria-label': 'Back', onclick: back }, icon('left')) : null,
-    h('h1', { class: logo ? 'logo' : '' }, title),
+    h('h1', { class: logo ? 'logo' : '' }, logo ? h('img', { src: 'assets/icons/skyhook.svg', alt: title }) : title),
     ...right,
   );
 

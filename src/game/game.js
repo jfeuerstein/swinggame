@@ -42,10 +42,10 @@ import { Playtest } from '../ui/playtest.js';
 
 // hub postcards: where the hero perches for each district and the landmark they look out at
 export const HUB_VIEWS = {
-  fidi: { perch: [40.707, -74.0032], look: [40.7065, -74.0077], lift: 0, low: 18 }, // the Wall Street towers from the Seaport's roofs
+  fidi: { perch: [40.7035, -74.0125], look: [40.7075, -74.0085], lift: 0, low: 18 }, // the Wall Street towers with the sun on them, from down by the Battery
   downtown: { perch: [40.7238, -73.9985], look: [40.713, -74.0132], lift: 0 },
   chelsea: { perch: [40.7402, -73.993], look: [40.7484, -73.9857], lift: 0 }, // the Empire State from the south-west
-  midtown: { perch: [40.745, -73.9745], look: [40.7484, -73.9857], lift: 0 }, // the Empire State against the sunset, from Murray Hill
+  midtown: { perch: [40.745, -73.9745], look: [40.7484, -73.9857], lift: 0, pan: 50 }, // the Empire State against the sunset, from Murray Hill
   uptown: { perch: [40.7765, -73.9638], look: [40.7662, -73.981], lift: -12 }, // across Central Park to the towers on its south side
   harlem: { perch: [40.8058, -73.9498], look: [40.758, -73.98], lift: 0 }, // the Midtown skyline, far off
 };
@@ -680,7 +680,10 @@ export class Game {
     const list = (this.snaps ||= []);
     // (and how far down the picture the courier is, so a page that crops it keeps them in the middle)
     const at = 0.5 - this.world.env.uniforms.uHero.value.y / 2;
-    list.push({ img: c, at, caption: r.caption, weight: r.weight, t: this.run ? this.run.stat.time : 0 });
+    // (a picture with a skyline in it beats one looking straight down at the road)
+    const down = -this.camera.getWorldDirection((this._sv ||= new THREE.Vector3())).y,
+      weight = r.weight * (down > 0.45 ? 0.25 : down > 0.3 ? 0.6 : 1);
+    list.push({ img: c, at, caption: r.caption, weight, t: this.run ? this.run.stat.time : 0 });
     // keep the six best, in the order they happened
     if (list.length > 6) {
       const worst = list.reduce((a, b) => (b.weight < a.weight ? b : a));
@@ -844,6 +847,19 @@ export class Game {
       d = Math.max(0, d - ch.edge);
       s.x += dx * d;
       s.z += dz * d;
+    } else {
+      // stood too close to the edge behind, the camera would hang off the roof with a parapet between: a few steps in
+      const roof = s.y - 0.56,
+        fx = -Math.sin(heading),
+        fz = -Math.cos(heading),
+        flat = (k) => {
+          let d = 0;
+          while (d < 16 && Math.abs(this.world.city.heightAt(s.x + fx * d * k, s.z + fz * d * k) - roof) < 0.4) d += 0.5;
+          return d;
+        },
+        step = Math.max(0, Math.min(9 - flat(-1), flat(1) - 4));
+      s.x += fx * step;
+      s.z += fz * step;
     }
     p.reset(s.x, s.y, s.z, heading);
     p.mode = 'ground';
@@ -1015,7 +1031,8 @@ export class Game {
     this.cam.orbit = null;
     this.cam.postcard = {
       from: new THREE.Vector3(ex - dx * 6.8 + sx * 0.76, camY, ez - dz * 6.8 + sz * 0.76),
-      to: new THREE.Vector3(T.x, camY + (th * 0.5 - camY) * 0.3 + v.lift - L * 0.055, T.z),
+      // (`pan`: metres to the left of the landmark, to stand it clear of the name at the top of the page)
+      to: new THREE.Vector3(T.x - sx * (v.pan || 0), camY + (th * 0.5 - camY) * 0.3 + v.lift - L * 0.055, T.z - sz * (v.pan || 0)),
       side: new THREE.Vector3(sx, 0, sz),
     };
   }

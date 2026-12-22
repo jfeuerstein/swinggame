@@ -75,6 +75,11 @@ export class ChaseCamera {
     this.revealT = Math.max(this.revealT || 0, dur);
   }
 
+  /** Something to see across the rooftops (a delivery's colour going out): on foot, the camera drops and looks up at it. */
+  lookOut(dur = 1.4) {
+    this.outT = Math.max(this.outT || 0, dur);
+  }
+
   /** A held, wide look out from a summit: the camera eases back and up for a few seconds. */
   vista(dur = 3) {
     this.vistaT = dur;
@@ -147,6 +152,21 @@ export class ChaseCamera {
     this.revealT = Math.max(0, (this.revealT || 0) - dt);
     this.revealK = damp(this.revealK || 0, this.revealT > 0 && p.mode === 'air' ? 1 : 0, this.revealT > 0 ? 3 : 2, dt);
     if (this.revealK > 0.01) tp += (-0.62 - tp) * this.revealK * 0.55; // a drop opening up: tip down to show it
+    this.outT = Math.max(0, (this.outT || 0) - dt);
+    this.outK = damp(this.outK || 0, this.outT > 0 && p.mode === 'ground' ? 1 : 0, this.outT > 0 ? 6 : 2.2, dt);
+    tp += 0.2 * this.outK;
+    // with the back to a roof's edge the camera hangs out past it: it looks from higher up, over the parapet
+    let over = 0;
+    if (p.mode === 'ground' && p.onRoof) {
+      const y0 = this.city.heightAt(p.pos.x, p.pos.z),
+        bx = Math.sin(this.yaw),
+        bz = Math.cos(this.yaw);
+      let e = 0.5;
+      while (e < 6 && this.city.heightAt(p.pos.x + bx * e, p.pos.z + bz * e) > y0 - 1.5) e += 0.5;
+      if (e < 6) over = clamp(2.9 / e - 0.5, 0, 2.6);
+    }
+    this.overK = damp(this.overK || 0, over, 5, dt);
+    tp -= Math.asin(Math.min(0.42, this.overK / 7.4));
     if (this.sweepK > 0.01) tp += (-0.5 - tp) * this.sweepK * 0.4; // (and the sweep looks down on the hero a little)
     spring(this, 'pitch', 'pitchV', tp, p.mode === 'wall' ? 10 : 5.5, dt);
     const g = p.gForce;

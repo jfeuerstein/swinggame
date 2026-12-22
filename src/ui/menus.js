@@ -189,7 +189,7 @@ export class Menus {
         : raided
           ? ['Raided: ', h('b', {}, bad.stains.length + ' of ' + bad.n), ' stains to wash out']
           : freed
-            ? ['Free', ...(district(this.save, ch.id).best ? [' · best shift ', h('b', {}, ...tips(district(this.save, ch.id).best))] : [])]
+            ? ['Freed', ...(district(this.save, ch.id).best ? [' · best shift ', h('b', {}, ...tips(district(this.save, ch.id).best))] : [])]
             : ready
               ? [h('b', {}, ch.boss.name), ' will race you for it']
               : ['You deliver ', h('b', {}, pct + '%'), ' · showdown at ' + Math.round(SHOWDOWN_SHARE * 100) + '%'];

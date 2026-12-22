@@ -34,6 +34,9 @@ export function shareText(r) {
 /** The picture.  `snaps`: the shift's highlight frames (game.snaps), the best of which fills the top of it. */
 export async function shareCard(r, snaps = []) {
   await Promise.all(['800 64px Archivo', '500 30px Archivo'].map((f) => document.fonts?.load(f).catch(() => {})));
+  const name = new Image();
+  name.src = 'assets/icons/skyhook.svg';
+  await name.decode().catch(() => {});
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
@@ -66,9 +69,8 @@ export async function shareCard(r, snaps = []) {
   shade(0, 0.72, 260, 0);
   shade(ph - 330, 0, ph, 1);
   // the masthead, and what it was
+  if (name.naturalWidth) g.drawImage(name, M - 24, 30, 440, (440 * name.naturalHeight) / name.naturalWidth);
   g.fillStyle = FG;
-  type(76, 800, -0.035);
-  g.fillText('Skyhook', M, 122);
   g.textAlign = 'right';
   type(34, 700);
   g.fillText(r.daily ? 'Daily shift' : r.chapter.name, W - M, 98);

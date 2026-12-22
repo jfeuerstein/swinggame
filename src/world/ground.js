@@ -665,7 +665,7 @@ export class Ground {
           }
           vC = aCorner * 1.08; vPart = aPart; vShape = aShape; vDepth = -mv.z;
           // inside the near radius the tree is modelled (src/world/trees.js); the card hands over through a dither
-          vNearF = uNearR > 0.0 ? smoothstep(uNearR - 14.0, uNearR, length(cameraPosition.xz - aTree.xy)) : 1.0;
+          vNearF = uNearR > 0.0 ? smoothstep(uNearR - 5.0, uNearR, length(cameraPosition.xz - aTree.xy)) : 1.0;
           vSeed = fract(sin(dot(aTree.xy, vec2(12.9898, 78.233))) * 43758.5453);
           vSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
           gl_Position = projectionMatrix * mv;

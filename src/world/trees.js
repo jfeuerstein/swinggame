@@ -20,7 +20,7 @@ const HI_R = 42; // ... and the detailed model inside this
 const CAP = 300; // at most this many modelled trees; in a dense park the radius shrinks to fit
 const HI_CAP = 64;
 const CELL = 64;
-const FADE = 14; // the hand-over band at the edge of the near radius
+const FADE = 5; // the hand-over band at the edge of the near radius
 
 export class NearTrees {
   /** list: the plan's trees as (x, z, crown radius, height, shape) runs; nearR: the uniform the cards read. */

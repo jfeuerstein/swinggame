@@ -16,7 +16,9 @@ import { FarCity } from './farcity.js';
 
 export const GRADE_GLSL = /* glsl */ `
 // a real material, graded into the hour's palette: the light band sets the value, the hour's colours set the mood
-vec3 grade(vec3 alb, float band){
+// (the edge of a cast shadow is a blend of the two: gSun is how much sun gets past it, gBand what the wall is in full sun)
+float gSun = 1.0, gBand = 0.0;
+vec3 graded(vec3 alb, float band){
   vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
   float lv = band > 1.5 ? 1.06 : band > .5 ? .8 : .58;
   // neutral materials (concrete, white brick, stone) take more of the hour's colour, so the mood survives
@@ -25,6 +27,9 @@ vec3 grade(vec3 alb, float band){
   // after dark a pale wall is only as bright as the sky lets it be: the windows carry the light
   vec3 o = mix(alb * lv * mix(1.0, .3, uNight), inkc, clamp(k, 0.0, .9));
   return o * mix(1.0, min(1.0, .062 / max(dot(o, vec3(.2126, .7152, .0722)), .001)), smoothstep(.85, 1.0, uNight));
+}
+vec3 grade(vec3 alb, float band){
+  return gSun > .002 && gSun < .998 ? mix(graded(alb, 0.0), graded(alb, gBand), gSun) : graded(alb, band);
 }
 `;
 
@@ -259,6 +264,7 @@ void main(){
   // a cast shadow from the buildings around drops a sunlit face into the shade ink (and its hatching)
   float sunL = band > .5 && detail > 0.0 ? sunLight(vW, N) : 1.0;
   float castSh = 1.0 - step(.5, sunL);
+  gSun = sunL; gBand = band;
   if (castSh > .5) band = 0.0;
   vec3 col;
   if (kind > 4.5) {
@@ -287,7 +293,7 @@ void main(){
     float rt = fract(seed * 13.17);
     vec3 gravel = mix(uWalk, uHalf, .3);
     vec3 roofC = rt < .34 ? mix(uStreet, uWalk, .42) : rt < .62 ? mix(uWalk, uLit, .55) : rt < .86 ? mix(gravel, uLit, .22) : rt < .92 ? mix(gravel, uPark, .5) : mix(uHalf, uWalk, .45);
-    col = castSh > .5 ? mix(roofC * .62, uShade * .8, .36) : mix(roofC, uLit, .3);
+    col = mix(mix(roofC * .62, uShade * .8, .36), mix(roofC, uLit, .3), sunL);
     if (style > 5.5) col = style < 6.5 ? grade(vCol, 1.0) : grade(vCol, 2.0);
     if (style > 3.5 && style < 4.5) col = mix(grade(vCol, 2.0), uDisc, .25);
     if (style < 3.5) {
@@ -317,7 +323,7 @@ void main(){
   } else {
     vec3 tone = grade(vCol, band);
     vec3 trim = grade(vTrim, band);
-    vec3 under = band > 1.5 ? uHalf : band > .5 ? uShade : uDeep;
+    vec3 under = mix(uDeep, gBand > 1.5 ? uHalf : gBand > .5 ? uShade : uDeep, sunL);
     vec3 mortar = grade(mix(vec3(.7, .68, .64), vCol * .7, step(.75, dot(vCol, vec3(.33)))), band);
     vec3 bare = tone;
     if (style < 5.5 && detail > 0.0) tone = mix(tone, wallMaterial(tone, mortar, vUv, mat, seed), detail);
@@ -430,8 +436,11 @@ void main(){
       float awake = .45 + 1.1 * s3;
       float runW = 2.0 + floor(s2 * 4.0);
       float run = hash(vec2(floor(id.x / runW), id.y) + seed * 13.0);
-      float lit = mix(step(1.0 - litP * awake * 1.35, run) * step(.2, hsh), litP * awake, lod);
-      float lk2 = fract(hsh * 13.7);
+      // (too far off for a window to have a colour of its own, the run it is in still has: a few warm dashes along the
+      // floors, and only an even glow once the floors themselves are gone)
+      float runOn = step(1.0 - litP * awake * 1.35, run), farOn = step(1.0 - litP * awake * .62, run), gone = smoothstep(.22, .55, fw.y);
+      float lit = mix(runOn * step(.2, hsh), mix(farOn * 1.9, litP * awake * .4, gone), lod);
+      float lk2 = fract((lod > .5 ? run : hsh) * 13.7);
       vec3 lamp = lk2 < .6 ? uAccent : lk2 < .84 ? mix(uAccent, vec3(1.0, .96, .88), .55)
         : lk2 < .89 ? mix(uDisc, vec3(.5, .68, 1.0), .55) * (.78 + .22 * sin(uTime * 9.0 + hsh * 40.0) * sin(uTime * 3.3 + hsh * 11.0))
         : mix(uAccent, uDisc, .7);
@@ -550,10 +559,20 @@ void main(){
       col = mix(col, mix(col, uDeep, .35), sillSh * detail);
       col = mix(col, mix(trim, tone, .3), fin * detail);
       col = mix(col, glass, win * detail);
-      // further off the windows are gone but the floors are not: broad courses, a few to a tower, until the haze has them
+      // further off the windows run together but the floors and the piers between the bays do not; further still, broad
+      // courses, a few to a tower, until the haze has them
+      float soft = 1.0 - smoothstep(.5, .9, vHaze);
+      float bay = u / (cw * (2.0 + floor(s3 * 3.0))), ba = fwidth(bay);
+      float storey = smoothstep(r.z - aa.y, r.z + aa.y, f.y) * (1.0 - smoothstep(r.w - aa.y, r.w + aa.y, f.y));
+      float pier = (1.0 - smoothstep(.09, .09 + ba * 1.5, .5 - abs(fract(bay) - .5))) * (1.0 - smoothstep(.2, .5, ba));
+      col = mix(col, mix(col, under, .5), max(storey * (1.0 - pier) * (1.0 - gone), .0) * lod * soft * .5 * above * pw);
       float cy = y / (floorH * 4.0), ca = fwidth(cy);
       float course = smoothstep(.62 - ca, .62 + ca, fract(cy)) * (1.0 - smoothstep(.3, .8, ca));
-      col = mix(col, mix(col, under, .5), course * max(1.0 - detail, lod * .85) * (1.0 - smoothstep(.5, .9, vHaze)) * .42 * above);
+      // (some towers are all courses, some all piers, and each has a dark floor of plant under its roof)
+      float cv = u / (cw * 6.0), va = fwidth(cv);
+      float ribs = smoothstep(.55 - va, .55 + va, fract(cv)) * (1.0 - smoothstep(.3, .8, va));
+      float tall = step(30.0, vTop), plant = tall * step(vTop - 9.0, y) * step(y, vTop - 3.5);
+      col = mix(col, mix(col, under, .5), max(s3 > .5 ? course : ribs * tall, plant) * max(1.0 - detail, lod) * gone * soft * .5 * above);
       // ---- lived in: the meeting rail of a sash window, old six-over-six panes on some buildings, a lower sash
       // pushed up on a warm day, child guards across the lower floors, and boxes of flowers
       if (near > 0.0 && (ws < 1.5 || (ws > 4.5 && ws < 6.5))) {
@@ -589,7 +608,8 @@ void main(){
       }
       col = mix(col, mix(glass, trim, .5), mull * above * detail * hair * .8);
       // far off, a lit window is a dab of lamp colour; near, the lit room itself carries the light
-      col = mix(col, lamp, win * lit * (1.0 - blinds * .4) * mix(1.0, .55, haze) * max(lod, 1.0 - detail));
+      // (a dash the height of the glass and broken at the piers: never a panel laid over the wall between the floors)
+      col = mix(col, lamp, win * lit * mix(1.0, min(1.0, storey * 1.15) * (1.0 - pier * .7), lod) * (1.0 - blinds * .4) * mix(1.0, .55, haze) * max(lod, 1.0 - detail));
       col = mix(col, mix(uLow, trim, .4), ac * above * detail * (1.0 - lod));
       col = mix(col, uDeep, ac * above * detail * (1.0 - lod) * step(.5, fract(fx.y * 60.0)) * .35);
       // fire escapes: black iron platforms, railings and zig-zag stairs down the brick, where the stacks hang

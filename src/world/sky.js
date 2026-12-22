@@ -117,24 +117,24 @@ export const TIMES = {
     water: '#66609a',
     waterLine: '#ffc6a8',
   }),
-  storm: P('Slate & Signal', [0.25, 0.7, 0.32], 0.22, {
-    zen: '#466a80',
-    mid: '#8db0b0',
-    low: '#efe6bd',
-    disc: '#fbf6dc',
-    lit: '#ebe3c2',
-    half: '#b3b39d',
-    shade: '#5f818c',
-    deep: '#264250',
+  storm: P('Slate & Signal', [0.25, 0.7, 0.32], 0.12, {
+    zen: '#4a7f9a',
+    mid: '#9ec8c6',
+    low: '#f7edc6',
+    disc: '#fffae0',
+    lit: '#fdf0cd',
+    half: '#cdbf9e',
+    shade: '#6990a0',
+    deep: '#2a485a',
     accent: '#f6cf78',
-    haze: '#cfd8c3',
-    air: '#93b4b1',
-    street: '#54666f',
-    walk: '#a3aca0',
-    park: '#4f8466',
-    parkLit: '#8fb27e',
-    water: '#4b7886',
-    waterLine: '#dce6d2',
+    haze: '#dfe7d0',
+    air: '#a3c6c5',
+    street: '#5d717d',
+    walk: '#bcbfae',
+    park: '#56906e',
+    parkLit: '#9dc588',
+    water: '#4e8596',
+    waterLine: '#e4ecd8',
   }),
   night: P('Midnight Edition', [0.34, 0.5, 0.52], 1.0, {
     zen: '#0e1739',
@@ -164,26 +164,34 @@ uniform vec3 uEyeX, uEyeY, uEyeZ; uniform vec2 uPxInv;   // the camera's frame, 
 uniform float uFogDensity, uNight, uTime, uPx, uFlow;
 uniform vec4 uHero;      // the hero on screen: ndc x, ndc y, view depth, clearing radius (ndc)
 uniform highp sampler2DShadow uShadowMap, uShadowNear; uniform mat4 uShadowMat, uShadowNearMat; uniform float uShadowOn, uShadowTexel;
-// five soft look-ups cut at the half: a shadow's edge runs clean and a little rounded, like a cut-out, instead of
-// following the steps of the map
-float sunTaps(highp sampler2DShadow m, vec2 p, float z){
-  float t = uShadowTexel * 1.5;
-  float k = (texture(m, vec3(p, z)) + texture(m, vec3(p + vec2(-t, -.4 * t), z)) + texture(m, vec3(p + vec2(.4 * t, -t), z))
-           + texture(m, vec3(p + vec2(t, .4 * t), z)) + texture(m, vec3(p + vec2(-.4 * t, t), z))) * .2;
-  return smoothstep(.36, .64, k);
+// Nine look-ups, each already a blend of four texels, weighted to add up to one even tent five texels across whatever the
+// point's place on the map's grid; then cut at the half.  A shadow's edge runs clean and a little rounded, like a cut-out,
+// instead of following the steps of the map.  d: how far the point moves across the map in a pixel: right by the
+// camera under a low sun a texel is many pixels long, and there the edge goes soft rather than wavy
+float sunTaps(highp sampler2DShadow m, vec2 p, float z, vec2 d){
+  vec2 q = p / uShadowTexel, o = floor(q + .5), f = q + .5 - o;
+  o = (o - .5) * uShadowTexel;
+  vec3 wx = vec3(4.0 - 3.0 * f.x, 7.0, 1.0 + 3.0 * f.x), wy = vec3(4.0 - 3.0 * f.y, 7.0, 1.0 + 3.0 * f.y);
+  vec3 ax = vec3((3.0 - 2.0 * f.x) / wx.x - 2.0, (3.0 + f.x) / 7.0, f.x / wx.z + 2.0) * uShadowTexel;
+  vec3 ay = vec3((3.0 - 2.0 * f.y) / wy.x - 2.0, (3.0 + f.y) / 7.0, f.y / wy.z + 2.0) * uShadowTexel;
+  #define TAP(i, j) texture(m, vec3(o + vec2(ax[i], ay[j]), z)) * wx[i] * wy[j]
+  float k = TAP(0, 0) + TAP(1, 0) + TAP(2, 0) + TAP(0, 1) + TAP(1, 1) + TAP(2, 1) + TAP(0, 2) + TAP(1, 2) + TAP(2, 2);
+  float s = clamp(.05 * uShadowTexel / max(min(d.x, d.y), 1e-7), .1, .5);
+  return smoothstep(.5 - s, .5 + s, k / 144.0);
 }
 // how much of the sun a point sees (src/world/shadows.js draws the maps): 0 in a building's shadow, 1 in the open.
 // n pushes the lookup off the surface, so a wall never shadows itself
 float sunLight(vec3 wp, vec3 n){
   if (uShadowOn < .5) return 1.0;
-  vec3 c = (uShadowNearMat * vec4(wp + n * .12, 1.0)).xyz;
+  vec3 c = (uShadowNearMat * vec4(wp + n * .12, 1.0)).xyz, w = (uShadowMat * vec4(wp + n * .45, 1.0)).xyz;
+  vec2 cd = fwidth(c.xy), wd = fwidth(w.xy);
   vec2 e2 = abs(c.xy * 2.0 - 1.0);
-  if (max(e2.x, e2.y) < .97 && c.z < 1.0) return sunTaps(uShadowNear, c.xy, c.z - .00006);
-  c = (uShadowMat * vec4(wp + n * .45, 1.0)).xyz;
+  if (max(e2.x, e2.y) < .97 && c.z < 1.0) return sunTaps(uShadowNear, c.xy, c.z - .00006, cd);
+  c = w;
   e2 = abs(c.xy * 2.0 - 1.0);
   float edge = smoothstep(.82, .98, max(e2.x, e2.y));
   if (edge >= 1.0 || c.z >= 1.0) return 1.0;
-  return mix(sunTaps(uShadowMap, c.xy, c.z - .00012), 1.0, edge);
+  return mix(sunTaps(uShadowMap, c.xy, c.z - .00012, wd), 1.0, edge);
 }
 float hash(vec2 p){ p = fract(mod(p, 289.0) * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }     // mod first: grid ids far from the origin would otherwise run out of float precision and stripe
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);

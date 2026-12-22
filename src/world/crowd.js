@@ -163,6 +163,7 @@ export class Crowd {
           float t = aPart.z;
           vCol = t < .5 ? pants : t < 1.5 ? shirt : t < 2.5 ? skin : t < 3.5 ? vec3(0.0) : t < 4.5 ? hair : t < 5.5 ? pants * .45 : t < 6.5 ? mix(shirt, pants, .6) * .8 : shirt * .68;
           vec3 n = normal;
+          p *= smoothstep(0.0, 1.0, aWalk.w);                                             // arriving or leaving, they grow up from the ground: solid all the way
           vec4 wp = instanceMatrix * vec4(p, 1.0); n = mat3(instanceMatrix) * n;
           vN = normalize(n); vTone = aPart.z; vFade = aWalk.w;
           vec4 mv = viewMatrix * modelMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
@@ -188,7 +189,6 @@ export class Crowd {
       fragmentShader: /* glsl */ `precision highp float; varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade;
         ${INK_GLSL}
         void main(){
-          if (vFade < .99 && fade(vFade) < .5) discard;           // arriving or leaving: dissolve through the dither
           float l = dot(normalize(vN), uSunDir), band = l > .35 ? 2.0 : l > -.1 ? 1.0 : 0.0;
           vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
           vec3 c = mix(vCol * (band > 1.5 ? 1.0 : band > .5 ? .8 : .6), inkc, .22 + .3 * uNight);
@@ -203,7 +203,7 @@ export class Crowd {
       vertexShader: vert(true),
       fragmentShader: /* glsl */ `precision highp float; varying float vFade; varying float vDepth;
         ${INK_GLSL}
-        void main(){ if (vFade < .99 && fade(vFade) < .5) discard; gl_FragColor = vec4(air(lineInk(), hazeAmount(vDepth) * .94), 1.0);
+        void main(){ gl_FragColor = vec4(air(lineInk(), hazeAmount(vDepth) * .94), 1.0);
         #include <colorspace_fragment>
       }`,
     });

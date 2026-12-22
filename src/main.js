@@ -12,10 +12,6 @@ const $ = (s) => document.querySelector(s);
 const loading = $('#loading'),
   bar = $('#loading .bar i'),
   msg = $('#loading .msg');
-const buildTag = document.createElement('div');
-buildTag.className = 'build';
-buildTag.textContent = 'Build ' + BUILD;
-loading.append(buildTag);
 window.BUILD = BUILD;
 const progress = (p, text) => {
   bar.style.width = Math.round(p * 100) + '%';

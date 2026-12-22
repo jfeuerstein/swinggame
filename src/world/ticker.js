@@ -91,7 +91,7 @@ export class Drift {
       city = this.world.city;
     for (let tries = 0; tries < 5; tries++) {
       const a = this.yaw + (r() - 0.5) * 2.3,
-        d = 3 + r() * 27;
+        d = 9 + r() * 22;
       s.x = cam.x + Math.sin(a) * d;
       s.z = cam.z + Math.cos(a) * d;
       const [lo, hi] = top ? this.spec.top : this.spec.band;
@@ -142,7 +142,9 @@ export class Drift {
       if (s.y < 0.2 || rx * rx + rz * rz > 34 * 34 || s.y > cam.y + 44 || s.y < cam.y - 30) this._spawn(s, cam, true);
       else if (rx * fx + rz * fz < -6) this._spawn(s, cam, true); // left behind as the camera turns: drop it in ahead
       this._e.set(Math.sin(this.t * 1.7 + s.ph) * 0.6, s.yaw, Math.cos(this.t * 1.3 + s.ph) * 0.5);
-      this._m.compose(this._v.set(s.x, s.y, s.z), this._q.setFromEuler(this._e), this._s);
+      // nothing falls across the lens: a strip that drifts up to the camera has shrunk away by the time it is there
+      const near = Math.min(1, Math.max(0, (Math.hypot(rx, s.y - cam.y, rz) - 7) / 6));
+      this._m.compose(this._v.set(s.x, s.y, s.z), this._q.setFromEuler(this._e), this._s.setScalar(near));
       this.mesh.setMatrixAt(i, this._m);
     }
     this.mesh.count = count;

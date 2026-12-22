@@ -212,6 +212,7 @@ tools/fetch_street_data.sh raw_street  # ~50 MB: PLUTO, the storefront registry,
 python3 -I tools/build_city.py raw assets/data raw_street   # buildings + their lot data and storefronts → city.bin, shops.json
 python3 -I tools/build_street.py raw_street assets/data     # the street furniture and the activity grid → street.bin
 python3 tools/build_places.py raw assets/data    # neighbourhoods + subway stations → places.json
+python3 tools/gen_mark.py              # the wordmark, assets/icons/skyhook.svg (needs fonttools, brotli)
 python3 tools/gen_sw.py                # refresh the offline precache list
 ```
 
