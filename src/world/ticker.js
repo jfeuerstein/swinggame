@@ -1,13 +1,12 @@
 // Things drifting down through a district, one instanced mesh each, recycled round the camera and shown only where
-// their district's medium is printed (and the media are on), thinning out across the border:
-//   tape     ticker tape in the Financial District's canyons: the Engraved Note's one moving line, and the one thing
-//            in the district that never holds a pose (it moves every frame while the locals keep to eight a second)
-//   leaves   leaves coming down uptown, the Picture Book's loose marks: green, ochre, coral and rust
-// They sit on the comic layer, flat paper over the print, so the hatching or the wash never swallows them; they spawn
+// they belong, thinning out across the district's border:
+//   tape     ticker tape in the Financial District's canyons: paper thrown from the windows
+//   leaves   leaves coming down uptown, green, ochre and rust
+// They keep their colour (core/toon.js keepColour) and spawn
 // in the camera's view cone and in open air.  Reduced motion keeps the air clear.
 import * as THREE from 'three';
 import { mulberry32 } from '../core/util.js';
-import { keepComic } from '../core/toon.js';
+import { keepColour } from '../core/toon.js';
 
 function tapeGeometry() {
   // a strip of tape, a metre long and drawn twice as wide as the real thing so it reads at a distance, curled as it
@@ -68,7 +67,7 @@ export class Drift {
     this.yaw = 0;
     const geo = spec.geo();
     geo.computeVertexNormals();
-    this.mesh = new THREE.InstancedMesh(geo, keepComic(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), N);
+    this.mesh = new THREE.InstancedMesh(geo, keepColour(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), N);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -110,8 +109,7 @@ export class Drift {
   /** @param look  a point the camera looks toward (the hero), so new strips spawn where they will be seen */
   update(dt, cam, enabled, look) {
     const media = this.world.media,
-      uMedia = this.world.env.uniforms.uMedia;
-    const w = enabled && !this.still && media && uMedia && uMedia.value > 0.5 ? media.liveWeights(cam.x, cam.z, this._w)[this.mi] : 0;
+      w = enabled && !this.still && media ? media.liveWeights(cam.x, cam.z, this._w)[this.mi] : 0;
     this.k += (w - this.k) * Math.min(1, dt * 1.5);
     const count = Math.round(this.N * this.k);
     this.mesh.visible = count > 0;

@@ -12,7 +12,7 @@
 
 export const RARITY = {
   common: { name: 'Common', color: '#3a4470', weight: 62 },
-  rare: { name: 'Rare', color: '#e8452c', weight: 28 },
+  rare: { name: 'Rare', color: '#4f8fd8', weight: 28 },
   epic: { name: 'Epic', color: '#b97d08', weight: 10 },
 };
 

@@ -79,7 +79,7 @@ export class CityFX {
               vec3 c = vec3(.93, .9, .82) * lit;
               c = mix(c, c * .78, step(.6, fract(vX * 9.0)) * .5);`
             }
-            gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .9)), 1.0);
+            gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .9), 1.0);
             #include <colorspace_fragment>
           }`,
       });
@@ -128,7 +128,7 @@ export class CityFX {
         }`,
       fragmentShader: /* glsl */ `precision highp float; varying float vDepth;
         ${INK_GLSL}
-        void main(){ gl_FragColor = vec4(printGrain(mix(vec3(.86, .9, .97), uHaze, .25 + hazeAmount(vDepth) * .5)), 1.0);
+        void main(){ gl_FragColor = vec4(air(vec3(.86, .9, .97), .25 + hazeAmount(vDepth) * .5), 1.0);
           #include <colorspace_fragment>
         }`,
     });

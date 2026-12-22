@@ -480,10 +480,10 @@ const { open } = require('./harness');
       p.vel.set(30, 12, 0);
       p.emit('release', true);
       const ks = [];
-      let flashed = game.misprint.active;
+      let flashed = game.pass.active;
       for (let i = 0; i < 60; i++) {
         ks.push(game._beatK(1 / 60));
-        flashed = flashed || game.misprint.active;
+        flashed = flashed || game.pass.active;
       }
       let step = 0;
       for (let i = 1; i < ks.length; i++) step = Math.max(step, Math.abs(ks[i] - ks[i - 1]));

@@ -2,9 +2,8 @@
 // built once in big chunks and are always visible; everything else streams in
 // around the player one 256 m tile at a time.
 //
-// The look is a screen print: every face is one of three flat inks (sunlit,
-// glancing, shadow), and each building takes a single haze step from its
-// distance, so the skyline reads as stacked paper layers.
+// Every face is one flat colour, sunlit or in shade, and each building takes a
+// single haze step from its distance, so the skyline reads as stacked layers.
 import * as THREE from 'three';
 import { TALL } from './citydata.js';
 import { INK_GLSL } from './sky.js';
@@ -13,16 +12,19 @@ import { makeLineMaterial, buildLineGeometry } from './inklines.js';
 import { lookFor, D, cellOf, gridOf, escapeFace } from './buildinglook.js';
 import { CASTER_LAYER } from './shadows.js';
 import { RoofSpace } from './roofspace.js';
+import { FarCity } from './farcity.js';
 
 export const GRADE_GLSL = /* glsl */ `
-// a real material, graded into the print: the light band sets the value, the print's inks set the mood
+// a real material, graded into the hour's palette: the light band sets the value, the hour's colours set the mood
 vec3 grade(vec3 alb, float band){
   vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
-  float lv = band > 1.5 ? 1.0 : band > .5 ? .84 : .68;
-  // neutral materials (concrete, white brick, stone) take more of the print's colour, so the mood survives
+  float lv = band > 1.5 ? 1.06 : band > .5 ? .8 : .58;
+  // neutral materials (concrete, white brick, stone) take more of the hour's colour, so the mood survives
   float sat = max(alb.r, max(alb.g, alb.b)) - min(alb.r, min(alb.g, alb.b));
-  float k = (band > 1.5 ? .40 : band > .5 ? .50 : .60) + .3 * uNight + .16 * (1.0 - smoothstep(.05, .3, sat));
-  return mix(alb * lv, inkc, clamp(k, 0.0, .9));
+  float k = (band > 1.5 ? .33 : band > .5 ? .46 : .6) + .34 * uNight + .16 * (1.0 - smoothstep(.05, .3, sat));
+  // after dark a pale wall is only as bright as the sky lets it be: the windows carry the light
+  vec3 o = mix(alb * lv * mix(1.0, .3, uNight), inkc, clamp(k, 0.0, .9));
+  return o * mix(1.0, min(1.0, .062 / max(dot(o, vec3(.2126, .7152, .0722)), .001)), smoothstep(.85, 1.0, uNight));
 }
 `;
 
@@ -35,7 +37,7 @@ void main(){
   // the boxes standing in for rooftop plant fold away where src/world/archparts.js draws the modelled ones
   if (aInfo.w > 63.5 && distance(cameraPosition.xz, aCenter.xy) < uRoofR) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
   vUv = uv; vN = normal; vInfo = aInfo; vLook = aLook; vShop = aShop; vEsc = aEsc; vFace = aFace;
-  // materials arrive as sRGB bytes; the print works in linear
+  // materials arrive as sRGB bytes; the shader works in linear
   vCol = pow(aCol.rgb, vec3(2.2)); vTrim = pow(aTrim, vec3(2.2)); vCell = aCol.a * 255.0 / 20.0; vTop = aCenter.z;
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vW = wp.xyz;
@@ -55,8 +57,8 @@ ${SIGNS_GLSL}
 ${WORDS_GLSL}
 float bit(float v, float b){ return mod(floor(v / b + .001), 2.0); }
 // the painted version of something src/world/archparts.js models within reach R: painted beyond it, and across the
-// band at its edge exactly where the modelled one dissolves (the same halftone, the other way round)
-float farPart(float R, float band, float d){ return d > R || halftone(1.0 - smoothstep(R - band, R, d)) < .5 ? 1.0 : 0.0; }
+// band at its edge exactly where the modelled one dissolves (the same dither, the other way round)
+float farPart(float R, float band, float d){ return d > R || fade(1.0 - smoothstep(R - band, R, d)) < .5 ? 1.0 : 0.0; }
 ${GRADE_GLSL}
 float rect(vec2 f, vec4 r, vec2 aa){
   return smoothstep(r.x - aa.x, r.x + aa.x, f.x) * smoothstep(r.y + aa.x, r.y - aa.x, f.x) * smoothstep(r.z - aa.y, r.z + aa.y, f.y) * smoothstep(r.w + aa.y, r.w - aa.y, f.y);
@@ -119,7 +121,7 @@ vec3 roomAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 paintC, vec3 lam
   else c = vec3(.94, .92, .88);                                                                        // the ceiling
   // daylight falls off into the room; a lit room glows from the lamp hanging at its centre
   vec3 day = mix(c, shadeC, .45) * mix(.6, .3, deep);
-  vec3 night = c * lamp * (1.25 - .55 * deep) * (t == ty && d.y > 0.0 ? 1.25 : 1.0);
+  vec3 night = mix(c * lamp, lamp, .34) * (1.2 - .5 * deep) * (t == ty && d.y > 0.0 ? 1.2 : 1.0);
   vec3 dark = mix(c, shadeC, .7) * .16;
   return mix(mix(day, dark, uNight), night, lit);
 }
@@ -174,7 +176,7 @@ vec3 shopAt(vec2 cp, vec2 cs, vec3 d, float rh, float lit, vec3 lamp, vec3 shade
       // rails of clothes along the walls
       float hang = step(.85, h.y) * step(h.y, 1.75);
       float g = hash(floor(vec2(along / .16, 0.0)) + rh * 5.0);
-      vec3 cloth = g < .3 ? vec3(.15, .15, .2) : g < .5 ? vec3(.85, .82, .76) : g < .7 ? vec3(.6, .2, .25) : g < .85 ? vec3(.3, .45, .6) : vec3(.75, .6, .4);
+      vec3 cloth = g < .3 ? vec3(.15, .15, .2) : g < .5 ? vec3(.85, .82, .76) : g < .7 ? vec3(.5, .3, .28) : g < .85 ? vec3(.3, .45, .6) : vec3(.75, .6, .4);
       c = mix(c, cloth, hang * step(.12, fract(along / .16)));
       c = mix(c, vec3(.25), step(abs(h.y - 1.8), .02));
     } else if (kind < 5.5) {
@@ -251,7 +253,7 @@ void main(){
   float ws = floor(vLook.x + .5), floorH = max(2.4, floor(vLook.y + .5) / 10.0), baseH = floor(vLook.z + .5) * .2, flags = floor(vLook.w + .5);
   vec3 N = normalize(vN);
   float haze = layered(vHaze);
-  float detail = 1.0 - smoothstep(.12, .55, vHaze);      // far layers print as plain silhouettes
+  float detail = 1.0 - smoothstep(.06, .4, vHaze);      // far layers are plain silhouettes
   float ndl = dot(N, uSunDir);
   float band = N.y > .5 ? 2.0 : N.y < -.5 ? 0.0 : ndl > .42 ? 2.0 : ndl > -.05 ? 1.0 : 0.0;
   // a cast shadow from the buildings around drops a sunlit face into the shade ink (and its hatching)
@@ -283,23 +285,32 @@ void main(){
   } else if (kind > .5) {
     // roofs: tar, silver coating, gravel, the odd green roof or brick pavers
     float rt = fract(seed * 13.17);
-    vec3 roofC = rt < .34 ? mix(uDeep, uShade, .55) : rt < .62 ? mix(uLow, uLit, .35) : rt < .84 ? mix(mix(uLit, uLow, .4), uHalf, .25) : rt < .93 ? mix(uParkLit, uPark, .35) : mix(uHalf, vec3(.55, .25, .17), .28);
-    col = roofC;
+    vec3 gravel = mix(uWalk, uHalf, .3);
+    vec3 roofC = rt < .34 ? mix(uStreet, uWalk, .42) : rt < .62 ? mix(uWalk, uLit, .55) : rt < .86 ? mix(gravel, uLit, .22) : rt < .92 ? mix(gravel, uPark, .5) : mix(uHalf, uWalk, .45);
+    col = castSh > .5 ? mix(roofC * .62, uShade * .8, .36) : mix(roofC, uLit, .3);
     if (style > 5.5) col = style < 6.5 ? grade(vCol, 1.0) : grade(vCol, 2.0);
     if (style > 3.5 && style < 4.5) col = mix(grade(vCol, 2.0), uDisc, .25);
     if (style < 3.5) {
       float ang = s2 * 1.5708;
       vec2 r = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * vUv;
-      float per = 5.0 + s3 * 4.0;
+      float per = 3.6 + s3 * 2.6;
       float fw = fwidth(r.x / per);
       float near = 1.0 - smoothstep(.04, .3, fw);
       float seam = 1.0 - smoothstep(.0, fw * 1.5 + .004, abs(fract(r.x / per) - .5) - .484);
       float cross_ = 1.0 - smoothstep(.0, fw * 1.5 + .004, abs(fract(r.y / (per * 1.7)) - .5) - .49);
-      col = mix(col, mix(col, uDeep, .3), max(seam, cross_ * step(.5, fract(floor(r.x / per) * .5))) * near * .7);
-      vec2 gg = vUv / .55; vec2 gid = floor(gg);
-      float gd = length(fract(gg) - .5 - (vec2(hash(gid), hash(gid + 5.0)) - .5) * .5);
-      float gnear = 1.0 - smoothstep(.02, .09, fwidth(gg.x));
-      col = mix(col, mix(col, uDeep, .25), (1.0 - smoothstep(.07, .1, gd)) * step(.5, hash(gid + seed)) * gnear * .5);
+      col = mix(col, mix(col, uDeep, .3), max(seam, cross_ * step(.5, fract(floor(r.x / per) * .5))) * near * .8);
+      // rolled roofing: every other strip a step darker, and here and there a sheet that was patched since
+      float wide = 1.0 - smoothstep(.2, .7, fw);
+      vec2 sheet = floor(vec2(r.x / per + .5, r.y / (per * 1.7) + .5));
+      col *= 1.0 - (.055 * mod(sheet.x, 2.0) + .11 * step(.84, hash(sheet + seed * 7.0))) * wide;
+      // underfoot it is felt in metre-wide rolls, each lapped over the last and no two weathered alike
+      vec2 roll = vec2(r.x / 1.05, r.y / 9.0 + hash(vec2(floor(r.x / 1.05), seed)) * 7.0);
+      float rf = fwidth(roll.x), close = (1.0 - smoothstep(.06, .35, rf)) * detail;
+      col *= 1.0 + (hash(floor(roll) + seed * 3.0) - .5) * .1 * close;
+      col = mix(col, mix(col, uDeep, .34), max(1.0 - smoothstep(.02, .02 + rf * 1.5, fract(roll.x)), 1.0 - smoothstep(.004, .004 + fwidth(roll.y) * 1.5, fract(roll.y))) * close * .5);
+      // where the last rain is still standing: shallow pools with the sky in them
+      float pool = noise(vW.xz * .16 + seed * 31.0) * .7 + noise(vW.xz * .47) * .3, pa = fwidth(pool) + .004;
+      col = mix(col, mix(col, mix(uMid, uZen, .35) * mix(1.0, .55, castSh), .42), smoothstep(.735 - pa, .735 + pa, pool) * wide * step(.4, s2));
     }
   } else {
     vec3 tone = grade(vCol, band);
@@ -328,7 +339,8 @@ void main(){
       vec2 g = vec2(u / cw, gy / floorH);
       vec2 id = floor(g); vec2 f = fract(g);
       vec2 fw = fwidth(g);
-      float lod = smoothstep(.08, .36, max(fw.x, fw.y));
+      float lod = smoothstep(.07, .28, max(fw.x, fw.y));
+      float hair = 1.0 - smoothstep(.02, .09, max(fw.x, fw.y));       // lines a few centimetres wide go long before the windows do
       vec2 aa = fw * .75 + .001;
       vec4 r = ws < .5 ? vec4(.30, .70, .20, .80) : ws < 1.5 ? vec4(.12, .44, .20, .80) : ws < 2.5 ? vec4(.12, .88, .12, .86)
              : ws < 3.5 ? vec4(0.0, 1.0, .40, .88) : ws < 4.5 ? vec4(0.0, 1.0, 0.0, 1.0) : ws < 5.5 ? vec4(.22, .78, .26, .74)
@@ -400,7 +412,7 @@ void main(){
       float mull = 0.0, spand = 0.0;
       if (ws > 2.5 && ws < 4.5) {
         mull = 1.0 - smoothstep(.0, aa.x * 2.0 + .02, min(f.x, 1.0 - f.x) - .02);
-        spand = ws > 3.5 ? step(f.y, .16) : 1.0 - win;
+        spand = ws > 3.5 ? mix(1.0 - smoothstep(.16 - aa.y, .16 + aa.y, f.y), .16, lod) : 1.0 - win;
       }
       // office fins: deep vertical piers that catch the light
       float fin = 0.0;
@@ -412,14 +424,14 @@ void main(){
       win *= above * pw; frame *= above * (1.0 - lod) * pw; sill *= above * (1.0 - lod) * pw; reveal *= above * pw;
       float hsh = hash(id + seed * 71.0), h2 = hash(id * 1.7 + seed * 13.0);
       // after dark: runs of lit rooms along a floor, some buildings mostly awake and some mostly asleep
-      float litP = uNight * mix(.13, .24, step(3.5, ws) * step(ws, 4.5));
-      float awake = .3 + 1.4 * s3;
+      float litP = uNight * mix(.2, .27, step(3.5, ws) * step(ws, 4.5));
+      float awake = .45 + 1.1 * s3;
       float runW = 2.0 + floor(s2 * 4.0);
       float run = hash(vec2(floor(id.x / runW), id.y) + seed * 13.0);
       float lit = mix(step(1.0 - litP * awake * 1.35, run) * step(.2, hsh), litP * awake, lod);
       float lk2 = fract(hsh * 13.7);
       vec3 lamp = lk2 < .6 ? uAccent : lk2 < .84 ? mix(uAccent, vec3(1.0, .96, .88), .55)
-        : lk2 < .94 ? mix(uDisc, vec3(.5, .68, 1.0), .55) * (.78 + .22 * sin(uTime * 9.0 + hsh * 40.0) * sin(uTime * 3.3 + hsh * 11.0))
+        : lk2 < .89 ? mix(uDisc, vec3(.5, .68, 1.0), .55) * (.78 + .22 * sin(uTime * 9.0 + hsh * 40.0) * sin(uTime * 3.3 + hsh * 11.0))
         : mix(uAccent, uDisc, .7);
       // the glass: a room behind every window (one room spans several panes of a curtain wall), with the
       // city reflected over it, more of it the flatter the glass is seen; looking up it holds the sky,
@@ -434,23 +446,25 @@ void main(){
       vec3 sky = mix(mix(uMid, uLow, .35), uZen, smoothstep(.05, .7, V.y));
       vec3 refl = mix(mix(under, uHaze, .35), sky, smoothstep(-.1, .14, V.y));
       refl = mix(refl, mix(uStreet, uDeep, .3), smoothstep(-.12, -.55, V.y));
-      float streak = step(.5, fract((u * .07 + y * .035) + s2));
-      refl = mix(refl, mix(uLow, uDisc, .5), streak * .35 * (1.0 - uNight));
+      // glass holds the sky: paler toward the top of the tower, deeper toward the street
+      float rise = smoothstep(0.0, 1.0, y / max(vTop, 20.0));
+      refl = mix(refl, uLow, rise * .28 * (1.0 - uNight));
       refl = mix(refl, mix(uDeep, under, .3), uNight * .7);
       float fres = mix(.14 + .7 * pow(1.0 - vt.z, 3.0), .3, lod) * (1.0 - .55 * litR);
-      vec3 glass = mix(mix(uDeep, under, .45), sky, .22 + .2 * streak);                    // the far, flat version
+      vec3 glass = mix(mix(uDeep, under, .55), sky, .24 + .12 * rise);                    // the far, flat version
       if (curtainW > .5) {
         // a glass tower is its own colour: its tint over the room and the reflection
-        inside *= mix(vec3(1.0), vCol * 1.6 + .1, .55);
+        inside *= mix(vec3(1.0), vCol * 1.6 + .1, .55 * (1.0 - litR * uNight));
         refl = mix(refl, tone, .35);
-        glass = mix(tone, sky, .25 + .25 * step(.55, fract(u * .045 + y * .02 + s3)));
+        fres *= 1.0 - .5 * litR * uNight;
+        glass = mix(tone, sky, .2 + .3 * rise);
       }
       glass = mix(mix(inside, refl, fres), glass, lod);
-      if (ws > 3.5 && ws < 4.5) glass = mix(glass, mix(tone, uDeep, .35), spand * .9);
+      if (ws > 3.5 && ws < 4.5) glass = mix(glass, mix(tone, uDeep, .22), spand * .8);
       // curtains drawn to the sides, blinds half down and the odd window unit: a lived-in facade
       float curt = step(h2, .45) * step(ws, 2.5) * step(ws, 6.5) * (1.0 - lod);
       float side = min(fg.x - r.x, r.y - fg.x) / max(r.y - r.x, .01);
-      vec3 curtC = mix(vec3(.75, .2, .22), mix(vec3(.9, .78, .45), vec3(.25, .45, .5), step(.5, fract(h2 * 7.1))), step(.25, fract(h2 * 3.7)));
+      vec3 curtC = mix(vec3(.62, .4, .34), mix(vec3(.84, .76, .56), vec3(.36, .48, .52), step(.5, fract(h2 * 7.1))), step(.25, fract(h2 * 3.7)));
       curtC = mix(mix(curtC, under, .35), curtC * lamp * 1.2, lit);
       glass = mix(glass, curtC * (.85 + .15 * step(.5, fract(fx.x * 40.0))), curt * step(side, .17 + .06 * hsh));
       float blinds = step(h2, .26) * step(r.z + (r.w - r.z) * .55, fg.y) * step(ws, 2.5);
@@ -534,6 +548,10 @@ void main(){
       col = mix(col, mix(col, uDeep, .35), sillSh * detail);
       col = mix(col, mix(trim, tone, .3), fin * detail);
       col = mix(col, glass, win * detail);
+      // further off the windows are gone but the floors are not: broad courses, a few to a tower, until the haze has them
+      float cy = y / (floorH * 4.0), ca = fwidth(cy);
+      float course = smoothstep(.62 - ca, .62 + ca, fract(cy)) * (1.0 - smoothstep(.3, .8, ca));
+      col = mix(col, mix(col, under, .5), course * (1.0 - detail) * (1.0 - smoothstep(.5, .9, vHaze)) * .4 * above);
       // ---- lived in: the meeting rail of a sash window, old six-over-six panes on some buildings, a lower sash
       // pushed up on a warm day, child guards across the lower floors, and boxes of flowers
       if (near > 0.0 && (ws < 1.5 || (ws > 4.5 && ws < 6.5))) {
@@ -567,17 +585,14 @@ void main(){
           col = mix(col, leafC, leaf * near);
         }
       }
-      col = mix(col, mix(glass, trim, .5), mull * above * detail * (1.0 - lod) * .9);
+      col = mix(col, mix(glass, trim, .5), mull * above * detail * hair * .8);
       // far off, a lit window is a dab of lamp colour; near, the lit room itself carries the light
       col = mix(col, lamp, win * lit * (1.0 - blinds * .4) * mix(1.0, .55, haze) * max(lod, 1.0 - detail));
       col = mix(col, mix(uLow, trim, .4), ac * above * detail * (1.0 - lod));
       col = mix(col, uDeep, ac * above * detail * (1.0 - lod) * step(.5, fract(fx.y * 60.0)) * .35);
-      // an inked edge round every frame, the way the window would be drawn
-      float edge = rect(fx, rO + vec4(-.012, .012, -.012, .012), aa) - rect(fx, rO, aa);
-      col = mix(col, uDeep * .7, clamp(edge, 0.0, 1.0) * above * pw * detail * (1.0 - lod) * .65 * step(ws, 2.5) * uPrint);
       // fire escapes: black iron platforms, railings and zig-zag stairs down the brick, where the stacks hang
       // (buildinglook.js escapeFace).  Near the camera they are modelled (src/world/archparts.js) and the paint
-      // gives way to them through the print's halftone.
+      // gives way to them through a dither.
       if (vEsc.y > .5 && farPart(uArchR.x, 30.0, length(vW.xz - cameraPosition.xz)) > .5) {
         float en = mod(vEsc.x, 4.0), eo = floor(vEsc.x / 4.0 + .01), eP = 2.0 * en + 1.0;
         float lc = mod(u / cw - 4.0, 40.0) - eo, kb = floor(lc / eP), lx = (lc - kb * eP) / en;
@@ -695,7 +710,7 @@ void main(){
           float pw = min(sW * .78, 6.0), ph = pw / ${(WORD_W / WORD_H).toFixed(2)}, pc = min(fasB * .62, 1.9);
           vec2 pst = vec2(mix((bx - sW * .5) / pw + .5, .5 - (bx - sW * .5) / pw, uMirror), (by - pc) / ph + .5);
           float paint = wordInk(floor(vShop.w + .5), K.z, pst) * (1.0 - vacant) * step(.4, fract(sh * 5.9)) * (1.0 - slod);
-          steel = mix(steel, fract(sh * 6.7) < .5 ? vec3(.62, .09, .07) : vec3(.06, .3, .3), paint * .9);
+          steel = mix(steel, fract(sh * 6.7) < .5 ? vec3(.46, .2, .16) : vec3(.06, .3, .3), paint * .9);
           // or someone's tag: one looping stroke of spray paint with a dark outline
           float tx = bx - sW * .5, tagOn = step(.62, fract(sh * 13.1)) * step(abs(tx), min(sW * .32, 1.3)) * (1.0 - step(.05, paint));
           float yc = 1.2 + .2 * sin(tx * 4.7 + sh * 31.0) + .1 * sin(tx * 12.3 + sh * 7.0);
@@ -709,7 +724,7 @@ void main(){
         // the sign: a board across the whole shop in bright inks, lettered with what the shop is
         float word = floor(vShop.w + .5);
         float sp = fract(sh * 17.9);
-        vec3 signC = sp < .18 ? uAccent : sp < .34 ? vec3(.06, .38, .35) : sp < .5 ? vec3(.62, .09, .07) : sp < .64 ? vec3(.88, .62, .14) : sp < .78 ? mix(uLow, uLit, .3) : sp < .9 ? uDeep : vec3(.1, .2, .45);
+        vec3 signC = sp < .18 ? uAccent : sp < .34 ? vec3(.06, .38, .35) : sp < .5 ? vec3(.4, .12, .1) : sp < .64 ? vec3(.88, .62, .14) : sp < .78 ? mix(uLow, uLit, .3) : sp < .9 ? uDeep : vec3(.1, .2, .45);
         if (cat > 9.5 && cat < 10.5) signC = vec3(.08, .12, .2);                       // banks: dark with gilt letters
         if (cat > 8.5 && cat < 9.5) signC = fract(sh * 4.1) < .5 ? vec3(.75, .1, .12) : vec3(.12, .3, .6);
         float signBand = step(fasB, by) * step(by, fasT);
@@ -759,7 +774,7 @@ void main(){
           float scal = .12 * (1.0 - abs(fract(bx / .4) - .5) * 2.0);
           float aw = step(-scal, ay) * step(ay, 1.0) * step(ax0, bx) * step(bx, ax1);
           float ak = fract(sh * 23.3);
-          vec3 awc = ak < .35 ? vec3(.12, .35, .22) : ak < .55 ? vec3(.62, .09, .07) : ak < .75 ? vec3(.1, .2, .45) : ak < .88 ? vec3(.05, .05, .06) : uAccent;
+          vec3 awc = ak < .35 ? vec3(.12, .35, .22) : ak < .55 ? vec3(.4, .12, .1) : ak < .75 ? vec3(.1, .2, .45) : ak < .88 ? vec3(.05, .05, .06) : uAccent;
           if (cat > 22.5 && cat < 23.5) awc = vec3(.08, .08, .1);
           awc = mix(awc, uLow, step(.5, fract(bx / .45)) * step(.8, ak) * .8);
           awc = mix(awc, awc * .72, smoothstep(.5, 0.0, ay));
@@ -826,41 +841,18 @@ void main(){
       col = mix(col, col * 1.1 + mix(uLow, uMid, .5) * .05, top * detail);
     }
     // after dark the crowns of some towers are floodlit, washed up from the ledge below in the district's colours
-    if (vTop > 140.0 && fract(seed * 59.3) < .5 && uNight > .01 && style < 5.5) {
+    if (vTop > 140.0 && fract(seed * 59.3) < .3 && uNight > .01 && style < 5.5) {
       float cH = max(10.0, vTop * .07), ck = fract(seed * 19.3);
-      vec3 cc = ck < .35 ? mix(uAccent, vec3(1.0, .92, .75), .5) : ck < .6 ? vec3(.92, .95, 1.0) : ck < .8 ? uAccent : mix(uDisc, vec3(1.0), .3);
-      col = mix(col, cc * mix(.75, 1.15, smoothstep(vTop - cH, vTop, vUv.y)), uNight * smoothstep(vTop - cH, vTop - cH * .6, vUv.y) * .7);
-    }
-    // comic shading: printed dots where the light turns away, ink hatching in the shade, crossed where it is deepest,
-    // and hatching down into the shadow at the foot of every canyon
-    if (uPrint > .5 && detail > 0.0 && style < 5.5) {
-      vec3 inkc = mix(uDeep, under, .2);
-      float dist = length(vW - cameraPosition);
-      float foot = 1.0 - smoothstep(0.0, 11.0, vW.y);
-      // the hatching keeps one size on screen, so far away it would cover every facade in the picture with lines:
-      // it is drawn on the buildings near the swing and fades out behind them, leaving the distance flat and calm
-      float near = smoothstep(320.0, 90.0, dist);
-      if (band < .5) {
-        // the way a comic shades: a lighter fill, and the darkness carried by the ink lines over it
-        float h1 = hatchLines(vUv, 1.0, dist, .15), h2 = hatchLines(vUv, -1.0, dist, .12) * smoothstep(-.45, -.7, ndl);
-        col = mix(col, min(col * 1.18 + .02, vec3(1.0)), .6 * detail);
-        col = mix(col, uDeep * .6, max(h1 * .26, h2 * .1) * detail * near);
-      } else {
-        if (band < 1.5) col = mix(col, uDeep * .6, hatchLines(vUv, 1.0, dist, .12) * .12 * detail * near);     // half light: a single light hatch
-        col = mix(col, inkc, hatchLines(vUv, 1.0, dist, .22) * foot * .22 * detail);
-      }
+      vec3 cc = mix(uAccent, uLow, ck * .5);
+      col = mix(col, cc * mix(.75, 1.15, smoothstep(vTop - cH, vTop, vUv.y)), uNight * smoothstep(vTop - cH, vTop, vUv.y) * .42);
     }
     // a flat band of shadow at the foot of the canyon grounds every block
     col = mix(col, uDeep, (1.0 - smoothstep(0.0, 9.0, vW.y)) * .12 * detail);
   }
-  // brush strokes over everything near enough to see them
-  if (detail > 0.0) {
-    float dist = length(vW - cameraPosition);
-    vec2 pp = kind > .5 && kind < 1.5 ? vUv : vec2(vUv.x, vUv.y * 1.0);
-    col = mix(col, painted(col, paint(pp + seed * 40.0, dist), .5), detail);
-  }
-  col = mix(col, uHaze, haze * .94);
-  gl_FragColor = vec4(printGrain(col), 1.0);
+  // the air: each building steps back as one layer, and its foot stands in the mist its street holds
+  float mist = smoothstep(.04, .5, vHaze) * exp(-max(vW.y, 0.0) / 46.0) * .55;
+  col = air(col, mix(haze, 1.0, mist) * .96);
+  gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
 
@@ -1721,6 +1713,7 @@ export class CityRenderer {
     this._lastTx = 1e9;
     this._lastTz = 1e9;
     this._buildSkyline();
+    this.far = new FarCity(city, scene, env, zone); // the low city past the tiles, as plain boxes
   }
 
   _buildSkyline() {
@@ -1829,6 +1822,7 @@ export class CityRenderer {
       this.live.set(key, mesh);
       built++;
     }
+    this.far.update(x, z, this.live, budget > 4 ? 99 : 1);
     return this.queue.length;
   }
 

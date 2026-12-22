@@ -8,7 +8,7 @@ import { LANDMARKS } from '../game/landmarks.js';
 import { MEDIA } from '../world/media.js';
 import { OBJECTS } from '../game/portfolio.js';
 import { RIVALS, REMATCH_TIERS } from '../game/rival.js';
-import { applyPlate } from '../game/plates.js';
+import { applyInk } from '../game/inks.js';
 import { ORDER, district, isFreed, raid } from '../game/campaign.js';
 import { fmtTime } from '../core/util.js';
 
@@ -17,12 +17,12 @@ const cap = (t) => t[0].toUpperCase() + t.slice(1).toLowerCase();
 /** What is found and what there is to find in a district: { cards, sets, have, total }. */
 function count(m, mi, pf) {
   const cards = LANDMARKS.filter((l) => l.district === MEDIA[mi].district),
-    sets = m.game.open.mediaOn ? pf.sets.filter((s) => s.mi === mi) : [],
+    sets = pf.sets.filter((s) => s.mi === mi),
     got = cards.filter((l) => m.save.data.landmarks[l.id]).length;
   return { cards, sets, got, have: sets.reduce((a, s) => a + s.have, got), total: sets.reduce((a, s) => a + s.all.length, cards.length) };
 }
 /** Which page of the tab is open: its title, or '' for the front page. */
-export const cityPage = (m) => (m.album === 'covers' ? 'Covers' : m.folio != null ? DISTRICT_NAME[MEDIA[m.folio].district] : '');
+export const cityPage = (m) => (m.album === 'covers' ? 'Photos' : m.folio != null ? DISTRICT_NAME[MEDIA[m.folio].district] : '');
 
 export function cityTab(m, body) {
   if (m.album === 'covers') return covers(m, body);
@@ -49,11 +49,11 @@ export function cityTab(m, body) {
         });
       }),
     ),
-    section('Covers'),
+    section('Photos'),
     list(
       row({
         mark: bullet('crowns'),
-        n: shots.length ? shots.length + ' of 6 covers' : 'No covers yet',
+        n: shots.length ? shots.length + ' of 6 photos' : 'No photos yet',
         d: 'Land a chain of four on a crown at sunset',
         onclick: shots.length ? open(() => (m.album = 'covers')) : null,
       }),
@@ -61,7 +61,7 @@ export function cityTab(m, body) {
   );
 }
 
-/** The covers: frames taken when a chain of four or more ended on a crown at golden hour or sunset. */
+/** The photos: frames taken when a chain of four or more ended on a crown at golden hour or sunset. */
 function covers(m, body) {
   body.append(
     h(
@@ -101,18 +101,13 @@ function left(list) {
 function page(m, body, mi, pf) {
   const g = m.game,
     d = m.save.data,
-    media = g.open.mediaOn,
     q = MEDIA[mi],
     n = count(m, mi, pf),
     got = d.world.pages || {};
   const el = h(
     'div',
     { class: 'folio', 'data-id': q.id },
-    h(
-      'div',
-      { class: 'fh lede' },
-      n.got + ' of ' + n.cards.length + ' postcards' + (media ? ' · ' + (n.have - n.got) + ' of ' + (n.total - n.cards.length) + ' pieces' : ''),
-    ),
+    h('div', { class: 'fh lede' }, n.got + ' of ' + n.cards.length + ' postcards · ' + (n.have - n.got) + ' of ' + (n.total - n.cards.length) + ' pieces'),
   );
   el.append(
     h('div', { class: 'fs' }, h('span', { class: 'grow' }, 'Postcards'), h('b', {}, n.got + ' / ' + n.cards.length)),
@@ -123,62 +118,51 @@ function page(m, body, mi, pf) {
       left(n.cards.filter((l) => !d.landmarks[l.id]).map((l) => (g.open.hoodAt(l.x, l.z) || {}).name || DISTRICT_NAME[q.district])),
     ),
   );
-  if (media) {
-    const main = n.sets.find((s) => s.main);
-    for (const s of n.sets) el.append(...set(m, s, got));
-    const more = [];
-    // what the main set earns: the view behind the menus, printed in this district's medium
-    if (main) {
-      const won = pf.covers.has(q.id),
-        on = d.cover === q.id;
-      more.push(
-        row({
-          mark: bullet('cards', won ? 'go' : ''),
-          n: q.plate + ' cover',
-          d: won ? (on ? 'On the menu now. Tap to take it off' : 'Tap to print the menu’s view in it') : 'For the whole of ' + OBJECTS[q.id].toLowerCase(),
-          onclick: won
-            ? m.click(() => {
-                d.cover = on ? '' : q.id;
-                m.save.commit();
-                m.showHub();
-              }, 'tab')
-            : null,
-        }),
-      );
-      more.at(-1).classList.add('fx');
-    }
-    // the district's rival: how you stand, and the print their defeat wins
-    if (RIVALS[q.id]) {
-      const r = d.rivals[q.id] || {},
-        t = Math.min(r.wins || 0, REMATCH_TIERS),
-        won = !!d.plates[q.id],
-        on = d.plate === q.id;
-      const says = !r.wins
-        ? cap(q.rival) + ' ' + RIVALS[q.id].blurb + '.' + (r.runs ? ' ' + r.runs + (r.runs > 1 ? ' races' : ' race') + ' lost so far.' : '')
-        : 'Beaten ' +
-          (r.wins > 1 ? r.wins + ' times' : 'once') +
-          ', best ' +
-          fmtTime(r.best || 0) +
-          (r.top ? ', at full pace' : '. Rematch ' + t + ' of ' + REMATCH_TIERS + ' is faster');
-      more.push(
-        row({
-          mark: bullet('chase', won ? 'go' : ''),
-          n: cap(q.rival),
-          d: says + (won ? (on ? ' · wearing the ' : ' · tap to wear the ') + q.plate.toLowerCase() + ' print' : ''),
-          onclick: won
-            ? m.click(() => {
-                d.plate = on ? '' : q.id;
-                m.save.commit();
-                applyPlate(g);
-                m.showHub();
-              }, 'tab')
-            : null,
-        }),
-      );
-      more.at(-1).classList.add('fr');
-    }
-    el.append(h('div', { class: 'fs' }, h('span', { class: 'grow' }, 'To win')), list(...more));
+  for (const s of n.sets) el.append(...set(m, s, got));
+  const more = [];
+  // what the main set earns: the district's view behind the menus, at any hour
+  if (n.sets.some((s) => s.main)) {
+    const won = pf.views.has(q.district);
+    more.push(
+      row({
+        mark: bullet('cards', won ? 'go' : ''),
+        n: 'The view at any hour',
+        d: won ? 'Pick the hour on the district’s own page' : 'For the whole of ' + OBJECTS[q.id].toLowerCase(),
+      }),
+    );
+    more.at(-1).classList.add('fx');
   }
+  // the district's rival: how you stand, and the ink their defeat wins
+  if (RIVALS[q.id]) {
+    const r = d.rivals[q.id] || {},
+      t = Math.min(r.wins || 0, REMATCH_TIERS),
+      won = !!d.plates[q.id],
+      on = d.plate === q.id;
+    const says = !r.wins
+      ? cap(q.rival) + ' ' + RIVALS[q.id].blurb + '.' + (r.runs ? ' ' + r.runs + (r.runs > 1 ? ' races' : ' race') + ' lost so far.' : '')
+      : 'Beaten ' +
+        (r.wins > 1 ? r.wins + ' times' : 'once') +
+        ', best ' +
+        fmtTime(r.best || 0) +
+        (r.top ? ', at full pace' : '. Rematch ' + t + ' of ' + REMATCH_TIERS + ' is faster');
+    more.push(
+      row({
+        mark: bullet('chase', won ? 'go' : ''),
+        n: cap(q.rival),
+        d: says + (won ? (on ? ' · wearing their ' : ' · tap to wear their ') + RIVALS[q.id].ink + ' ink' : ''),
+        onclick: won
+          ? m.click(() => {
+              d.plate = on ? '' : q.id;
+              m.save.commit();
+              applyInk(g);
+              m.showHub();
+            }, 'tab')
+          : null,
+      }),
+    );
+    more.at(-1).classList.add('fr');
+  }
+  el.append(h('div', { class: 'fs' }, h('span', { class: 'grow' }, 'To win')), list(...more));
   body.append(el);
 }
 
@@ -233,7 +217,7 @@ function set(m, s, got) {
 }
 const tag = (s, q) => (s.tag ? s.tag(q) : (s.kind === 'zine' ? 'p. ' : 'no. ') + q.n);
 
-/** A finished main set, read a piece at a time: each piece as it is printed in the city, with its title. */
+/** A finished main set, read a piece at a time: each piece as it was found in the city, with its title. */
 function reader(m, s, i) {
   const q = s.all[i],
     kind = m.game.entities.pickupKinds[q.kind],

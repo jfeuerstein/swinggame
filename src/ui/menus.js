@@ -2,7 +2,7 @@
 // choice of mods, the shift report).
 //
 // Each screen answers one question and has one yellow button, near the thumb.  Whatever is not needed to answer it is a
-// step away: a district's story behind Details, a set's pieces on the district's page, a shift's small print folded up.
+// step away: a district's story behind Details, a set's pieces on the district's page, a shift's details folded up.
 //   Play      which district, and go            (_shift, below)
 //   Courier   who, and with what                (src/ui/courier.js)
 //   City      what has been found               (src/ui/album.js)
@@ -21,7 +21,6 @@ import { TOOL_BY_ID } from '../game/gear.js';
 import { RARITY, MOD_BY_ID, rollDraft } from '../game/mods.js';
 import { CREW, CREW_PERK } from '../player/crew.js';
 import { todayStr } from '../game/run.js';
-import { MEDIA } from '../world/media.js';
 import { share, isFreed, showdownReady, district, hasTool, RECRUIT, SHOWDOWN_SHARE, ORDER, RAID, raid } from '../game/campaign.js';
 import { PACKAGES, DISTRICT_PACKAGE, packagePool } from '../game/packages.js';
 
@@ -198,7 +197,7 @@ export class Menus {
         h(
           'button',
           { class: 'place', onclick: this.click(() => this._details(this.chapter), 'tab') },
-          h('span', { class: 'grow' }, h('h2', {}, ch.name), h('div', { class: 's' }, ...[].concat(says))),
+          h('span', { class: 'grow' }, h('h2', { class: ch.name.length > 16 ? 'long' : '' }, ch.name), h('div', { class: 's' }, ...[].concat(says))),
           h('span', { class: 'more' }, 'Details', icon('right')),
         ),
       );
@@ -216,7 +215,7 @@ export class Menus {
         'div',
         { class: 'btns' },
         ready && unlocked ? h('button', { class: 'btn g', onclick: go.shift }, 'Shift') : null,
-        h('button', { class: 'btn g', onclick: this.click(() => g.transition(() => g.startRoam(), g.roamMedium()), 'start') }, 'Explore'),
+        h('button', { class: 'btn g', onclick: this.click(() => g.transition(() => g.startRoam()), 'start') }, 'Explore'),
         rookie
           ? null
           : h(
@@ -233,7 +232,7 @@ export class Menus {
   _start(i) {
     const g = this.game,
       rookie = this.save.data.stats.shifts < 1;
-    const go = (opts) => this.click(() => g.transition(() => g.startShift(i, opts), g.chapterMedium(CHAPTERS[i])), 'start');
+    const go = (opts) => this.click(() => g.transition(() => g.startShift(i, opts)), 'start');
     // a shift is packed for before it starts: one mod of three (not the first shift of all: it has a lesson in it)
     const pack = (opts) => (rookie ? go(opts) : this.click(() => this.pack(i, (m) => go(m ? { ...opts, mods: [m.id] } : opts)())));
     return { shift: pack({}), rain: pack({ rain: true }), showdown: go({ showdown: true }) };
@@ -280,7 +279,7 @@ export class Menus {
             ? row({ mark: face(who), n: CREW[who].name + (tool ? ' and ' + tool.name : ''), d: 'Yours when it is free. ' + CREW_PERK[who].desc + '.' })
             : null,
       ),
-      ...this._coverPick(i),
+      ...this._viewPick(i),
       h(
         'div',
         { class: 'stk', style: 'margin-top:16px' },
@@ -297,20 +296,33 @@ export class Menus {
     );
   }
 
-  /** Once a district's main set is complete, the view behind the menus can be printed in that district's medium. */
-  _coverPick(i) {
-    const covers = this.game.open.portfolio().covers,
+  /** Once a district's main set is complete, its view behind the menus can be seen at any hour. */
+  _viewPick(i) {
+    const ch = CHAPTERS[i],
       d = this.save.data;
-    if (!covers.size || d.settings.media === false) return [];
+    if (!this.game.open.portfolio().views.has(ch.id)) return [];
     return [
-      h('div', { class: 'sec' }, 'Print the menu’s view in'),
-      segments([['', 'Its own'], ...MEDIA.filter((m) => covers.has(m.id)).map((m) => [m.id, m.plate])], d.cover || '', (v) => {
-        d.cover = v;
-        this.save.commit();
-        this.game.audio.play('tab', 0.6);
-        this.showHub();
-        this._details(i);
-      }),
+      h('div', { class: 'sec' }, 'See it at'),
+      segments(
+        [
+          ['', 'Its hour'],
+          ['morning', 'Dawn'],
+          ['day', 'Noon'],
+          ['golden', 'Golden'],
+          ['dusk', 'Dusk'],
+          ['night', 'Night'],
+        ],
+        d.views[ch.id] || '',
+        (v) => {
+          if (v) d.views[ch.id] = v;
+          else delete d.views[ch.id];
+          this.save.commit();
+          this.game.audio.play('tab', 0.6);
+          this.game._previewed = -1;
+          this.showHub();
+          this._details(i);
+        },
+      ),
     ];
   }
 

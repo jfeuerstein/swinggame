@@ -308,7 +308,7 @@ export class CityMap {
         const lx = this._sx(hd.cx),
           txt = seen ? hd.name : '?',
           tw = c.measureText(txt).width;
-        // a name never prints over your own arrow: it steps down out of the way
+        // a name never sits over your own arrow: it steps down out of the way
         if (Math.abs(lx - px) < tw / 2 + 16 && Math.abs(ly - py) < 22) ly = py + 28;
         c.lineJoin = 'round';
         c.lineWidth = 4;

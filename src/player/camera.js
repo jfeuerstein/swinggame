@@ -139,7 +139,7 @@ export class ChaseCamera {
     const yawK = (p.mode === 'wall' ? 7.5 : p.mode === 'ground' ? 9 : 13) * (1 - 0.6 * this.sweepK);
     spring(this, 'yaw', 'yawV', this.yaw + angDiff(this.yaw, p.heading), yawK, dt);
     // pitch looks along the flight path a little
-    let tp = -0.1;
+    let tp = p.mode === 'ground' ? 0.015 : -0.1;
     if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.1 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
     if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62;
     if (p.diving) tp = -1.0; // look down the drop so the landing marker is in view
@@ -216,7 +216,7 @@ export class ChaseCamera {
     const lagK = 0.028;
     // the aim point rides above the hero; when the camera is squeezed in close it drops toward the hero so they stay in frame
     const squeeze = this.dcur === undefined ? 1 : clamp((this.dcur - 1.2) / 5, 0, 1);
-    const lift = (portrait ? 2.5 - 0.45 * this.footK : 1.7) * (0.35 + 0.65 * squeeze) - (p.sliding ? 0.35 : 0);
+    const lift = (portrait ? 2.5 - 1.05 * this.footK : 1.7 - 0.3 * this.footK) * (0.35 + 0.65 * squeeze) - (p.sliding ? 0.35 : 0);
     let tx = this.focus.x - clamp(this.accS.x * lagK, -2, 2),
       ty = this.focus.y + lift - clamp(this.accS.y * lagK, -2.2, 2.2) + this.bump,
       tz = this.focus.z - clamp(this.accS.z * lagK, -2, 2);

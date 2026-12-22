@@ -55,6 +55,14 @@ export class Streets {
     }
   }
 
+  /** Every segment that comes within about `r` metres of a point, once each. */
+  segsNear(x, z, r) {
+    const out = new Set();
+    for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++)
+      for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) for (const s of this.grid.get(key(i, j)) || []) out.add(s);
+    return out;
+  }
+
   /**
    * Which segments are really at street level.  The centreline data also has bridges, pedestrian
    * overpasses, ramps, tunnel approaches and elevated highway decks; drawn flat on the ground they

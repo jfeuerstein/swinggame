@@ -28,14 +28,14 @@ const ADS = [
 ];
 const TAGS = ['SKYHOOK', 'LINE UP', 'ZIP!', 'KITE', 'HOOKD', 'FLY HI', 'SWING', 'UPTOWN'];
 const TAG_INKS = [
-  ['#ff4f9a', '#ffd84a'],
-  ['#3fd0c9', '#f6f2e0'],
-  ['#ffb02e', '#ff4b2b'],
-  ['#c8d0dc', '#9aa6b8'],
-  ['#7fdca4', '#2fa8e0'],
-  ['#f6ead0', '#ff6b4a'],
-  ['#b56ad8', '#ff8fc8'],
-  ['#ffe14a', '#3fd0c9'],
+  ['#f3e6d2', '#a8485a'],
+  ['#e9efe6', '#2f7f83'],
+  ['#f6e2b8', '#9a5a3c'],
+  ['#dfe4ec', '#4a5a86'],
+  ['#e6efdc', '#4f7d58'],
+  ['#f6ead0', '#7a4f86'],
+  ['#f3e6d2', '#33486e'],
+  ['#e9efe6', '#a8485a'],
 ];
 const BILLS = [
   ['BLOCK PARTY', 'SAT · 2PM', '#ffe14a'],
@@ -54,10 +54,10 @@ const BILLS = [
 
 function fit(ctx, text, font, size, maxW) {
   let s = size;
-  ctx.font = `${s}px ${font}`;
+  ctx.font = `900 ${s}px ${font}`;
   while (ctx.measureText(text).width > maxW && s > 10) {
     s -= 2;
-    ctx.font = `${s}px ${font}`;
+    ctx.font = `900 ${s}px ${font}`;
   }
   return s;
 }
@@ -73,10 +73,10 @@ function drawAd(ctx, x, y, w, h, [name, sub, bg, fg], r) {
   ctx.fillStyle = fg;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  // a hand-painted sign: the name in big block letters, a line of small caps under it, and the odd flourish
-  const s = fit(ctx, name, 'Letter, Impact, sans-serif', 108, w - 90);
+  // a painted sign: the name in big block letters, a line of small caps under it, and the odd flourish
+  const s = fit(ctx, name, 'Archivo, Impact, sans-serif', 108, w - 90);
   ctx.fillText(name, x + w / 2, y + h * 0.56 + s * 0.12);
-  fit(ctx, sub, 'Caption, Georgia, serif', 34, w - 120);
+  fit(ctx, sub, 'Archivo, Arial, sans-serif', 34, w - 120);
   ctx.fillText(sub, x + w / 2, y + h * 0.82);
   if (r < 0.5) {
     for (const sx of [-1, 1]) {
@@ -100,30 +100,12 @@ function drawTag(ctx, x, y, w, h, word, [fill, fill2], r) {
   const s = fit(ctx, word, 'Marker, "Comic Sans MS", cursive', 150, w - 70);
   const cx = w / 2,
     cy = h / 2 + s * 0.05;
-  // the 3D block behind the letters
-  ctx.fillStyle = '#161c36';
-  for (let i = 1; i <= 9; i++) ctx.fillText(word, cx + i * 1.6, cy + i * 1.6);
-  ctx.lineWidth = 16;
-  ctx.strokeStyle = '#161c36';
-  ctx.strokeText(word, cx, cy);
-  const g = ctx.createLinearGradient(0, cy - s / 2, 0, cy + s / 2);
-  g.addColorStop(0, fill);
-  g.addColorStop(1, fill2);
-  ctx.fillStyle = g;
+  // two flat colours: a block behind, the letters over it
+  ctx.lineWidth = 26;
+  ctx.strokeStyle = fill2;
+  ctx.strokeText(word, cx + 5, cy + 6);
+  ctx.fillStyle = fill;
   ctx.fillText(word, cx, cy);
-  // a highlight on the letters, and drips running down from the bottom
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255,255,255,.75)';
-  ctx.strokeText(word, cx - 3, cy - 3);
-  ctx.fillStyle = fill2;
-  for (let i = 0; i < 5; i++) {
-    const dx = 60 + ((r * 977 + i * 131) % (w - 120)),
-      dl = 12 + ((r * 541 + i * 37) % 40);
-    ctx.fillRect(dx, cy + s * 0.32, 5, dl);
-    ctx.beginPath();
-    ctx.arc(dx + 2.5, cy + s * 0.32 + dl, 4, 0, Math.PI * 2);
-    ctx.fill();
-  }
   ctx.restore();
 }
 
@@ -153,8 +135,8 @@ function drawPosters(ctx, x, y, w, h, start, r) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const words = head.split(' ');
-    const hs = Math.min(...words.map((wd) => fit(ctx, wd, 'Letter, Impact, sans-serif', 46, pw - 18)));
-    ctx.font = `${hs}px Letter, Impact, sans-serif`;
+    const hs = Math.min(...words.map((wd) => fit(ctx, wd, 'Archivo, Impact, sans-serif', 46, pw - 18)));
+    ctx.font = `${hs}px Archivo, Impact, sans-serif`;
     words.forEach((wd, k) => ctx.fillText(wd, 0, -ph / 2 + 30 + k * hs * 0.95));
     // a block of print or a picture in the middle, the details at the foot
     if ((i + start) % 2) {
@@ -164,7 +146,7 @@ function drawPosters(ctx, x, y, w, h, start, r) {
     } else {
       for (let k = 0; k < 4; k++) ctx.fillRect(-pw / 2 + 14, ph * -0.02 + k * 12, pw - 28 - (k % 2) * 30, 5);
     }
-    fit(ctx, sub, 'Caption, Georgia, serif', 18, pw - 16);
+    fit(ctx, sub, 'Archivo, Arial, sans-serif', 18, pw - 16);
     ctx.fillText(sub, 0, ph / 2 - 20);
     ctx.restore();
   }
@@ -199,7 +181,7 @@ export function makeWallArtTexture() {
     tex.needsUpdate = true;
     ready.value = 1;
   };
-  const fonts = document.fonts ? ['64px Letter', '64px Caption', '64px Marker'].map((f) => document.fonts.load(f).catch(() => null)) : [];
+  const fonts = document.fonts ? ['900 64px Archivo', '64px Marker'].map((f) => document.fonts.load(f).catch(() => null)) : [];
   Promise.race([Promise.all(fonts), new Promise((res) => setTimeout(res, 2500))]).then(draw);
   return { tex, ready };
 }

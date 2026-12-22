@@ -1,5 +1,5 @@
 // The Broadway Line: the signature job.  A parcel from the Battery to Inwood, up Broadway, in one continuous run
-// through all six districts and so all six media: the whole idea of the city in a single clip.
+// through all six districts the whole city in a single clip.
 // The route is traced at load from the real street centrelines named Broadway (assets/data/streets.json): their
 // points are binned by latitude, and each bin's median is one point of the line, so the dual carriageways of upper
 // Broadway collapse onto their median and the route runs strictly north.  Gold beacons stand along it; pass close to
@@ -43,7 +43,7 @@ export function broadwayRoute(streets, unproject) {
 }
 
 /**
- * The beacons along a route, with the medium each stands in and the leg (a run of one medium) it belongs to.
+ * The beacons along a route, with the district each stands in and the leg (a run of one district) it belongs to.
  * `ok(x, z)` keeps beacons off quiet ground: Broadway runs past Trinity's churchyard and through Trinity's
  * cemetery uptown, and no beacon stands in either.
  */
@@ -53,7 +53,7 @@ export function broadwayGates(route, mediumAt, ok = () => true) {
       .filter((q) => ok(q.x, q.z)),
     end = route.pts[route.pts.length - 1];
   if (!gates.length || Math.hypot(gates[gates.length - 1].x - end.x, gates[gates.length - 1].z - end.z) > 60) gates.push({ x: end.x, z: end.z });
-  // each gate's medium, smoothed: a gate takes the medium most of its neighbours share, so a corner clipped
+  // each gate's district, smoothed: a gate takes the district most of its neighbours share, so a corner clipped
   // across a border does not count as a leg of its own
   const raw = gates.map((q) => mediumAt(q.x, q.z));
   const mi = raw.map((m, i) => {
@@ -68,7 +68,7 @@ export function broadwayGates(route, mediumAt, ok = () => true) {
       }
     return best;
   });
-  // legs: runs of one medium; a medium met again later (a district the avenue re-enters) continues the same leg
+  // legs: runs of one district; a district met again later (the avenue re-enters it) continues the same leg
   const legs = [];
   for (let i = 0; i < gates.length; i++) {
     const last = legs[legs.length - 1];

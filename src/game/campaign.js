@@ -69,7 +69,7 @@ export function heldIds(save) {
 }
 /** How many of a district's deliveries keep their blot of colour (the oldest go first). */
 const INK_MAX = 60;
-/** The held ground deliveries have printed back in colour, over every district: blots [x, z, radius]. */
+/** The held ground deliveries have brought back in colour, over every district: blots [x, z, radius]. */
 export function inkMarks(save) {
   const out = [];
   for (const id of ORDER) if (!isFreed(save, id)) out.push(...(district(save, id).ink || []));

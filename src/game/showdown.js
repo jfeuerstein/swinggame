@@ -4,11 +4,10 @@
 // in a race rather than a fight: a run of stops across the district, one live at a time, each claimed by whoever
 // gets there first.  Both set off for the live stop together, so winning one is a head start on the next.  Take
 // most of them and the district is free.  The flagship flies like Halcyon's couriers, straight and steady above the
-// roofs; every stop the courier claims pays, and strips a layer of its disguise (src/game/disguise.js) and a bar off
+// roofs; every stop the courier claims pays, and knocks a layer of boards off it (src/game/boards.js) and a bar off
 // its board. Each flagship has a rule of its own (RULES below) that changes how its race plays.
 import { clamp } from '../core/util.js';
-import { MEDIA } from '../world/media.js';
-import { DISGUISES, Disguise } from './disguise.js';
+import { Boards } from './boards.js';
 import { V_REF } from './dispatch.js';
 import { ORDER } from './campaign.js';
 
@@ -109,10 +108,9 @@ export class Showdown {
     const b = (this.boss = r.ents.spawnBoss(spec, this.track.x, this.track.y, this.track.z, r.level, { race: true, track: this.track }));
     b.maxHp = this.K;
     b.hp = this.K;
-    // its disguise has a layer for every stop: the fake shields are what the layers count
+    // it wears a layer of boards for every stop: these stand-in shields are what the layers count
     b.shields = Array.from({ length: Math.min(this.K, (spec.shields || 4) + 2) }, () => ({ dead: false }));
-    const medium = this.game.save.data.settings.media !== false && MEDIA.find((m) => m.district === r.chapter.id);
-    if (medium && DISGUISES[medium.id]) this.disguise = new Disguise(b, medium.id, !!this.game.reducedMotion);
+    this.boards = new Boards(b, r.chapter.id);
     this.game.audio.music('boss');
     this.count = 3.2;
   }
@@ -140,12 +138,12 @@ export class Showdown {
     this.s = 0;
     if (this.pin) this.run.ents.removeBeacon(this.pin);
     // Lights out: the stop is a searchlight on the skyline, tall enough to steer by from anywhere in the district
-    this.pin = this.run.ents.spawnBeacon(st.x, st.y, st.z, 0xe8452c, this.rule.dark ? 11 : 8, this.rule.dark ? 320 : 140, 2);
+    this.pin = this.run.ents.spawnBeacon(st.x, st.y, st.z, 0xff705c, this.rule.dark ? 11 : 8, this.rule.dark ? 320 : 140, 2);
   }
 
   update(dt) {
     if (this.done || !this.boss) return;
-    this.disguise?.update(dt);
+    this.boards?.update(dt);
     if (this.boss && !this.target) this.target = { key: 'boss', pos: this.boss.pos, r: 5, knock: () => this._knock() };
     if (this.count > 0) {
       const before = Math.ceil(this.count);
@@ -232,7 +230,7 @@ export class Showdown {
       g.cam.addShake(0.4);
     } else {
       this.theirs++;
-      r.pop(name + ' TAKES STOP ' + (this.live + 1), '#e8452c');
+      r.pop(name + ' TAKES STOP ' + (this.live + 1), '#ff705c');
       g.audio.play('deny', 0.6);
     }
     // Compound interest: the flagship banks every stop it takes, and loses a little for each one you take
@@ -280,7 +278,7 @@ export class Showdown {
   waypoint() {
     if (this.done || !this.stops.length || this.live >= this.K) return null;
     const s = this.stops[this.live];
-    return { x: s.x, y: s.y + 1.5, z: s.z, color: '#e8452c', addr: s.addr, hidden: !!this.rule.dark };
+    return { x: s.x, y: s.y + 1.5, z: s.z, color: '#ff705c', addr: s.addr, hidden: !!this.rule.dark };
   }
 
   progress() {
@@ -290,8 +288,8 @@ export class Showdown {
   cleanup() {
     this.run.player.knockAt = null;
     this.game.audio.drone(0);
-    this.disguise?.dispose();
-    this.disguise = null;
+    this.boards?.dispose();
+    this.boards = null;
     if (this.pin) this.run.ents.removeBeacon(this.pin);
     this.pin = null;
   }

@@ -51,7 +51,7 @@ export const REGULARS = {
       'This print is worth more than the drone that dropped the last one. Please don’t drop it.',
       'You flew it like it was yours. Halcyon flies everything like it’s insured.',
       'They want galleries on a scheduled window. Art doesn’t keep windows.',
-      'The walls out there print in colour again. Come to the opening. Bring the line.',
+      'The walls out there are in colour again. Come to the opening. Bring the line.',
     ],
   },
   theo: {

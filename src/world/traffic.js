@@ -1,7 +1,7 @@
 // Ambient traffic on the real street grid: the fleet modelled for the game (tools/blender/vehicles_kit.py), one
 // instanced mesh per vehicle type, following street centrelines and keeping to one-way directions.
-// Every face of a vehicle carries a role in its material name (role_<n>), and the print inks each role here:
-//   0 tyre   1 glass   2 lamp, plate, sign   3 trim   4 paint (each car's own)   5 printed shadow (added here)
+// Every face of a vehicle carries a role in its material name (role_<n>), and the shader colours each role here:
+//   0 tyre   1 glass   2 lamp, plate, sign   3 trim   4 paint (each car's own)   5 ground shadow (added here)
 //   6 tail light   7 livery (each type's stripe)   8 bright metal   9 white panel
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -9,6 +9,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { mulberry32 } from '../core/util.js';
 import { outlineMaterial, INK } from '../core/toon.js';
 import { INK_GLSL } from './sky.js';
+import { Parked, CAB } from './parked.js';
 
 // name, spawn weight, wide streets only
 const TYPES = [
@@ -21,25 +22,34 @@ const TYPES = [
   ['delivery', 0.8],
   ['bus', 0.5, true],
 ];
-const PER_TYPE = 22;
-// body inks: cabs are always the gold spot ink, police cars and buses paper, everything else from a small poster set
+const PLAIN = 80; // past this many metres a moving car is drawn as the plain one (src/world/parked.js)
+const PER_TYPE = 34; // moving, and parked close by
+// body inks: cabs are always yellow (a cab's, not the courier's), police cars and buses pale, everything else from a small muted set
 const BODY = {
-  taxi: [INK.gold],
+  taxi: [CAB],
   police: [INK.paper],
   bus: [INK.paper],
   van: [INK.paper, '#9aa3b5'],
-  delivery: [INK.paper, '#c94f3a', '#3a4470'],
-  truck: [INK.paper, '#9aa3b5', INK.red],
+  delivery: [INK.paper, '#8f4c48', '#3a4470'],
+  truck: [INK.paper, '#9aa3b5', INK.brick],
 };
 // each type's livery ink: the police band, the bus stripe, the trade band on a van or a box
-const LIVERY = { police: '#2e5fa3', bus: INK.teal, delivery: INK.gold, truck: INK.red };
-const CAR_INKS = [INK.red, INK.teal, INK.paper, '#3a4470', INK.orange, '#9aa3b5', '#2f3a5e'];
+const LIVERY = { police: '#2e5fa3', bus: INK.teal, delivery: INK.gold, truck: INK.brick };
+const CAR_INKS = [INK.brick, '#4f7f80', '#d9d6cf', '#3a4470', '#8d95a6', '#9aa3b5', '#2f3a5e'];
 
 const _m = new THREE.Matrix4(),
   _q = new THREE.Quaternion(),
   _p = new THREE.Vector3(),
   _s = new THREE.Vector3(1, 1, 1),
   UP = new THREE.Vector3(0, 1, 0);
+
+/** Is a car at (x, z) between the camera and the courier, or on top of the camera? */
+const across = (x, z, cam, px, pz) => {
+  const ex = px - cam.x,
+    ez = pz - cam.z,
+    t = Math.min(0.9, Math.max(0, ((x - cam.x) * ex + (z - cam.z) * ez) / (ex * ex + ez * ez || 1)));
+  return Math.hypot(x - cam.x - ex * t, z - cam.z - ez * t) < 2.7;
+};
 
 export class Traffic {
   constructor(scene, world) {
@@ -88,7 +98,7 @@ export class Traffic {
           float night = uNight;
           vec3 body = mix(vBody, uShade, night * .45);
           float r = floor(vRole + .5);
-          if (r == 5.0) { gl_FragColor = vec4(printGrain(mix(mix(uStreet, uDeep, .55), uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          if (r == 5.0) { gl_FragColor = vec4(air(mix(uStreet, uDeep, .55), hazeAmount(vDepth) * .94), 1.0);
             #include <colorspace_fragment>
             return; }
           // glass takes the sky on the bonnet-facing panes and the street on the upright ones
@@ -106,12 +116,13 @@ export class Traffic {
           bool lit = (r == 2.0 || r == 6.0) && night > .5;
           c *= (r == 0.0 || lit) ? 1.0 : shade;
           if (r == 2.0) c = mix(c, vec3(1., .94, .72), night);
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * (lit ? .5 : .94))), 1.0);
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * (lit ? .5 : .94)), 1.0);
           #include <colorspace_fragment>
         }`,
     });
     const outline = outlineMaterial(INK.ink);
-    outline.uniforms.uScale.value = 0.8;
+    outline.uniforms.uScale.value = 0.45;
+    outline.uniforms.uColor = this.world.env.uniforms.uDeep; // the hour's own line, not the courier's ink
     gltf.scene.updateMatrixWorld(true);
     TYPES.forEach(([name], i) => {
       const node = gltf.scene.getObjectByName('veh_' + name);
@@ -128,7 +139,7 @@ export class Traffic {
         geos.push(flat);
       });
       const geo = mergeGeometries(geos);
-      // a printed shadow under the car, drawn in the same pass (role 5); the outline uses the car alone
+      // a flat shadow under the car, drawn in the same pass (role 5); the outline uses the car alone
       geo.computeBoundingBox();
       const bb = geo.boundingBox,
         sw = (bb.max.x - bb.min.x) * 0.56,
@@ -174,6 +185,13 @@ export class Traffic {
       this.weights.push(TYPES[i][1]);
     });
     this.wTotal = this.weights.reduce((a, b) => a + b, 0);
+    this.parked = new Parked(
+      this.streets,
+      material,
+      TYPES.map(([n]) => n),
+      (seg) => (this.street ? this._stopsOn(seg) : null),
+      this.group,
+    );
   }
 
   /** The bus stops on each street segment, as distances along it and the side of the street they stand on. */
@@ -223,7 +241,7 @@ export class Traffic {
       for (let k = 0; k < 8 && !this.street.bus.has(seg.id); k++) seg = this.streets.randomNear(cx, cz, 160, this.rnd, 40) || seg;
       if (!this.street.bus.has(seg.id)) type = 0;
     } else if (TYPES[type][2] && seg.w < 14) type = 0; // box trucks keep to the avenues and wide streets
-    if (this.cars.filter((c) => c.type === type).length >= PER_TYPE) return;
+    if (this.cars.filter((c) => c.type === type).length >= 22) return;
     const fwd = seg.dir === 1 ? true : seg.dir === 2 ? false : this.rnd() < 0.5;
     const set = BODY[TYPES[type][0]] || CAR_INKS;
     const col = new THREE.Color(set[Math.floor(this.rnd() * set.length)]);
@@ -318,8 +336,23 @@ export class Traffic {
     return true;
   }
 
-  update(dt, px, pz) {
+  /** Writes a car (placed in _p and _q) into a slot of its type's mesh. */
+  _put(c, idx) {
+    const mesh = this.meshes[c.type];
+    mesh.setMatrixAt(idx, _m.compose(_p, _q, _s));
+    // colours only need uploading when a different car takes the slot
+    const who = (mesh.userData.who ||= []);
+    if (who[idx] !== c) {
+      who[idx] = c;
+      mesh.setColorAt(idx, c.col);
+      mesh.userData.colorDirty = true;
+    }
+  }
+
+  /** `on`: the courier is down in the street, so cars wait behind them; `cam`: the camera, which no car is drawn across. */
+  update(dt, px, pz, on = false, cam = null) {
     if (!this.meshes.length) return;
+    const low = on && cam && cam.y < 5;
     if (!this.enabled) {
       for (const m of this.meshes) {
         m.count = 0;
@@ -329,6 +362,7 @@ export class Traffic {
         m.count = 0;
         m.visible = false;
       }
+      this.parked.hide();
       this._shown = false;
       return;
     }
@@ -348,10 +382,19 @@ export class Traffic {
       for (let i = 0; i < 4 && this.cars.length < this.max; i++) this._spawn(px, pz, this.cars.length < this.max * 0.5 ? 40 : 170);
     }
     const counts = this.meshes.map(() => 0);
+    this.parked.begin();
     for (let k = this.cars.length - 1; k >= 0; k--) {
       const c = this.cars[k];
-      if (c.bus) this._busStep(c, dt);
-      else c.s += c.speed * dt;
+      // a driver with somebody standing in the lane ahead stops short of them
+      let go = 1;
+      if (on && c.dx !== undefined) {
+        const rx = px - c.x,
+          rz = pz - c.z,
+          ahead = rx * c.dx + rz * c.dz;
+        if (ahead > 0 && ahead < 18 && Math.abs(rx * c.dz - rz * c.dx) < 2) go = Math.min(1, Math.max(0, (ahead - 11) / 7));
+      }
+      if (c.bus) this._busStep(c, dt * go);
+      else c.s += c.speed * dt * go;
       if (c.s >= c.seg.len && !this._advance(c)) {
         this.cars.splice(k, 1);
         continue;
@@ -384,30 +427,33 @@ export class Traffic {
       }
       // keep right; spread across lanes on wide one-way avenues
       const half = c.seg.w / 2;
-      let off = c.seg.dir === 3 ? Math.min(half * 0.5, 3.2) : (c.lane - 0.5) * Math.max(0, half * 2 - 7);
+      let off =
+        c.seg.dir === 3
+          ? Math.min(half * 0.5, 3.2, Math.max(1.2, half - 3.3))
+          : (c.lane - 0.5) * Math.max(0, half * 2 - 7 - (c.seg.bike ? 1.7 : 0)) + (c.seg.bike ? 0.85 : 0); // clear of a bicycle lane on the left
       // a bus pulling in at a stop eases over to the kerb
       if (c.pull > 0) off += (c.pullSide * Math.max(0, half - 1.7) - off) * c.pull * c.pull * (3 - 2 * c.pull);
       const x = ax + (bx - ax) * t - dz * off,
         z = az + (bz - az) * t + dx * off;
       c.x = x;
       c.z = z;
+      c.dx = dx;
+      c.dz = dz;
+      if (low && across(x, z, cam, px, pz)) continue;
       const yaw = Math.atan2(dx, dz);
-      const idx = counts[c.type]++;
-      if (idx >= PER_TYPE) {
-        counts[c.type]--;
-        continue;
-      }
       _q.setFromAxisAngle(UP, yaw);
       _p.set(x, 0.02, z);
-      const mesh = this.meshes[c.type];
-      mesh.setMatrixAt(idx, _m.compose(_p, _q, _s));
-      // colours only need uploading when a different car takes the slot
-      const who = (mesh.userData.who ||= []);
-      if (who[idx] !== c) {
-        who[idx] = c;
-        mesh.setColorAt(idx, c.col);
-        mesh.userData.colorDirty = true;
-      }
+      if (Math.hypot(x - px, z - pz) > PLAIN && this.parked.plain(c, _q, _p)) continue;
+      if (counts[c.type] < PER_TYPE) this._put(c, counts[c.type]++);
+    }
+    // the parked cars close by take the slots after them
+    this.parked.finish();
+    this.parked.update(px, pz);
+    for (const c of this.parked.near) {
+      if (counts[c.type] >= PER_TYPE || (low && across(c.x, c.z, cam, px, pz))) continue;
+      _q.setFromAxisAngle(UP, c.yaw);
+      _p.set(c.x, 0.02, c.z);
+      this._put(c, counts[c.type]++);
     }
     this.meshes.forEach((m, i) => {
       const n = counts[i],

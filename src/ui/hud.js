@@ -250,7 +250,7 @@ export class Hud {
     this.chainT = state === 'open' ? 99 : state === 'bank' ? 1.3 : 1.1;
     this._placeChain();
   }
-  /** The chain hangs under whatever the stack is showing, so the two never print over each other. */
+  /** The chain hangs under whatever the stack is showing, so the two never overlap. */
   _placeChain() {
     const r = this.stack.getBoundingClientRect();
     this.chainEl.style.top = Math.min(Math.max(view.h * 0.3, r.height > 4 ? r.bottom + 12 : 0), view.h * 0.6) + 'px';
@@ -503,6 +503,7 @@ export class Hud {
       if (this.cache.objI !== glyph) {
         this.cache.objI = glyph;
         this.objI.replaceChildren(icon(glyph));
+        this.objI.className = 'bul ' + (sd ? 'bad' : 'acc');
       }
       let time = '',
         low = false;
@@ -571,7 +572,7 @@ export class Hud {
       this.way.classList.toggle('hide', (edge && bearing) || !!wp.hidden);
       this.way.classList.toggle('edge', edge);
       this.wayAt = edge && !bearing && !wp.hidden ? [x, y] : null; // where the arrow is at the edge of the screen: a drone's mark keeps off it
-      // a banner is being read: the waypoint steps back rather than printing across it
+      // a banner is being read: the waypoint steps back rather than crossing it
       this.way.classList.toggle('dim', this.bannerT > 0 && this.banBottom > 0 && y > this.banTop - 24 && y < this.banBottom + 34);
       this.way.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px)`;
       if (this.cache.wayC !== wp.color) {
@@ -668,7 +669,9 @@ export class Hud {
    */
   _cue(dt, c, p) {
     // (one thing at a time: while a first lesson is up, no signs for other moves)
-    const sign = !!(c && c.level > 0 && c.items.length) && !BASIC.has(this.lesson) && !(this.game.run?.hush > 0 && !URGENT.has(c.id));
+    const o0 = (this._co ||= { x: 0, y: 0 }),
+      seen = this.project(p.pos.x, p.pos.y + 1.2, p.pos.z, o0); // (never with the hero out of frame)
+    const sign = seen && !!(c && c.level > 0 && c.items.length) && !BASIC.has(this.lesson) && !(this.game.run?.hush > 0 && !URGENT.has(c.id));
     if (sign) {
       const key = c.key + c.level;
       if (this.cache.cue !== key) {
@@ -679,8 +682,8 @@ export class Hud {
         this.cueW = this.cueEl.offsetWidth;
         this.cueH = this.cueEl.offsetHeight;
       }
-      const o = (this._co ||= { x: 0, y: 0 });
-      if (this.project(p.pos.x, p.pos.y + 1.2, p.pos.z, o)) {
+      const o = o0;
+      {
         const W = view.w,
           H = view.h,
           half = Math.min(W / 2, (this.cueW || 140) / 2 + 8),
@@ -703,7 +706,7 @@ export class Hud {
     // the mark: a whip corner always (unless cues are off), a ledge while zipping is still being learned
     const mk = c && c.at && c.level >= 0 && (c.mark === 'corner' || c.mark === 'drone' || c.level > 0) ? c : null;
     const o = (this._cm ||= { x: 0, y: 0 });
-    const shown = !!mk && this.project(mk.at.x, mk.at.y, mk.at.z, o) && o.x > -20 && o.x < view.w + 20 && o.y > -20 && o.y < view.h + 20;
+    const shown = !!mk && this.project(mk.at.x, mk.at.y, mk.at.z, o) && o.x > -20 && o.x < view.w + 20 && o.y > this._stackBottom() + 8 && o.y < view.h + 20;
     if (shown) {
       const cls = mk.mark + (mk.side < 0 ? ' left' : '') + (mk.lock ? ' lock' : '');
       if (this.cache.cueM !== cls) {

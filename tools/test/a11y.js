@@ -89,18 +89,15 @@ const { open } = require('./harness');
     // reduced motion
     s.motion = 'reduced';
     game.applySettings();
-    game.misprint.amp = 0;
-    game.misprint.hit(1);
+    game.pass.amp = 0;
+    game.pass.hit(1);
     ok(
-      'reduced motion calms the camera, drops the print slip, thins speed lines and holds the waypoint pins still',
-      game.cam.motionScale <= 0.3 && !game.misprint.active && game.speedLines.scale < 0.5 && game.entities.still && document.body.classList.contains('reduced'),
+      'reduced motion calms the camera, drops the impact punch, thins speed lines and holds the waypoint pins still',
+      game.cam.motionScale <= 0.3 && !game.pass.active && game.speedLines.scale < 0.5 && game.entities.still && document.body.classList.contains('reduced'),
     );
     s.motion = 'full';
     game.applySettings();
-    ok(
-      'full motion restores it',
-      game.cam.motionScale === 1 && game.misprint.scale === 1 && !game.entities.still && !document.body.classList.contains('reduced'),
-    );
+    ok('full motion restores it', game.cam.motionScale === 1 && game.pass.scale === 1 && !game.entities.still && !document.body.classList.contains('reduced'));
     s.motion = 'auto';
     game.applySettings();
     // steering sensitivity

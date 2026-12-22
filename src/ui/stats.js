@@ -25,7 +25,7 @@ export function statsOverlay(game, renderer) {
     worst = Math.max(worst, dt);
     if (now - t0 < 500) return;
     const f = game.fps,
-      i = (game.misprint && game.misprint.sceneInfo) || {},
+      i = (game.pass && game.pass.sceneInfo) || {},
       c = renderer.domElement;
     const fps = (n * 1000) / (now - t0),
       q = game.save.data.settings.quality;

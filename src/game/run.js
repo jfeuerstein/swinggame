@@ -79,7 +79,7 @@ export class Run {
     this.player.carry = CARRY_NONE;
     this.gifts = []; // what regulars have given the courier this run (dispatch.js _keepsake)
     this.hush = 0; // seconds the HUD's move signs keep quiet for, while something big is on the page
-    this.ink = []; // the blots of colour this run's deliveries have printed (src/world/media.js splash)
+    this.ink = []; // the blots of colour this run's deliveries have won back (src/world/media.js splash)
     // The first shift of a save is when Halcyon comes: the city is in full colour until then.  A courier who has not
     // had the basics yet gets them first, over that city, with nothing on the clock (states 'lesson' and 'fall').
     this.fall = !!this.dispatch && !this.daily && this.save.data.fell === false && !/[?&]held=/.test(globalThis.location?.search || '');

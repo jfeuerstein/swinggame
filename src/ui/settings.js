@@ -120,7 +120,7 @@ export function settingsTab(m, scr, body) {
             s.tutorialDone = false;
             s.tutorialStep = 0;
             m.save.commit();
-            g.transition(() => g.startRoam(), g.roamMedium());
+            g.transition(() => g.startRoam());
           }, 'start'),
         },
         'Replay the training',
@@ -166,19 +166,6 @@ export function settingsTab(m, scr, body) {
           ['full', 'Everything'],
         ],
         'Everything adds speed, height, wind, the street name, a minimap on shifts and every sound word.',
-      ),
-      choice('Look', 'print', [
-        [true, 'Comic print'],
-        [false, 'Clean'],
-      ]),
-      choice(
-        'Districts',
-        'media',
-        [
-          [true, 'Each its own'],
-          [false, 'All comic'],
-        ],
-        'A district you have freed prints in its own medium, with pieces to collect in it. All comic keeps one look for the whole city.',
       ),
       choice('Animation', 'anim', [
         ['smooth', 'Smooth'],
@@ -362,5 +349,5 @@ export const benchResults = (m, text) => report(m, 'Performance test', 'Copy the
 const CREDITS = `<b>City</b><br>NYC Open Data: Building Footprints, Street Centerline (OTI), Borough Boundaries (DCP), Parks Properties and the 2015 Street Tree Census (NYC Parks), the Planimetric Database (OTI). Park paths, woods, lawns and piers: © OpenStreetMap contributors (ODbL).<br><br>
 <b>Models and animation</b><br>Hero and animations: Quaternius, Universal Animation Library 1 &amp; 2 (CC0). Drones and boss: Quaternius, Sci-Fi Essentials Kit (CC0). Traffic, trees, street fixtures and people: modelled for this game.<br><br>
 <b>Music and sound</b><br>Abstraction, Music Loop Bundle (CC0). Chequered Ink, Kronbits (CC0). Whoosh Sound Effects by Tagirijus (CC BY 4.0).<br><br>
-<b>Type</b><br>Archivo by Omnibus-Type, Bangers, Comic Neue, Cinzel, Poiret One, Caveat Brush and Alfa Slab One (SIL OFL 1.1). Permanent Marker by Font Diner (Apache 2.0).<br><br>
+<b>Type</b><br>Archivo by Omnibus-Type, Cinzel, Poiret One, Caveat Brush and Alfa Slab One (SIL OFL 1.1). Permanent Marker by Font Diner (Apache 2.0).<br><br>
 <b>Engine</b><br>three.js (MIT).<br><br>Sources and links for every asset are in CREDITS.md.`;

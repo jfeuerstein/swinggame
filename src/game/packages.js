@@ -27,7 +27,7 @@ export const CARRY_NONE = Object.freeze({ g: 1, air: 1, wind: 1, tricks: true })
 
 export const PACKAGES = {
   parcel: { name: 'Parcel', ink: '#c9ad7a', pay: 36, drone: 1, desc: 'A box. The easy one.' },
-  hot: { name: 'Hot food', ink: '#e8452c', pay: 42, drone: 1, cool: 1 / 95, desc: 'Pays less every second it cools.' },
+  hot: { name: 'Hot food', ink: '#d98a3a', pay: 42, drone: 1, cool: 1 / 95, desc: 'Pays less every second it cools.' },
   fragile: { name: 'Fragile', ink: '#7d9cc4', pay: 56, drone: 0.94, desc: 'Hard landings and wall hits crack it. Every trick is a gamble.' },
   coffee: { name: 'Coffee tray', ink: '#9a6a44', pay: 46, drone: 1, desc: 'Hard catches and landings spill it. Fly smooth.' },
   express: { name: 'Express docs', ink: '#f5b83d', pay: 62, drone: 1.22, speed: 1.03, desc: 'Light and urgent: an express drone races it.' },

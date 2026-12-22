@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { Emitter, TAU, damp, angDiff } from '../core/util.js';
-import { toonMaterial, addOutline, outlineMaterial, keepComic, keepComicTree, INK } from '../core/toon.js';
+import { toonMaterial, addOutline, outlineMaterial, keepColour, keepColourTree, INK } from '../core/toon.js';
 import { INK_GLSL } from '../world/sky.js';
 import { lineUniforms } from '../world/inklines.js';
 
@@ -29,7 +29,7 @@ class Particles {
     g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
     this.mesh = new THREE.Points(
       g,
-      keepComic(
+      keepColour(
         new THREE.ShaderMaterial({
           transparent: true,
           depthWrite: false,
@@ -129,7 +129,7 @@ export class Entities extends Emitter {
     this.coinGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.12, 12).rotateX(Math.PI / 2);
     this.coinMat = toonMaterial({ color: 0xf5b83d, emissive: 0xf5b83d, emissiveIntensity: 0.35 });
     this.signalGeo = new THREE.IcosahedronGeometry(0.8, 0);
-    this.signalMat = keepComic(new THREE.MeshBasicMaterial({ color: 0x39c9bd, fog: false }));
+    this.signalMat = keepColour(new THREE.MeshBasicMaterial({ color: 0x39c9bd, fog: false }));
     this.ringGeo = new THREE.TorusGeometry(1, 0.055, 8, 40);
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
     this.discGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
@@ -293,13 +293,13 @@ export class Entities extends Emitter {
           ${INK_GLSL}
           void main(){
             float r = length(vP), aa = fwidth(r) * 1.2;
-            // a thin band of spot ink between two ink keylines, a halftone shading in toward it, and now and then
+            // a thin band of colour between two dark keylines, a soft wash inside it, and now and then
             // a ripple running out to the band
-            float band = smoothstep(.87 - aa, .87, r) - smoothstep(.94, .94 + aa, r);
-            float keys = smoothstep(.84 - aa, .84, r) - smoothstep(.87, .87 + aa, r) + smoothstep(.94, .94 + aa, r) - smoothstep(1.0 - aa, 1.0, r);
-            float k = fract(uTime * .4 + vPh), w = mix(.18, .84, k);
+            float band = smoothstep(.93 - aa, .93, r) - smoothstep(.975, .975 + aa, r);
+            float keys = smoothstep(.912 - aa, .912, r) - smoothstep(.93, .93 + aa, r) + smoothstep(.975, .975 + aa, r) - smoothstep(1.0 - aa, 1.0, r);
+            float k = fract(uTime * .4 + vPh), w = mix(.18, .9, k);
             float wave = (1.0 - uStill) * (smoothstep(w - .04 - aa, w - .04, r) - smoothstep(w, w + aa, r)) * (1.0 - k) * .8;
-            float wash = halftone(smoothstep(.45, .84, r) * .2) * (1.0 - smoothstep(.8, .84, r)) * .45;
+            float wash = smoothstep(.5, .91, r) * (1.0 - smoothstep(.88, .912, r)) * .12;
             float a = max(max(band, keys), max(wave, wash)) * vA;
             if (a < .02) discard;
             vec3 c = keys > band ? uInk : uColor;
@@ -308,7 +308,7 @@ export class Entities extends Emitter {
           }`,
       }),
     };
-    for (const m of Object.values(mats)) keepComic(m); // marker shapes and spot inks never change with the district
+    for (const m of Object.values(mats)) keepColour(m); // marker shapes and spot inks never change with the district
     this.markerMats.set(key, mats);
     return mats;
   }
@@ -334,10 +334,12 @@ export class Entities extends Emitter {
       m.add(new THREE.Mesh(kind[0], this.pickupOutline));
       g.add(m);
     }
-    g.add(new THREE.Mesh(this.ringGeo, keepComic(new THREE.MeshBasicMaterial({ color: 0xf5b83d, fog: false }))));
+    g.add(new THREE.Mesh(this.ringGeo, keepColour(new THREE.MeshBasicMaterial({ color: 0xf5b83d, fog: false }))));
     const mats = this._markerMats(0x39c9bd); // one program for every ink and shape
     g.add(new THREE.Mesh(this.pinGeo, mats.pin), new THREE.Mesh(this.markGeo, mats.ring));
-    g.add(this._instance('drone').holder);
+    const streak = this._streak();
+    streak.visible = true;
+    g.add(this._instance('drone').holder, streak);
     if (this.models.boss) g.add(this._instance('boss').holder);
     g.traverse((o) => {
       o.frustumCulled = false;
@@ -355,7 +357,24 @@ export class Entities extends Emitter {
         if (o.material) o.material = toonMaterial({ map: o.material.map || null, color: 0xffffff });
       }
     });
-    return { scene: gltf.scene, clips: gltf.animations, scale: s, center: c };
+    return { scene: gltf.scene, clips: gltf.animations, scale: s, center: c, top: (box.max.y - c.y) * s };
+  }
+
+  /** Halcyon's machines are flat like everything else: their models' worn-metal texture is read soft and cut to three tones. */
+  _flat(mat) {
+    const prev = mat.onBeforeCompile;
+    mat.onBeforeCompile = function (sh, r) {
+      prev.call(this, sh, r);
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          float tone = dot(textureLod(map, vMapUv, 4.0).rgb, vec3(.299, .587, .114));
+          diffuseColor.rgb *= tone > .34 ? vec3(.8, .82, .85) : tone > .055 ? vec3(.075, .085, .12) : vec3(.032, .036, .055);
+        #endif`,
+      );
+    };
+    mat.customProgramCacheKey = () => 'machine';
+    return mat;
   }
 
   _instance(kind) {
@@ -367,15 +386,48 @@ export class Entities extends Emitter {
     // each instance gets its own material so it can flash when hit
     inst.traverse((o) => {
       if (o.isMesh) {
-        o.material = keepComic(o.material.clone());
+        o.material = keepColour(this._flat(o.material.clone()));
       }
     });
     holder.add(inst);
-    addOutline(inst, INK.red, kind === 'boss' ? 1.3 : 1); // hostile things are always ringed in vermilion
+    // Halcyon's things are always ringed in coral, and nothing else is.  The ring is set well back in depth, so it goes
+    // round the whole machine and not round every panel of it
+    addOutline(inst, INK.coral, kind === 'boss' ? 1.7 : 1.35).uniforms.uPush.value = kind === 'boss' ? 5 : 1.4;
     const mixer = new THREE.AnimationMixer(inst);
     const actions = {};
     for (const clip of m.clips) actions[clip.name] = mixer.clipAction(clip);
-    return { holder, inst, mixer, actions };
+    return { holder, inst, mixer, actions, top: m.top };
+  }
+
+  /** The coral streak a courier drone draws behind it, which is how you find it across a mile of rooftops. */
+  _streak() {
+    if (!this.streakGeo) {
+      const g = (this.streakGeo = new THREE.BufferGeometry());
+      g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, 0, 0], 3));
+      this.streakMat = keepColour(
+        new THREE.ShaderMaterial({
+          side: THREE.DoubleSide,
+          uniforms: {
+            uHead: { value: new THREE.Vector3() },
+            uBack: { value: new THREE.Vector3() },
+            uWide: { value: 0.3 },
+            uCol: { value: new THREE.Color(INK.coral) },
+          },
+          vertexShader: `uniform vec3 uHead, uBack; uniform float uWide;
+            void main(){ vec3 w = uHead + uBack * position.x;
+              w += normalize(cross(uBack + vec3(1e-4), cameraPosition - w)) * position.y * uWide;
+              gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
+          fragmentShader: `uniform vec3 uCol; void main(){ gl_FragColor = vec4(uCol, 1.0);
+            #include <colorspace_fragment>
+          }`,
+        }),
+      );
+    }
+    const mat = this.streakMat.clone();
+    const m = new THREE.Mesh(this.streakGeo, mat);
+    m.frustumCulled = false;
+    m.visible = false;
+    return m;
   }
 
   // ------------------------------------------------------------------ spawn
@@ -416,6 +468,8 @@ export class Entities extends Emitter {
         if (o.isMesh && !o.userData.outline) o.material.color.set(opts.tint);
       });
     if (opts.scale) e.holder.scale.setScalar(opts.scale), (e.radius *= opts.scale);
+    e.size = opts.scale || 1;
+    if (e.track) this.group.add((e.streak = this._streak()));
     e.actions.Idle && e.actions.Idle.play();
     e.holder.position.copy(e.pos);
     this.group.add(e.holder);
@@ -426,7 +480,7 @@ export class Entities extends Emitter {
   /**
    * A district's flagship.  `opts.race` makes it a racer for a showdown (src/game/showdown.js): no shield drones and
    * no shield bubble, flown along `opts.track` like a courier drone.  Without it the flagship hangs over its district
-   * behind a ring of shield drones (its disguise counts them: src/game/disguise.js).
+   * behind a ring of shield drones (its notice boards count them: src/game/boards.js).
    */
   spawnBoss(spec, x, y, z, level, opts = {}) {
     const vis = this._instance('boss');
@@ -457,7 +511,7 @@ export class Entities extends Emitter {
     // shield bubble
     e.bubble = new THREE.Mesh(
       new THREE.IcosahedronGeometry(8.2, 2),
-      keepComic(new THREE.MeshBasicMaterial({ color: 0x39c9bd, transparent: true, opacity: 0.22, wireframe: true, fog: false })),
+      keepColour(new THREE.MeshBasicMaterial({ color: 0x39c9bd, transparent: true, opacity: 0.22, wireframe: true, fog: false })),
     );
     e.holder.add(e.bubble);
     e.holder.position.copy(e.pos);
@@ -509,7 +563,7 @@ export class Entities extends Emitter {
   }
 
   spawnRing(x, y, z, yaw, radius = 7, color = 0xf5b83d) {
-    const mat = keepComic(new THREE.MeshBasicMaterial({ color, fog: false }));
+    const mat = keepColour(new THREE.MeshBasicMaterial({ color, fog: false }));
     const mesh = new THREE.Mesh(this.ringGeo, mat);
     mesh.position.set(x, y, z);
     mesh.rotation.y = yaw;
@@ -568,6 +622,7 @@ export class Entities extends Emitter {
   removeEnemy(e) {
     e.dead = true;
     this.group.remove(e.holder);
+    if (e.streak) this.group.remove(e.streak), e.streak.material.dispose();
     if (e.cargo) e.cargo.geometry.dispose(), e.cargo.material.dispose();
     e.inst.traverse((o) => {
       if (o.isMesh) o.material.dispose();
@@ -649,6 +704,21 @@ export class Entities extends Emitter {
         e.pos.z += (tz - e.pos.z) * Math.min(1, dt * 1.5);
       }
       e.holder.position.copy(e.pos);
+      if (e.streak) {
+        // a drone you are racing never shrinks to a speck: past fifty metres it is drawn larger to hold its size on screen
+        const k = Math.min(3.6, Math.max(1, dist / 50)),
+          sp = e.vel.length(),
+          u = e.streak.material.uniforms,
+          back = (e.back ||= new THREE.Vector3());
+        e.holder.scale.setScalar(e.size * k);
+        if (sp > 200)
+          back.set(0, 0, 0); // it was put somewhere new, not flown there
+        else back.lerp(_v.copy(e.vel).multiplyScalar(-Math.min(1.1, 40 / Math.max(sp, 1)) * k ** 0.5), 1 - Math.exp(-4 * dt));
+        u.uHead.value.copy(e.pos);
+        u.uBack.value.copy(back);
+        u.uWide.value = 0.3 * k;
+        e.streak.visible = back.length() > 3;
+      }
       const face = e.track ? (Math.hypot(e.vel.x, e.vel.z) > 0.5 ? Math.atan2(e.vel.x, e.vel.z) : e.yaw) : Math.atan2(dx, dz);
       e.yaw += angDiff(e.yaw, face) * Math.min(1, dt * 5);
       e.holder.rotation.y = e.yaw;

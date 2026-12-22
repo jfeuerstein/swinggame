@@ -1,7 +1,7 @@
 // Visual check: the same camera set-ups every time, written out as PNGs plus a contact sheet,
 // with draw calls and triangles for the heavy views.  Compare two runs side by side
 // to see what a change did to the look.
-//   node tools/test/visual.js [outDir]        (default tools/test/out/visual; PRINT=off for the clean look)
+//   node tools/test/visual.js [outDir]        (default tools/test/out/visual; FREE=1 for every district freed)
 const { open } = require('./harness');
 const fs = require('fs');
 const path = require('path');
@@ -28,7 +28,7 @@ const SHOTS = [
   ['night', `play(); clock(0.86); place(40.7560, -73.9850, 50, 0, 'air', -22); run(1.4, HOLD);`],
   ['rings', `play(); clock(0.3); rings(); run(1.0, HOLD);`],
   ['speed', `play(); clock(0.45); place(40.7480, -73.9870, 110, 0, 'air', -55); run(0.2, IDLE); game.state = 'play';`, 450],
-  ['misprint', `play(); place(40.7535, -73.9845, 45, 0, 'air', -22); run(1.4, HOLD); game.misprint.hit(1, 6);`, 500],
+  ['impact', `play(); place(40.7535, -73.9845, 45, 0, 'air', -22); run(1.4, HOLD); game.pass.hit(1, 6);`, 500],
   [
     'landing',
     `play(); roof(40.7440, -73.9990, 0.6); run(0.3, IDLE); const f = game.player.pos; game.decals.crack(f.x + 2, f.y - 0.56, f.z - 3, 3); game.decals.ring(f.x + 2, f.y - 0.56, f.z - 3, 3); game.decals.update(0.15);`,
@@ -45,7 +45,7 @@ const SHOTS = [
     120,
   ],
   ['map', `play(); clock(0.3); game.state = 'play'; game.openMap();`, 900],
-  // the district media (src/world/media.js): one set-up per district, by day and by night, and the debug map
+  // one set-up per district, by day and by night
   ...[
     ['fidi', 40.7075, -74.0085, 0.9],
     ['downtown', 40.7236, -73.9985, 0.3],
@@ -57,25 +57,13 @@ const SHOTS = [
     ['m_' + n, `play(); clock(0.3); place(${lat}, ${lon}, 62, ${h}, 'air', -22); run(1.3, HOLD);`],
     ['n_' + n, `play(); clock(0.86); place(${lat}, ${lon}, 62, ${h}, 'air', -22); run(1.3, HOLD);`],
   ]),
-  [
-    'm_debug',
-    `play(); clock(0.3); game.misprint.mat.uniforms.uMediaDebug.value = 1; place(40.7300, -73.9950, 420, 0.2, 'air', 0); run(0.2, IDLE); game.cam.snap();`,
-    900,
-  ],
-  ['m_border', `play(); game.misprint.mat.uniforms.uMediaDebug.value = 0; clock(0.3); place(40.7385, -73.9955, 70, 0.1, 'air', -18); run(1.2, HOLD);`],
 ];
 // ONLY=trick,dash runs just those set-ups
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const { browser, page, errors } = await open();
-  // PRINT=off renders the clean look (the comic print is on by default), for before/after comparisons
-  if (process.env.PRINT === 'off')
-    await page.evaluate(() => {
-      game.save.data.settings.print = false;
-      game.applySettings();
-    });
+  const { browser, page, errors } = await open('autostart' + (process.env.FREE ? '&held=none' : ''));
   await page.evaluate(() => {
     game.save.data.settings.tutorialDone = true;
     const p = game.player,
@@ -147,7 +135,7 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
       await page.waitForTimeout(wait);
       await page.screenshot({ path: path.join(OUT, name + '.png') });
       stats[name] = await page.evaluate(() => {
-        const i = (game.misprint.print && game.misprint.sceneInfo) || game.renderer.info.render;
+        const i = game.pass.sceneInfo || game.renderer.info.render;
         return { calls: i.calls, tris: i.triangles };
       });
     } catch (e) {

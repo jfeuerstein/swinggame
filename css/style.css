@@ -1,11 +1,10 @@
 /* Skyhook NYC — the interface.
-   The city is the loud thing on screen: printed, lettered, in a medium per district.  The interface is the opposite of
-   it on purpose, so the two are never confused: quiet dark signs, one plain typeface, room around everything.
+   The city is the loud thing on screen and the interface is the quiet one, so the two are never confused: quiet dark signs, one plain typeface, room around everything.
 
    - Type: Archivo and nothing else, in two weights (--w text, --b bold) and five sizes (--t1 to --t5).  Sentence case.
-     Nothing smaller than 13px.  Bangers, Marker, Deco and the rest belong to the city; they never set interface text.
+     Nothing smaller than 13px.  Shop signs in the city have lettering of their own; the interface never borrows it.
    - Colour: near-black signs, white words, greys for what matters less.  One accent, taxi yellow, for you and for the
-     one thing to press.  Teal is a drop-off or a gain, coral is Halcyon or a loss.  Nothing else is coloured.
+     one thing to press.  Teal is a drop-off or a gain, coral is Halcyon and what it takes from you.  Your own clock, running low, is yellow.  Nothing else is coloured.
    - Shape: no outlines, no hard shadows, no tilts, no textures.  Progress is always a line with stops on it (the race to
      the door, the six districts, the orders of a shift): the one motif the interface has.
    - Space: 4, 8, 12, 16, 24, 32.
@@ -13,8 +12,6 @@
      there; everything else comes when it matters and leaves. */
 @font-face{font-family:Archivo;src:url(../assets/fonts/Archivo-Variable.woff2) format('woff2');font-weight:100 900;font-stretch:80% 120%;font-display:swap}
 /* the city's own lettering: drawn into the world and onto things collected from it, never the interface */
-@font-face{font-family:Letter;src:url(../assets/fonts/Bangers-Regular.woff2) format('woff2');font-display:swap}
-@font-face{font-family:Caption;src:url(../assets/fonts/ComicNeue-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 @font-face{font-family:Marker;src:url(../assets/fonts/PermanentMarker-Regular.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Banknote;src:url(../assets/fonts/Cinzel-Bold.woff2) format('woff2');font-display:swap}
 @font-face{font-family:Deco;src:url(../assets/fonts/PoiretOne-Regular.woff2) format('woff2');font-display:swap}
@@ -72,7 +69,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .top>.ibtn{margin-left:auto}
 .stat{display:flex;align-items:center;gap:14px;height:44px;padding:0 14px;font-weight:var(--b);font-size:var(--t3);transition:opacity .3s}
 .stat .clock{font-size:var(--t4);letter-spacing:-.01em;min-width:46px}
-.stat .clock.low{color:var(--bad)}
+.stat .clock.low{color:var(--acc)}
 .stat .ic{color:var(--acc);margin-right:2px}
 .stat.quiet{opacity:0}
 /* Flow: what every tip is being multiplied by.  Here only once there is some */
@@ -83,7 +80,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 /* strikes: none, and there is nothing to see */
 .strikes{display:flex;gap:4px}
 .strikes i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.28)}
-.strikes i.on{background:var(--bad)}.strikes i.none{display:none}
+.strikes i.on{background:var(--fg)}.strikes i.none{display:none}
 .ibtn{position:relative;width:44px;height:44px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:20px;color:var(--fg);background:var(--sign);pointer-events:auto}
 .ibtn:active,.btn:active,.row:active{filter:brightness(1.35)}
 /* the minimap: the open city's, a shift's only when asked for (Settings) or when a scout is on the line */
@@ -106,7 +103,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .wayto .a.long{font-size:17px;font-stretch:80%}
 .wayto .b{color:var(--fg2);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wayto .b em{font-style:normal;color:var(--fg)}
-.wayto .b .low{color:var(--bad);font-weight:var(--b)}
+.wayto .b .low{color:var(--acc);font-weight:var(--b)}
 .wayto .end{text-align:right;flex:none;line-height:1.2}
 .wayto .eta{font-weight:var(--b);font-size:20px;white-space:nowrap}
 .wayto .eta .ic{font-size:17px;margin-right:5px;color:var(--fg2)}
@@ -127,13 +124,13 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .chip .ic{font-size:21px;color:var(--acc)}
 .chip.carried .ic{color:var(--go)}
 .chip u{position:absolute;left:0;bottom:0;height:3px;background:rgba(255,255,255,.6);transition:width .25s linear}
-.chip.soon u{background:var(--bad)}
+.chip.soon u{background:var(--acc)}
 .chip.prio{box-shadow:inset 0 0 0 2px var(--acc)}
 .chip.gone{animation:gone .9s forwards;pointer-events:none}
 @keyframes gone{30%{opacity:.5}to{opacity:0;transform:translateX(16px)}}
 /* a job in the open city, or a showdown */
 #objective{padding:10px 14px 12px 10px}
-#objective .time.low{color:var(--bad)}
+#objective .time.low{color:var(--acc)}
 #objective .b{white-space:normal}
 /* the one thing being said: a headline, some news, or a postcard, never two at once */
 .say{align-self:flex-start;max-width:calc(100% - 58px);padding:10px 14px 11px;border-radius:var(--r);background:var(--sign)}
@@ -146,7 +143,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 #banner .a{font-size:var(--t4);line-height:1.15;letter-spacing:-.01em}
 #banner .a::before{content:'';display:none;width:10px;height:10px;border-radius:50%;margin-right:9px;vertical-align:.1em}
 #banner.good .a::before{display:inline-block;background:var(--go)}
-#banner.bad .a::before{display:inline-block;background:var(--bad)}
+#banner.bad .a::before{display:inline-block;background:var(--fg)}
 #banner.warn .a::before{display:inline-block;background:var(--acc)}
 #post{display:flex;gap:12px}#post .c{color:var(--go);margin-top:4px}
 /* a lesson: the gesture and what it does */
@@ -167,7 +164,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 #chain.on{opacity:1}
 #chain .link{display:none;font-weight:var(--b);font-size:20px;line-height:1.2}#chain .link:last-of-type{display:block}
 #chain .tally{font-size:var(--t2);font-weight:600}
-#chain.bank .tally{color:var(--acc)}#chain.bail .tally{color:var(--bad)}
+#chain.bank .tally{color:var(--acc)}#chain.bail .tally{color:var(--fg2)}
 #chain.bail .link{opacity:.6;text-decoration:line-through}
 #count{position:absolute;left:0;right:0;top:32%;text-align:center;pointer-events:none;opacity:0;text-shadow:var(--lift)}
 #count b{display:block;font-size:104px;line-height:1;font-weight:800;letter-spacing:-.04em}
@@ -187,7 +184,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .pips.quiet{opacity:0}
 .pip{width:26px;height:4px;border-radius:2px;background:rgba(255,255,255,.35);overflow:hidden;box-shadow:0 0 6px rgba(0,0,0,.5)}
 .pip i{display:block;height:100%;background:var(--fg);width:0}
-.pips.nope{animation:nope .36s;opacity:1}.pips.nope .pip{background:var(--bad)}
+.pips.nope{animation:nope .36s;opacity:1}.pips.nope .pip{background:var(--fg)}
 @keyframes nope{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
 #loc{padding:6px 14px;border-radius:var(--r);background:var(--sign);text-shadow:none;text-align:center;font-weight:600;line-height:1.3;max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-stretch:92%}
 #loc:empty{display:none}
@@ -265,7 +262,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .screen{position:absolute;inset:0;display:flex;flex-direction:column;pointer-events:auto;background:var(--bg)}
 /* over the scene, the shade runs the width of the window however narrow the page is */
 .screen.scene,.screen.dim{background:none;isolation:isolate}
-.screen.scene::before,.screen.dim::before{content:'';position:absolute;z-index:-1;inset:0 -100vw;background:linear-gradient(180deg,rgba(15,18,24,.62) 0,rgba(15,18,24,0) 18%,rgba(15,18,24,0) 40%,rgba(15,18,24,.88) 66%,var(--bg) 88%)}
+.screen.scene::before,.screen.dim::before{content:'';position:absolute;z-index:-1;inset:0 -100vw;background:linear-gradient(180deg,rgba(15,18,24,.62) 0,rgba(15,18,24,0) 18%,rgba(15,18,24,0) 48%,rgba(15,18,24,.9) 68%,var(--bg) 88%)}
 .screen.dim::before{background:rgba(8,10,14,.62)}
 .screen.dim{padding-top:calc(var(--sat) + 24px);animation:fade .15s}
 .body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px var(--pad) 24px;touch-action:pan-y;overscroll-behavior:contain}
@@ -348,6 +345,7 @@ textarea.code{width:100%;border:0;border-radius:12px;background:var(--raise);col
 .place{display:flex;align-items:flex-end;gap:12px;width:100%;min-height:44px;margin-bottom:16px}
 .place .grow{flex:1;min-width:0}
 .place h2{font-size:var(--t5);line-height:1.05;letter-spacing:-.025em;font-weight:800}
+.place h2.long{font-size:25px;line-height:1.3;white-space:nowrap}
 .place .s{margin-top:5px;font-size:var(--t3);line-height:1.35;color:var(--fg2)}
 .place .s b{color:var(--fg);font-weight:var(--b)}
 .place .more{flex:none;height:44px;display:flex;align-items:center;gap:3px;font-weight:var(--b);color:var(--fg)}
@@ -495,74 +493,7 @@ summary .ic{transition:transform .15s;font-size:16px}details[open] summary .ic{t
    A plain dark sheet, and for a district won back, the district's own way of putting ink down */
 #wipe{position:fixed;inset:0;z-index:50;pointer-events:none}
 #wipe i{position:absolute;inset:0;background:var(--bg);opacity:0;transition:opacity .2s}
-#wipe i:nth-child(n+2){display:none}
 #wipe.in i{opacity:1}
-/* ---- district wipes: game.transition sets data-m to the medium of the place being gone to */
-#wipe[data-m=engraved] i{display:block;opacity:1;inset:auto;left:-12%;width:124%;height:36%;transform:translateX(-112%) skewY(-6deg)}
-#wipe[data-m=engraved] i:nth-child(1){top:-4%}#wipe[data-m=engraved] i:nth-child(2){top:31%;transform:translateX(112%) skewY(-6deg)}#wipe[data-m=engraved] i:nth-child(3){top:66%}
-#wipe[data-m=engraved].in i{transform:translateX(0) skewY(-6deg)!important}
-.reduced #wipe[data-m=engraved] i{transition:opacity .2s;transform:none!important;opacity:0}.reduced #wipe[data-m=engraved].in i{opacity:1}
-/* ---- district wipes: game.transition sets data-m to the medium of the place being gone to */
-/* Downtown, the photocopy: a sheet of bond paper scanned down the screen, the copier's lamp riding its edge */
-#wipe[data-m=photocopy] i{display:none}
-#wipe[data-m=photocopy]{background:#F4F1EA;clip-path:inset(0 0 100% 0);transition:clip-path .3s cubic-bezier(.55,0,.45,1);
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='173' height='211'%3E%3Cg fill='%23111'%3E%3Ccircle cx='56.0' cy='31.8' r='0.55' fill-opacity='0.35'/%3E%3Ccircle cx='63.3' cy='12.2' r='0.55' fill-opacity='0.35'/%3E%3Ccircle cx='75.0' cy='14.7' r='0.80' fill-opacity='0.35'/%3E%3Ccircle cx='143.0' cy='26.1' r='1.10' fill-opacity='0.35'/%3E%3Ccircle cx='99.8' cy='83.7' r='1.65' fill-opacity='0.45'/%3E%3Ccircle cx='50.1' cy='30.4' r='0.70' fill-opacity='0.45'/%3E%3Ccircle cx='17.8' cy='120.5' r='0.55' fill-opacity='0.35'/%3E%3Ccircle cx='97.6' cy='130.6' r='0.90' fill-opacity='0.7'/%3E%3Ccircle cx='134.5' cy='98.2' r='1.96' fill-opacity='0.45'/%3E%3Ccircle cx='137.4' cy='147.5' r='0.90' fill-opacity='0.55'/%3E%3Ccircle cx='90.9' cy='184.7' r='0.70' fill-opacity='0.35'/%3E%3Ccircle cx='20.4' cy='88.2' r='0.60' fill-opacity='0.7'/%3E%3Ccircle cx='73.0' cy='203.0' r='0.90' fill-opacity='0.55'/%3E%3Ccircle cx='58.8' cy='73.9' r='1.30' fill-opacity='0.7'/%3E%3Ccircle cx='11.9' cy='19.7' r='1.10' fill-opacity='0.35'/%3E%3Ccircle cx='10.5' cy='148.0' r='1.10' fill-opacity='0.7'/%3E%3Ccircle cx='49.2' cy='81.4' r='0.55' fill-opacity='0.7'/%3E%3Ccircle cx='61.5' cy='128.9' r='0.60' fill-opacity='0.55'/%3E%3Ccircle cx='22.4' cy='52.2' r='1.30' fill-opacity='0.7'/%3E%3Ccircle cx='13.9' cy='94.8' r='0.60' fill-opacity='0.7'/%3E%3Ccircle cx='149.5' cy='58.7' r='0.70' fill-opacity='0.7'/%3E%3Ccircle cx='165.7' cy='31.8' r='0.60' fill-opacity='0.45'/%3E%3Ccircle cx='2.1' cy='175.4' r='0.70' fill-opacity='0.35'/%3E%3Ccircle cx='25.2' cy='112.8' r='0.70' fill-opacity='0.45'/%3E%3Ccircle cx='119.5' cy='108.8' r='1.10' fill-opacity='0.35'/%3E%3Ccircle cx='79.0' cy='183.8' r='2.28' fill-opacity='0.7'/%3E%3Ccircle cx='68.9' cy='83.2' r='0.80' fill-opacity='0.35'/%3E%3Ccircle cx='33.0' cy='207.8' r='0.55' fill-opacity='0.55'/%3E%3Ccircle cx='103.9' cy='21.6' r='0.90' fill-opacity='0.35'/%3E%3Ccircle cx='164.2' cy='129.5' r='0.60' fill-opacity='0.7'/%3E%3Ccircle cx='25.7' cy='53.2' r='0.70' fill-opacity='0.7'/%3E%3Ccircle cx='21.3' cy='179.1' r='2.07' fill-opacity='0.7'/%3E%3Ccircle cx='54.0' cy='30.4' r='1.10' fill-opacity='0.55'/%3E%3Ccircle cx='82.8' cy='146.0' r='0.60' fill-opacity='0.55'/%3E%3Ccircle cx='25.4' cy='114.6' r='0.90' fill-opacity='0.55'/%3E%3Ccircle cx='169.3' cy='182.2' r='0.70' fill-opacity='0.55'/%3E%3Ccircle cx='157.1' cy='75.1' r='0.90' fill-opacity='0.55'/%3E%3Ccircle cx='110.1' cy='129.4' r='1.30' fill-opacity='0.45'/%3E%3Ccircle cx='139.5' cy='172.7' r='0.60' fill-opacity='0.45'/%3E%3Ccircle cx='89.6' cy='75.0' r='0.55' fill-opacity='0.55'/%3E%3Ccircle cx='81.7' cy='40.9' r='0.70' fill-opacity='0.7'/%3E%3Ccircle cx='139.9' cy='152.6' r='0.70' fill-opacity='0.35'/%3E%3Ccircle cx='38.1' cy='47.9' r='0.60' fill-opacity='0.7'/%3E%3Ccircle cx='108.0' cy='190.0' r='0.80' fill-opacity='0.55'/%3E%3Ccircle cx='138.3' cy='17.9' r='0.80' fill-opacity='0.45'/%3E%3Ccircle cx='82.7' cy='37.7' r='0.70' fill-opacity='0.35'/%3E%3Ccircle cx='131.9' cy='195.0' r='1.07' fill-opacity='.6'/%3E%3Ccircle cx='133.9' cy='193.6' r='0.58' fill-opacity='.6'/%3E%3Ccircle cx='130.4' cy='198.0' r='0.98' fill-opacity='.6'/%3E%3Ccircle cx='130.4' cy='197.5' r='1.09' fill-opacity='.6'/%3E%3Ccircle cx='133.5' cy='194.7' r='0.83' fill-opacity='.6'/%3E%3Ccircle cx='32.9' cy='13.6' r='0.82' fill-opacity='.6'/%3E%3Ccircle cx='32.6' cy='12.3' r='1.02' fill-opacity='.6'/%3E%3Ccircle cx='32.0' cy='11.0' r='0.65' fill-opacity='.6'/%3E%3Ccircle cx='28.8' cy='11.2' r='0.85' fill-opacity='.6'/%3E%3Ccircle cx='28.6' cy='12.2' r='0.58' fill-opacity='.6'/%3E%3Ccircle cx='149.0' cy='78.1' r='1.04' fill-opacity='.6'/%3E%3Ccircle cx='148.8' cy='80.1' r='0.80' fill-opacity='.6'/%3E%3Ccircle cx='149.4' cy='77.7' r='0.51' fill-opacity='.6'/%3E%3Ccircle cx='148.9' cy='75.7' r='0.50' fill-opacity='.6'/%3E%3Ccircle cx='151.0' cy='75.6' r='0.78' fill-opacity='.6'/%3E%3C/g%3E%3C/svg%3E"),repeating-linear-gradient(90deg,transparent 0 37px,rgba(17,17,17,.07) 37px 38px,transparent 38px 91px,rgba(17,17,17,.05) 91px 93px);
-  background-size:173px 211px,auto}
-#wipe[data-m=photocopy].in{clip-path:inset(0 0 0 0)}
-#wipe[data-m=photocopy]::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(17,17,17,.55),transparent 4%,transparent 96%,rgba(17,17,17,.55))}
-#wipe[data-m=photocopy]::after{display:block;content:'';position:absolute;left:0;right:0;top:-26px;width:auto;height:26px;margin:0;border-radius:0;box-shadow:0 6px 26px 8px rgba(150,240,255,.7);
-  background:linear-gradient(rgba(255,255,255,0),#e8fdff 55%,#7fefff 80%,#fff);transform:translateY(0);transition:transform .3s cubic-bezier(.55,0,.45,1)}
-#wipe[data-m=photocopy].in::after{transform:translateY(100vh)}
-.reduced #wipe[data-m=photocopy]{clip-path:none;opacity:0;transition:opacity .2s}.reduced #wipe[data-m=photocopy].in{opacity:1}.reduced #wipe[data-m=photocopy]::after{display:none}
-/* ---- district wipes, continued.  FiDi: three ribbons of ticker tape run across the page, smoothly (the ticker is
-   the one thing in the district that never holds a pose) */
-#wipe[data-m=engraved] i{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2358' height='112'%3E%3Cg font-family='Courier New,DejaVu Sans Mono,monospace' font-weight='700' font-size='30' fill='%231F4D3A'%3E%3Ctext x='0' y='38' textLength='2358' lengthAdjust='spacing'%3ESWING %E2%96%B2 12%E2%85%9C %C2%B7 BAGELS %E2%96%BC 1%C2%BC %C2%B7 PIGEONS %E2%96%B2 3%C2%BD %C2%B7 FERRY %E2%96%B2 7 %C2%B7 STOOPS %E2%96%B2 %E2%85%9E %C2%B7 HOT DOGS %E2%96%BC %C2%BD %C2%B7 WATER TOWERS %E2%96%B2 4%C2%BC %C2%B7 PRETZELS %E2%96%B2 2 %C2%B7 TAXIS %E2%96%BC 6%E2%85%9D %C2%B7 %3C/text%3E%3Ctext x='-1179' y='94' textLength='2358' lengthAdjust='spacing'%3ESWING %E2%96%B2 12%E2%85%9C %C2%B7 BAGELS %E2%96%BC 1%C2%BC %C2%B7 PIGEONS %E2%96%B2 3%C2%BD %C2%B7 FERRY %E2%96%B2 7 %C2%B7 STOOPS %E2%96%B2 %E2%85%9E %C2%B7 HOT DOGS %E2%96%BC %C2%BD %C2%B7 WATER TOWERS %E2%96%B2 4%C2%BC %C2%B7 PRETZELS %E2%96%B2 2 %C2%B7 TAXIS %E2%96%BC 6%E2%85%9D %C2%B7 %3C/text%3E%3Ctext x='1179' y='94' textLength='2358' lengthAdjust='spacing'%3ESWING %E2%96%B2 12%E2%85%9C %C2%B7 BAGELS %E2%96%BC 1%C2%BC %C2%B7 PIGEONS %E2%96%B2 3%C2%BD %C2%B7 FERRY %E2%96%B2 7 %C2%B7 STOOPS %E2%96%B2 %E2%85%9E %C2%B7 HOT DOGS %E2%96%BC %C2%BD %C2%B7 WATER TOWERS %E2%96%B2 4%C2%BC %C2%B7 PRETZELS %E2%96%B2 2 %C2%B7 TAXIS %E2%96%BC 6%E2%85%9D %C2%B7 %3C/text%3E%3C/g%3E%3Crect y='54' width='2358' height='2' fill='%23C9A44C'/%3E%3Crect y='110' width='2358' height='2' fill='%23C9A44C'/%3E%3C/svg%3E") 0 0/1179px 56px repeat,repeating-linear-gradient(90deg,rgba(31,77,58,.16) 0 2px,transparent 2px 22px),#F2EAD3;
-  border:0;border-top:4px solid #C9A44C;border-bottom:4px solid #C9A44C;box-shadow:0 0 0 2px #1F4D3A,0 10px 24px rgba(0,0,0,.35);transition:transform .27s cubic-bezier(.5,0,.3,1)}
-#wipe[data-m=engraved] i:nth-child(2){background-position:-160px 12px,0 0;transition-delay:.03s}
-#wipe[data-m=engraved] i:nth-child(3){background-position:-320px 30px,0 0;transition-delay:.06s}
-/* Midtown: the page goes to night navy and a sign's tubes buzz on: one dip, well inside the flashing limit */
-#wipe[data-m=neon] i{display:none}
-#wipe[data-m=neon]{background:#0B1033;opacity:0;transition:opacity .12s linear}
-#wipe[data-m=neon].in{opacity:1}
-#wipe[data-m=neon]::after{display:block;content:'';position:absolute;inset:9vh 9vw;width:auto;height:auto;margin:0;border-radius:26px;background:none;
-  border:5px solid #FFD8E0;box-shadow:0 0 6px 2px #FF2E4C,0 0 26px 6px #FF2E4C,inset 0 0 6px 2px #FF2E4C,inset 0 0 26px 6px rgba(255,46,76,.6);opacity:0}
-#wipe[data-m=neon]::before{content:'';position:absolute;inset:calc(9vh + 22px) calc(9vw + 22px);border-radius:16px;border:3px solid #D8FCFF;
-  box-shadow:0 0 5px 2px #3CF2FF,0 0 20px 5px #3CF2FF,inset 0 0 5px 2px #3CF2FF;opacity:0}
-#wipe[data-m=neon].in::after{animation:tubeOn .3s steps(1,end) forwards}
-#wipe[data-m=neon].in::before{animation:tubeOn .3s .06s steps(1,end) forwards}
-@keyframes tubeOn{0%{opacity:0}35%{opacity:1}55%{opacity:.35}70%{opacity:1}100%{opacity:1}}
-.reduced #wipe[data-m=neon].in::after,.reduced #wipe[data-m=neon].in::before{animation:none;opacity:1}
-/* Chelsea: a squeegee pull.  The black blade drags a bead of yellow down the screen and floods it with magenta, a cyan
-   Ben-Day dot laid over the flood */
-#wipe[data-m=silkscreen] i{display:none}
-#wipe[data-m=silkscreen]::before{content:'';position:absolute;inset:0;background:radial-gradient(circle,rgba(0,167,225,.5) 2.3px,transparent 2.8px) 0 0/12px 12px,radial-gradient(circle,rgba(0,167,225,.5) 2.3px,transparent 2.8px) 6px 6px/12px 12px,#E6007E;
-  transform:translateY(-101%);transition:transform .3s cubic-bezier(.55,0,.45,1)}
-#wipe[data-m=silkscreen]::after{display:block;content:'';position:absolute;left:-4%;right:-4%;top:-22px;width:auto;height:22px;margin:0;border-radius:3px;background:#1A1A1A;
-  box-shadow:0 -9px 0 #FFE600,0 5px 0 rgba(26,26,26,.25);transform:translateY(0);transition:transform .3s cubic-bezier(.55,0,.45,1)}
-#wipe[data-m=silkscreen].in::before{transform:translateY(0)}
-#wipe[data-m=silkscreen].in::after{transform:translateY(calc(100vh + 22px))}
-.reduced #wipe[data-m=silkscreen]::before{transform:none;opacity:0;transition:opacity .2s}.reduced #wipe[data-m=silkscreen].in::before{opacity:1}.reduced #wipe[data-m=silkscreen]::after{display:none}
-/* Uptown: a picture book's page swings shut over the screen on its spine, washes of sky and park on cold-press */
-#wipe[data-m=picture] i{display:none}
-#wipe[data-m=picture]{perspective:1400px}
-#wipe[data-m=picture]::before{content:'';position:absolute;inset:0;transform-origin:0 50%;transform:rotateY(-94deg);transition:transform .3s cubic-bezier(.5,0,.4,1);
-  background:linear-gradient(90deg,rgba(91,70,54,.35),rgba(91,70,54,0) 7%),radial-gradient(70% 34% at 46% 22%,rgba(141,182,217,.75),rgba(141,182,217,.35) 60%,rgba(141,182,217,0) 72%),
-  radial-gradient(80% 30% at 58% 80%,rgba(127,163,107,.75),rgba(127,163,107,.3) 62%,rgba(127,163,107,0) 74%),radial-gradient(18% 10% at 72% 52%,rgba(233,138,109,.6),rgba(233,138,109,0)),#F7F1E3;
-  box-shadow:inset 0 0 0 14px #F7F1E3,inset 0 0 0 16px rgba(91,70,54,.55)}
-#wipe[data-m=picture].in::before{transform:rotateY(0)}
-.reduced #wipe[data-m=picture]::before{transform:none;opacity:0;transition:opacity .2s}.reduced #wipe[data-m=picture].in::before{opacity:1}
-/* Harlem & The Heights: a press roller.  A brayer rolls across the screen and leaves umber ink behind it, the
-   block's carved grain showing through as linen lines */
-#wipe[data-m=relief] i{display:none}
-#wipe[data-m=relief]::before{content:'';position:absolute;inset:0;transform:translateX(-101%);transition:transform .32s cubic-bezier(.5,0,.45,1);
-  background:repeating-linear-gradient(176deg,transparent 0 23px,rgba(239,228,207,.13) 23px 25px,transparent 25px 41px,rgba(239,228,207,.07) 41px 42px),
-  radial-gradient(120% 60% at 30% 50%,rgba(59,42,90,.35),rgba(59,42,90,0) 70%),#2A1D17}
-#wipe[data-m=relief]::after{display:block;content:'';position:absolute;top:-4%;bottom:-4%;left:-48px;width:44px;height:auto;margin:0;border-radius:22px;
-  background:linear-gradient(90deg,#160E1C,#3a2a22 30%,#7a6658 48%,#3a2a22 66%,#160E1C);box-shadow:-7px 0 0 #E0B04A,10px 0 18px rgba(0,0,0,.35);
-  transform:translateX(0);transition:transform .32s cubic-bezier(.5,0,.45,1)}
-#wipe[data-m=relief].in::before{transform:translateX(0)}
-#wipe[data-m=relief].in::after{transform:translateX(calc(100vw + 52px))}
-.reduced #wipe[data-m=relief]::before{transform:none;opacity:0;transition:opacity .2s}.reduced #wipe[data-m=relief].in::before{opacity:1}.reduced #wipe[data-m=relief]::after{display:none}
 
 /* ================================================================ comfort, handedness, bigger screens */
 .lefty #speed{right:auto;left:10px;text-align:left}

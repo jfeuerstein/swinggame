@@ -2,20 +2,19 @@
 // steel hoops under a conical roof, on a braced steel stand with a ladder up its side.  The city's tiles say where
 // each one stands as they stream in (roofClutter in cityrender.js); the towers within a few hundred metres of the
 // camera are drawn from that list, the nearest few dozen in full detail, and the detailed and light versions hand
-// over through the print's halftone like the trees and street fixtures do.  They catch the sun in two tones, carry
+// over through a dither like the trees and street fixtures do.  They catch the sun in two tones, carry
 // an ink rim, throw real shadows on the roofs, and open up when they would hide the hero.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { INK_GLSL } from './sky.js';
 import { lineUniforms } from './inklines.js';
 import { CASTER_LAYER } from './shadows.js';
-import { INK } from '../core/toon.js';
 
 const LO_R = 700; // metres (horizontal) out to which towers are drawn
 const CAP = 600;
 const HI_R = 170; // ... and in full detail inside this
 const HI_CAP = 40;
-const FADE = 16; // the halftone hand-over band, detailed to light
+const FADE = 16; // the hand-over band, detailed to light
 const EDGE = 80; // ... and the light ones' dissolve at the edge of their reach
 
 export class RoofTanks {
@@ -33,7 +32,7 @@ export class RoofTanks {
     if (!gltf) return;
     gltf.scene.updateMatrixWorld(true);
     const base = new THREE.ShaderMaterial({
-      uniforms: { ...this.env.uniforms, ...lineUniforms, ...this.reach, uLod: { value: 0 }, uInk: { value: new THREE.Color(INK.ink) } },
+      uniforms: { ...this.env.uniforms, ...lineUniforms, ...this.reach, uLod: { value: 0 } },
       vertexShader: /* glsl */ `attribute float aTone; uniform float uHiR, uLoR;
         varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vDepth; varying float vTone; varying float vHand; varying float vOut; varying vec2 vNdc;
         void main(){
@@ -45,21 +44,21 @@ export class RoofTanks {
           vOut = smoothstep(uLoR - ${EDGE.toFixed(1)}, uLoR, d);
           vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
           vNdc = gl_Position.xy / gl_Position.w; }`,
-      fragmentShader: /* glsl */ `precision highp float; uniform vec3 uInk; uniform float uLod; uniform vec2 uRes;
+      fragmentShader: /* glsl */ `precision highp float; uniform float uLod; uniform vec2 uRes;
         varying vec3 vN; varying vec3 vW; varying vec3 vL; varying float vDepth; varying float vTone; varying float vHand; varying float vOut; varying vec2 vNdc;
         ${INK_GLSL}
         void main(){
-          if (uLod > .5) { if (vHand > 0.0 && halftone(vHand) > .5) discard; }
-          else if ((vHand < 1.0 && halftone(vHand) < .5) || (vOut > 0.0 && halftone(1.0 - vOut) < .5)) discard;
+          if (uLod > .5) { if (vHand > 0.0 && fade(vHand) > .5) discard; }
+          else if ((vHand < 1.0 && fade(vHand) < .5) || (vOut > 0.0 && fade(1.0 - vOut) < .5)) discard;
           float near = 1.0 - smoothstep(3.0, 8.0, vDepth);
-          if (vDepth < 3.0 || (near > 0.0 && halftone(1.0 - near) < .5)) discard;
+          if (vDepth < 3.0 || (near > 0.0 && fade(1.0 - near) < .5)) discard;
           // towers between the camera and the hero open up so the hero is never lost
           vec2 dv = (vNdc - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
           float clear = (1.0 - smoothstep(uHero.w * .7, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
-          if (clear > 0.0 && halftone(1.0 - clear) < .5) discard;
+          if (clear > 0.0 && fade(1.0 - clear) < .5) discard;
           vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
           float l = dot(n, uSunDir), sun = l > .05 ? sunLight(vW, n) : 0.0;
-          vec3 steel = mix(uDeep, uInk, .5);
+          vec3 steel = mix(uDeep, uShade, .2);
           vec3 c = vTone < .5 ? mix(steel, vec3(.85, .88, .92), sun * .14)
             : vTone < 1.5 ? vec3(.64, .44, .31) * mix(.68, 1.0, sun)
             : vTone < 2.5 ? mix(steel, vec3(.7), sun * .1)
@@ -72,8 +71,8 @@ export class RoofTanks {
           }
           c = mix(c, sun > .5 ? uLit : uShade, .2 + .3 * uNight);
           // the ink rim, where the tank turns away from the eye
-          c = mix(c, uDeep, step(.82, 1.0 - abs(dot(n, v))) * step(.5, vTone) * step(vTone, 1.5));
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          c = mix(c, lineInk(), step(.9, 1.0 - abs(dot(n, v))) * step(.5, vTone) * step(vTone, 1.5) * .6);
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
           #include <colorspace_fragment>
         }`,
     });

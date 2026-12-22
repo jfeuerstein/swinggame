@@ -7,7 +7,7 @@
 //   stations        119 real subway stations: discover to unlock fast travel
 //   jobs            repeatable street jobs and courses with bronze / silver / gold medals
 //   summits         the roofs of the tallest towers, chained into the Summit Run courses (src/game/courses.js)
-//   portfolio       each district's own sets of things to find, drawn in its medium (src/game/portfolio.js)
+//   portfolio       each district's own sets of things to find, (src/game/portfolio.js)
 //
 // To add a kind of thing: generate it in _generate(), show it in _nearby(),
 // resolve it in update(), count it in progress().
@@ -17,7 +17,7 @@ import { climbTargetNear } from './calls.js';
 import { Crowd } from '../world/crowd.js';
 import { INK } from '../core/toon.js';
 import { placePages, registerPieces, liveSets, mainSet, OBJECTS } from './portfolio.js';
-import { RIVALS, RivalFigure, REMATCH_TIERS } from './rival.js';
+import { RIVALS, rivalFigure, REMATCH_TIERS } from './rival.js';
 import { broadwayRoute } from './broadway.js';
 import { CREW } from '../player/crew.js';
 import { MEDIA, DISTRICTS } from '../world/media.js';
@@ -55,7 +55,6 @@ const DAY = [
   [1, 'morning'],
 ];
 const DAY_SECONDS = 780;
-const TITLE_INKS = ['#e8452c', '#ff3d7f', '#2f9a96', '#f08a3c', '#2f6be0', '#b56ad8']; // the coloured block behind a neighbourhood's title card
 const _hit = {};
 
 export class OpenWorld {
@@ -360,7 +359,7 @@ export class OpenWorld {
       { key: 'jobs', label: 'Jobs & courses', have: done, total: this.jobs.length },
       { key: 'cards', label: 'Postcards', have: this.save.landmarkCount(), total: this.game.landmarkTotal },
     ];
-    if (this.pages.length && this.mediaOn) rows.push({ key: 'pages', label: 'Portfolio pieces', have: n(d.pages), total: this.pages.length });
+    if (this.pages.length) rows.push({ key: 'pages', label: 'Portfolio pieces', have: n(d.pages), total: this.pages.length });
     const pct = rows.reduce((a, r) => a + r.have / r.total, 0) / rows.length;
     return { rows, pct };
   }
@@ -442,7 +441,7 @@ export class OpenWorld {
       this.save.commit();
       g.hud.toast(station.name, 'Lines ' + station.routes);
     };
-    if (g.transition && !g._wiping && g.state !== 'draft') g.transition(ride, g.mediumIdAt(station.x, station.z));
+    if (g.transition && !g._wiping && g.state !== 'draft') g.transition(ride);
     else ride();
   }
 
@@ -469,10 +468,9 @@ export class OpenWorld {
       if (!d.hoods[hood.id]) {
         d.hoods[hood.id] = 1;
         this._pay(15, 40);
-        // the name goes up on the skyline like a film's title card, and the location plate carries the count
+        // the name goes up on the skyline like a film's title card, and the place name carries the count
         const count = 'New · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length + ' neighbourhoods';
-        if (g.letters.on)
-          g.letters.titleCard(hood.name, TITLE_INKS[[...hood.name].reduce((a, c) => a + c.charCodeAt(0), 0) % TITLE_INKS.length], false, { x, z });
+        if (g.letters.on) g.letters.titleCard(hood.name, MEDIA[this.world.media.mediumAt(x, z)].line);
         else g.hud.banner(hood.name, 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
         g.hud.discovered(count);
         this._milestones();
@@ -551,7 +549,7 @@ export class OpenWorld {
                     : rival
                       ? rec && rec.medal
                         ? this._rematchLine(rival, rec)
-                        : 'Win the ' + rival.tool + ' and the ' + rival.plate + ' plate'
+                        : 'Win the ' + rival.tool + ' and their ' + RIVALS[rival.id].ink + ' ink'
                       : info.train && !(rec && rec.par)
                         ? info.train
                         : targets,
@@ -580,7 +578,7 @@ export class OpenWorld {
       cam = this.game.camera;
     for (const s of this.shown.jobs.values()) {
       if (s.ref.type !== 'rival' || busy || w.has(s.ref.id)) continue;
-      w.set(s.ref.id, { ref: s.ref, fig: new RivalFigure(this.game.scene, MEDIA[s.ref.medium].id), pos: new THREE.Vector3(s.ref.x + 3, 0, s.ref.z + 2) });
+      w.set(s.ref.id, { ref: s.ref, fig: rivalFigure(this.game, MEDIA[s.ref.medium].id), pos: new THREE.Vector3(s.ref.x + 3, 0, s.ref.z + 2) });
     }
     for (const [id, f] of w) {
       if (busy || !this.active || !this.shown.jobs.has(id)) {
@@ -623,21 +621,17 @@ export class OpenWorld {
       this._pay(500, 400);
       const spec = RIVALS[m.id],
         name = (CREW[sd.suit] || {}).name || 'Courier';
-      g.hud.banner(
-        'YOU BEAT ' + m.rival,
-        spec.won ? spec.won(name, this.mediaOn) : 'Won: the ' + m.tool + (this.mediaOn ? '. The ' + m.plate + ' plate is in the Crew screen' : ''),
-        'good',
-      );
-      if (spec.won) g.letters.titleCard(name, '#FFB547', false, { x: site.x, z: site.z }); // your name in the district's lettering, once the banner is read
+      g.hud.banner('YOU BEAT ' + m.rival, spec.won ? spec.won(name) : 'Won: the ' + m.tool + ', and their ' + spec.ink + ' ink for your own line', 'good');
+      if (spec.won) g.letters.titleCard(name, m.line); // your name in lights, once the banner is read
       g.audio.play('levelup', 0.8);
-      g.misprint.hit(0.8);
+      g.pass.hit(0.8);
     } else if (tier >= REMATCH_TIERS && !rec.top) {
       // the last rematch: the rival at full pace
       rec.top = 1;
       this._pay(450, 350);
       g.hud.banner(m.rival + ' AT FULL PACE: BEATEN', fmtSecs(time) + ' · ' + m.rival + ' takes a bow · +450 tips', 'good');
       g.audio.play('levelup', 0.8);
-      g.misprint.hit(0.6);
+      g.pass.hit(0.6);
     } else {
       // each rematch pays a little more, and the next one will be faster
       this._pay(80 + 40 * tier, 60 + 20 * tier);
@@ -690,7 +684,7 @@ export class OpenWorld {
     sync(
       this.pages,
       sh.pages,
-      (it) => !this.mediaOn || d.pages[it.id],
+      (it) => d.pages[it.id],
       200,
       260, // the portfolio belongs to the district looks
       (it) => {
@@ -714,7 +708,7 @@ export class OpenWorld {
           it.x,
           0,
           it.z,
-          it.type === 'rival' ? RIVALS[MEDIA[it.medium].id].ring : (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd,
+          it.type === 'rival' ? parseInt(MEDIA[it.medium].line.slice(1), 16) : (d.jobs[it.id] || {}).medal === 3 ? 0xf6ead0 : 0x39c9bd,
           4.6,
           80,
         ),
@@ -765,21 +759,21 @@ export class OpenWorld {
         tips = main ? 600 : 400,
         xp = main ? 450 : 300;
       this._pay(tips, xp);
-      // a main set assembles into its district's object, readable in the Album, and wins the district's variant cover
+      // a main set assembles into its district's object, readable in the City tab, and wins the view at any hour
       if (main)
         g.hud.banner(
           set.phrase || OBJECTS[m.id] + ' is complete',
-          'Read it in the Album. The ' + set.mediumName + ' cover is yours · +' + tips + ' tips',
+          'Read it in the City tab. ' + m.name + ' can be seen at any hour now · +' + tips + ' tips',
           'good',
         );
       else g.hud.banner(set.name + ' complete', 'Every one found · +' + tips + ' tips', 'good');
       g.audio.play('levelup', 0.6);
-      g.misprint.hit(0.5);
+      g.pass.hit(0.5);
     }
     this.save.commit();
   }
 
-  /** Covers come from a district's main set; a cover a save had already won from a side set, before that rule, is kept. */
+  /** The views come from a district's main set; one a save had already won from a side set, before that rule, is kept. */
   _syncSets() {
     const d = this.save.data.world;
     if (d.coverKeep) return;
@@ -788,16 +782,8 @@ export class OpenWorld {
   }
 
   /**
-   * The district looks (Settings, Districts) carry their own layer of extras: the portfolio pieces, the variant
-   * covers, the plates and the bosses' disguises.  With the all-comic look, which is the default, none of it is
-   * placed or counted, and nothing earned is lost: it is all there again when the looks are turned back on.
-   */
-  get mediaOn() {
-    return this.save.data.settings.media !== false;
-  }
-  /**
    * How much of each live set has been found (with whether it is its district's main set, and how many of its
-   * quarter milestones are paid), and which media's variant covers are unlocked.
+   * quarter milestones are paid), and which districts' views can be seen at any hour.
    */
   portfolio() {
     const d = this.save.data.world,
@@ -808,8 +794,8 @@ export class OpenWorld {
         return { ...s, all, have: all.filter((q) => d.pages[q.id]).length, main: mainSet(MEDIA[s.mi]) === s.id, ms: ms[s.id] || 0 };
       });
     const whole = (s) => s.all.length && s.have === s.all.length;
-    const covers = new Set(MEDIA.filter((m, mi) => keep[m.id] || sets.some((s) => s.mi === mi && s.main && whole(s))).map((m) => m.id));
-    return { sets, covers };
+    const views = new Set(MEDIA.filter((m, mi) => keep[m.id] || sets.some((s) => s.mi === mi && s.main && whole(s))).map((m) => m.district));
+    return { sets, views };
   }
 
   // ------------------------------------------------------------------ jobs
@@ -858,7 +844,7 @@ export class OpenWorld {
     g.hud.banner(MEDALS[medal] + (better && rec.runs > 1 ? ' · new medal' : ''), sub, 'good');
     g.audio.play('success');
     g.haptic(30);
-    if (medal === 3) g.misprint.hit(0.5);
+    if (medal === 3) g.pass.hit(0.5);
     this._milestones();
     this.save.commit();
   }

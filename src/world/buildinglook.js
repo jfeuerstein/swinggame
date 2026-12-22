@@ -4,10 +4,10 @@
 // the Village, limestone and buff brick towers in Midtown and the Financial District, white glazed
 // brick and concrete from the 1960s, glass from the last thirty years.
 //
-// A look is real-world colour (the print grades it into the time of day in the shader), a trim colour
+// A look is real-world colour (the shader grades it into the time of day), a trim colour
 // for cornices, stone bases and window frames, a window style, a floor height, and feature flags.
 
-// swatches are poster versions of New York building materials (sRGB)
+// swatches are flat versions of New York building materials (sRGB)
 const SW = {
   redBrick: ['#b5573a', '#a54a35', '#c0644a', '#ad5a42'],
   brownBrick: ['#8a5440', '#7a4a3a', '#97604a'],

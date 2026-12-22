@@ -1,5 +1,5 @@
 // One small family of line glyphs, drawn on a 24-unit grid with the same
-// stroke weight, so every icon in the game belongs to the same poster.
+// stroke weight, so every icon in the game belongs to the same set.
 const G = {
   // navigation
   shift: '<path d="M3 21V12h4v9M9 21V6l3-3 3 3v15M17 21v-8h4v8M2 21h20"/>',

@@ -1,5 +1,5 @@
 // Performance guards: shaders compiled at load, no render behind opaque screens, traffic uploads only
-// what it uses, the print/misprint target exists before the first frame, and auto-quality tells a 30 Hz
+// what it uses, the frame's own target exists before the first frame, and auto-quality tells a 30 Hz
 // display cap apart from a struggling GPU.
 //   node tools/test/perf.js
 const { open } = require('./harness');
@@ -12,9 +12,9 @@ const { open } = require('./harness');
     const r = game.renderer;
     await game.entities.bossReady;
     await sleep(300);
-    // the comic print pass draws through this target every frame: it carries its own MSAA and a depth texture for the plate split
-    const mrt = game.misprint.rt;
-    ok('the print target is allocated before the first frame, with MSAA and depth', mrt && mrt.samples === 4 && !!mrt.depthTexture, {
+    // the final pass draws through this target every frame: it carries its own MSAA, and a depth texture to find the held ground by
+    const mrt = game.pass.rt;
+    ok('the frame target is allocated before the first frame, with MSAA and depth', mrt && mrt.samples === 4 && !!mrt.depthTexture, {
       samples: mrt && mrt.samples,
       depth: !!(mrt && mrt.depthTexture),
     });
@@ -35,7 +35,7 @@ const { open } = require('./harness');
     game.update(1 / 60);
     game.render(1 / 60);
     const added = r.info.programs.length - before;
-    game.misprint.hit(1, 0.3);
+    game.pass.hit(1, 0.3);
     game.render(1 / 60);
     const addedFlash = r.info.programs.length - before - added;
     e.removeEnemy(drone);
@@ -44,7 +44,7 @@ const { open } = require('./harness');
     e.removeBeacon(beacon);
     e.removePickup(pick);
     ok('spawning drones, rings, markers, pickups and the boss compiles no new shaders', added === 0, { before, added });
-    ok('the first misprint flash compiles no new shaders', addedFlash === 0, { addedFlash });
+    ok('the first impact flash compiles no new shaders', addedFlash === 0, { addedFlash });
     // traffic: only the slots in use are uploaded, empty car types are skipped
     game.traffic.update(1 / 60, p.x, p.z);
     const used = game.traffic.meshes.filter((m) => m.count > 0),
@@ -84,23 +84,22 @@ const { open } = require('./harness');
     game.closeMap();
     game.render(1 / 60);
     ok('nothing is drawn behind the map', f4 === f3 && r.info.render.frame > f4);
-    // the district media live in the print pass: they add no draw calls and no geometry to the scene
+    // Halcyon's grey is laid on in the final pass: it adds no draw calls and no geometry to the scene
     game.state = 'draft';
     game.startRoam();
     game.state = 'draft';
     const callsWith = (on) => {
-      game.save.data.settings.media = on;
-      game.applySettings();
+      game.world.media.setHeld(on ? ['midtown', 'chelsea', 'downtown', 'fidi', 'uptown', 'harlem'] : []);
       game.render(1 / 60);
       game.render(1 / 60);
-      return game.misprint.sceneInfo.calls;
+      return game.pass.sceneInfo.calls;
     };
     const cOn = callsWith(true),
       cOff = callsWith(false);
     callsWith(true);
     const pAfter = r.info.programs.length;
     game.render(1 / 60);
-    ok('the district media add no draw calls (they are one more stage of the print pass)', cOn === cOff && r.info.programs.length === pAfter, {
+    ok('held ground adds no draw calls (its grey is one more step of the final pass)', cOn === cOff && r.info.programs.length === pAfter, {
       calls: cOn,
       off: cOff,
     });
@@ -147,7 +146,7 @@ const { open } = require('./harness');
       for (let k = 0; k < 30; k++) game.arch.update(game.camera.position); // and the modelled fire escapes, stoops and plant
       game.render(1 / 60);
       game.render(1 / 60);
-      const i = game.misprint.sceneInfo;
+      const i = game.pass.sceneInfo;
       ok('swinging over Bryant Park stays inside the scene budget (270 draw calls, 700k triangles)', i.calls <= 270 && i.triangles <= 700000, {
         calls: i.calls,
         tris: i.triangles,

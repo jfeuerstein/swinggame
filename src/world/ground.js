@@ -20,16 +20,15 @@ export const GROUND_HEAD = /* glsl */ `precision highp float;
 varying vec3 vW; varying float vDepth; varying vec2 vUv; varying vec3 vCol;
 ${INK_GLSL}
 // ground inks fade smoothly into the haze layer (buildings step, the ground does not)
-// a building's shadow on the ground: the shade ink, with a light hatch in the print
+// a building's shadow on the ground: the shade ink, flat
 vec3 shadowed(vec3 c){
   float sl = sunLight(vW, vec3(0.0, 1.0, 0.0));
-  if (sl > .99) return c;
-  vec3 sh = mix(c * .68, uShade * .84, .3);
-  float h = uPrint > .5 ? hatchLines(vW.xz, 1.0, vDepth, .14) * .3 * smoothstep(300.0, 80.0, vDepth) : 0.0;
-  sh = mix(sh, uDeep * .7, h);
-  return mix(c, sh, (1.0 - sl) * (1.0 - smoothstep(380.0, 520.0, vDepth)));
+  vec3 sun = mix(c, uLit, .13 * (1.0 - uNight));                     // the sun's own colour on open ground
+  if (sl > .99) return sun;
+  vec3 sh = mix(c * .66, uShade * .8, .34);
+  return mix(sun, sh, (1.0 - sl) * (1.0 - smoothstep(380.0, 520.0, vDepth)));
 }
-vec4 ink(vec3 c){ return vec4(printGrain(mix(shadowed(c), uHaze, hazeAmount(vDepth) * .94)), 1.0); }`;
+vec4 ink(vec3 c){ return vec4(air(shadowed(c), hazeAmount(vDepth) * .94), 1.0); }`;
 
 function mat(env, frag, opts = {}) {
   return new THREE.ShaderMaterial({ uniforms: env.uniforms, vertexShader: COMMON_V, fragmentShader: GROUND_HEAD + frag, ...opts });
@@ -80,6 +79,10 @@ function polyMesh(polys, y, material, skirt = 0) {
   m.matrixAutoUpdate = false;
   return m;
 }
+
+const BIKE = 1.7; // the width of a bicycle lane
+/** Two in five of the wider one-way streets have one, on the left, as the city lays them out. */
+const hasBikeLane = (s) => s.type === 1 && (s.dir === 1 || s.dir === 2) && s.w > 10.5 && Math.abs(Math.sin(s.len * 12.9898) * 43758.5453) % 1 < 0.45;
 
 export class Ground {
   /** plan: the parsed ground.bin (landuse.js), for the piers and the trees. */
@@ -144,7 +147,7 @@ export class Ground {
         env,
         /* glsl */ `
       void main(){
-        // flat ink with a few rows of short wave dashes, the way a poster draws a river.  Sparse and soft:
+        // flat colour with a few rows of short wave dashes.  Sparse and soft:
         // the dashes fade before they are small enough to merge into stripes, so the river reads as a calm
         // field of colour from the air and only shows its texture near the swing line.
         float lod = smoothstep(900.0, 90.0, vDepth);
@@ -167,6 +170,9 @@ export class Ground {
         gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`,
+        // set back in depth further than the island is (below), or seen low along a street the water would come up
+        // through the pavements
+        { polygonOffset: true, polygonOffsetFactor: 6, polygonOffsetUnits: 6 },
       ),
     );
     water.position.y = -1.6;
@@ -218,7 +224,7 @@ export class Ground {
         gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`,
-        // the island is the lowest layer: pushed a little back in depth so the streets, paths and lots printed on
+        // the island is the lowest layer: pushed a little back in depth so the streets, paths and lots drawn on
         // it always win, even where its long thin triangles run close past the camera
         { polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 },
       ),
@@ -342,7 +348,7 @@ export class Ground {
     const segs = streets.segs.filter((s) => s.atGrade);
     // junctions: every end that meets another street at an angle gets a setback, the distance from the
     // node at which the crossing street's asphalt ends.  Kerbs, lane lines and centre lines stop there,
-    // so no street's markings ever print across another, and the crossings sit just outside it.
+    // so no street's markings ever run across another, and the crossings sit just outside it.
     const nodes = new Map(),
       nk = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
     const ends = (sg) => {
@@ -416,14 +422,52 @@ export class Ground {
         float a0 = vUv.y - vJ.x, a1 = (len - vUv.y) - vJ.y;          // metres outside the junction at either end
         float out0 = step(0.0, a0) * step(0.0, a1);                     // 0 inside a junction box: plain asphalt there
         float ax = abs(vUv.x);
+        // the parking lane along each kerb is a step darker than the road between them, with its line; under all of it
+        // the patches and manholes every street in the city has
+        if (kind > .5 && kind < 3.5 && hw > 3.6) {
+          float park = smoothstep(hw - 2.25, hw - 2.2, ax) * out0;
+          c = mix(c, c * .9, park);
+          c = mix(c, uLow, (1.0 - smoothstep(.05, .05 + fwidth(ax), abs(ax - hw + 2.2))) * out0 * smoothstep(4.5, 5.0, min(a0, a1)) * lod * .3);
+        }
+        vec2 pc = vec2(vUv.x / 3.1, vUv.y / 11.0), pid = floor(pc), pf = fract(pc);
+        float ph = hash(pid + floor(len));
+        // a patch where the road was opened up, with the saw cut round it
+        vec2 pq = vec2(min(pf.x - .08, .92 - pf.x) * 3.1, min(pf.y - .1, .35 + .55 * fract(ph * 17.0) - pf.y) * 11.0);
+        float cut = min(pq.x, pq.y), dug = step(.68, ph) * lod, ca = fwidth(vUv.x) + .01;
+        c *= 1.0 - (step(.87, ph) * .26 - .1) * dug * smoothstep(-ca, ca, cut);
+        c *= 1.0 - .24 * dug * (1.0 - smoothstep(.04, .04 + ca, abs(cut))) * smoothstep(60.0, 20.0, vDepth);
+        if (kind > .5 && kind < 3.5) {
+          // the gutter: a darker run of old asphalt and grit against the kerb
+          c *= 1.0 - .13 * smoothstep(hw - 1.05, hw - .95, ax + .12 * sin(vUv.y * .7) * sin(vUv.y * .23)) * out0 * lod;
+          // tar run into the cracks: long wandering lines, a stretch at a time
+          float tx = vUv.x - hw * (hash(vec2(floor(vUv.y / 26.0), floor(len))) * 1.1 - .55) - (noise(vec2(vUv.y * .16, len)) - .5) * 1.6;
+          float tar = (1.0 - smoothstep(.035, .035 + fwidth(vUv.x) * 1.5, abs(tx))) * step(.35, hash(vec2(floor(vUv.y / 26.0) + 9.0, len)));
+          c *= 1.0 - .3 * tar * out0 * smoothstep(70.0, 25.0, vDepth);
+        }
+        if (kind > 1.1 && kind < 1.4) {
+          // a green lane for bicycles beside the parked cars, its line, and a pair of chevrons now and then
+          float bx = vUv.x * vJ.z - (hw - 2.2 - ${BIKE.toFixed(1)}), in1 = step(0.0, bx) * step(bx, ${BIKE.toFixed(1)}) * out0;
+          c = mix(c, mix(uStreet, uPark, .62), in1 * smoothstep(420.0, 160.0, vDepth));
+          float by = fract(vUv.y * vJ.z / 21.0) * 21.0, cx = abs(bx - ${(BIKE / 2).toFixed(2)});
+          float chev = step(cx, .5) * max(step(abs(by - 1.0 + cx * .8), .11), step(abs(by - 1.7 + cx * .8), .11));
+          float edge = 1.0 - smoothstep(.06, .06 + fwidth(vUv.x), abs(bx));
+          c = mix(c, uLow, max(chev * in1 * .8, edge * out0 * .75) * lod);
+        }
+        // manholes: an iron lid with its rim and a star of ribs, one in each block of asphalt or so, off the centre line
+        vec2 mh = vec2(vUv.x - hw * (.62 * hash(vec2(floor(vUv.y / 17.0), len + 3.0)) - .31), (fract(vUv.y / 17.0) - .5) * 17.0);
+        float hole = length(mh), ha = fwidth(vUv.x) * 1.5 + .004, near = smoothstep(120.0, 40.0, vDepth) * out0;
+        c *= 1.0 - .34 * (1.0 - smoothstep(.46, .46 + ha, hole)) * near;
+        c = mix(c, mix(uStreet, uLow, .25), (smoothstep(.36 - ha, .36, hole) - smoothstep(.4, .4 + ha, hole)) * near * .7);
+        c = mix(c, mix(uStreet, uLow, .25), step(hole, .3) * step(.5, fract(atan(mh.y, mh.x) * 1.2732)) * near * smoothstep(30.0, 14.0, vDepth) * .3);
         // kerb line in the deepest ink, which stops where the crossing street begins
         c = mix(c, uDeep, smoothstep(hw - .55, hw - .25, ax) * .8 * out0);
         float mid = out0 * smoothstep(5.0, 8.0, min(a0, a1));
         if (kind > 2.5 && kind < 3.5) c = mix(c, uAccent, smoothstep(.13, .07, abs(ax - .2)) * mid * lod);        // two-way: double centre line
-        float lanes = max(1.0, floor((hw * 2.0 - 4.4) / 3.2 + .5));
+        float bike = step(1.1, kind) * step(kind, 1.4) * ${BIKE.toFixed(1)}, road = hw * 2.0 - 4.4 - bike;   // what is left for the lanes
+        float lanes = max(1.0, floor(road / 3.2 + .5)), left0 = vUv.x + hw - 2.2 - bike * step(vJ.z, -.5);
         if (lanes > 1.5) {
-          float lw = (hw * 2.0 - 4.4) / lanes;
-          float lx = (vUv.x + hw - 2.2) / lw;
+          float lw = road / lanes;
+          float lx = left0 / lw;
           float inner = step(.5, lx) * step(lx, lanes - .5);
           float ln = smoothstep(.08, .04, abs(fract(lx + .5) - .5) * lw);
           float dash = step(.5, fract(vUv.y / 9.0));
@@ -436,11 +480,15 @@ export class Ground {
         c = mix(c, uLow, zeb * lod * .85);
         float arrive = vJ.z > .5 ? step(4.3, a1) * step(a1, 4.8) * step(.5, vJ.y) : vJ.z < -.5 ? step(4.3, a0) * step(a0, 4.8) * step(.5, vJ.x) : 0.0;
         c = mix(c, uLow, arrive * step(ax, hw - .6) * lod * .85);
+        // an arrow in each lane as it comes up to the junction, on the wide one-way streets
+        if (lanes > 1.5 && abs(vJ.z) > .5 && kind < 2.5) {
+          float lw = road / lanes, ay = (vJ.z > 0.0 ? a1 : a0) - 11.0, lx = left0 / lw;
+          float dx = abs(fract(lx) - .5) * lw, in1 = step(0.0, lx) * step(lx, lanes);
+          float head = step(0.0, ay) * step(ay, 1.5) * step(dx, ay * .36), shaft = step(1.5, ay) * step(ay, 4.2) * step(dx, .1);
+          c = mix(c, uLow, max(head, shaft) * in1 * lod * step(.5, vJ.z > 0.0 ? vJ.y : vJ.x) * .7);
+        }
         // highways: a shoulder line each side, no crossings
         if (kind > 3.5) c = mix(c, uLow, smoothstep(.12, .05, abs(ax - (hw - 1.4))) * out0 * lod * .7);
-        // after dark the street lamps print discs of accent ink on the asphalt
-        float lamp = step(length(vec2((fract(vUv.y / 32.0) - .5) * 32.0, ax - (hw - 1.6))), 2.3);
-        c = mix(c, uAccent, lamp * uNight * .3 * lod * out0);
         gl_FragColor = ink(c);
         #include <colorspace_fragment>
       }`,
@@ -506,8 +554,8 @@ export class Ground {
               i1 = hw + sw;
             wpos.push(ax + ox * i0, 0, az + oz * i0, ax + ox * i1, 0, az + oz * i1, bx + ox * i1, 0, bz + oz * i1, bx + ox * i0, 0, bz + oz * i0);
             wuv.push(0, along, sw, along, sw, along + L, 0, along + L);
-            if (side > 0) widx.push(b, b + 2, b + 1, b, b + 3, b + 2);
-            else widx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+            if (side > 0) widx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+            else widx.push(b, b + 2, b + 1, b, b + 3, b + 2);
           }
           along += L;
         }
@@ -533,7 +581,8 @@ export class Ground {
         const hw = s.w / 2,
           p = s.pts,
           last = p.length - 4;
-        const kind = s.type === 2 ? 4 : s.dir === 3 ? 3 : s.dir === 0 ? 0 : 1;
+        s.bike = hasBikeLane(s);
+        const kind = s.type === 2 ? 4 : s.dir === 3 ? 3 : s.dir === 0 ? 0 : s.bike ? 1.25 : 1;
         // dir 1: traffic runs with the digitised direction (arrives at the end), 2: against it
         const sense = s.dir === 1 ? 1 : s.dir === 2 ? -1 : 0;
         let along = 0;
@@ -581,7 +630,7 @@ export class Ground {
 
   _buildTrees(env, plan) {
     this.treeNear = { value: 0 }; // the near radius inside which trees are modelled (0: none are)
-    // Poster trees: a paper crown that always faces the camera, two-step lit from a fake sphere normal
+    // Far trees: a flat crown that always faces the camera, two-step lit from a fake sphere normal
     // with an ink rim, on an upright ink trunk.  Four crown shapes by species: round (planes, oaks,
     // lindens), oval (pears, ginkgos), airy (honeylocusts, pagoda trees) and conifer.  Far away a tree
     // is its crown alone (two triangles).
@@ -615,7 +664,7 @@ export class Ground {
             mv = viewMatrix * vec4(root + right * aCorner.x * (.1 + r * .05) + vec3(0.0, (aCorner.y * .5 + .5) * cy, 0.0), 1.0);
           }
           vC = aCorner * 1.08; vPart = aPart; vShape = aShape; vDepth = -mv.z;
-          // inside the near radius the tree is modelled (src/world/trees.js); the card hands over through a halftone
+          // inside the near radius the tree is modelled (src/world/trees.js); the card hands over through a dither
           vNearF = uNearR > 0.0 ? smoothstep(uNearR - 14.0, uNearR, length(cameraPosition.xz - aTree.xy)) : 1.0;
           vSeed = fract(sin(dot(aTree.xy, vec2(12.9898, 78.233))) * 43758.5453);
           vSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
@@ -631,7 +680,7 @@ export class Ground {
         uniform vec2 uRes;
         ${INK_GLSL}
         void main(){
-          if (vNearF < 1.0 && halftone(vNearF) < .5) discard;
+          if (vNearF < 1.0 && fade(vNearF) < .5) discard;
           vec3 c;
           if (vPart > .5) {
             float a = atan(vC.y, vC.x), r = length(vC);
@@ -664,16 +713,16 @@ export class Ground {
             c = l > .05 ? lit : dark;
             c = mix(c, mix(uPark, uDeep, .25), step(.78, fract(vSeed * 7.13)) * .45);
             float rimW = max(.075, fwidth(r) * 1.6);
-            c = mix(c, uDeep, step(edge - rimW, r) * (vShape > 2.5 ? step(.9, q) : 1.0));
+            c = mix(c, mix(uPark, uDeep, .4), step(edge - rimW * .6, r) * (vShape > 2.5 ? step(.9, q) : 1.0) * .6);
           } else c = uDeep;
-          // close to the camera a tree dissolves through a halftone instead of filling the screen
+          // close to the camera a tree dissolves through a dither instead of filling the screen
           float near = 1.0 - smoothstep(4.0, 9.0, vDepth);
-          if (near > 0.0 && halftone(1.0 - near) < .5) discard;
-          // trees between the camera and the hero open up into a halftone so the hero is never lost
+          if (near > 0.0 && fade(1.0 - near) < .5) discard;
+          // trees between the camera and the hero open up into a dither so the hero is never lost
           vec2 dv = (vNdc - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
           float clear = (1.0 - smoothstep(uHero.w * .7, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
-          if (clear > 0.0 && halftone(1.0 - clear) < .5) discard;
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          if (clear > 0.0 && fade(1.0 - clear) < .5) discard;
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
           #include <colorspace_fragment>
         }`,
     });

@@ -4,22 +4,22 @@
 // outlined in ink, for the people within about seventy metres and a light one for the rest, one instanced mesh
 // apiece; the walk cycle (legs and arms swinging about the hips and shoulders) runs in the vertex shader and each
 // person's shirt, trousers, skin and hair come from small palettes, so a hundred and thirty people cost twelve
-// draw calls.  People never pop: they arrive out of view or far away, and dissolve in and out through the print's
-// halftone screen.
+// draw calls.  People never pop: they arrive out of view or far away, and dissolve in and out through a
+// dither.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { INK_GLSL } from './sky.js';
-import { MEDIA, MEDIA_GLSL } from './media.js';
+import { MEDIA } from './media.js';
 import { mulberry32 } from '../core/util.js';
-import { outlineUniforms, INK } from '../core/toon.js';
+import { outlineUniforms } from '../core/toon.js';
 
 const PER = 64; // instances per build
-const SHIRTS = ['#e8452c', '#f5b83d', '#39c9bd', '#f6ead0', '#7fdca4', '#3a4470', '#f08a3c', '#9aa3b5', '#c94f7c', '#6c8a3a', '#2e6f9e', '#e6d3a3'];
+const SHIRTS = ['#a4584f', '#d9b25a', '#39c9bd', '#f6ead0', '#7fdca4', '#3a4470', '#b88a5c', '#9aa3b5', '#a8607c', '#6c8a3a', '#2e6f9e', '#e6d3a3'];
 const PANTS = ['#2b3150', '#1f2a3c', '#5a4636', '#3d5a80', '#7b6a58', '#2a2a2e', '#8a8f99', '#b55a3c'];
 const SKINS = ['#f2d3b5', '#e0b08a', '#c68b5e', '#a36a43', '#7a4a2c', '#5a3520'];
 const HAIR = ['#1b1612', '#3b2618', '#6b4226', '#b07a3c', '#d9c08a', '#9a9a9a'];
-// each district's locals dress the part where its medium has a wardrobe (src/world/media.js): its colours join the
+// each district's locals dress the part where it has a wardrobe (src/world/media.js): its colours join the
 // palettes, and three in four people there pick from them
 const addTo = (list, hex) => {
   const i = list.indexOf(hex);
@@ -143,16 +143,11 @@ export class Crowd {
     ) => /* glsl */ `attribute vec3 aPart; attribute vec4 aWalk; attribute vec3 aShirt; attribute vec3 aPants; attribute vec3 aSkin; attribute vec3 aHair;      // aWalk: phase, stride, hop, fade
         uniform float uW, uAspect;
         varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade;
-        uniform float uTime, uPrint;
-        ${MEDIA_GLSL}
+        uniform float uTime;
         void main(){
           vec3 p = position; float part = aPart.x;
-          // comic timing: with the print look on, the walk is held twelve poses a second; the locals take their
-          // district's rate (the Engraved Note and the Photocopy are drawn on threes, eight a second)
-          float rate = uMedia > .5 ? mediaRate((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz) : 12.0;
-          float T = uPrint > .5 ? floor(uTime * rate) / rate : uTime;
           // swing the limbs about their pivots; left and right are half a cycle apart
-          float sw = sin(T * aWalk.y + aWalk.x + (part == 2.0 || part == 3.0 ? 3.14159 : 0.0)) * (part > 0.5 ? .55 : 0.0) * step(.05, aWalk.y);
+          float sw = sin(uTime * aWalk.y + aWalk.x + (part == 2.0 || part == 3.0 ? 3.14159 : 0.0)) * (part > 0.5 ? .55 : 0.0) * step(.05, aWalk.y);
           // a stride below zero: stopped to look up at the hero going over, the phone held up in the right hand
           float gaze = step(aWalk.y, -.5);
           if (gaze > .5 && part == 4.0) sw = -2.05;
@@ -160,9 +155,9 @@ export class Crowd {
           if (part > 0.5) { p.y = aPart.y + dy * c - p.z * s; p.z = dy * s + p.z * c; }
           p.z -= max(0.0, p.y - 1.0) * .2 * gaze;                                          // leaning back to look up
           // a standing person breathes and shifts their weight
-          float idle = (1.0 - step(.05, aWalk.y)) * sin(T * 1.3 + aWalk.x) * .012;
+          float idle = (1.0 - step(.05, aWalk.y)) * sin(uTime * 1.3 + aWalk.x) * .012;
           p.x += idle * p.y;
-          p.y += abs(sin(T * aWalk.y + aWalk.x)) * .035 * step(.05, aWalk.y) + aWalk.z;
+          p.y += abs(sin(uTime * aWalk.y + aWalk.x)) * .035 * step(.05, aWalk.y) + aWalk.z;
           if (aPart.z > 2.5 && aPart.z < 3.5) p.y = position.y;
           vec3 shirt = aShirt, pants = aPants, skin = aSkin, hair = aHair;
           float t = aPart.z;
@@ -176,7 +171,7 @@ export class Crowd {
             outline
               ? `if ((aPart.z > 2.5 && aPart.z < 3.5) || vDepth > 70.0) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
           vec2 sn = normalize((viewMatrix * modelMatrix * vec4(n, 0.0)).xy + vec2(1e-5));
-          gl_Position.xy += sn * vec2(uW / uAspect, uW) * clamp(14.0 / max(gl_Position.w, .1), .45, 1.4) * .75 * gl_Position.w;`
+          gl_Position.xy += sn * vec2(uW / uAspect, uW) * clamp(14.0 / max(gl_Position.w, .1), .45, 1.4) * .45 * gl_Position.w;`
               : ''
           } }`;
     // palettes in linear floats, written per person into the instance colour attributes
@@ -193,22 +188,22 @@ export class Crowd {
       fragmentShader: /* glsl */ `precision highp float; varying vec3 vN; varying float vDepth; varying float vTone; varying vec3 vCol; varying float vFade;
         ${INK_GLSL}
         void main(){
-          if (vFade < .99 && halftone(vFade) < .5) discard;           // arriving or leaving: dissolve through the halftone screen
+          if (vFade < .99 && fade(vFade) < .5) discard;           // arriving or leaving: dissolve through the dither
           float l = dot(normalize(vN), uSunDir), band = l > .35 ? 2.0 : l > -.1 ? 1.0 : 0.0;
           vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
           vec3 c = mix(vCol * (band > 1.5 ? 1.0 : band > .5 ? .8 : .6), inkc, .22 + .3 * uNight);
           if (vTone > 2.5 && vTone < 3.5) c = mix(uWalk, uDeep, .4);
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
           #include <colorspace_fragment>
         }`,
     });
     const olMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
-      uniforms: { ...uni, uInk: { value: new THREE.Color(INK.ink) } },
+      uniforms: { ...uni },
       vertexShader: vert(true),
-      fragmentShader: /* glsl */ `precision highp float; uniform vec3 uInk; varying float vFade; varying float vDepth;
+      fragmentShader: /* glsl */ `precision highp float; varying float vFade; varying float vDepth;
         ${INK_GLSL}
-        void main(){ if (vFade < .99 && halftone(vFade) < .5) discard; gl_FragColor = vec4(uInk, 1.0);
+        void main(){ if (vFade < .99 && fade(vFade) < .5) discard; gl_FragColor = vec4(air(lineInk(), hazeAmount(vDepth) * .94), 1.0);
         #include <colorspace_fragment>
       }`,
     });
@@ -285,7 +280,7 @@ export class Crowd {
   _look(c, x, z) {
     const r = this.rnd,
       media = this.world.media,
-      wd = media && this.world.env.uniforms.uMedia.value > 0.5 && !media.isHeld(x, z) ? WARDROBE[media.mediumAt(x, z)] : null; // held ground dresses plain
+      wd = media && !media.isHeld(x, z) ? WARDROBE[media.mediumAt(x, z)] : null; // held ground dresses plain
     c.build = c.build !== undefined ? c.build : Math.floor(r() * 4);
     c.pal = [Math.floor(r() * BASE_S), Math.floor(r() * BASE_P), Math.floor(r() * SKINS.length), Math.floor(r() * HAIR.length)];
     if (wd && r() < 0.75) {

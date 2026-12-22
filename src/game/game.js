@@ -18,8 +18,8 @@ import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
 import { clamp, smooth, TAU } from '../core/util.js';
 import { view } from '../core/viewport.js';
-import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
-import { setLineViewport, lineUniforms } from '../world/inklines.js';
+import { setOutlineViewport } from '../core/toon.js';
+import { setLineViewport } from '../world/inklines.js';
 import { Fixtures } from '../world/fixtures.js';
 import { ArchParts } from '../world/archparts.js';
 import { Surfaces } from '../world/surfaces.js';
@@ -30,25 +30,22 @@ import { Bench } from './bench.js';
 import { Boats } from '../world/boats.js';
 import { HalcyonBoards } from '../world/billboards.js';
 import { Recruits } from './recruits.js';
-import { SpeedLines, Decals, Misprint } from '../player/motionfx.js';
+import { SpeedLines, Decals, FinalPass } from '../player/motionfx.js';
 import { SunShadow } from '../world/shadows.js';
 import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
 import { CityMap } from '../ui/map.js';
-import { MEDIA } from '../world/media.js';
 import { heldIds, inkMarks, raid } from './campaign.js';
-import { applyPlate } from './plates.js';
+import { applyInk } from './inks.js';
 import { Playtest } from '../ui/playtest.js';
 
-const WIPES = new Set(['photocopy', 'engraved', 'neon', 'silkscreen', 'picture', 'relief']); // media with a wipe of their own in css/style.css (#wipe[data-m=...])
-
 // hub postcards: where the hero perches for each district and the landmark they look out at
-const HUB_VIEWS = {
-  fidi: { perch: [40.7075, -74.0168], look: [40.713, -74.0132], lift: 0 }, // One World Trade Center
+export const HUB_VIEWS = {
+  fidi: { perch: [40.707, -74.0032], look: [40.7065, -74.0077], lift: 0, low: 18 }, // the Wall Street towers from the Seaport's roofs
   downtown: { perch: [40.7238, -73.9985], look: [40.713, -74.0132], lift: 0 },
   chelsea: { perch: [40.7402, -73.993], look: [40.7484, -73.9857], lift: 0 }, // the Empire State from the south-west
-  midtown: { perch: [40.7552, -73.9852], look: [40.7484, -73.9857], lift: 0 }, // the Empire State from the north
-  uptown: { perch: [40.7652, -73.9785], look: [40.783, -73.9655], lift: -12 }, // up Central Park from the south end
+  midtown: { perch: [40.745, -73.9745], look: [40.7484, -73.9857], lift: 0 }, // the Empire State against the sunset, from Murray Hill
+  uptown: { perch: [40.7765, -73.9638], look: [40.7662, -73.981], lift: -12 }, // across Central Park to the towers on its south side
   harlem: { perch: [40.8058, -73.9498], look: [40.758, -73.98], lift: 0 }, // the Midtown skyline, far off
 };
 
@@ -105,17 +102,13 @@ export class Game {
     this.save = save;
     this.speedLines = new SpeedLines(scene);
     this.decals = new Decals(scene, world.env);
-    this.misprint = new Misprint(renderer);
-    this.misprint.attachEnv(world.env.uniforms);
-    this.misprint.attachMedia(world.media);
+    this.pass = new FinalPass(renderer);
+    this.pass.attachEnv(world.env.uniforms);
+    this.pass.attachMedia(world.media);
     this.letters = new Letters(scene, camera);
     this.letters.onWord = () => this.run && (this.run.hush = Math.max(this.run.hush, 0.7)); // a word in the air and a move sign over the hero: one at a time
     this.letters.busy = () => this.hud?.bannerT > 0;
     this.letters.quietAt = (x, z) => world.media.isQuiet(x, z, 20);
-    this.letters.mediumAt = (x, z) => this.mediumIdAt(x, z);
-    this.letters.nightAt = () => world.env.uniforms.uNight.value > 0.5;
-    // ?media=debug paints each district's medium as one flat colour (to check the district map)
-    if (/[?&]media=debug\b/.test(location.search)) this.misprint.mat.uniforms.uMediaDebug.value = 1;
     this.sunShadow = new SunShadow(world.env);
     this.state = 'boot';
     this.run = null;
@@ -200,14 +193,6 @@ export class Game {
     this.boards?.setHeld(this.world.media.held || []);
   }
 
-  /** The programs for drawing the city straight to the screen, which only the clean look (no print pass) does. */
-  async _warmScreen() {
-    if (this._screenWarm) return;
-    this._screenWarm = true;
-    const r = this.renderer;
-    if (r.compileAsync) await r.compileAsync(this.scene, this.camera);
-    else r.compile(this.scene, this.camera);
-  }
   /**
    * Compile every shader program up front (hidden things too: far tiles, markers, drones, the boss), so the first
    * ring, drone or impact never stalls a frame while the GPU driver compiles.
@@ -225,18 +210,20 @@ export class Game {
       }
     });
     try {
-      // the print pass draws the scene into an offscreen target, which needs its own variant of every program; the one
-      // for the screen itself is only ever used by the clean look, so only a player on that waits for both
-      if (this.save.data.settings.print === false) await this._warmScreen();
-      this.misprint.warm();
-      r.setRenderTarget(this.misprint.rt);
-      if (r.compileAsync) await r.compileAsync(this.scene, this.camera);
-      else r.compile(this.scene, this.camera);
+      // held ground sends the picture through the last pass (an offscreen target, which needs its own variant of every
+      // program); a free city is drawn straight to the screen.  Both are ready before the first frame
+      this.pass.warm();
+      const both = [this.pass.rt, null];
+      if (!this.world.media.heldActive) both.reverse();
+      for (const rt of both) {
+        r.setRenderTarget(rt);
+        if (r.compileAsync) await r.compileAsync(this.scene, this.camera);
+        else r.compile(this.scene, this.camera);
+      }
       r.setRenderTarget(null);
     } catch (e) {
       console.warn('shader warm-up skipped', e);
     }
-    this._warmed = true;
     for (const o of hidden) o.visible = false;
     this.scene.remove(extra);
     // the boss arrives later: compile it as soon as it lands
@@ -249,8 +236,8 @@ export class Game {
         });
         this.scene.add(b);
         try {
-          if (this._screenWarm) r.compile(this.scene, this.camera);
-          r.setRenderTarget(this.misprint.rt);
+          r.compile(this.scene, this.camera);
+          r.setRenderTarget(this.pass.rt);
           r.compile(this.scene, this.camera);
         } catch (e) {
           /* not fatal */
@@ -340,7 +327,7 @@ export class Game {
       if (kind === 'sig') {
         this.impact(0.6);
         this.cam.addShake(0.2);
-      } else this.misprint.hit(0.3, 0.2);
+      } else this.pass.hit(0.3, 0.2);
       hp.tick('light');
     });
     p.on('jump', () => a.play('jump', 0.5));
@@ -499,7 +486,7 @@ export class Game {
     };
   }
 
-  /** Standing on a crown, a pyramid or a crane's cab: the camera pulls out for the view, and a long run up to it at sunset makes a cover. */
+  /** Standing on a crown, a pyramid or a crane's cab: the camera pulls out for the view, and a long run up to it at sunset makes a photo. */
   _perch(top) {
     const ft = Math.round(top.top * 3.281);
     this.audio.play('perfect', 0.35, 0.8);
@@ -508,7 +495,7 @@ export class Game {
     const label = top.kind === 'crane' ? 'Crane cab' : top.kind === 'pyramid' ? 'Pyramid top' : 'Crown';
     this.hud.banner(label, ft + ' ft' + (fresh ? ' · new perch' : ''), 'summit');
     if (this.run) this.run.addFlow(fresh ? 12 : 4);
-    // a summit cover: golden hour or sunset, and a chain of four or more that ended on the crown
+    // a summit photo: golden hour or sunset, and a chain of four or more that ended on the crown
     const b = this._lastBank,
       golden = ['golden', 'sunset', 'dusk'].includes(this.world.env.name);
     if (golden && b && b.links >= 4 && performance.now() - b.at < 1500 && top.kind !== 'crane')
@@ -533,7 +520,7 @@ export class Game {
     return true;
   }
 
-  /** A comic cover from the frame a beat from now: kept (six at most) in the save for the Album's Covers. */
+  /** A photo of the frame a beat from now: kept (six at most) in the save for the City tab. */
   _cover(caption) {
     this._coverReq = { caption, at: performance.now() + 900 };
   }
@@ -557,7 +544,7 @@ export class Game {
     list.push({ img: url, caption: r.caption, at: Date.now() });
     while (list.length > 6) list.shift();
     this.save.commit();
-    this.hud.toast('Cover shot', r.caption + ' · in the Album');
+    this.hud.toast('Photo kept', r.caption + ' · in the City tab');
   }
 
   _dust(impact) {
@@ -567,7 +554,7 @@ export class Game {
     this.decals.ring(p.x, fy, p.z, 1.6 + Math.min(impact, 40) * 0.07);
     if (impact > 26) {
       this.decals.crack(p.x, fy, p.z, 2.2 + Math.min(impact, 50) * 0.04);
-      this.misprint.hit(0.5, 0.25);
+      this.pass.hit(0.5, 0.25);
     }
     this.entities.fx.burst(p.x, p.y - 0.4, p.z, 0xf6ead0, Math.min(24, 6 + impact * 0.5), 5 + impact * 0.1, 0.6, 0.5, 3);
   }
@@ -613,7 +600,7 @@ export class Game {
     this.slowT = this.slowT0 = secs;
   }
   /**
-   * A comic inset of a door across the city: a frame drawn from a camera near `at`, taken on the next render (a beat
+   * An inset of a door across the city: a frame drawn from a camera near `at`, taken on the next render (a beat
    * before a drone lands there) and kept under `key`; showDoorShot puts it in the corner if the drone does win.
    */
   doorShot(at, key, drone = null) {
@@ -643,7 +630,7 @@ export class Game {
       cz = a.z + uz * 17 + ux * 6,
       cy = Math.max(a.y + 7, city.maxHeightNear(cx, cz, 6) + 5, city.maxHeightNear((cx + a.x) / 2, (cz + a.z) / 2, 4) + 4);
     // Only as many pixels as the inset has, no further than the blocks behind the door, and into a target of the kind
-    // the print pass draws the city in, so every shader it needs is one that is already in use: a second look at the
+    // the final pass draws the city in, so every shader it needs is one that is already in use: a second look at the
     // whole city at full size, straight to the screen, was a dropped frame in the middle of a swing (and the first
     // of them a long one).
     const w = 240,
@@ -682,7 +669,7 @@ export class Game {
     }
     R.setRenderTarget(null);
   }
-  /** Ask for a highlight frame for the end-of-shift comic page; it is taken a beat later, once the moment has
+  /** Ask for a highlight frame for the end-of-shift report; it is taken a beat later, once the moment has
    *  its lettering on it.  The best few (by weight) are kept, a couple of seconds apart at least. */
   snap(caption, weight = 1) {
     if (!this.run || this.run.roam || this.run.over) return;
@@ -730,29 +717,17 @@ export class Game {
     }
     this.haptic(14);
   }
-  /** Draws the frame; during a misprint flash the frame goes through the misregistration pass. */
+  /** Draws the frame. */
   render(dt) {
     const c = this.covered;
     if (c.hub || c.over || c.map) return; // the last frame stays on the canvas under the paper; save the battery
-    this.misprint.heroZ = this.world.env.uniforms.uHero.value.z; // the hero's depth is the page's register
-    const env = this.world.env,
-      st = this.save.data.settings;
-    // a variant cover prints the hub's page in one medium (src/ui/menus.js _coverPick)
-    const cov = this.state === 'hub' && st.media !== false && this.save.data.cover ? MEDIA.findIndex((m) => m.id === this.save.data.cover) : -1;
-    this.misprint.mat.uniforms.uForceM.value = cov >= 0 && this.open.portfolio().covers.has(this.save.data.cover) ? cov : -1;
-    // the clean look has no print pass: the district's medium arrives as its inks, mixed by where the hero is
-    if (!this.misprint.print && st.media !== false && this.player)
-      env.tintMedia(this.world.media.weights(this.player.pos.x, this.player.pos.z, (this._mw ||= [])));
-    else if (this._tinted !== false) env.tintMedia(null);
-    this._tinted = !this.misprint.print && st.media !== false;
-    outlineUniforms.uBoilO.value = this.world.env.uniforms.uBoil.value;
-    // the hero's outline at night: paper against the dark comic city and Halcyon's grey, ink where a district's own
-    // medium prints the night pale (src/player/avatar.js inkOutline)
-    if (this.avatar && this.player) this.avatar.setPaperAtNight(!(this.misprint.print && this.mediumIdAt(this.player.pos.x, this.player.pos.z)));
+    // the hour's palette, leaned toward the district the camera is in (free ground only: src/world/sky.js lean)
+    const at = this.camera.position;
+    this.world.env.lean(this.world.media.liveWeights(at.x, at.z, (this._mw ||= [])), dt);
     // the door a drone just beat you to: drawn first, copied out, then the frame proper draws over it
     if (this._doorReqs && this._doorReqs.length) this._takeDoorShot(this._doorReqs.shift());
     this.sunShadow.render(this.renderer, this.scene, this.camera);
-    this.misprint.render(this.scene, this.camera, dt);
+    this.pass.render(this.scene, this.camera, dt);
     // a highlight frame is copied straight after it is drawn (the canvas is not kept between frames)
     if (this._snapReq && performance.now() >= this._snapReq.at) this._takeSnap();
     if (this._coverReq && performance.now() >= this._coverReq.at) this._takeCover();
@@ -784,35 +759,23 @@ export class Game {
     this.reducedMotion = reduced;
     if (this.life) this.life.ticker.still = this.life.leaves.still = reduced;
     if (this.cam) this.cam.motionScale = reduced ? 0.25 : 1; // camera kick, FOV punch and shake
-    this.misprint.scale = reduced ? 0 : 1; // no print slip at all
+    this.pass.scale = reduced ? 0 : 1; // no punch at all
     this.speedLines.scale = reduced ? 0.35 : 1;
     if (this.entities) this.entities.still = reduced; // waypoint pins hold still: no bob, no ripple, no spring
     document.body.classList.toggle('reduced', reduced);
     document.body.classList.toggle('lefty', !!st.lefty);
     if (this.input) this.input.stickRadius = 70 / (st.sensitivity || 1);
     this.fpsCap = st.fpsCap || 0;
-    // the comic print: misregistered plates by depth, Ben-Day dots, hatching, drawn lines
-    const print = st.print !== false;
-    this.misprint.print = print;
-    if (!print && this._warmed) this._warmScreen().catch(() => {}); // switched to the clean look: its shaders, before it is seen
-    // a medium per district (src/world/media.js): the city is reprinted in the medium of the place; grain stays still with reduced motion
-    const media = st.media !== false;
-    this.world.env.uniforms.uMedia.value = media ? 1 : 0;
-    this.misprint.still = reduced;
     // the hero's poses flow at the full frame rate; posing on twos (twelve a second) is a look you can choose
     if (this.avatar) {
-      this.avatar.onTwos = print && st.anim === 'twos';
+      this.avatar.onTwos = st.anim === 'twos';
       this.avatar.ghostsOn = !reduced;
     }
     if (this.letters) {
-      this.letters.on = print;
       this.letters.all = st.hud === 'full';
       this.letters.still = reduced;
     }
-    applyPlate(this);
-    this.world.env.uniforms.uPrint.value = print ? 1 : 0;
-    outlineUniforms.uPrintO.value = print ? 1 : 0;
-    lineUniforms.uLineW.value = print ? 1.7 : 1.35; // the comic is drawn with a heavier pen
+    applyInk(this);
   }
 
   /** Rebuilds the hero's stats from the save (the kit, the sets, the crew member's knack) and the run's mods. */
@@ -896,7 +859,7 @@ export class Game {
     p.reset(s.x, s.y, s.z, heading);
     p.mode = 'ground';
     p.onRoof = true;
-    this.world.env.set(ch.time);
+    this.world.env.set((this.state === 'hub' && this.save.data.views[ch.id]) || ch.time);
     this.world.render.warm(s.x, s.z, this.state === 'hub' ? 520 : undefined); // the hub only needs the view; the rest streams in
     this.cam.dcur = undefined;
     this.cam.snap();
@@ -924,42 +887,19 @@ export class Game {
     this.player.frozen = true;
     this.applyLoadout();
     this.audio.setScene('menu');
-    this.syncHeld(); // the city as the save has it now: what the last shift printed, less what slipped
+    this.syncHeld(); // the city as the save has it now: what the last shift won back, less what slipped
     this._previewed = -1;
     this.menus.showHub();
   }
-  /** The id of the medium a point is printed in, or null with the district media switched off. */
-  mediumIdAt(x, z) {
-    return this.save.data.settings.media !== false && !this.world.media.isHeld(x, z) ? MEDIA[this.world.media.mediumAt(x, z)]?.id || null : null;
-  }
-  /** The medium of the place the open city resumes at. */
-  roamMedium() {
-    const q = this.save.data.world.pos,
-      s = q ? null : this.world.project(ROAM_START[0], ROAM_START[1]);
-    return q ? this.mediumIdAt(q[0], q[2]) : this.mediumIdAt(s.x, s.z);
-  }
-  /** The medium a chapter's district is printed in (for its wipe and its cover). */
-  chapterMedium(ch) {
-    return this.save.data.settings.media !== false && ch ? MEDIA.find((m) => m.district === ch.id)?.id || null : null;
-  }
-
-  /**
-   * Covers the screen while `fn` swaps the scene underneath, then opens it again.  The wipe is the medium's
-   * where it has one (Downtown's is a photocopier's scan bar), else the comic's page turn.  `medium` names the
-   * place being gone to; left out, it is wherever the hero stands.
-   */
-  transition(fn, medium) {
+  /** Covers the screen while `fn` swaps the scene underneath, then opens it again. */
+  transition(fn) {
     if (this._wiping) return; // a second tap during the wipe must not start a second run
     this._wiping = true;
-    // a page turn: three ink panels slam across the screen, then pull away to the next scene
     let w = this._wipe;
     if (!w) {
       w = this._wipe = Object.assign(document.body.appendChild(document.createElement('div')), { id: 'wipe' });
-      for (let i = 0; i < 3; i++) w.appendChild(document.createElement('i'));
+      w.appendChild(document.createElement('i'));
     }
-    const p = this.player?.pos,
-      m = medium !== undefined ? medium : p ? this.mediumIdAt(p.x, p.z) : null;
-    w.dataset.m = WIPES.has(m) ? m : '';
     w.classList.add('in');
     setTimeout(() => {
       try {
@@ -1025,21 +965,28 @@ export class Game {
       p = this.player,
       hit = {};
     const th = Math.max(40, city.heightAt(T.x, T.z));
-    // a flat roof near the perch with a clear line of sight to the landmark
+    // how far it is to this roof's edge going that way, if the city drops away below it
+    const brink = (x, z, dx, dz, h) => {
+      let d = 0;
+      while (d < 40 && city.heightAt(x + dx * d, z + dz * d) >= h - 0.4) d += 0.5;
+      return d < 40 && [6, 16, 30].every((q) => city.heightAt(x + dx * (d + q), z + dz * (d + q)) < h - 10) ? d : -1;
+    };
+    // a flat roof near the perch with a clear line of sight to the landmark, and its edge close by on that side
     const c0 = this.world.project(v.perch[0], v.perch[1]);
     let spot = null;
-    for (let r = 0; r <= 300 && !spot; r += 30)
-      for (let a = 0; a < (r ? 10 : 1) && !spot; a++) {
-        const x = c0.x + Math.cos(a * 0.628) * r,
-          z = c0.z + Math.sin(a * 0.628) * r,
+    for (let r = 0; r <= 320 && !spot; r += 20)
+      for (let a = 0; a < (r ? 14 : 1) && !spot; a++) {
+        const x = c0.x + Math.cos(a * 0.449) * r,
+          z = c0.z + Math.sin(a * 0.449) * r,
           h = city.heightAt(x, z);
-        if (h < 35 || h > 170 || city.heightAt(x + 3, z + 3) !== h || city.heightAt(x - 3, z - 3) !== h) continue;
+        if (h < (v.low || 35) || h > 170 || city.heightAt(x + 3, z + 3) !== h || city.heightAt(x - 3, z - 3) !== h) continue;
         const dx = T.x - x,
           dz = T.z - z,
           L = Math.hypot(dx, dz),
           ty = Math.max(h + 10, th * 0.55),
           dy = ty - (h + 1.4),
           D = Math.hypot(L, dy);
+        if (brink(x, z, dx / L, dz / L, h) < 0) continue;
         if (!city.raycast(x, h + 1.4, z, dx / D, dy / D, dz / D, D - 40, hit, false)) spot = { x, y: h + 0.56, z };
       }
     const s = spot || this.spawnPoint(v.perch[0], v.perch[1]);
@@ -1069,11 +1016,11 @@ export class Game {
     this.world.render.warm(ex, ez, 520);
     const sx = -dz,
       sz = dx; // to the hero's right
-    const camY = roof + 0.95;
+    const camY = roof + 1.6; // over the parapet
     this.cam.orbit = null;
     this.cam.postcard = {
-      from: new THREE.Vector3(ex - dx * 5.6 + sx * 0.62, camY, ez - dz * 5.6 + sz * 0.62),
-      to: new THREE.Vector3(T.x, camY + (th * 0.5 - camY) * 0.3 + v.lift, T.z),
+      from: new THREE.Vector3(ex - dx * 6.8 + sx * 0.76, camY, ez - dz * 6.8 + sz * 0.76),
+      to: new THREE.Vector3(T.x, camY + (th * 0.5 - camY) * 0.3 + v.lift - L * 0.055, T.z),
       side: new THREE.Vector3(sx, 0, sz),
     };
   }
@@ -1478,6 +1425,7 @@ export class Game {
     if (this.surfaces) this.surfaces.update(dt, this.player);
     if (this.fx) this.fx.apply(dt, this.player);
     this.player.step(dt, inp);
+    this.traffic.parked?.nudge(this.player);
     this.entities.update(dt);
     if (this.run) this.run.update(dt);
   }
@@ -1537,8 +1485,6 @@ export class Game {
       this._wasGround = p.mode === 'ground';
       this._gapCd = (this._gapCd || 0) - rawDt;
     }
-    const tu = this.world.env.uniforms.uTempo;
-    tu.value += ((playing ? p.tempo / 4 : 0) - tu.value) * Math.min(1, rawDt * 3);
     this.avatar.flowTier = tier;
     if (this.props) this.props.update(this.camera.position);
     if (this.arch) this.arch.update(this.camera.position);
@@ -1565,7 +1511,7 @@ export class Game {
     if (this.boards) this.boards.update(rawDt);
     this._heroOnScreen();
     this.world.render.update(p.pos.x, p.pos.z, 1);
-    this.traffic.update(live || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z);
+    this.traffic.update(live || this.state === 'hub' ? dt : 0, p.pos.x, p.pos.z, p.pos.y < 3, this.camera.position);
     if (this.state !== 'hub' && this.state !== 'boot') this.hud.update(rawDt);
     this.audio.wind(live ? p.speed : 0, p.mode !== 'ground');
     this.audio.strain(playing && p.mode === 'swing' ? p.gForce : 0);

@@ -911,7 +911,7 @@ export class Dispatch {
       this._newOrder();
       this._newOrder();
       this.spawnT = 7;
-      g.hud.toast('That is how we take it back', 'Every delivery prints a piece of the city in colour. Five minutes: go');
+      g.hud.toast('That is how we take it back', 'Every delivery brings a piece of the city back in colour. Five minutes: go');
       return;
     }
     // what the mods make of it
@@ -949,7 +949,7 @@ export class Dispatch {
     return 0.125 * (r.tier - 1) * (1 + (r.mods.styleTip || 0));
   }
 
-  /** A delivery prints the blocks round its door back in colour, more of them the better it was done. */
+  /** A delivery brings the blocks round its door back in colour, more of them the better it was done. */
   _print(o, photo) {
     const r = this.run,
       g = this.game,
@@ -960,6 +960,8 @@ export class Dispatch {
     if (!q) return;
     r.ink.push(q);
     r.hush = 1.3;
+    this.ents.fx.burst(this.player.pos.x, this.player.pos.y + 0.6, this.player.pos.z, 0x2fc7b5, 26, 13, 0.7, 0.8, 7);
+    this.ents.fx.burst(this.player.pos.x, this.player.pos.y + 0.6, this.player.pos.z, 0xffc72c, 18, 10, 0.55, 0.7, 7);
     g.letters.sfx('splat', this.player.pos, 1.15);
     g.audio.play('splash', 0.4, 1.35);
   }

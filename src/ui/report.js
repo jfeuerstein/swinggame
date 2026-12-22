@@ -48,7 +48,7 @@ export function shiftReport(m, r, onDone) {
     g = m.game,
     media = g.world.media,
     snaps = g.snaps || [];
-  if (k) g.syncHeld(); // what this shift printed, less what slipped
+  if (k) g.syncHeld(); // what this shift won back, less what slipped
   const bad = raid(m.save),
     freed = !!k && isFreed(m.save, r.chapter.id),
     left = freed && bad?.id === r.chapter.id ? bad.stains.length : 0;
@@ -156,7 +156,7 @@ export function shiftReport(m, r, onDone) {
       )
     : null;
 
-  // the small print
+  // the details
   const more = [
     D && ['Pay', tips(D.pay)],
     D && ['Tips on top', tips(D.tips)],

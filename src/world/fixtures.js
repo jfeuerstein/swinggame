@@ -7,7 +7,7 @@
 //
 // The fixtures are modelled to size in Blender (tools/blender/street_kit.py, tools/blender/furniture_kit.py), each
 // in a detailed version for the ones nearest the camera and a light one out to a few hundred metres; the two hand
-// over through the print's halftone, and the light ones dissolve the same way at the edge of their reach.  Every
+// over through a dither, and the light ones dissolve the same way at the edge of their reach.  Every
 // kind and both levels draw through two BatchedMeshes (one draw call each), and the ink outline is baked into the
 // geometry as a hull with its winding turned inside out, pushed out along the normal in the vertex shader, so the
 // outline costs no draw call of its own.  The signals run their own red-amber-green cycle.
@@ -40,7 +40,8 @@ const CFG = {
   shed: { kit: 'furniture', lo: 380, cap: 220, hi: 110, hiCap: 40, outline: [true, true] },
   postbox: { kit: 'furniture', lo: 140, cap: 20, hi: 45, hiCap: 4, outline: [false, true] },
 };
-const FADE = 10; // the halftone hand-over band, detailed to light
+const POOL = 3.6; // the light a street lamp lays on the road after dark: how far the bright part of it goes
+const FADE = 10; // the hand-over band, detailed to light
 const EDGE = 40; // ... and the light ones' dissolve at the edge of their reach
 
 /** A kit GLB as one geometry per fixture and level: position, normal and a tone per vertex. */
@@ -172,12 +173,11 @@ export class Fixtures {
         uLod: { value: 0 },
         uW: outlineUniforms.uW,
         uAspect: outlineUniforms.uAspect,
-        uInk: { value: new THREE.Color(INK.ink) },
         uGold: { value: new THREE.Color(INK.gold) },
         uAmber: { value: new THREE.Color(INK.orange) },
         uMint: { value: new THREE.Color(INK.mint) },
         uPaper: { value: new THREE.Color(INK.paper) },
-        uRed: { value: new THREE.Color(INK.red) },
+        uRed: { value: new THREE.Color('#c8453c') },
       },
       vertexShader: /* glsl */ `#include <batching_pars_vertex>
         attribute float aTone; attribute float aHull; uniform float uW, uAspect;
@@ -201,30 +201,30 @@ export class Fixtures {
           if (aHull > .5) {
             // the ink line: the hull pushed out across the screen, a constant few pixels wide whatever the distance
             vec2 n = normalize((mat3(viewMatrix) * vN).xy + vec2(1e-5));
-            float w = uW * .7 * clamp(14.0 / max(gl_Position.w, 0.1), 0.45, 1.6);
+            float w = uW * .4 * clamp(14.0 / max(gl_Position.w, 0.1), 0.45, 1.6);
             gl_Position.xy += n * vec2(w / uAspect, w) * gl_Position.w;
           }
         }`,
-      fragmentShader: /* glsl */ `precision highp float; uniform vec3 uInk, uGold, uAmber, uMint, uPaper, uRed; uniform float uLod;
+      fragmentShader: /* glsl */ `precision highp float; uniform vec3 uGold, uAmber, uMint, uPaper, uRed; uniform float uLod;
         varying vec3 vN; varying vec3 vW; varying float vDepth; varying float vTone; varying float vSeed; varying float vHand; varying float vOut; varying float vHull;
         ${INK_GLSL}
         void main(){
           // detailed near, light beyond: across the hand-over band each pixel shows exactly one of them
-          if (uLod > .5) { if (vHand > 0.0 && halftone(vHand) > .5) discard; }
-          else if ((vHand < 1.0 && halftone(vHand) < .5) || (vOut > 0.0 && halftone(1.0 - vOut) < .5)) discard;
+          if (uLod > .5) { if (vHand > 0.0 && fade(vHand) > .5) discard; }
+          else if ((vHand < 1.0 && fade(vHand) < .5) || (vOut > 0.0 && fade(1.0 - vOut) < .5)) discard;
           // the camera flies through lamp heads and signal arms: close up they dissolve instead of filling the screen
           float near = 1.0 - smoothstep(2.5, 6.0, vDepth);
-          if (vDepth < 2.5 || (near > 0.0 && halftone(1.0 - near) < .5)) discard;
+          if (vDepth < 2.5 || (near > 0.0 && fade(1.0 - near) < .5)) discard;
           if (vHull > .5) {
             if (vDepth < 4.5) discard;
-            gl_FragColor = vec4(uInk, 1.0);
+            gl_FragColor = vec4(air(lineInk(), hazeAmount(vDepth) * .94), 1.0);
             #include <colorspace_fragment>
             return;
           }
           vec3 n = normalize(vN);
           float l = dot(n, uSunDir), sun = l > .05 ? sunLight(vW, n) : 0.0, sh = mix(.74, 1.0, sun);
           float glow = smoothstep(.3, .8, uNight);
-          vec3 iron = mix(uDeep, uInk, .5);
+          vec3 iron = mix(uDeep, uShade, .14);
           float t = vTone;
           vec3 c = t < .5 ? mix(iron, uPaper, sun * .16)
             : t < 1.5 ? uGold * sh
@@ -253,7 +253,7 @@ export class Fixtures {
             vec3 lens = t < 7.5 ? uRed : t < 8.5 ? uAmber : uMint;
             c = abs(t - lit) < .5 ? mix(lens, vec3(1.0), .3) : mix(uDeep, lens, .28);
           }
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
           #include <colorspace_fragment>
         }`,
     });
@@ -284,7 +284,9 @@ export class Fixtures {
       return bm;
     });
     this.meshes = this.batches;
+    this._makePools();
     this._m4 = new THREE.Matrix4();
+    this._pool = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
     this._p = new THREE.Vector3();
     this._one = new THREE.Vector3(1, 1, 1);
@@ -294,9 +296,41 @@ export class Fixtures {
     this._dist = new Float32Array(8192);
   }
 
+  /** After dark each street lamp lays a pool of light on the road under it: two flat steps, like everything else. */
+  _makePools() {
+    const g = new THREE.CircleGeometry(POOL * 1.75, 28).rotateX(-Math.PI / 2);
+    this.poolMat = new THREE.ShaderMaterial({
+      uniforms: this.env.uniforms,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -8,
+      polygonOffsetUnits: -8,
+      vertexShader: `varying vec2 vP; varying float vDepth;
+        void main(){ vP = position.xz; vec4 mv = viewMatrix * instanceMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `precision highp float; varying vec2 vP; varying float vDepth;
+        ${INK_GLSL}
+        void main(){
+          float r = length(vP), aa = fwidth(r) + .02;
+          float a = .13 * (1.0 - smoothstep(${(POOL * 1.7).toFixed(2)} - aa, ${(POOL * 1.7).toFixed(2)}, r)) + .2 * (1.0 - smoothstep(${POOL.toFixed(2)} - aa, ${POOL.toFixed(2)} + aa, r));
+          gl_FragColor = vec4(uAccent * vec3(1.0, .72, .42), a * smoothstep(.6, 1.0, uNight) * (1.0 - hazeAmount(vDepth)) * (1.0 - smoothstep(220.0, 300.0, vDepth)));
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.pools = new THREE.InstancedMesh(g, this.poolMat, CFG.lamp.cap);
+    this.pools.name = 'lamplight';
+    this.pools.count = 0;
+    this.pools.renderOrder = 4;
+    this.pools.frustumCulled = false;
+    this.pools.matrixAutoUpdate = false;
+    this.group.add(this.pools);
+  }
+
   /** Re-pick the fixtures in reach when the camera has moved a few metres. */
   update(cam) {
     if (!this.batches || !this.kinds.length) return;
+    this.pools.visible = this.pools.count > 0 && this.env.uniforms.uNight.value > 0.6;
     const L = this._last;
     if (Math.hypot(cam.x - L.x, cam.z - L.z) < 4 && ++L.n < 30) return;
     L.x = cam.x;
@@ -347,6 +381,13 @@ export class Fixtures {
         d = dist[order[j]];
       q.setFromAxisAngle(up, D.yaw[i]);
       m4.compose(p.set(D.x[i], 0, D.z[i]), q, one);
+      if (k.kind === 'lamp' && j < this.pools.instanceMatrix.count) {
+        // under the head, which the arm holds out over the road
+        this._pool.makeTranslation(0, 0.05, 3.4).premultiply(m4);
+        this.pools.setMatrixAt(j, this._pool);
+        this.pools.count = j + 1;
+        this.pools.instanceMatrix.needsUpdate = true;
+      }
       if (d < hiR && k.geo[1] >= 0 && nHi < k.hiCap) {
         this._put(1, k.geo[1], m4, c, slot);
         nHi++;

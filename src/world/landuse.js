@@ -1,6 +1,6 @@
 // The ground between the buildings, as planned: every park lawn, wood, path, court, ball field,
 // pool, plaza, car park, pier, median and yard from the real survey (tools/build_ground.py), each
-// printed in its own flat pattern with an ink edge.
+// drawn in its own flat pattern with a line round it.
 import * as THREE from 'three';
 import { GROUND_HEAD } from './ground.js';
 import { KINDS, K } from './groundplan.js';
@@ -34,7 +34,7 @@ float boxIn(vec2 q, vec2 h){ return step(abs(q.x), h.x) * step(abs(q.y), h.y); }
 void main(){
   float kind = floor(vK.x + .5), sub = floor(vK.y + .5), sub2 = floor(vK.z + .5), edge = vK.w;
   vec2 q = vB.xy; vec2 hb = vB.zw;
-  // patterns print only up close; further out every use is one flat ink
+  // patterns are drawn only up close; further out every use is one flat colour
   float lod = smoothstep(420.0, 90.0, vDepth), lodN = smoothstep(160.0, 30.0, vDepth);
   vec3 lawn = mix(uPark, uParkLit, .34), white = mix(uLow, uLit, .25), paint = mix(white, uWalk, .1);
   vec3 c = lawn; vec3 ec = mix(uPark, uDeep, .45);
@@ -212,7 +212,7 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-// draw order: later kinds print over earlier ones
+// draw order: later kinds are drawn over earlier ones
 const ORDER = KINDS.map((_, i) => i);
 const CH = 1024,
   NEAR = 300;

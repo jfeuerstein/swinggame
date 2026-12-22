@@ -32,10 +32,10 @@ function fresh() {
     raid: null, // Halcyon back over a free district: { id, n, stains } (src/game/campaign.js), and shifts since the last one
     calm: 0,
     daily: {}, // yyyy-mm-dd -> best pay
-    rivals: {}, // medium id -> { wins, runs, best }  (src/game/rival.js)
+    rivals: {}, // district row id -> { wins, runs, best }  (src/game/rival.js)
     plates: {},
-    plate: '', // the plates won (medium id -> 1) and the one the hero is printed in ('' is the comic)
-    cover: '', // the hub's variant cover: '' for each chapter's own medium, or a medium id
+    plate: '', // the inks won (district row id, src/world/media.js -> 1) and the one the hero's line is drawn in ('' is plain)
+    views: {}, // the hour a district is seen at behind the menus (district id -> hour), for one whose main set is complete
     // open world: everything found or finished in the city
     world: {
       v: 2,
@@ -61,9 +61,6 @@ function fresh() {
       motion: 'auto',
       sensitivity: 1,
       fpsCap: 0,
-      print: true,
-      media: true,
-      looksV: 3,
       anim: 'smooth',
       nav: 'bearing', // a shift's waypoint: 'bearing' (the needle and the address) or 'arrow' (Assist: the full arrow)
       hud: 'essential', // what is on screen in play: 'essential' (what is needed now) or 'full' (speed, height, wind, street and minimap too)
@@ -149,13 +146,9 @@ export class Save extends Emitter {
     out.suits[CREW_START] = 1;
     out.suit = OLD_SUIT[out.suit] || out.suit;
     if (!out.suits[out.suit]) out.suit = CREW_START;
-    // the district media were the default until they proved harder to read than the comic; now a district prints in
-    // its medium only once the crew has freed it (Halcyon's grey everywhere else), so every save moves to that once,
-    // and the plain comic stays a choice in Settings
-    if (out.settings.looksV !== 3) {
-      out.settings.media = true;
-      out.settings.looksV = 3;
-    }
+    // the choices of look went when the city got one look of its own
+    for (const k of ['print', 'media', 'looksV']) delete out.settings[k];
+    delete out.cover;
     // a shift was scored in points until v3, and is measured in pay since: an old best in points would read as a
     // fortune in tips, so the bests start again
     if (!(d.v >= 3)) {

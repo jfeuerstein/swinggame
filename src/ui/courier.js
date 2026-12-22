@@ -10,8 +10,7 @@ import { CHARMS, LINES } from '../game/keepsakes.js';
 import { REGULARS } from '../game/customers.js';
 import { TOOLS } from '../game/gear.js';
 import { ownedTools } from '../game/campaign.js';
-import { wonPlates, applyPlate } from '../game/plates.js';
-import { MEDIA } from '../world/media.js';
+import { wonInks, applyInk } from '../game/inks.js';
 
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const swatch = (css) => h('span', { class: 'ln', style: 'background:' + css });
@@ -88,21 +87,29 @@ const VIEWS = {
       from: 'Free ' + DISTRICT_NAME[t.district] + ' and it is yours.',
     }));
   },
-  plates(m) {
+  inks(m) {
     const d = m.save.data;
     const wear = (id) => () => {
       d.plate = id;
-      applyPlate(m.game);
+      applyInk(m.game);
     };
     return [
-      { id: '', name: 'Comic', mark: () => swatch('#f6ead0'), own: true, on: !d.plate, words: ['The way everybody starts.'], wear: wear('') },
-      ...wonPlates(m.save).map((p) => ({
+      {
+        id: '',
+        name: 'Plain ink',
+        mark: () => swatch('linear-gradient(90deg,#161c36 50%,#f6ead0 50%)'),
+        own: true,
+        on: !d.plate,
+        words: ['Dark by day, pale by night. The way everybody starts.'],
+        wear: wear(''),
+      },
+      ...wonInks(m.save).map((p) => ({
         id: p.id,
-        name: p.plate,
-        mark: () => swatch('linear-gradient(90deg,' + p.spots.map((c, i) => c + ' ' + i * 33.4 + '% ' + (i + 1) * 33.4 + '%').join(',') + ')'),
+        name: p.ink,
+        mark: () => swatch(p.line),
         own: true,
         on: d.plate === p.id,
-        words: ['Your courier printed the way ' + DISTRICT_NAME[p.district] + ' is, wherever they swing. Won from ' + cap(p.rival.toLowerCase()) + '.'],
+        words: ['The line round your courier, at any hour. Won from ' + cap(p.rival.toLowerCase()) + ' in ' + p.name + '.'],
         wear: wear(p.id),
       })),
     ];
@@ -141,8 +148,8 @@ function keeps(m, all, slot, mark, words) {
 export function courierTab(m, body) {
   const d = m.save.data,
     g = m.game,
-    plates = d.settings.media !== false && wonPlates(m.save).length > 0;
-  if (!VIEWS[m.view] || (m.view === 'plates' && !plates)) m.view = 'crew';
+    inks = wonInks(m.save).length > 0;
+  if (!VIEWS[m.view] || (m.view === 'inks' && !inks)) m.view = 'crew';
   const items = VIEWS[m.view](m);
   const it = items.find((i) => i.id === m.picked) || items.find((i) => i.on) || items[0];
   const pick = (i) => {
@@ -203,7 +210,7 @@ export function courierTab(m, body) {
       act,
     ),
     strip,
-    segments([['crew', 'Crew'], ['charms', 'Charms'], ['lines', 'Lines'], ['tools', 'Tools'], ...(plates ? [['plates', 'Prints']] : [])], m.view, (v) => {
+    segments([['crew', 'Crew'], ['charms', 'Charms'], ['lines', 'Lines'], ['tools', 'Tools'], ...(inks ? [['inks', 'Inks']] : [])], m.view, (v) => {
       leaveCourier(m);
       m.view = v;
       g.audio.play('tab', 0.6);

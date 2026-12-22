@@ -1,5 +1,5 @@
 // A few boats working the rivers: the orange Staten Island ferry out of the Battery,
-// tour boats and tugs on the Hudson and the East River.  Flat poster inks, ink outline,
+// tour boats and tugs on the Hudson and the East River.  Flat colours, a thin outline,
 // a little bob and a paper wake.  Purely decorative.
 import * as THREE from 'three';
 import { INK_GLSL } from './sky.js';
@@ -47,7 +47,7 @@ const MODELS = {
       part(1.2, 3, 1.2, 0, 8, 2, INK.ink),
     ]),
   tour: () => join([part(5, 1.6, 22, 0, 0.6, 0, INK.paper), part(4.4, 2, 14, 0, 2.4, -1, '#3a4470'), part(4.6, 0.3, 15, 0, 3.55, -1, INK.paper)]),
-  tug: () => join([part(4.5, 1.8, 12, 0, 0.7, 0, INK.red), part(3.2, 2.4, 4.5, 0, 2.8, -1.2, INK.paper), part(0.9, 2.2, 0.9, 0, 4.6, -1.6, INK.ink)]),
+  tug: () => join([part(4.5, 1.8, 12, 0, 0.7, 0, INK.brick), part(3.2, 2.4, 4.5, 0, 2.8, -1.2, INK.paper), part(0.9, 2.2, 0.9, 0, 4.6, -1.6, INK.ink)]),
 };
 // routes in lat/lon, ping-ponged.  Points are mid-channel, measured from the real shorelines in the city data
 // (tools/test/world.js checks that every route stays on the water).
@@ -109,12 +109,13 @@ export class Boats {
       fragmentShader: `precision highp float; varying vec3 vN; varying vec3 vC; varying float vDepth;
         ${INK_GLSL}
         void main(){ float l = dot(normalize(vN), uSunDir); vec3 c = vC * (l > .3 ? 1.0 : l > -.1 ? .82 : .64); c = mix(c, uShade, uNight * .4);
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
           #include <colorspace_fragment>
         }`,
     });
     const ol = outlineMaterial(INK.ink);
-    ol.uniforms.uScale.value = 0.8;
+    ol.uniforms.uColor = world.env.uniforms.uDeep; // the hour's own dark, and thin: only the courier wears a heavy line
+    ol.uniforms.uScale.value = 0.5;
     const wakeGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
     const wakeMat = new THREE.MeshBasicMaterial({ color: INK.paper, transparent: true, opacity: 0.35, depthWrite: false });
     this.boats = ROUTES.map(([kind, pts, speed], i) => {
