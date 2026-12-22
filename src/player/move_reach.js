@@ -18,6 +18,8 @@ export const ZIP = {
   lift: 1.8, // how far above the lip, and
   off: 0.9, // how far out from the wall, the haul aims (clear of the parapet)
 };
+/** How far off the door being raced for a line can be thrown at it (m): the race ends on a throw, not on a landing. */
+const DOOR_LINE = 58;
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** Turns velocity `v` a share `k` of the way round toward the unit direction (ux,uy,uz), and gives it speed `spd`. */
@@ -107,6 +109,58 @@ export class ReachMoves {
     return best;
   }
 
+  /** Whether a line would reach the door being raced for (`doorFor`, set by the race): near, and nothing in the way. */
+  _doorTick(dt) {
+    const D = this.doorFor,
+      m = this.mode;
+    if (!D || (m !== 'air' && m !== 'swing' && m !== 'wall')) return (this.doorAt = null);
+    if ((this.doorT -= dt) > 0 && (!this.doorAt || this.doorAt === D)) return;
+    this.doorT = 0.08;
+    const p = this.pos,
+      dx = D.x - p.x,
+      dy = D.y + 2.2 - p.y,
+      dz = D.z - p.z,
+      d = Math.hypot(dx, dy, dz);
+    this.doorAt = d < DOOR_LINE && d > 6 && !(this.city.raycast(p.x, p.y + 0.4, p.z, dx / d, dy / d, dz / d, d, _hit, false) && _hit.t < d - 2.5) ? D : null;
+  }
+  /** The line goes to the door itself, and hauls the hero in to it. */
+  _doorLine() {
+    const D = this.doorAt;
+    this._startZip({ x: D.x, y: D.y + R, z: D.z, lip: null, ax: D.x, ay: D.y + R + 1.6, az: D.z, door: true }, false);
+    const z = this.zipS;
+    z.door = true;
+    z.top = Math.max(z.top, Math.min(64, this.vel.length() + 8)); // (never slower for having thrown it)
+    z.end = 20;
+    this.doorAt = null;
+    this.emit('doorLine');
+  }
+  /** Handed over on the line: it springs the hero off, up and on, along the front of the building if that is what is ahead. */
+  doorDone() {
+    if (this.mode !== 'zip' || !this.zipS.door) return;
+    const p = this.pos,
+      v = this.vel,
+      hs = Math.hypot(v.x, v.z) || 1;
+    let fx = v.x / hs,
+      fz = v.z / hs;
+    if (this.city.raycast(p.x, p.y + 1, p.z, fx, 0.35, fz, 32, _hit, false)) {
+      const n = fx * _hit.nx + fz * _hit.nz;
+      let tx = fx - n * _hit.nx,
+        tz = fz - n * _hit.nz,
+        tl = Math.hypot(tx, tz);
+      if (tl < 0.05) (tx = -_hit.nz), (tz = _hit.nx), (tl = 1);
+      fx = tx / tl;
+      fz = tz / tl;
+      this.heading += angDiff(this.heading, Math.atan2(-fx, -fz));
+    }
+    const out = clamp(hs, 22, 34);
+    this.mode = 'air';
+    this.airTime = this.modeTime = this.zipShot = 0;
+    this.jumpsLeft = this.stats.doubleJump;
+    v.set(fx * out, 14, fz * out);
+    this.swingLock = 0.3;
+    this.emit('launch', true);
+  }
+
   _startZip(perch, launch) {
     if (this.mode === 'swing') this._release(false, true);
     const p = this.pos;
@@ -149,7 +203,7 @@ export class ReachMoves {
     this.diving = false;
     this.zipLaunch = launch;
     this._bank('line');
-    this.emit('zip');
+    this.emit('zip', !!perch.door);
   }
 
   _zip(h, hold) {

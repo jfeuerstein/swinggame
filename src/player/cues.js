@@ -37,6 +37,8 @@ const CUE = {
   spire: [['release', 'LET GO · SLING']],
   zip: [['tap', 'ZIP UP']],
   launch: [['hold', 'HOLD · LAUNCH']],
+  door: [['tap', 'LINE TO IT']],
+  doorgo: [['release', 'LET GO, THEN PRESS']],
   trick: [['swipe', 'TRICK']],
   knock: [['up', 'BOOST AT IT']],
   reel: [['reel', 'REEL']],
@@ -101,9 +103,12 @@ export class MoveCues {
     // hauled up a zip line: the ledge stays marked (locked), and holding as you come over springs you off it
     if (m === 'zip' && p.zipS) {
       const z = p.zipS;
+      if (z.door) return null;
       return z.bit ? this._cue('launch', 'launch', { at: ledgeAt(z.lip || p.zipTarget), mark: 'ledge', lock: true }) : null;
     }
     if (m === 'rail') return this._cue('rail', 'rail');
+    // the door being raced for, within a line's throw: nothing else matters
+    if (p.doorAt) return this._cue('door', m === 'air' ? 'door' : 'doorgo', { at: { x: p.doorAt.x, y: p.doorAt.y + 2, z: p.doorAt.z }, mark: 'door' });
     if (m === 'wall') return p.wallKind === 'up' ? this._cue('wall', 'wall') : this._cue('wall', 'wallrun');
     // the corner a whip is going round stays marked (locked) until it lets you go
     if (m === 'whip' && p.whip) {

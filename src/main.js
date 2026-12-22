@@ -135,13 +135,19 @@ async function boot() {
     notice({
       id: 'cut',
       title: 'Your last shift was cut short',
-      text: cut.got + (cut.got === 1 ? ' delivery' : ' deliveries') + ' and ' + Math.round(cut.pay) + ' tips from it are banked.',
+      text: [
+        cut.got ? cut.got + (cut.got === 1 ? ' delivery' : ' deliveries') + ' and ' + Math.round(cut.pay) + ' tips from it are banked.' : '',
+        cut.left ? 'The race you were losing as you left counts as lost.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
       actions: [['OK', null, true]],
     });
   // leaving the app (home button, app switcher, closing the tab) saves right away
   const flush = () => {
     try {
       if (game.open && game.open.active) game.open._savePos();
+      if (game.run && !game.run.over && game.state !== 'hub') game.run.dispatch?.park();
       save.commit();
     } catch (e) {
       /* best effort */

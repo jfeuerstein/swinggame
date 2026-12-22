@@ -22,10 +22,12 @@ const CRUISE = 30, // metres up, in the canyon, before it settles to the courier
   TURN = 28, // metres a corner is worth when the way is chosen: one avenue and one street rather than a staircase
   GRID = 38, // metres down the way it waits, for the courier to take the order
   AIR = 26, // metres of open air it wants in front of the courier, to fly in,
-  LEVEL = 10, // how far in front of them it is when the race is level: just up ahead, a couple of seconds from being passed,
-  CLOSE = 4.5, // how much further for every second it is winning by (or nearer, and then behind, for every one it is losing by),
-  HANG = 1.2, // and for every one past the third: a courier in front has it over their shoulder, still in the frame,
-  TAIL = -12, // until it has dropped as far behind as this
+  LEVEL = 4, // how far in front of them it is when the race is level: at their shoulder, where they can see it,
+  CLOSE = 6, // how much further for every second it is winning by (or nearer, and then behind, for every one it is losing by),
+  OVER = 1.2, // seconds: behind by this much it is just past their shoulder, and
+  HANG = 1.2, // it hangs on there, in the frame, dropping only so much for every second more,
+  CLEAR = 5, // until they are this far clear of it.  Then it is beaten for now and falls away down the street for real,
+  DROP = 15, // so far for every second, out of sight: when it is seen again it is because it is catching up
   BLIND = -13, // metres behind a courier that their camera does not see,
   SHOULDER = 2.8, // how much higher it goes by than it flies: a tall frame has room over the courier's head and none beside them
   GONE = 8, // seconds clear at which it is off on its own
@@ -44,7 +46,9 @@ const PUSH = 0.045,
 export const CLIMB = 16;
 const UP = 1,
   DOWN = 0.5,
-  FALL = 0.15;
+  FALL = 0.15,
+  DEEP = 0.4; // (from further up than a door can be reached from, the drop itself takes time)
+const HIGH_UP = 48;
 /** How far it is from one place to another for somebody who has to get up there, in metres. */
 export const asFlown = (a, b) => Math.hypot(b.x - a.x, b.z - a.z) + (b.y > a.y ? (b.y - a.y) * UP : (a.y - b.y) * DOWN);
 export const BEHIND = 1.35,
@@ -54,7 +58,9 @@ const WAYS = [0, 0.18, -0.18, 0.36, -0.36, 0.6, -0.6, 0.9, -0.9], // the ways it
   _hit = {};
 const lerp = (a, b, k) => a + (b - a) * k;
 /** Metres in front of the courier (less than nothing: behind) that a margin of `m` seconds puts a drone at. */
-const spot = (m, level, tail) => (m < 3 ? level - CLOSE * m : Math.max(tail, level - CLOSE * 3 - HANG * (m - 3)));
+const spot = (m, level) => (m < OVER ? level - CLOSE * m : level - CLOSE * OVER - HANG * (Math.min(m, CLEAR) - OVER) - DROP * Math.max(0, m - CLEAR));
+/** The same for a flagship: it is too big to lose, and stays about them whatever the number says. */
+const loom = (m, level) => (m < 3 ? level - 4.5 * m : Math.max(-29, level - 13.5 - 1.2 * (m - 3)));
 const smooth = (k) => ((k = clamp(k, 0, 1)), k * k * (3 - 2 * k));
 
 /** The part of a segment from the point on it nearest (x, z) to one of its ends (0 or 1), as [x, z] points. */
@@ -275,7 +281,9 @@ export class Racer {
     this.over = over;
     this.level = level;
     this.wide = wide;
-    this.tail = wide ? TAIL * 2.4 : TAIL;
+    this.spot = wide ? loom : spot;
+    this.lost = false; // it has been left behind, out of sight, and
+    this.back = false; // is catching up again (for one frame: src/game/dispatch.js says so)
     this.path = (from && world.city.heightAt(from.x, from.z) < 3 && racePath(world, from, drop, true)) || racePath(world, pick, drop);
     this.drop = drop;
     this.crow = asFlown(pick, drop);
@@ -284,6 +292,8 @@ export class Racer {
     this.retime(time);
     this.pace = 1; // the rubber band,
     this.load = 1; // and what a second race at the same time holds it up by
+    this.via = null; // the drone of the race that is finished first, when there are two
+    this.mine = 0;
     this.phase = 'hover'; // hover (at the pickup) -> start -> race -> leave
     this.wait = 0; // seconds until it sets off, once the order is taken
     this.s = Math.min(this.path.len * 0.25, this.path.at[1] + grid); // metres along the path, and the point on it that comes next
@@ -385,17 +395,26 @@ export class Racer {
     }
     this.held = Math.max(0, this.held - dt);
     if (this.phase === 'race') this._run(dt, p, v, f);
+    else if (this.phase === 'start') this.gauge(p);
     if (!this.free) this._put(dt, p);
     return this.left <= 0;
   }
 
-  /** Seconds the courier is ahead by: what the drone still needs, less what the courier would at the drone's own pace. */
+  /**
+   * Seconds the courier is ahead by: what the drone still needs, less what the courier would at the drone's own pace.
+   * With another race to finish on the way (`via`: that one's drone), it is by that door, and this drone is only held up
+   * until it is reached.
+   */
   gauge(p) {
     const D = this.drop,
-      far = Math.hypot(D.x - p.x, D.z - p.z),
-      up = D.y - p.y,
-      mine = (far + up * (up > 0 ? UP : FALL)) / this.par + this.round;
-    return (this.margin = this.down + this.wait + this.left / this.load - mine);
+      q = this.via,
+      at = q ? q.drop : p,
+      up = D.y - at.y,
+      way = Math.hypot(D.x - at.x, D.z - at.z) + (up > 0 ? up * UP : -up * FALL + Math.max(0, -up - HIGH_UP) * DEEP);
+    this.mine = way / this.par + this.round; // seconds the courier needs
+    let eta = this.left / this.load;
+    if (q && eta > q.mine) eta = q.mine + this.left - q.mine * this.load;
+    return (this.margin = this.down + this.wait + eta - this.mine - (q ? q.mine : 0));
   }
 
   /**
@@ -424,6 +443,9 @@ export class Racer {
     this.near += ((v ? (v.x * (D.x - p.x) + v.z * (D.z - p.z)) / far : 0) - this.near) * Math.min(1, dt * 1.5); // how fast the courier is closing on the door
     this.left -= rate * dt;
     this.gone = m < -(this.gone ? GONE - 2 : GONE);
+    this.back = this.lost && m < CLEAR - 2;
+    if (m > CLEAR + 1) this.lost = true;
+    else if (this.back) this.lost = false;
     const alone = this.gone || this.left < BRAKE || far < 60;
     if (!alone && v && this._company(dt, p, v, f, m, (D.x - p.x) / far, (D.z - p.z) / far)) return;
     if (this.free) this._ownWay();
@@ -433,7 +455,7 @@ export class Racer {
       if (v) this._follow(p, v.x, v.z);
     }
     const due = ((this.path.len - this.s) / Math.max(dt, this.left)) * rate, // what gets it there on time
-      goal = alone ? this.left * crow : Math.max(20, far - spot(m, this.level, this.tail)), // metres from the door it ought to be now
+      goal = alone ? this.left * crow : Math.max(20, far - this.spot(m, this.level)), // metres from the door it ought to be now
       v0 = (alone ? crow * rate : this.near) + (this.away - goal) * 0.9;
     this.v = this.held > 0 ? HELD : this.left < BRAKE || due > HURRY ? due : clamp(v0, 3, FAST);
     this.s = Math.min(this.path.len, this.s + this.v * dt);
@@ -482,7 +504,7 @@ export class Racer {
     }
     this.way += angDiff(this.way, this.goal) * Math.min(1, dt * 5);
     // (up a wall the way on is up: it goes up in front of it, out from the wall, where a climber is looking)
-    const at = spot(m, this.level, this.tail),
+    const at = this.spot(m, this.level),
       up1 = !!(f && f.climb),
       by = 1 - clamp(at / 26, 0, 1), // how nearly it is going past them: over their head then, and not beside them
       climb = up1 ? clamp(at, -4, 26) : (this.wide || SHOULDER) * (this.wide ? smooth(1 - Math.abs(at) / 22) : by),

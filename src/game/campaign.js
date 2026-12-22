@@ -199,11 +199,14 @@ export function free(save, id) {
  * paid.  `save.data.pending` is kept up to date by the shift itself (src/game/dispatch.js _keep).  Returns it, or null.
  */
 export function bankPending(save) {
-  const p = save.data.pending;
+  const p = save.data.pending,
+    left = save.data.left; // closed in the middle of a race that was being lost: 1, or 2 to an ace (dispatch.js park)
   delete save.data.pending;
-  if (!p || !p.got || !ORDER.includes(p.id)) return null;
+  delete save.data.left;
+  if (left) save.data.streak = left > 1 ? 0 : Math.floor((save.data.streak || 0) / 2);
+  if (!p || !p.got || !ORDER.includes(p.id)) return left ? { got: 0, pay: 0, left } : null;
   recordShift(save, p.id, p.got, p.ink || []);
   save.addCoins(p.pay || 0);
   save.data.stats.shifts++;
-  return p;
+  return { ...p, left };
 }

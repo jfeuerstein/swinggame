@@ -359,7 +359,10 @@ const camp = await import('../../src/game/campaign.js');
   ok(
     pools.every(
       (pl, i) =>
-        Object.keys(pl).length === i + 4 - (i >= 2 ? 1 : 0) && pl[pk.DISTRICT_PACKAGE[camp.ORDER[i]]] === 1.8 && pl[pk.DISTRICT_SPECIAL[camp.ORDER[i]]] > 0,
+        Object.keys(pl).length === i + 4 - (i >= 2 ? 1 : 0) &&
+        pl[pk.DISTRICT_PACKAGE[camp.ORDER[i]]] === Math.max(...Object.values(pl)) &&
+        pl.parcel < pl[pk.DISTRICT_PACKAGE[camp.ORDER[i]]] &&
+        pl[pk.DISTRICT_SPECIAL[camp.ORDER[i]]] > 0,
     ) && pools.every((pl, i) => pools.every((q, j) => j === i || !q[pk.DISTRICT_SPECIAL[camp.ORDER[i]]])),
     'each district adds its own package to the mix, weighted most, plus one only it hands out',
     pools.map((pl) => Object.keys(pl).join('+')),

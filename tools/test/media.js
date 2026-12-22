@@ -407,7 +407,7 @@ const { open } = require('./harness');
 
     // ---------------------------------------------------------------- held districts (the campaign)
     // world.media.setHeld / liberate / isHeld: a held district is drained (cool, light, about a fifth of its own colour);
-    // the hero and the markers keep theirs; a liberation wave frees it in about three seconds; held and free ground follow
+    // the hero and the markers keep theirs; a liberation wave frees it in about five seconds; held and free ground follow
     // the district map, and nothing off the six districts is ever held
     {
       const { DISTRICTS, MEDIUM_BY_HOOD, heldFromQuery } = await import('./src/world/media.js');
@@ -585,7 +585,7 @@ const { open } = require('./harness');
       let freed = null;
       const wave = map.liberate('midtown', hp.x, hp.z).then((v) => (freed = v));
       const sat = () => stats(grab()).city;
-      tickFrames(17);
+      tickFrames(29);
       const mid = {
         at: map.liberating,
         hero: map.isHeld(hp.x, hp.z),
@@ -593,12 +593,12 @@ const { open } = require('./harness');
         radius: Math.round(map.waveRadius()),
         sat: +sat().toFixed(3),
       };
-      tickFrames(50);
+      tickFrames(82);
       await wave;
       settle();
       const after = { at: map.liberating, held: map.held, far: map.isHeld(un.x, un.z), on: map.heldUniforms.uHeldOn.value, freed, sat: +sat().toFixed(3) };
       ok(
-        'liberate: colour floods out from the point over about three seconds, then the district is free (and setHeld still works after it)',
+        'liberate: colour floods out from the point over about five seconds, then the district is free (and setHeld still works after it)',
         mid.at === 'midtown' &&
           !mid.hero &&
           mid.far &&

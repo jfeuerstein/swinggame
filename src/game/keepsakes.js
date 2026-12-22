@@ -83,6 +83,7 @@ export const CHARMS = [
     minus: 'boosts take half as long again to come back',
     apply: (s, m) => {
       m.bumper = 1;
+      m.knock = 25;
       s.dashCooldown *= 1.5;
     },
   },

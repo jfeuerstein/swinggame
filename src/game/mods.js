@@ -45,6 +45,7 @@ export function baseRunMods() {
     lead: 0, // more pay for every second won by
     drafting: 0, // a push in a Halcyon drone's wake
     bumper: 0, // knocked drones stay down longer, and beating one pays more
+    knock: 5, // tips for knocking one down
     hot: 0, // each win counts for more of a streak
     bounty: 0, // the quick drones' orders pay far more
     rush: 0, // a shorter shift that pays half as much again
@@ -135,10 +136,19 @@ export const MODS = [
     s.bag += 1;
   }),
   // ---- the race
-  mod('headstart', 'Head Start', 'flag', 'route', 'common', 2, 'Every drone leaves 2.5 s after you, and each second you win by pays 3% more.', (s, m, n) => {
-    m.droneDelay += 2.5 * n;
-    m.lead += 0.03 * n;
-  }),
+  mod(
+    'headstart',
+    'Head Start',
+    'flag',
+    'route',
+    'common',
+    2,
+    'Every drone leaves 2.5 s after you, and each second you win by pays 3% more, up to ten.',
+    (s, m, n) => {
+      m.droneDelay += 2.5 * n;
+      m.lead += 0.03 * n;
+    },
+  ),
   mod(
     'bumper',
     'Wrecking Ball',

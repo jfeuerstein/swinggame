@@ -186,7 +186,8 @@ const CELL = 30; // metres per texel
 const BLUR = 2; // box radius in cells; three passes come close to a Gaussian (about 150 m of blend)
 // the held map is finer: held and free ground meet along a band of about 40 m (two passes of a three-cell box)
 const HCELL = 15;
-const WAVE_T = 3; // seconds for the colour to flood back across a district
+const FREE_T = 5.2; // seconds for the colour to flood back across a district won back: long enough to be watched from the roofs (game.js _freed)
+const WAVE_T = 3; // ...and for Halcyon to drain one, or so
 const SPLASH_T = 1.1; // ...and for a delivery's blot to burst
 const FADE_T = 0.6; // with reduced motion the district fades back instead
 const WAVE_R0 = 60; // the wave's radius grows as r0 (e^kt - 1): a few blocks in the first second, the whole district by the end
@@ -438,7 +439,7 @@ export class MediaMap {
     if (this.liberating === id) return this.wave.promise;
     if (!this.heldSet.has(id) || !Number.isFinite(x) || !Number.isFinite(z)) return Promise.resolve(false);
     if (this.wave) this._endWave(true, false);
-    return this._startWave({ kind: 'free', id, x, z, far: this._reach(id, x, z), T: WAVE_T });
+    return this._startWave({ kind: 'free', id, x, z, far: this._reach(id, x, z), T: FREE_T });
   }
   /**
    * The other way about, once per save: Halcyon takes a district.  It must be free; its colour drains in from the far

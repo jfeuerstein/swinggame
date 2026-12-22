@@ -69,6 +69,6 @@ export class Approach {
       this.cost = k > 0 ? inTheWay(this.world, p, to) : wall;
     }
     const goal = wall + (this.cost - wall) * k;
-    return (this.extra = fresh ? goal : this.extra + (goal - this.extra) * Math.min(1, dt * 2.5));
+    return (this.extra = fresh ? wall : this.extra + (goal - this.extra) * Math.min(1, dt * 2.5)); // (from what it was told: it slides from there)
   }
 }

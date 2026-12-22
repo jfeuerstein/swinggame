@@ -26,7 +26,7 @@ const REACH = 13,
 /** What each flagship is good for, as the crow flies (m/s: a courier never stops between stops, so more than a drone);
  * how much more for every stop it is behind (and less for every one it is ahead), and how much it eases off for each
  * time it has already won this race. */
-const PACE = [19.2, 16.6, 19.8, 18.2, 20, 22.5],
+const PACE = [21.2, 17.6, 20.8, 20.6, 22, 22.9],
   PRESS = 0.12,
   LEAD = 30, // the most a stop won or lost is worth on the way to the next (metres): each is a race of its own
   AGAIN = 0.04;
@@ -124,6 +124,7 @@ export class Showdown {
     this.started = false;
     this.done = false;
     this.count = 0;
+    this.log = [];
     this.track = { x: 0, y: 0, z: 0 };
     this.racer = null;
     this.approach = new Approach(run.game.world); // what is in front of the live stop
@@ -248,6 +249,7 @@ export class Showdown {
     this._hum();
     this.run.knocker.update(dt, this.knocked === this.live ? [] : [this.target]);
     // the flagship flies its way to the stop (unless it has just been hit: it wallows for a moment, shaking it off)
+    this.run.player.doorFor = this.stops[this.live];
     this.racer.round = this.approach.update(dt, this.run.player.pos, this.stops[this.live], this.racer.wall);
     const there = this.racer.update(dt, this.run.player.pos, this.run.player.vel, this.face);
     this.boss.spin = this.racer.down * 0.4;
@@ -286,7 +288,10 @@ export class Showdown {
       b = this.boss,
       name = r.chapter.boss.name;
     st.owner = who;
+    this.log.push({ who, by: Math.abs(this.racer.gauge(r.player.pos)) }); // (what each stop was won or lost by, for the report)
+    this.run.player.doorFor = null;
     if (who === 'me') {
+      this.run.player.doorDone();
       this.mine++;
       b.hp = Math.max(0, b.hp - 1);
       const sh = b.shields.find((s) => !s.dead);
@@ -382,7 +387,8 @@ export class Showdown {
   cleanup() {
     this.game.cam.closer = this.game.avatar.ready = false;
     this.game.cam.rival = null;
-    this.run.player.knockAt = null;
+    const p = this.run.player;
+    p.knockAt = p.doorFor = p.doorAt = null;
     this.game.audio.drone(0);
     this.boards?.dispose();
     this.boards = null;

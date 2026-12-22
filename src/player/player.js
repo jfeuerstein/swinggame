@@ -87,6 +87,9 @@ export class Player extends Emitter {
     this.zipTarget = new THREE.Vector3();
     this.zipLaunch = false;
     this.zipS = null; // the zip under way (src/player/move_reach.js)
+    this.doorFor = null; // the door being raced for (src/game/dispatch.js, src/game/showdown.js),
+    this.doorAt = null; // while a line would reach it
+    this.doorT = 0;
     this.zipShot = 0; // how far the zip's line has flown out (0..1)
     this.invuln = 0;
     this.hurtT = 0;
@@ -243,6 +246,7 @@ export class Player extends Emitter {
       // just before touching down (or the instant after) a tap is a roll out of the landing
       if (this._queueRoll()) return;
       if (this.mode === 'ground') return this._jump(1);
+      if (this.doorAt) return this._doorLine();
       const perch = this.findPerch();
       if (perch) return this._startZip(perch, inp.hold);
       if (this.mode === 'wall') return this._wallJump();
@@ -465,7 +469,12 @@ export class Player extends Emitter {
       this.heading += this.turnRate * dt;
     }
 
+    this._doorTick(dt);
     if (m === 'air') {
+      // the door in reach: the next press is a line to it, whatever else there is to hang one on
+      if (hold && this.doorAt && this.swingLock <= 0.15) this._doorLine();
+    }
+    if (this.mode === 'air' && m === 'air') {
       this.gliding = this.stats.glide > 0 && hold && this.swingLock <= -0.25 && this.noAnchorT > 0;
       if (!this._whipTick(dt, inp, hold) && hold && !this.lineBlocked && !(this.padPress > 0) && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding)
         this._attach(inp.steer);

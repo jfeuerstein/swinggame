@@ -65,6 +65,7 @@ const G = {
   dice: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><circle cx="8.7" cy="8.7" r="1.5" class="f"/><circle cx="15.3" cy="15.3" r="1.5" class="f"/><circle cx="12" cy="12" r="1.5" class="f"/>',
   jar: '<path d="M7 7.5h10v11a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 18.5zM6 4h12v3.5H6z"/><circle cx="10.5" cy="17" r="1.6" class="f"/><circle cx="13.7" cy="14" r="1.6" class="f"/>',
   double: '<rect x="3" y="10.5" width="10.5" height="10" rx="1"/><path d="M8 7V3.5h13V14h-4M3 14.5h10.5"/>',
+  door: '<path d="M6.5 21V3.5h11V21M4 21h16"/><circle cx="14" cy="12.5" r="1.3" class="f"/>',
   drop: '<path d="M12 2.5c4.5 5.5 7 8.8 7 12a7 7 0 0 1-14 0c0-3.2 2.5-6.5 7-12z"/><path d="M8.5 14.5a3.5 3.5 0 0 0 3 3.5"/>',
   shield: '<path d="M12 2.5l8 3v6c0 5-3.5 8.3-8 10-4.5-1.7-8-5-8-10v-6z"/><path d="M8.3 11.7l2.7 2.7 4.7-5"/>',
   pocket: '<path d="M4 5h16v8.5a8 7.5 0 0 1-16 0zM4 9h16"/><path d="M12 12v5M9.5 14.5h5"/>',

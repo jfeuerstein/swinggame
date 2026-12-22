@@ -288,6 +288,10 @@ export class Hud {
     this.locNewT = secs;
     this.slow = 0;
   }
+  /** Whether something is being said already: a headline, news, a line of coaching or a lesson.  The rest waits its turn. */
+  get saying() {
+    return !!this.lesson || this.bannerT > 0 || this.toastT > 0 || this.toastQ.length > 0 || this.hintT > 0 || !!this.openerEl;
+  }
   /**
    * A one-line coaching hint.  It really is once in a while: the same words wait `gap` seconds before they
    * can show again, and stop after `max` showings in a session (a player who has read it three times knows).
@@ -655,7 +659,7 @@ export class Hud {
     if (this.toastT > 0) {
       this.toastT -= dt;
       if (this.toastT <= 0) this.toastEl.classList.remove('on');
-    } else if (this.toastQ.length && this.bannerT <= 0 && !this.openerEl) {
+    } else if (this.toastQ.length && this.bannerT <= 0 && !this.openerEl && !(this.hintT > 0)) {
       const [a, b, c] = (this.toastNow = this.toastQ.shift());
       this.toastA.textContent = a;
       this.toastB.replaceChildren(b || '', c ? h('div', { class: 'c' }, c) : '');
@@ -663,6 +667,9 @@ export class Hud {
       this._stackAt = -9; // what keeps clear of the column measures it again at once
       this.toastT = 2.4 + Math.min(2.4, (b || '').length * 0.03); // long enough to read what it says
     }
+
+    // a small lesson steps aside for the length of anything else that is said, and comes back
+    this.flag('tutAside', this.tut, 'aside', this.toastT > 0 || this.bannerT > 0 || this.hintT > 0);
 
     // --- slow updates: the street, the speed, the minimap
     if (this.slow <= 0) {
@@ -700,7 +707,9 @@ export class Hud {
     // (one thing at a time: while a first lesson is up, no signs for other moves)
     const o0 = (this._co ||= { x: 0, y: 0 }),
       seen = this.project(p.pos.x, p.pos.y + 1.2, p.pos.z, o0); // (never with the hero out of frame)
-    const sign = seen && !!(c && c.level > 0 && c.items.length) && !BASIC.has(this.lesson) && !(this.game.run?.hush > 0 && !URGENT.has(c.id));
+    const b = this.betAt,
+      over = !!b && Math.abs(b.x - o0.x) < 105 && Math.abs(b.y - 34 - (o0.y - 48)) < 52; // (an order on the way has its pay standing there)
+    const sign = seen && !over && !!(c && c.level > 0 && c.items.length) && !BASIC.has(this.lesson) && !(this.game.run?.hush > 0 && !URGENT.has(c.id));
     if (sign) {
       const key = c.key + c.level;
       if (this.cache.cue !== key) {
@@ -733,7 +742,7 @@ export class Hud {
       if (this.game.letters) this.game.letters.dimTitle = sign;
     }
     // the mark: a whip corner always (unless cues are off), a ledge while zipping is still being learned
-    const mk = c && c.at && c.level >= 0 && (c.mark === 'corner' || c.mark === 'drone' || c.level > 0) ? c : null;
+    const mk = c && c.at && c.level >= 0 && (c.mark === 'corner' || c.mark === 'drone' || c.mark === 'door' || c.level > 0) ? c : null;
     const o = (this._cm ||= { x: 0, y: 0 });
     const shown = !!mk && this.project(mk.at.x, mk.at.y, mk.at.z, o) && o.x > -20 && o.x < view.w + 20 && o.y > this._stackBottom() + 8 && o.y < view.h + 20;
     if (shown) {

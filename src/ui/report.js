@@ -75,7 +75,8 @@ export function shiftReport(m, r, onDone) {
           : 'Off the shift',
     ),
     r.victory || !r.reason ? null : h('div', { class: 'k' }, r.reason),
-    h('div', { class: 'pay' }, h('b', {}, fmtNum(Math.round(r.pay))), h('span', {}, 'tips'), r.victory ? stars(r.stars) : null),
+    // (what a lost race paid is not what anybody wants to know about it)
+    sd && !r.victory ? null : h('div', { class: 'pay' }, h('b', {}, fmtNum(Math.round(r.pay))), h('span', {}, 'tips'), r.victory ? stars(r.stars) : null),
     r.newBest ? h('div', { class: 'best' }, 'Your best yet') : D && r.best ? h('div', { class: 'k' }, 'Best ' + fmtNum(Math.round(r.best))) : null,
   );
 
@@ -103,11 +104,30 @@ export function shiftReport(m, r, onDone) {
       ]
     : sd
       ? [
+          // every stop, and what it was won or lost by: the near ones are why there is another go in it
           h(
             'div',
-            { class: 'key', style: 'margin-top:18px' },
-            h('span', {}, h('b', {}, String(sd.mine)), ' stops yours'),
+            { class: 'legs', role: 'list', style: 'margin-top:20px' },
+            ...sd.log.map((s, i) => {
+              const by = s.by < 9.95 ? s.by.toFixed(1) : String(Math.round(s.by));
+              return h(
+                'div',
+                {
+                  role: 'listitem',
+                  class: s.who === 'me' ? 'me' : 'them',
+                  'aria-label': 'Stop ' + (i + 1) + (s.who === 'me' ? ', yours by ' : ', lost by ') + by + ' seconds',
+                },
+                h('i', {}, String(i + 1)),
+                h('b', {}, (s.who === 'me' ? '+' : '−') + by + ' s'),
+              );
+            }),
+          ),
+          h(
+            'div',
+            { class: 'key', style: 'margin-top:14px' },
+            h('span', {}, h('b', {}, String(sd.mine)), ' yours'),
             h('span', {}, h('b', {}, String(sd.theirs)), ' ' + r.chapter.boss.name + '’s'),
+            r.victory ? null : h('span', {}, 'first to ', h('b', {}, String(sd.need))),
           ),
         ]
       : [];
@@ -169,29 +189,32 @@ export function shiftReport(m, r, onDone) {
     );
 
   const got = r.unlocked.map(won).map(([mark, n, d]) => row({ mark, n, d }));
-  const frames = snaps.length
-    ? h(
-        'div',
-        { class: 'frames' },
-        ...snaps.map((sn) => {
-          // a square out of a tall picture, with the whole courier in the middle of it
-          const k = sn.img.width / sn.img.height,
-            y = k < 1 && sn.at ? Math.round(100 * Math.min(1, Math.max(0, (sn.at - k / 2) / (1 - k)))) : 66;
-          return h(
-            'figure',
-            {},
-            h('img', { alt: '', style: `object-position:50% ${y}%`, src: sn.img.toDataURL('image/jpeg', 0.82) }),
-            h('figcaption', {}, sn.caption),
-          );
-        }),
-      )
-    : null;
+  const frames =
+    (sd ? !r.freed && r.victory : true) && snaps.length // (none of a lost race; and a district just freed has had its picture)
+      ? h(
+          'div',
+          { class: 'frames' },
+          ...snaps.map((sn) => {
+            // a square out of a tall picture, with the whole courier in the middle of it
+            const k = sn.img.width / sn.img.height,
+              y = k < 1 && sn.at ? Math.round(100 * Math.min(1, Math.max(0, (sn.at - k / 2) / (1 - k)))) : 66;
+            return h(
+              'figure',
+              {},
+              h('img', { alt: '', style: `object-position:50% ${y}%`, src: sn.img.toDataURL('image/jpeg', 0.82) }),
+              h('figcaption', {}, sn.caption),
+            );
+          }),
+        )
+      : null;
 
   // the details
+  const redrawn = r.redrawn || 0; // what mods dealt again cost
   const more = [
     D && ['Pay', tips(D.pay)],
     D && ['Tips on top', tips(D.tips)],
-    D && r.pay - D.pay - D.tips > 1 && ['Knocks, tricks and the rest', tips(r.pay - D.pay - D.tips)],
+    D && r.pay + redrawn - D.pay - D.tips > 1 && ['Knocks, tricks and the rest', tips(r.pay + redrawn - D.pay - D.tips)],
+    redrawn > 0 && ['Three others', ['−', ...tips(redrawn)]],
     D && D.delivered && ['Average lead on the drone', Math.round(D.lead) + ' s'],
     D && D.best && ['Best delivery', [...tips(D.best.paid), ' · ' + PACKAGES[D.best.type].name]],
     D && D.asks && ['For what the packages asked', tips(D.asks)],
@@ -235,7 +258,25 @@ export function shiftReport(m, r, onDone) {
             h('button', { class: 'btn g', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Later'),
             h('button', { class: 'btn', onclick: m._start(at, () => shiftReport(m, r, onDone)).showdown }, 'Race ' + r.chapter.boss.name),
           ]
-        : [h('button', { class: 'btn', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Continue')]),
+        : sd && !r.victory
+          ? [
+              // beaten: straight back into it, with the same mod and none of the ceremony
+              h('button', { class: 'btn g', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Hub'),
+              h(
+                'button',
+                {
+                  class: 'btn',
+                  onclick: m.click(() => g.transition(() => g.startShift(at, { showdown: true, quick: true, mods: Object.keys(r.held) })), 'start'),
+                },
+                'Race again',
+              ),
+            ]
+          : D && !r.daily
+            ? [
+                h('button', { class: 'btn g', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Hub'),
+                h('button', { class: 'btn', onclick: m._start(at, () => shiftReport(m, r, onDone)).shift }, 'Next shift'),
+              ]
+            : [h('button', { class: 'btn', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Continue')]),
     ),
   );
   if (r.unlocked.length) g.audio.play('levelup', 0.7);

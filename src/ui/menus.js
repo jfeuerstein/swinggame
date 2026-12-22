@@ -271,7 +271,7 @@ export class Menus {
       grip = hasTool(this.save, 'b_gecko'),
       rank = rec.rank || 0,
       back = showdownReady(this.save, ch.id),
-      rule = rank && !STREETS[ch.id].two ? streetRule(ch.id, 0, 0, rank) : STREETS[ch.id], // (Harlem draws its two afresh each shift)
+      rule = !STREETS[ch.id].two ? streetRule(ch.id, 0, 0, rank) : { ...STREETS[ch.id], text: (rank ? 'Three' : 'Two') + ' districts’ rules at once' }, // (Harlem draws them afresh each shift)
       close = this.click(() => this.closeOverlay(), 'back');
     this.sheet(
       ranked(ch.name, rank),
@@ -391,16 +391,13 @@ export class Menus {
       ch = CHAPTERS[chapter],
       key = d.stats.shifts + ':' + chapter + ':' + district(this.save, ch.id).got + (race ? ':race' : '');
     const worn = this.save.build({}).mods?.bumper ? ['bumper'] : []; // (the Cat Bell does it already)
-    if (!this._packed || this._packed.key !== key)
-      this._packed = {
-        key,
-        choices: race
-          ? rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, {}, [...NOT_IN_A_RACE, ...worn])
-          : rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, packagePool(ch.id, ORDER), worn),
-      };
-    if (!this._packed.choices.length) return onPick(null);
+    const packed = (this._packed ||= {}), // (each district's own, or a look at another would deal again)
+      deal = (packed[key] ||= race
+        ? rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, {}, [...NOT_IN_A_RACE, ...worn])
+        : rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, packagePool(ch.id, ORDER), worn));
+    if (!deal.length) return onPick(null);
     const sub = race ? 'One mod, for the race with ' + ch.boss.name + '.' : 'A mod to start the shift with. Deliveries bring more.';
-    this._draft(this._packed.choices, {}, 'Pack one', sub, onPick, () => (onBack ? onBack() : this.closeOverlay()));
+    this._draft(deal, {}, 'Pack one', sub, onPick, () => (onBack ? onBack() : this.closeOverlay()));
   }
   draft(choices, run, onPick, onAgain) {
     const cost = run.redrawCost;
@@ -498,11 +495,9 @@ export class Menus {
         ? h(
             'div',
             { class: 'note', style: 'margin-top:12px' },
-            D.bag.some((o) => !o.last) && D.streak > 1
+            D.bag.some((o) => !o.last) && D.streak > 0
               ? 'What you have delivered counts. The race you are in is lost, and ' +
-                  (D.bag.some((o) => o.ace && !o.last) ? 'the whole of' : 'half') +
-                  ' your streak of ' +
-                  D.streak +
+                  (D.streak < 2 ? 'your streak' : (D.bag.some((o) => o.ace && !o.last) ? 'the whole of' : 'half') + ' your streak of ' + D.streak) +
                   ' with it.'
               : 'What you have delivered counts, and your streak stands.',
           )

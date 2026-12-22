@@ -12,6 +12,9 @@ import { fmtTime, clamp } from '../core/util.js';
 import { view } from '../core/viewport.js';
 import { CONDITION } from '../game/packages.js';
 
+/** A lead, in whole seconds, as the sign has it. */
+const secs = (s) => (Math.round(s) ? (s > 0 ? '+' : '−') + Math.abs(Math.round(s)) + ' s' : 'level');
+
 export class DispatchHud {
   constructor(hud) {
     this.hud = hud;
@@ -43,6 +46,9 @@ export class DispatchHud {
     this.dpt = h('div', { id: 'dronept', class: 'hide' }, (this.dptA = h('i', { class: 'a' })), icon('drone'), (this.dptM = h('span')));
     hud.el.append(this.dpt);
     this._pt = { x: 0, y: 0 };
+    // the second order, said at its own pin in the street: what going round by it adds, and how the race would stand after
+    this.bet = h('div', { id: 'bet', class: 'hide' }, (this.betA = h('b')), (this.betB = h('em')));
+    hud.el.append(this.bet);
     this.wind = h('div', { id: 'wind', class: 'hide' });
     hud.el.append(this.wind);
   }
@@ -62,6 +68,7 @@ export class DispatchHud {
     this._wind(run);
     if (!on) {
       this.pointAt(null);
+      this._bet(null, D);
       return;
     }
     const t = D.last ? 'Last call' : D.overtime ? 'Overtime' : fmtTime(Math.max(0, D.clock) + 0.99);
@@ -70,7 +77,7 @@ export class DispatchHud {
     // the order being worked
     const o = D.focused,
       won = D.won;
-    this.card.classList.toggle('hide', !o && !won);
+    this.el.classList.toggle('hide', !o && !won); // (nothing on the board for a moment: no empty sign over it)
     this.race.classList.toggle('hide', !!won || !o || o.state !== 'carried');
     // a delivery just made: the sign says so before it says where to next
     if (c.won !== won) {
@@ -94,7 +101,8 @@ export class DispatchHud {
     const dr = o && o.drone;
     // (the payroll drone comes first while there is one to chase)
     const rich = D.payroll && !D.payroll.leaving;
-    this.pointAt(rich ? D.payroll.pos : dr && dr.e && !dr.e.dead && dr.racing ? dr.pos : null);
+    // (nor is one that has been left behind pointed at: it is out of the race until it is seen to be back in it)
+    this.pointAt(rich ? D.payroll.pos : dr && dr.e && !dr.e.dead && dr.racing && !dr.lost ? dr.pos : null, rich);
     if (c.rich !== !!rich) this.dpt.classList.toggle('rich', (c.rich = !!rich));
     const off = D.dark > 0;
     if (c.off !== off) this.el.classList.toggle('off', (c.off = off));
@@ -113,7 +121,7 @@ export class DispatchHud {
         const rg = o.regular;
         if (carried && rg) this.fNote.replaceChildren(h('b', {}, rg.name), ' “' + rg.line + '”');
         else this.fNote.textContent = carried && o.note ? '“' + o.note + '”' : '';
-        c.noteT = this.fNote.textContent && !this.hud.lesson ? (rg ? 6.5 : 4) : 0; // (a lesson is on: one thing to read at a time)
+        c.noteT = this.fNote.textContent && !this.hud.saying ? (rg ? 6.5 : 4) : 0; // (one thing to read at a time)
         this.fNote.classList.toggle('hide', !c.noteT);
         c.fpay = c.what = '';
       }
@@ -152,7 +160,8 @@ export class DispatchHud {
         d = Math.hypot(dx, dz);
       // how far, or how the package is holding up once it is a good deal worse for the trip
       const k = carried && o.parcel && CONDITION.has(o.type) ? Math.max(0, o.parcel.cond) : 1;
-      this.hud.set('dFDist', this.fDist, k < 0.85 ? '' : d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m');
+      const m = Math.hypot(d, s.y - p.pos.y); // (as its pin has it: a roof overhead is not no distance at all)
+      this.hud.set('dFDist', this.fDist, k < 0.85 ? '' : m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m / 10) * 10 + ' m');
       this.hud.set('dFCond', this.fCond, k < 0.85 ? Math.round(k * 100) + '% whole' : '');
       this.hud.flag('condLow', this.fCond, 'low', k < 0.5);
       // the bearing, relative to where the camera looks (screen up is straight ahead)
@@ -224,10 +233,18 @@ export class DispatchHud {
     }
     if ((c.chipT = (c.chipT || 0) - dt) <= 0) {
       c.chipT = 0.25;
+      // in a race there is one other order worth a glance: the one on the way, or a special one, or else the nearest
+      const racing = !!o && o.state === 'carried',
+        near = (q) => Math.hypot(q.pick.x - p.pos.x, q.pick.z - p.pos.z),
+        rank = (q) => (D.onTheWay(q) ? 0 : q.priority || q.last ? 1e4 : 2e4) + near(q),
+        open = racing ? D.board.filter((q) => q !== o) : null,
+        best = open && open.length ? open.reduce((a, q) => (rank(q) < rank(a) ? q : a)) : null;
+      let bet = null;
       for (const b of this.chips.children) {
         if (b._gone) continue;
-        const q = b._o,
-          mine = q.state === 'carried',
+        const q = b._o;
+        b.classList.toggle('hide', racing && q.state === 'open' && (q !== best || D.bag.length >= p.stats.bag));
+        const mine = q.state === 'carried',
           s = mine ? q.drop : q.pick,
           dx = s.x - p.pos.x,
           dz = s.z - p.pos.z,
@@ -239,11 +256,42 @@ export class DispatchHud {
           then = mine ? q.drone.margin : way ? D.detour(q) : 0,
           to = b.children[2];
         b.children[1].firstChild.textContent = (both ? '+' : '') + Math.round(both ? pay.pay + pay.extra : pay.pay);
-        b.children[1].lastChild.textContent = mine || way ? (way ? 'then ' : '') + (then >= 0 ? '+' : '−') + Math.abs(Math.round(then)) + ' s' : far + ' m';
+        b.children[1].lastChild.textContent = mine || way ? (way ? 'then ' : '') + secs(then) : far + ' m';
         to.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + g.cam.yaw).toFixed(2) + 'rad)';
         b.classList.toggle('soon', (mine || way) && then < 0);
         b.classList.toggle('way', way);
+        if (way && q === best) bet = { q, b, up: '+' + Math.round(pay.pay + pay.extra), then };
       }
+      c.bet = bet;
+    }
+    this._bet(o && !won && c.bet && c.bet.q.state === 'open' ? c.bet : null, D);
+  }
+  /**
+   * The gamble, where it can be taken: over the pin of an order on the way, "+166" and "then +5 s".  While it is on
+   * screen its chip steps aside, so it is said once; the pin itself wears a wider ring (entities.js).
+   */
+  _bet(bet, D) {
+    let show = false;
+    if (bet) {
+      const s = bet.q.pick,
+        q = this.hud.screenEdge(s.x, s.y + (bet.q.pin ? this.game.entities.headOf(bet.q.pin, this.game.camera.position) : 7), s.z, this._pt, 40),
+        w = this.hud.banTop;
+      show = !q.edge && !(this.hud.bannerT > 0 && w && q.y < this.hud.banBottom + 40);
+      if (show) {
+        this.bet.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;
+        this.hud.set('betA', this.betA, bet.up);
+        this.hud.set('betB', this.betB, 'then ' + secs(bet.then));
+        this.hud.flag('betBad', this.bet, 'bad', bet.then < 0);
+      }
+    }
+    this.hud.betAt = show ? this._pt : null; // (what else is said over the hero keeps off it)
+    const c = this.cache;
+    if (c.betOn !== show) this.bet.classList.toggle('hide', !(c.betOn = show));
+    if (bet && bet.b._bet !== show) bet.b.classList.toggle('there', (bet.b._bet = show));
+    if (D && D.bet !== (bet ? bet.q : null)) {
+      if (D.bet && D.bet.pin) D.bet.pin.wide = 0;
+      D.bet = bet ? bet.q : null;
+      if (D.bet && D.bet.pin) D.bet.pin.wide = 1;
     }
   }
 
@@ -265,7 +313,7 @@ export class DispatchHud {
 
   /** A drone (the focused order's, or a showdown's flagship) while it is off the screen: a mark at the edge of
    *  the screen pointing at it.  `pos` null hides it. */
-  pointAt(pos) {
+  pointAt(pos, chase = false) {
     let show = false;
     if (pos) {
       const p = this.game.player.pos,
@@ -275,7 +323,7 @@ export class DispatchHud {
       show = q.edge && far < (this.hud.full ? 900 : 260) && !(w && Math.hypot(q.x - w[0], q.y - w[1]) < 52);
       if (show) {
         this.dpt.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;
-        this.hud.set('dptM', this.dptM, Math.round(far / 5) * 5 + ' m');
+        this.hud.set('dptM', this.dptM, chase ? Math.round(far / 5) * 5 + ' m' : ''); // (a race is told in seconds, on the sign)
         this.dptM.classList.toggle('up', q.y > view.h * 0.6);
         const a = q.a.toFixed(2);
         if (this.cache.dptA !== a) {

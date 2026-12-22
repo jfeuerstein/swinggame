@@ -122,6 +122,14 @@ export class ChaseCamera {
       const o = this.orbit;
       o.clock = (o.clock || 0) + dt;
       const t = o.sweep ? o.base + Math.sin(o.clock * o.speed) * o.sweep : (o.t += dt * o.speed);
+      if (o.rise) {
+        // a crane shot: from where the chase left off, up and back over the roofs, to look out across the city
+        const u = Math.min(1, o.clock / o.rise),
+          k = u * u * (3 - 2 * u);
+        o.radius = 7 + (o.back - 7) * k;
+        o.height = 3 + (o.up - 3) * k;
+        o.far = 160 * k;
+      }
       const cx = p.pos.x,
         cy = p.pos.y,
         cz = p.pos.z;
@@ -133,7 +141,8 @@ export class ChaseCamera {
         k = Math.max(0.25, (_hit.t - 0.6) / dl);
       o.k = o.k === undefined ? k : k < o.k ? k : damp(o.k, k, 2, dt);
       cam.position.set(cx + dx * o.radius * o.k, cy + 0.6 + (o.height - 0.6) * o.k + 0.0, cz + dz * o.radius * o.k);
-      cam.lookAt(cx, cy + (o.lookUp || 0) * o.k, cz);
+      if (o.far !== undefined) cam.lookAt(cx - dx * o.far, cy + o.height * 0.4, cz - dz * o.far);
+      else cam.lookAt(cx, cy + (o.lookUp || 0) * o.k, cz);
       cam.fov = portrait || o.lookUp ? 70 : 50; // (a shot composed around a page keeps its framing on a wide window)
       cam.updateProjectionMatrix();
       return;

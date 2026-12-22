@@ -59,6 +59,7 @@ export class Run {
     this.callsDone = 0;
     this.call = null;
     this.state = 'intro';
+    this.quick = !!opts.quick; // a flagship raced again there and then: no more ceremony than a count of three
     this.stateT = 0;
     this.lastType = null;
     this.stat = { perfects: 0, maxFlow: 0, topSpeed: 0, distance: 0, time: 0, swings: 0, tricks: 0, bestChain: 0 };
@@ -396,6 +397,7 @@ export class Run {
     // a shift opens on its place: the district, and a line on what stands in the way
     const mins = Math.round(SHIFT_TIME / 60) + ' minutes',
       sd = this.showdown;
+    if (sd && this.quick) return;
     if (sd)
       return g.hud.opener({
         kicker: 'Showdown',
@@ -411,9 +413,11 @@ export class Run {
         ? 'Daily shift'
         : this.dispatch.rain
           ? 'Rain shift'
-          : got >= of
-            ? ch.boss.name + ' is waiting'
-            : got + ' of ' + of + ' deliveries' + (freed ? ' to a rematch' : ''),
+          : rank >= RANK.max
+            ? 'Yours for good'
+            : got >= of
+              ? ch.boss.name + ' is waiting'
+              : got + ' of ' + of + ' deliveries' + (freed ? ' to a rematch' : ''),
       head: this.daily ? ch.name : ranked(ch.name, rank),
       sub: this.kit
         ? [
@@ -462,6 +466,7 @@ export class Run {
   /** Pays for three others and draws them: none of the ones just turned down, while there are enough. */
   redraw(had) {
     this.coins -= this.redrawCost;
+    this.redrawn = (this.redrawn || 0) + this.redrawCost;
     this.redraws = (this.redraws || 0) + 1;
     const more = this._draw(had.map((m) => m.id));
     return more.length === 3 ? more : this._draw();
@@ -723,7 +728,7 @@ export class Run {
     // --- shift state machine
     switch (this.state) {
       case 'intro':
-        if (this.stateT > 2.2) {
+        if (this.stateT > (this.quick ? 0.4 : 2.2)) {
           if (this.fall) this._fall();
           else if (this.dispatch) {
             this.state = 'shift';
@@ -782,6 +787,7 @@ export class Run {
     }
     if (this.dispatch && !victory && this.strikes < this.mods.strikes) this.dispatch.walkOut();
     delete this.save.data.pending; // (banked here, in full)
+    delete this.save.data.left;
     const report = this.dispatch ? this.dispatch.report() : null;
     this.dispatch?.dispose();
     this.showdown?.cleanup();
@@ -878,9 +884,12 @@ export class Run {
       market,
       trouble, // { id, began }: a raid that began or grew after this one
       ink: this.ink,
-      showdown: this.showdown ? { mine: this.showdown.mine, theirs: this.showdown.theirs, K: this.showdown.K, need: this.showdown.need } : null,
+      showdown: this.showdown
+        ? { mine: this.showdown.mine, theirs: this.showdown.theirs, K: this.showdown.K, need: this.showdown.need, log: this.showdown.log }
+        : null,
       stat: this.stat,
       held: { ...this.held },
+      redrawn: this.redrawn || 0,
       chapter: ch,
       daily: this.daily,
       level: d.level,

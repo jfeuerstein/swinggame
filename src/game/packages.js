@@ -115,7 +115,7 @@ export function packagePool(id, order) {
     pool = { parcel: 1.4, coffee: 1.2 }; // a trick and a clean release: the two things to learn first
   for (let i = 0; i <= at; i++) {
     const k = DISTRICT_PACKAGE[order[i]];
-    if (k) pool[k] = i === at ? 1.8 : 1;
+    if (k) pool[k] = i === at ? (at ? 1.8 : 1.5) : 1; // (a little less of it in the first, where there is less to go round)
   }
   const sp = DISTRICT_SPECIAL[id];
   if (sp) pool[sp] = 1.2;

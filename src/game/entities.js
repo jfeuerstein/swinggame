@@ -615,6 +615,13 @@ export class Entities extends Emitter {
     b.disc.visible = Math.abs(b.pos.x - pp.x) < 100 && Math.abs(b.pos.z - pp.z) < 100 && Math.abs(b.pos.y - pp.y) < 100;
   }
 
+  /** How high over its spot a pin's head is just now (what the shader does with it: low close by, over the roofs from afar). */
+  headOf(b, eye) {
+    const near = b.beam.scale.x,
+      t = Math.min(1, Math.max(0, (eye.distanceTo(b.pos) - 30) / 210));
+    return near + (Math.max(near, b.beam.scale.y) - near) * t * t * (3 - 2 * t);
+  }
+
   removeBeacon(b) {
     if (!b || b.removed) return;
     b.removed = true;
@@ -812,6 +819,13 @@ export class Entities extends Emitter {
     for (const b of this.beacons) {
       b.t += dt;
       this._ringNear(b);
+      // (one worth going round by: its ring opens out to be seen from the air)
+      const k = b.wide ? 1 : 0;
+      if (b.wideK !== k && (k || b.wideK !== undefined)) {
+        b.wideK = Math.abs(k - (b.wideK || 0)) < 0.02 ? k : (b.wideK || 0) + (k - (b.wideK || 0)) * Math.min(1, dt * 6);
+        b.disc.scale.setScalar(b.radius * (1 + 0.8 * b.wideK));
+        b.beam.scale.x = (3.2 + b.radius * 0.3) * (1 + 0.35 * b.wideK);
+      }
     }
     this.fx.update(dt);
   }

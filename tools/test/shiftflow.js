@@ -146,7 +146,7 @@ const ok = (cond, name, info) => {
         !/http/.test(shared.text) &&
         shared.size[0] === 1080 &&
         shared.drawn &&
-        shared.btn.join() === (res.market && res.market.opened ? 'Share,Later,Race Marquee' : 'Share,Continue'),
+        shared.btn.join() === (res.market && res.market.opened ? 'Share,Later,Race Marquee' : opts.daily ? 'Share,Continue' : 'Share,Hub,Next shift'),
       label + ': the report can be shared as a picture and a line of squares',
       shared,
     );
@@ -292,6 +292,116 @@ const ok = (cond, name, info) => {
     ok(r.practice.join() === '1,0,0' && r.leg > 200 && r.leg < 360, '...which cannot be lost for good', { ...r.practice, leg: r.leg });
     ok(r.delivered.join() === '1,true,false,false,true,1,true', '...and whose delivery brings back colour, the board and the clock', r.delivered);
     ok(r.kept >= 1 && r.hub.join() === '6,false', 'the colour a shift brings back stays', { kept: r.kept, hub: r.hub });
+  }
+
+  // ---- a showdown lost, straight back into it, and won: what each of them is followed by
+  {
+    const race = (win) =>
+      page.evaluate((win) => {
+        const g = game,
+          p = g.player;
+        for (let n = 0; n < 60 * 300 && !g.run.over; n++) {
+          const S = g.run.showdown,
+            st = S && S.stops[S.live];
+          if (win && st && g.run.state === 'race' && S.count <= 0 && S.racer.t > 3) p.pos.set(st.x, st.y + 4, st.z);
+          g.run.update(1 / 60);
+        }
+        return [g.run.over, g.run.result && g.run.result.victory];
+      }, win);
+    const shown = () =>
+      page.evaluate(() => ({
+        state: game.state,
+        scene:
+          document.querySelector('#freed') && !document.querySelector('#freed').classList.contains('out') ? document.querySelector('#freed').textContent : '',
+        stops: [...document.querySelectorAll('.legs > div')].map((d) => d.textContent),
+        btn: [...document.querySelectorAll('.foot .btn')].map((b) => b.textContent),
+        shots: document.querySelectorAll('.frames').length,
+      }));
+    const legs = () => page.waitForFunction(() => document.querySelectorAll('.legs > div').length > 0, null, { timeout: 20000 }).catch(() => {});
+    await page.evaluate(() => {
+      game.toHub();
+      game.save.data.chapters = { midtown: { stars: 1, best: 0, clears: 0, got: 10, shifts: 2, freed: false } };
+      game.startShift(0, { showdown: true, seed: 5, mods: ['relay'] });
+    });
+    await race(false);
+    await legs();
+    const lost = await shown();
+    ok(
+      lost.stops.length === 3 && lost.stops.every((s) => /^\d−\d/.test(s)) && lost.btn.join() === 'Hub,Race again' && !lost.shots,
+      'a showdown lost: what each stop was lost by, and the way straight back in',
+      lost,
+    );
+    await page.evaluate(() => [...document.querySelectorAll('.foot .btn')].pop().click());
+    await page.waitForFunction(() => game.run && !game.run.over && game.state === 'play', null, { timeout: 20000 }).catch(() => {});
+    const again = await page.evaluate(() => {
+      const r = game.run,
+        out = [!!r.showdown || !!r.sd || r.quick, r.quick, !!r.held.relay, !!document.querySelector('#opener')];
+      let t = 0;
+      while (r.state === 'intro' && t < 600) r.update(1 / 60), t++;
+      return [...out, +(t / 60).toFixed(1)];
+    });
+    ok(again[0] && again[1] && again[2] && !again[3] && again[4] < 1, '...with the same mod, and none of the ceremony', again);
+    await race(true);
+    await page.waitForFunction(() => !!document.querySelector('#freed'), null, { timeout: 20000 }).catch(() => {});
+    const freed = await shown();
+    ok(
+      freed.state === 'summary' && /Midtown/.test(freed.scene) && !freed.btn.length,
+      'a district won back is watched coming back before anything is counted',
+      freed,
+    );
+    // (it can be tapped past, once the last swipe of the race is over with)
+    const early = await page.evaluate(() => {
+      const el = document.querySelector('#freed');
+      game.finale.t = 0.3;
+      el.dispatchEvent(new Event('pointerdown'));
+      const held = !!game.finale;
+      game.finale.t = 1.2;
+      el.dispatchEvent(new Event('pointerdown'));
+      return [held, !game.finale];
+    });
+    await legs();
+    const told = await shown();
+    ok(early[0] && early[1] && told.stops.length === 3 && told.stops.every((s) => s.includes('+')) && !told.scene, '...and then the report', {
+      early,
+      ...told,
+    });
+    await page.evaluate(() => game.toHub());
+  }
+
+  // ---- one thing at a time: news waits for a line of coaching, and a small lesson steps aside for both
+  {
+    const r = await page.evaluate(() => {
+      const g = game,
+        H = g.hud,
+        out = {};
+      g.startShift(0, { seed: 11 });
+      for (let i = 0; i < 60 * 6 && g.run.state === 'intro'; i++) g.update(1 / 60);
+      H.hush();
+      H.hintT = 0;
+      const up = () => [H.toastEl.classList.contains('on'), H.hint.classList.contains('on'), getComputedStyle(H.tut).display !== 'none'];
+      H.tutorial({ id: 'zip', g: 'tap', a: 'Tap to zip', b: 'Look at a ledge and tap.' }, true);
+      H.update(1 / 60);
+      out.lesson = up();
+      H.hintOnce('A line of coaching', 1, 0, 9);
+      H.toast('Some news', 'worth a line');
+      H.update(1 / 60);
+      out.hint = up();
+      for (let i = 0; i < 70; i++) H.update(1 / 60);
+      out.news = up();
+      for (let i = 0; i < 60 * 5; i++) H.update(1 / 60);
+      out.after = up();
+      H.tutorial(null);
+      g.toHub();
+      return out;
+    });
+    ok(
+      r.lesson.join() === 'false,false,true' &&
+        r.hint.join() === 'false,true,false' &&
+        r.news.join() === 'true,false,false' &&
+        r.after.join() === 'false,false,true',
+      'one thing is said at a time: coaching, then the news, then the lesson again',
+      r,
+    );
   }
 
   // ---- the Crew tab shows the courier, whichever district's roof they are on: the camera stays on their side of the

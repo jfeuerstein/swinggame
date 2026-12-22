@@ -14,7 +14,7 @@ import { Run, dailySeed } from './run.js';
 import { faceOff } from './showdown.js';
 import { CHAPTERS, ROAM_START } from './chapters.js';
 import { LANDMARKS, placeLandmarks } from './landmarks.js';
-import { Hud } from '../ui/hud.js';
+import { Hud, h } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
 import { clamp, smooth, TAU } from '../core/util.js';
@@ -112,6 +112,7 @@ export class Game {
     this.letters.quietAt = (x, z) => world.media.isQuiet(x, z, 20);
     this.sunShadow = new SunShadow(world.env);
     this.state = 'boot';
+    this.finale = null; // something to watch before the report: { t, on } (_freed)
     this.run = null;
     this.timeScale = 1;
     this.beatS = null; // a beat of slow motion running (see beat)
@@ -365,8 +366,8 @@ export class Game {
     p.on('whip', () => cu.did('whip'));
     p.on('roll', () => cu.did('roll'));
     p.on('bounce', (pd, deep) => deep && cu.did('bounce'));
-    p.on('zip', () => cu.did('zip'));
-    p.on('launch', () => cu.did('launch'));
+    p.on('zip', (door) => cu.did(door ? 'door' : 'zip'));
+    p.on('launch', (door) => door || cu.did('launch'));
     p.on('railOff', () => cu.did('rail'));
     p.on('wallKick', () => cu.did('wall'));
     p.on('jump', (kind) => kind === 'wall' && cu.did('wall'));
@@ -1270,6 +1271,7 @@ export class Game {
     this.audio.setScene(null);
     this.audio.play(run.result.victory ? 'success' : 'fail');
     if (run.result.victory) this.audio.play('bigboom', 0.6);
+    if (run.result.freed) return this._freed(run.result);
     setTimeout(
       () => {
         this.hud.show(false);
@@ -1277,6 +1279,46 @@ export class Game {
       },
       run.result.victory ? 1800 : 1200,
     );
+  }
+
+  /**
+   * A district won back is what the whole campaign is for, so nothing covers it: the camera goes up over the roofs and
+   * the colour is watched all the way across.  A tap goes on to the report.
+   */
+  _freed(r) {
+    this.hud.show(false);
+    this.cam.rival = null;
+    // up until it is over whatever stands in the way of the view
+    const p = this.player.pos,
+      yaw = this.cam.yaw;
+    let up = 46;
+    for (let k = -40; k < 260; k += 12)
+      for (const s of [-26, 0, 26]) {
+        const h0 = this.world.city.heightAt(p.x - Math.sin(yaw) * k + Math.cos(yaw) * s, p.z - Math.cos(yaw) * k - Math.sin(yaw) * s);
+        up = Math.max(up, h0 + 22 - p.y - Math.max(0, k) * 0.25);
+      }
+    this.cam.orbit = { t: yaw, speed: 0.05, radius: 7, height: 3, rise: 2.4, back: 30, up: Math.min(up, 170) };
+    const el = h(
+      'div',
+      { id: 'freed', role: 'status' },
+      h('div', { class: 'k' }, r.chapter.boss.name + ' is beaten'),
+      h('div', { class: 'h' }, r.chapter.name),
+      h('div', { class: 's' }, 'is ours again'),
+    );
+    this.menus.root.append(el);
+    this.letters.clear();
+    // (on the game's own clock, so a slow phone sees all of it too)
+    const S = (this.finale = {
+      t: 0,
+      on: () => {
+        if (S.t < 0.9 || this.finale !== S) return; // (not the last swipe of the race)
+        this.finale = null;
+        el.classList.add('out');
+        setTimeout(() => el.remove(), 400);
+        if (this.state === 'summary') this.menus.summary(r, () => this.toHub());
+      },
+    });
+    el.addEventListener('pointerdown', S.on);
   }
 
   // ------------------------------------------------------------------ landmarks
@@ -1389,7 +1431,7 @@ export class Game {
       r.dispatch.tally.delivered > 0 &&
       !t.had &&
       t.shown < 22 &&
-      (t.on || r.dispatch.sinceDrop > 5)
+      (t.on || (r.dispatch.sinceDrop > 5 && !this.hud.saying))
     );
   }
   /** The lesson is known already: on with it. */
@@ -1420,7 +1462,7 @@ export class Game {
     }
     if (on) {
       t.time += dt;
-      if (slim) t.shown += dt;
+      if (slim && !this.hud.cache.tutAside) t.shown += dt; // (the time it could be read)
     }
     if (this.player.mode === 'swing' && Math.abs(this.input.steer) > 0.4) t.steer += dt;
     if (TUTORIAL[t.step].done(t)) {
@@ -1487,6 +1529,7 @@ export class Game {
     } else if (this.state === 'summary') {
       // let the world coast behind the result banner
       this.entities.update(dt * 0.3);
+      if (this.finale && (this.finale.t += dt) > 6) this.finale.on();
     } else if (this.state === 'hub') {
       this.entities.fx.update(dt);
       this._skyShade();
