@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = '1667f2ea';
+const VERSION = '2c80c6ea';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -155,7 +155,7 @@ const PRECACHE = {
   './src/ui/album.js': '9b64d5c5e7ca',
   './src/ui/bits.js': 'd80721161f8b',
   './src/ui/courier.js': '90cc9fc5331d',
-  './src/ui/dispatchhud.js': '1aefe5478b94',
+  './src/ui/dispatchhud.js': '7857bec89fbd',
   './src/ui/hud.js': 'ed40965495c6',
   './src/ui/icons.js': '8dbf56aba036',
   './src/ui/letters.js': 'e86b484e38dc',
@@ -167,7 +167,7 @@ const PRECACHE = {
   './src/ui/settings.js': '8501229edbe4',
   './src/ui/sharecard.js': '11bb34cd6183',
   './src/ui/stats.js': 'b5034ee7b392',
-  './src/version.js': '08356ba9c5ed',
+  './src/version.js': '9721749e022f',
   './src/world/adverts.js': '188ecaa5de54',
   './src/world/archparts.js': 'c9c527a69e88',
   './src/world/billboards.js': '7eb1d8848ed9',

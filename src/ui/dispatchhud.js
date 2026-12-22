@@ -142,7 +142,7 @@ export class DispatchHud {
       let what = (o.last ? 'Last call · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace · ' : '') + o.def.name,
         some = 0;
       const odds = o.ace && !carried && !o.last ? D.odds(o) : null; // (a bet: how the last few races would have gone against it)
-      if (odds) what = 'Ace · ' + (odds[0] ? 'you win ' + odds[0] + ' in ' + odds[1] : 'a long shot');
+      if (odds) what = odds[0] ? 'Win ' + odds[0] + ' in ' + odds[1] : 'Long shot'; // (short: beside both halves of a bet there is room for no more)
       if (carried && o.parcel) {
         const pc = o.parcel;
         some = pc.bonus;
