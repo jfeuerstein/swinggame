@@ -1,12 +1,14 @@
 // Knocking Halcyon's machines about.  They fly straight, they are light, and they look where they are going rather
 // than at you: a boost fired at one in front of you goes for it, and it tumbles and loses a few seconds.  It takes the
-// boost: brushing past one does nothing, so a drone is only ever down because somebody meant it to be.  A shift's couriers (dispatch.js), its payroll drone and the
-// showdown's flagships (showdown.js) all come down the same way: each hands over its targets every frame.
+// boost: brushing past one does nothing, so a drone is only ever down because somebody meant it to be.  A
+// shift's couriers (dispatch.js), its payroll drone and the showdown's flagships (showdown.js) all come down the same way:
+// each hands over its targets every frame.
 
 const LOCK = 34, // metres: how far off a boost can pick one out
   HOME = 1.4, // seconds a boost keeps after its drone,
   BOOST = 0.6, // and that one with no drone picked out can still run into one
-  CHASE = 50; // m/s it does it at: a drone cruises at twenty or so
+  CHASE = 50, // m/s it does it at: a drone cruises at twenty or so.
+  FLUNG = 1.25; // how much of the courier's own speed it is knocked on with: it goes tumbling off ahead of them, where it is seen
 
 export class Knocker {
   constructor(run) {
@@ -19,7 +21,7 @@ export class Knocker {
     this.hit = {};
   }
 
-  /** `targets`: a list of { key, pos: {x, y, z}, r: metres, knock() }; an entry's `key` is what it is from frame to frame. */
+  /** `targets`: a list of { key, pos: {x, y, z}, r: metres, knock(by) }; an entry's `key` is what it is from frame to frame. */
   update(dt, targets) {
     const p = this.run.player,
       fly = p.mode === 'air' || p.mode === 'swing';
@@ -36,6 +38,7 @@ export class Knocker {
       if (!t || (this.homeT -= dt) <= 0 || p.mode !== 'air') this.home = null;
       else this._bend(t);
     }
+    p.homing = !!this.home; // (a thumb still down catches no line on the way: src/player/player.js)
     if ((this.boostT -= dt) <= 0 && !this.home) return;
     for (const t of targets) {
       if (this.home && t.key !== this.home) continue;
@@ -75,6 +78,7 @@ export class Knocker {
     if (!this.lock) return;
     this.home = this.lock.key;
     this.homeT = HOME;
+    this.run.player.homing = true;
     this.lock.brace?.(HOME);
     this._bend(this.lock);
   }
@@ -94,6 +98,8 @@ export class Knocker {
       p = run.player;
     this.home = null;
     this.lock = null;
+    p.homing = false;
+    const by = { x: p.vel.x * FLUNG, z: p.vel.z * FLUNG };
     // up and over it.  (The boost it took is spent: hitting the drone or getting clear of it is the choice)
     if (p.mode === 'air') p.vel.set(p.vel.x * 0.75, Math.max(p.vel.y * 0.3, 0) + 10, p.vel.z * 0.75);
     run.addFlow(10);
@@ -107,6 +113,6 @@ export class Knocker {
     run.ents.fx.burst(t.pos.x, t.pos.y, t.pos.z, 0xf5b83d, 26, 17, 0.6, 0.7, 6);
     run.stat.knocks = (run.stat.knocks || 0) + 1;
     p.emit('knock');
-    t.knock();
+    t.knock(by);
   }
 }

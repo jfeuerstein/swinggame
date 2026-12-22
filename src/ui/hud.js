@@ -211,11 +211,19 @@ export class Hud {
     this.toastQ.push([plain(a), b, extra]);
     if (this.toastQ.length > 3) this.toastQ.shift();
   }
+  /** Whether the hero is nearly at the pin they are going for. */
+  _atPin() {
+    const o = this.game.run?.dispatch?.focused,
+      s = o && (o.state === 'carried' ? o.drop : o.pick),
+      p = this.game.player.pos;
+    return !!s && Math.hypot(s.x - p.x, s.z - p.z) < 70;
+  }
   /**
    * A word over the action.  With `fold`, a repeat of the same word while the last one is still up folds into it
    * ("Perfect ×3"): a run of perfect swings is one beat, not five.  There is only ever one.
    */
   pop(text, color, fold = false) {
+    if (fold && this.game.run?.hush > 0) return; // (a move, with something bigger on the page: src/game/run.js hush)
     text = plain(text);
     const now = performance.now(),
       last = this.lastPop;
@@ -614,9 +622,9 @@ export class Hud {
     }
 
     this.hintT = (this.hintT || 0) - dt;
-    if (this.hintT <= 0 && p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed && this.hint.textContent !== 'No anchor in reach')
-      this.hint.textContent = 'No anchor in reach';
-    const hinted = this.hintT > 0 || (p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed);
+    const alone = p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed && !this._atPin(); // (dropping in on a pin, there is no line wanted)
+    if (this.hintT <= 0 && alone && this.hint.textContent !== 'No anchor in reach') this.hint.textContent = 'No anchor in reach';
+    const hinted = this.hintT > 0 || alone;
     this.flag('hintOn', this.hint, 'on', hinted);
     this.foot = hinted ? FOOT_HINT : FOOT;
 

@@ -36,6 +36,7 @@ export function baseRunMods() {
     // the bag (src/game/packages.js)
     care: 1, // how much damage fragile packages and coffee take
     asks: 0, // how much more a package's bonus is worth
+    plain: 0, // ...and how much less it pays without one
     ballast: 0, // 0..1: balloons and bulky boxes handle that much nearer normal
     double: 0, // stacked orders pay far more, one alone less
     insure: 0, // races lost that cost nothing
@@ -91,16 +92,16 @@ export const MODS = [
   mod('showboat', 'Showboat', 'swipe', 'flow', 'common', 1, 'Every trick you land with a package in the bag pays 6 tips.', (s, m) => {
     m.showboat = 6;
   }),
-  mod('highroller', 'High Roller', 'dice', 'flow', 'rare', 1, 'At full Flow a delivery pays 150% more. Below it, Flow adds nothing.', (s, m) => {
-    m.highRoller = 1.5;
+  mod('highroller', 'High Roller', 'dice', 'flow', 'rare', 1, 'At full Flow a delivery pays double. Below it, Flow adds nothing.', (s, m) => {
+    m.highRoller = 1;
   }),
   mod('freshink', 'Fresh Ink', 'drop', 'flow', 'common', 1, 'Splashes of colour are half as big again, and you fly faster over blocks in colour.', (s, m) => {
     m.ink = 1.5;
   }),
   // ---- the bag
-  mod('special', 'Special Handling', 'fragile', 'pack', 'rare', 1, 'What a package asks for pays double, and nothing in the bag can break.', (s, m) => {
+  mod('special', 'Special Handling', 'fragile', 'pack', 'rare', 1, 'What a package asks for pays double. The rest of its pay is 15% less.', (s, m) => {
     m.asks = 1;
-    m.care = 0;
+    m.plain = 0.15;
   }),
   mod(
     'double',
@@ -217,9 +218,9 @@ export const NOT_IN_A_RACE = [
 export const RUSH = 40;
 export const MOD_BY_ID = Object.fromEntries(MODS.map((m) => [m.id, m]));
 
-// Mods come into the draft pool as the courier levels up, so early shifts stay readable; and the ones that change a shift
-// the most are won, from each district's flagship the first time it is beaten again (src/game/campaign.js), so there is
-// something new to fly with for as long as the city is being fought over.
+// The first shifts deal from a short list, so a draft stays readable; two more come with the first levels.  Every other
+// mod is won: one with each district freed, and one more in a rematch there (src/game/campaign.js), so there is something
+// new to fly with for as long as the city is being fought over, however fast the tips come in.
 export const MOD_UNLOCK_LEVEL = {
   whiplash: 1,
   relay: 1,
@@ -229,27 +230,42 @@ export const MOD_UNLOCK_LEVEL = {
   freshink: 1,
   headstart: 1,
   goodarm: 1,
+  springheels: 1,
   hotwire: 2,
-  springheels: 2,
   special: 3,
+};
+/** ...and where each of the others is won: the district, and how many times its flagship has to be beaten again (0: with freeing it). */
+export const MOD_FROM = {
+  wingsuit: ['midtown', 0],
+  pump: ['chelsea', 0],
+  double: ['downtown', 0],
+  extratime: ['fidi', 0],
+  bounty: ['uptown', 0],
+  meteor: ['harlem', 0],
+  rush: ['midtown', 1],
+  highroller: ['downtown', 1],
+  ballast: ['uptown', 1],
+  drafting: ['chelsea', 2],
+  afterburner: ['fidi', 2],
+  pocket: ['harlem', 2],
+};
+/** The mods a district gives at a rank (0: as it is freed). */
+export const modsOf = (district, rank) => Object.keys(MOD_FROM).filter((id) => MOD_FROM[id][0] === district && MOD_FROM[id][1] === rank);
+/** The levels those came at before they were won: a save that had got there keeps them (src/game/save.js). */
+export const MOD_ONCE = {
   extratime: 4,
+  afterburner: 5,
+  drafting: 5,
   double: 5,
   pump: 6,
+  meteor: 6,
+  ballast: 6,
+  rush: 7,
   wingsuit: 8,
+  bounty: 8,
+  highroller: 9,
+  pocket: 12,
 };
-/** ...and the district each of the others is won in. */
-export const MOD_FROM = {
-  rush: 'midtown',
-  afterburner: 'midtown',
-  meteor: 'chelsea',
-  drafting: 'downtown',
-  highroller: 'fidi',
-  ballast: 'uptown',
-  bounty: 'harlem',
-  pocket: 'harlem',
-};
-/** The levels those came at before they were won: a save that had got there keeps them (src/game/save.js). */
-export const MOD_ONCE = { afterburner: 5, drafting: 5, meteor: 6, ballast: 6, rush: 7, bounty: 8, highroller: 9, pocket: 12 };
 
 /**
  * Mods on offer at this level, with the ones won (`has`: a set of ids; null is all of them); anything the courier's kit

@@ -6,9 +6,9 @@
 import * as THREE from 'three';
 import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
 import { CALLS } from './calls.js';
-import { rollDraft, MOD_BY_ID, MOD_FROM, RUSH } from './mods.js';
+import { rollDraft, MOD_BY_ID, modsOf, RUSH } from './mods.js';
 import { xpForLevel, CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
-import { Dispatch, SHIFT_TIME } from './dispatch.js';
+import { Dispatch, SHIFT_TIME, RAIN } from './dispatch.js';
 import { Showdown } from './showdown.js';
 import { recordShift, bankPending, free, raise, need, ranked, wonMods, RANK, district, isFreed, tickRaid, ORDER } from './campaign.js';
 import { CARRY_NONE } from './packages.js';
@@ -102,7 +102,7 @@ export class Run {
   rebuild(full = false) {
     const { stats, mods } = this.save.build(this.held, this.kit);
     const p = this.player;
-    if (this.dispatch?.rain) mods.coinMult += 0.5; // a wet shift pays for itself (whole-shift bonuses add up, they do not multiply)
+    if (this.dispatch?.rain) mods.coinMult += RAIN.pay; // a wet shift pays for itself (whole-shift bonuses add up, they do not multiply)
     if (this.dispatch?.rule.gale) (mods.tail *= 1.9), (mods.head *= 1.4); // Storm front, on a dry day
     this.mods = mods;
     p.stats = stats;
@@ -163,7 +163,8 @@ export class Run {
       g.hud.pop('CLOSE', '#f6ead0', true);
     });
     on(p, 'vault', () => this.addFlow(3)); // a vault is part of a run: it counts, quietly
-    on(p, 'launch', () => {
+    on(p, 'launch', (door) => {
+      if (door) return; // (off the line to a door: the delivery is the news)
       this.addFlow(5);
       g.hud.pop('POINT LAUNCH', '#f6ead0', true);
     });
@@ -420,7 +421,7 @@ export class Run {
       sub: this.kit
         ? [
             mins + ' with ' + this.kit.map((id) => TOOL_BY_ID[id].name).join(' and '),
-            [this.dispatch.rain && 'Rain, and half as much pay again', this.dispatch.rule.name].filter(Boolean).join('. '),
+            [this.dispatch.rain && 'Rain: quicker drones, a fifth more pay', this.dispatch.rule.name].filter(Boolean).join('. '),
             Object.keys(this.held)
               .map((id) => MOD_BY_ID[id].name)
               .join(' and '),
@@ -467,6 +468,8 @@ export class Run {
     this.coins -= n;
     this.redrawn = (this.redrawn || 0) + n;
     this.redraws = (this.redraws || 0) + 1;
+    const kept = !this.daily && this.dispatch?.started && this.save.data.pending;
+    if (kept) (kept.pay = Math.round(this.coins)), this.save.commit(); // (starting over does not give it back)
     const more = this._draw(had.map((m) => m.id));
     return more.length === 3 ? more : this._draw();
   }
@@ -496,9 +499,12 @@ export class Run {
     );
   }
 
+  insuredLeft() {
+    return this.mods.insure - (this.claims || 0);
+  }
   /** Insurance: a race lost that costs nothing.  True when there was some left. */
   insured(title) {
-    if (this.mods.insure <= (this.claims || 0)) return false;
+    if (this.insuredLeft() <= 0) return false;
     this.claims = (this.claims || 0) + 1;
     this.game.hud.banner(title, 'Insured: it costs you nothing', 'warn');
     this.game.audio.play('deny');
@@ -831,16 +837,19 @@ export class Run {
     let market = null,
       freed = false;
     if (!this.daily && report) market = recordShift(this.save, ch.id, report.counts, this.ink);
+    const had = wonMods(this.save),
+      won = (rank) => {
+        for (const id of modsOf(ch.id, rank)) if (!had.has(id)) unlocked.push({ type: 'mod', mod: MOD_BY_ID[id] });
+      };
     let raised = 0; // a free district's flagship beaten again: the rank that makes it
     if (!this.daily && this.showdown && victory && isFreed(this.save, ch.id)) {
       raised = raise(this.save, ch.id);
       this.save.addCoins(RANK.prize * raised);
-      const had = d.modsHad || [];
-      if (raised === 1)
-        for (const id of Object.keys(MOD_FROM)) if (MOD_FROM[id] === ch.id && !had.includes(id)) unlocked.push({ type: 'mod', mod: MOD_BY_ID[id] });
+      won(raised);
     } else if (!this.daily && this.showdown && victory) {
       freed = true;
       unlocked.push(...free(this.save, ch.id));
+      won(0);
       this.game.world.media.liberate?.(ch.id, this.player.pos.x, this.player.pos.z);
     }
     // a flagship that has won gets a little careless about the next time (src/game/showdown.js AGAIN)

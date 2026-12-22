@@ -14,16 +14,16 @@ import { bullet, face, head, list, row, segments, stars, tips, DISTRICT_NAME, DI
 import { courierTab, leaveCourier } from './courier.js';
 import { cityTab, cityPage } from './album.js';
 import { settingsTab, benchResults } from './settings.js';
-import { shiftReport } from './report.js';
+import { shiftReport, rulePick } from './report.js';
 import { fmtTime } from '../core/util.js';
 import { CHAPTERS } from '../game/chapters.js';
 import { TOOL_BY_ID } from '../game/gear.js';
-import { RARITY, MOD_BY_ID, MOD_FROM, rollDraft, NOT_IN_A_RACE } from '../game/mods.js';
+import { RARITY, MOD_BY_ID, modsOf, rollDraft, NOT_IN_A_RACE } from '../game/mods.js';
 import { CREW, CREW_PERK } from '../player/crew.js';
 import { todayStr } from '../game/run.js';
-import { share, isFreed, showdownReady, district, need, ranked, hasTool, rulesOf, wonMods, RECRUIT, ORDER, RAID, RANK, raid } from '../game/campaign.js';
+import { share, isFreed, showdownReady, district, need, ranked, rulesOf, wonMods, RECRUIT, ORDER, RAID, RANK, raid, rainOver } from '../game/campaign.js';
 import { PACKAGES, DISTRICT_PACKAGE, packagePool } from '../game/packages.js';
-import { STREETS, HEAT } from '../game/dispatch.js';
+import { STREETS, HEAT, RAIN } from '../game/dispatch.js';
 
 /** The mark on each district's own rule (src/game/dispatch.js STREETS). */
 export const RULE_ICON = { chelsea: 'flag', downtown: 'street', fidi: 'flame', uptown: 'rain', harlem: 'map' };
@@ -34,6 +34,17 @@ const TABS = [
   ['suits', 'Courier', 'suits'],
   ['cards', 'City', 'shift'],
 ];
+/** What ending a shift now would cost, for the pause page (src/game/dispatch.js walkOut). */
+function leaving(D) {
+  const races = D.bag.filter((o) => !o.last),
+    bets = Math.round(races.reduce((n, o) => n + (o.stake || 0), 0)),
+    streak = D.run.daily ? 0 : D.streak,
+    also = [streak > 1 ? 'half your streak of ' + streak : streak ? 'your streak' : '', bets ? 'the ' + bets + ' you bet on it' : ''].filter(Boolean);
+  if (!races.length) return 'What you have delivered counts' + (streak ? ', and your streak stands.' : '.');
+  if (D.run.insuredLeft() >= races.length) return 'What you have delivered counts. The race you are in is lost, but you are insured.';
+  return 'What you have delivered counts. The race you are in is lost' + (also.length ? ', and ' + also.join(' and ') + ' with it.' : '.');
+}
+
 const TITLE = { shift: 'Skyhook', suits: 'Courier', cards: 'City' };
 
 export class Menus {
@@ -156,7 +167,8 @@ export class Menus {
       ready = showdownReady(this.save, ch.id),
       { got, rank = 0 } = district(this.save, ch.id),
       bad = raid(this.save), // Halcyon back over a free district
-      raided = bad && bad.id === ch.id;
+      raided = bad && bad.id === ch.id,
+      wet = rainOver(this.save); // the district it is raining over, if any
     body.classList.add('play');
     const pick = (i) => this.click(() => ((this.chapter = i), this.showHub()), 'tab');
     if (!before) this._swipe(body, (by) => CHAPTERS[this.chapter + by] && pick(this.chapter + by)());
@@ -167,6 +179,15 @@ export class Menus {
     else {
       if (bad && !raided)
         body.append(h('button', { class: 'news', onclick: pick(ORDER.indexOf(bad.id)) }, 'Halcyon is back over ' + DISTRICT_NAME[bad.id], icon('right')));
+      else if (wet && wet !== ch.id && !bad)
+        body.append(
+          h(
+            'button',
+            { class: 'news wet', onclick: pick(ORDER.indexOf(wet)) },
+            'Rain over ' + DISTRICT_NAME[wet] + ': +' + Math.round(RAIN.pay * 100) + '% pay',
+            icon('right'),
+          ),
+        );
       body.append(
         h(
           'div',
@@ -209,7 +230,7 @@ export class Menus {
             'span',
             { class: 'grow' },
             h('h2', { class: ch.name.length > 16 ? 'long' : '' }, ranked(ch.name, rank)),
-            h('div', { class: 's' }, ...[].concat(says)),
+            h('div', { class: 's' }, ...[].concat(says), wet === ch.id ? ' · Rain' : ''),
           ),
           h('span', { class: 'more' }, 'Details', icon('right')),
         ),
@@ -254,14 +275,14 @@ export class Menus {
     g.previewChapter(this.chapter);
   }
 
-  /** The ways to set off for a district: { shift, showdown, rain }, each a click handler. */
+  /** The ways to set off for a district: { shift, showdown }, each a click handler. */
   _start(i, onBack = null) {
     const g = this.game,
       rookie = this.save.data.stats.shifts < 1;
     const go = (opts) => this.click(() => g.transition(() => g.startShift(i, opts)), 'start');
     // a shift is packed for before it starts: one mod of three (not the first shift of all: it has a lesson in it)
     const pack = (opts) => (rookie ? go(opts) : this.click(() => this.pack(i, (m) => go(m ? { ...opts, mods: [m.id] } : opts)(), !!opts.showdown, onBack)));
-    return { shift: pack({}), rain: pack({ rain: true }), showdown: pack({ showdown: true }) };
+    return { shift: pack(rainOver(this.save) === CHAPTERS[i].id ? { rain: true } : {}), showdown: pack({ showdown: true }) };
   }
 
   /** What there is to know about a district before going: what it carries, what it takes to free it, what that brings. */
@@ -274,11 +295,14 @@ export class Menus {
       pkg = PACKAGES[DISTRICT_PACKAGE[ch.id]],
       who = RECRUIT[ch.id],
       tool = TOOL_BY_ID[ch.reward],
-      grip = hasTool(this.save, 'b_gecko'),
       rank = rec.rank || 0,
       back = showdownReady(this.save, ch.id),
       rules = [ch.id, ...rulesOf(this.save, ch.id)], // its own, and what it has picked up
-      prize = rank || !freed ? [] : Object.keys(MOD_FROM).filter((id) => MOD_FROM[id] === ch.id && !wonMods(this.save).has(id)), // (the first rematch brings a mod)
+      won = wonMods(this.save),
+      deal = (at) => modsOf(ch.id, at).filter((id) => !won.has(id)),
+      name = (ids) => ids.map((id) => MOD_BY_ID[id].name).join(' and '),
+      prize = freed ? deal(rank + 1) : [], // the mod the next rematch brings, or
+      later = freed && !prize.length ? deal(rank + 2) : [], // the one after it
       close = this.click(() => this.closeOverlay(), 'back');
     this.sheet(
       ranked(ch.name, rank),
@@ -298,6 +322,18 @@ export class Menus {
           .map((id) =>
             row({ mark: bullet(RULE_ICON[id], 'acc'), n: STREETS[id].name, d: STREETS[id].two && rank ? 'Three districts’ rules at once' : STREETS[id].text }),
           ),
+        rainOver(this.save) === ch.id
+          ? row({
+              mark: bullet('rain', 'acc'),
+              n: 'Rain',
+              d:
+                'Slick walls, drones ' +
+                Math.round((RAIN.speed - 1) * 100) +
+                '% quicker, ' +
+                Math.round(RAIN.pay * 100) +
+                '% more pay. It moves on after your next shift.',
+            })
+          : null,
         raided
           ? row({ mark: bullet('drone', 'bad'), n: 'Raided', d: 'Every delivery washes out a stain, and pays ' + Math.round((RAID.pay - 1) * 100) + '% more.' })
           : row({
@@ -310,34 +346,26 @@ export class Menus {
                     '. Beat it for ' +
                     ranked(ch.name, rank + 1) +
                     ': ' +
+                    RANK.prize * (rank + 1) +
+                    ' tips, then ' +
                     Math.round(RANK.pay * 100) +
-                    '% more pay for good' +
-                    (prize.length ? ', ' : ' and ') +
-                    'another rule of your choosing' +
-                    (prize.length ? ', and ' + prize.map((id) => MOD_BY_ID[id].name).join(' and ') + ' to draft' : '') +
-                    '.'
+                    '% more pay and another rule, your choice. ' +
+                    (prize.length ? 'It brings ' + name(prize) + ' to draft.' : later.length ? 'The one after brings ' + name(later) + ' to draft.' : '')
                 : 'Races you for the district after ' + need(ch.id) + ' deliveries.',
             }),
         freed
           ? row({ mark: bullet('star'), n: 'Best shift', v: h('span', {}, ...tips(rec.best || 0)), d: stars(rec.stars || 0) })
           : who
-            ? row({ mark: face(who), n: CREW[who].name + (tool ? ' and ' + tool.name : ''), d: 'Yours when it is free. ' + CREW_PERK[who].desc + '.' })
+            ? row({
+                mark: face(who),
+                n: CREW[who].name + (tool ? ' and ' + tool.name : ''),
+                d: 'Yours when it is free' + (deal(0).length ? ', with ' + name(deal(0)) + ' to draft' : '') + '. ' + CREW_PERK[who].desc + '.',
+              })
             : null,
       ),
+      rec.unpicked ? rulePick(this, ch.id) : null, // (left before it was)
       ...this._viewPick(i),
-      h(
-        'div',
-        { class: 'stk', style: 'margin-top:16px' },
-        this.save.chapterUnlocked(i) && this.save.data.stats.shifts > 0
-          ? h(
-              'button',
-              { class: 'btn g', disabled: !grip, onclick: grip ? this._start(i).rain : null },
-              'Rain shift',
-              h('small', {}, grip ? 'Slick walls, half as much pay again' : 'Needs Gecko Soles (free ' + DISTRICT.downtown + ')'),
-            )
-          : null,
-        h('button', { class: 'btn g', onclick: close }, 'Done'),
-      ),
+      h('div', { class: 'stk', style: 'margin-top:16px' }, h('button', { class: 'btn g', onclick: close }, 'Done')),
     );
   }
 
@@ -506,18 +534,7 @@ export class Menus {
         run.roam ? act('Leave', onQuit, 'g', 'back') : h('div', { class: 'btns' }, act('Restart', onRestart), act('End shift', onQuit, 'g', 'back')),
       ),
       // leaving early is allowed, and costs what it says
-      D && D.started && !run.daily
-        ? h(
-            'div',
-            { class: 'note', style: 'margin-top:12px' },
-            D.bag.some((o) => !o.last) && D.streak > 0
-              ? 'What you have delivered counts. The race you are in is lost, and ' +
-                  (D.streak < 2 ? 'your streak' : 'half your streak of ' + D.streak) +
-                  (D.bag.some((o) => o.stake) ? ' and what you bet on it' : '') +
-                  ' with it.'
-              : 'What you have delivered counts, and your streak stands.',
-          )
-        : null,
+      D && D.started ? h('div', { class: 'note', style: 'margin-top:12px' }, leaving(D)) : null,
     );
   }
 

@@ -141,6 +141,8 @@ export class DispatchHud {
       // before it is taken, what it is; from then on what it asks for, and the bonus that has earned so far
       let what = (o.last ? 'Last call · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace · ' : '') + o.def.name,
         some = 0;
+      const odds = o.ace && !carried && !o.last ? D.odds(o) : null; // (a bet: how the last few races would have gone against it)
+      if (odds) what = 'Ace · ' + (odds[0] ? 'you win ' + odds[0] + ' in ' + odds[1] : 'a long shot');
       if (carried && o.parcel) {
         const pc = o.parcel;
         some = pc.bonus;
@@ -269,8 +271,9 @@ export class DispatchHud {
           to = b.children[2];
         const sum = String(Math.round(both ? pay.pay + pay.extra : pay.pay)),
           owe = D.stakeOf(q);
-        b.children[1].firstChild.textContent = owe ? bet(sum, owe) : (both ? '+' : '') + sum;
-        b.children[1].lastChild.textContent = mine || way ? (way ? 'then ' : '') + secs(then) : far + ' m';
+        // (in a race it is one number: what it would pay, or how the other race stands)
+        b.children[1].firstChild.textContent = racing && mine ? '' : owe ? bet(sum, owe) : (both ? '+' : '') + sum;
+        b.children[1].lastChild.textContent = mine ? secs(then) : racing ? '' : far + ' m';
         to.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + g.cam.yaw).toFixed(2) + 'rad)';
         b.classList.toggle('soon', (mine || way) && then < 0);
         b.classList.toggle('way', way);

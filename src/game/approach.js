@@ -4,12 +4,13 @@
 // the courier comes in, the race's number has what is really in front of them in it (src/game/racer.js gauge), so it
 // never promises a win that a wall is about to take back.
 import { clamp } from '../core/util.js';
-import { streetRoute, CLIMB } from './racer.js';
+import { streetRoute } from './racer.js';
 
 const NEAR = 230, // metres from the door at which what is really in the way starts to count,
   SURE = 110, // and at which nothing else does
   LOOK = 0.35, // how often it looks (seconds)
-  FLY = 27, // how fast a courier goes round (m/s), and what a corner costs them (seconds)
+  OVER = 30, // how fast a courier gets up something in the way (m/s: a line goes over it for them, near the door), and
+  FLY = 27, // round it; and what a corner costs them (seconds)
   BEND = 0.8,
   OUT = 150, // where they will be coming in from, for an order nobody has yet: this far out (metres), and this high
   HIGH = 35,
@@ -29,7 +30,7 @@ export function inTheWay({ city, streets }, p, to) {
   const n = Math.ceil(far / 7);
   for (let i = 0; i < n; i++) top = Math.max(top, city.heightAt(p.x + ((to.x - p.x) * i) / n, p.z + ((to.z - p.z) * i) / n));
   // (what climbing to the door itself needs is counted already: this is what the building asks on top of that)
-  const over = Math.max(0, top - Math.max(p.y, to.y)) / CLIMB + BEND;
+  const over = Math.max(0, top - Math.max(p.y, to.y)) / OVER + BEND;
   if (over < BEND * 1.5) return over;
   const way = streetRoute(streets, p, to);
   let len = way ? 0 : 1e9;

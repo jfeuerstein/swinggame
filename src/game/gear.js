@@ -29,7 +29,7 @@ export const TOOLS = [
     district: 'downtown',
     glyph: 'boots',
     name: 'Gecko Soles',
-    desc: 'Grip on wet walls: opens rain shifts.',
+    desc: 'Grip on wet walls: you can work in the rain, which pays more.',
     apply: (s) => {
       s.grip = 1;
     },

@@ -55,12 +55,12 @@ const JOB = [
   [
     'cross',
     'Lose one',
-    'A race lost or a package broken pays nothing and halves the streak. That is all it costs: the shift goes on until the clock runs out.',
+    'A race lost or a package broken pays nothing, halves the streak and takes some of the Flow. The shift goes on until the clock runs out.',
   ],
   [
     'star',
     'Take on an ace',
-    'A red drone is a bet, for the sum on its sign. Beat it and you are paid double, and the win counts twice for the district. Lose, and the same comes out of your pay.',
+    'A red drone is a bet, for the sum on its sign, and the sign says how many of your last five races would have beaten it. Beat it and you are paid double, and the win counts twice for the district. Lose, and what is on the sign comes out of your pay: never more than a third of it.',
   ],
   [
     'clock',
@@ -239,7 +239,7 @@ export function settingsTab(m, scr, body) {
 /** Every mod, by how rare it is; the ones still to come say when. */
 function codex(m) {
   const got = wonMods(m.save),
-    lv = (q) => (MOD_FROM[q.id] ? 100 + ORDER.indexOf(MOD_FROM[q.id]) : MOD_UNLOCK_LEVEL[q.id] || 1), // (the ones to be won come last)
+    lv = (q) => (MOD_FROM[q.id] ? 100 + ORDER.indexOf(MOD_FROM[q.id][0]) + 10 * MOD_FROM[q.id][1] : MOD_UNLOCK_LEVEL[q.id] || 1), // (the ones to be won come last)
     own = (q) => (MOD_FROM[q.id] ? got.has(q.id) : lv(q) <= m.save.data.level),
     have = MODS.filter(own),
     rest = MODS.filter((q) => !own(q)).sort((a, b) => lv(a) - lv(b));
@@ -250,7 +250,9 @@ function codex(m) {
       d: own
         ? q.desc.replace(/\.$/, '') + '.' + (q.max > 1 ? ' Stacks ' + q.max + ' times.' : '')
         : MOD_FROM[q.id]
-          ? 'Won in ' + DISTRICT_NAME[MOD_FROM[q.id]] + ', from its first rematch'
+          ? MOD_FROM[q.id][1]
+            ? 'Won in ' + DISTRICT_NAME[MOD_FROM[q.id][0]] + ', in its ' + ['first', 'second'][MOD_FROM[q.id][1] - 1] + ' rematch'
+            : 'Comes with freeing ' + DISTRICT_NAME[MOD_FROM[q.id][0]]
           : 'Level ' + lv(q),
     });
     el.classList.add('r-' + (own ? q.rarity : 'common'));

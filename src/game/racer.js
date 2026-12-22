@@ -25,9 +25,10 @@ const CRUISE = 30, // metres up, in the canyon, before it settles to the courier
   LEVEL = 4, // how far in front of them it is when the race is level: at their shoulder, where they can see it,
   CLOSE = 6, // how much further for every second it is winning by (or nearer, and then behind, for every one it is losing by),
   OVER = 1.2, // seconds: behind by this much it is just past their shoulder, and
-  HANG = 1.2, // it hangs on there, in the frame, dropping only so much for every second more,
-  CLEAR = 5, // until they are this far clear of it.  Then it is beaten for now and falls away down the street for real,
+  HANG = 0.45, // it hangs on there, in the frame, dropping only so much for every second more,
+  CLEAR = 8, // until they are this far clear of it (which is a clear win: src/game/dispatch.js HEAT).  Then it is beaten for now and falls away down the street for real,
   DROP = 15, // so far for every second, out of sight: when it is seen again it is because it is catching up
+  BESIDE = 0.65, // how much of its lane it keeps to from there on, out to one side: not over their head, and not in the way of them
   BLIND = -13, // metres behind a courier that their camera does not see,
   SHOULDER = 2.8, // how much higher it goes by than it flies: a tall frame has room over the courier's head and none beside them
   GONE = 8, // seconds clear at which it is off on its own
@@ -41,16 +42,18 @@ const CRUISE = 30, // metres up, in the canyon, before it settles to the courier
 // by it takes it this much easier; and the most it will do of either.
 const PUSH = 0.045,
   EASE = 0.05;
-// What going up is worth: a courier runs up a wall at this (m/s), so a door on a roof is so much further away.  Going down
+// What going up is worth: a metre up a wall is a metre on the way, so a door on a roof is so much further away.  Going down
 // costs a drone something and gives a courier a little speed.
-export const CLIMB = 16;
 const UP = 1,
+  TALL = 40, // (past this many metres up, a courier is hauled up the face on a line, and it is worth so much of that)
+  HAULED = 0.45,
   DOWN = 0.5,
   FALL = 0.15,
   DEEP = 0.4; // (from further up than a door can be reached from, the drop itself takes time)
 const HIGH_UP = 48;
+const climb = (h) => (Math.min(h, TALL) + Math.max(0, h - TALL) * HAULED) * UP;
 /** How far it is from one place to another for somebody who has to get up there, in metres. */
-export const asFlown = (a, b) => Math.hypot(b.x - a.x, b.z - a.z) + (b.y > a.y ? (b.y - a.y) * UP : (a.y - b.y) * DOWN);
+export const asFlown = (a, b) => Math.hypot(b.x - a.x, b.z - a.z) + (b.y > a.y ? climb(b.y - a.y) : (a.y - b.y) * DOWN);
 export const BEHIND = 1.35,
   AHEAD = 0.8;
 
@@ -346,8 +349,10 @@ export class Racer {
   brace(secs) {
     this.held = secs;
   }
-  /** Hit: it drops and spins for `secs`, and climbs back to where it was. */
-  knock(secs) {
+  /** Hit: it is knocked on down the street (`by`: how fast, m/s), dropping and spinning for `secs`, and climbs back up. */
+  knock(secs, by = null) {
+    this.kx = by ? by.x : 0;
+    this.kz = by ? by.z : 0;
     this.held = 0;
     this.hit = true;
     this.push = false; // (what that cost it is not made up again on the quiet)
@@ -380,13 +385,29 @@ export class Racer {
     this.i = 1;
   }
 
+  /** What a knock leaves it with, for a second or so, for as far as there is air in front of it. */
+  _tumble(dt) {
+    if (!this.kx && !this.kz) return;
+    const q = this.pos,
+      x = q.x + this.kx * dt,
+      z = q.z + this.kz * dt;
+    if (this.world.city.heightAt(x + Math.sign(this.kx), z + Math.sign(this.kz)) > q.y - 1) return void (this.kx = this.kz = 0);
+    q.x = x;
+    q.z = z;
+    const k = Math.exp(-0.7 * dt);
+    this.kx *= k;
+    this.kz *= k;
+  }
+
   /** Moves it on by dt.  `p`, `v`, `f`: the courier's place, velocity and facing.  True when it reaches the door. */
   update(dt, p, v, f) {
     this.t += dt;
     if (this.phase === 'leave') return false;
     if (this.down > 0) {
       this.down = Math.max(0, this.down - dt);
-      this.pos.y = this.y0 - 7 * Math.sin(Math.PI * (this.down / this.downT));
+      const t = this.downT - this.down;
+      this.pos.y = this.y0 + Math.max(-7, 9 * t - 7 * t * t) * Math.min(1, this.down / 0.6); // (up, over and down, and then it finds itself again)
+      this._tumble(dt);
       this.gauge(p);
       return false;
     }
@@ -411,7 +432,7 @@ export class Racer {
       q = this.via,
       at = q ? q.drop : p,
       up = D.y - at.y,
-      way = Math.hypot(D.x - at.x, D.z - at.z) + (up > 0 ? up * UP : -up * FALL + Math.max(0, -up - HIGH_UP) * DEEP);
+      way = Math.hypot(D.x - at.x, D.z - at.z) + (up > 0 ? climb(up) : -up * FALL + Math.max(0, -up - HIGH_UP) * DEEP);
     this.mine = way / this.par + this.round; // seconds the courier needs
     let eta = this.left / this.load;
     if (q && eta > q.mine) eta = q.mine + this.left - q.mine * this.load;
@@ -507,12 +528,13 @@ export class Racer {
     // (up a wall the way on is up: it goes up in front of it, out from the wall, where a climber is looking)
     const at = this.spot(m, this.level),
       up1 = !!(f && f.climb),
-      by = 1 - clamp(at / 26, 0, 1), // how nearly it is going past them: over their head then, and not beside them
-      climb = up1 ? clamp(at, -4, 26) : (this.wide || SHOULDER) * (this.wide ? smooth(1 - Math.abs(at) / 22) : by),
+      by = 1 - clamp(at / 26, 0, 1), // how nearly it is going past them: over their head then, and not beside them;
+      past = smooth(-at / 3), // and once they are past it, down at their shoulder again
+      climb = up1 ? clamp(at, -4, 26) : (this.wide || SHOULDER) * (this.wide ? smooth(1 - Math.abs(at) / 22) : by) * (1 - 0.8 * past),
       gap = up1 ? -3.5 : Math.min(at, Math.max(9, this.room - 5)),
       cx = up1 ? f.x : Math.cos(this.way),
       cz = up1 ? f.z : Math.sin(this.way),
-      lane = this.lane * (1 + 0.35 * Math.sin(this.t * 0.8)) * (1 - 0.7 * by),
+      lane = this.lane * (1 + 0.35 * Math.sin(this.t * 0.8)) * (1 - 0.7 * by + (BESIDE - 0.3) * past),
       wall = f && f.wall && !up1, // (along a wall it keeps to the open side of them)
       tx = p.x + cx * gap + (wall ? f.wall.x * 3 : -cz * lane),
       tz = p.z + cz * gap + (wall ? f.wall.z * 3 : cx * lane);
@@ -527,8 +549,8 @@ export class Racer {
     if (g > top) (gx *= top / g), (gz *= top / g);
     this.vx += (gx - this.vx) * k;
     this.vz += (gz - this.vz) * k;
-    const up = Math.max(24, Math.abs(v.y));
-    this.vy += (clamp((y + climb - here.y) * 2, -up, up) - this.vy) * k;
+    const up = Math.max(24, Math.abs(v.y) + 12); // (it rises and falls with them, or a swing would drop them out from under it)
+    this.vy += (clamp(v.y * 0.8 + (y + climb - here.y) * 2.4, -up, up) - this.vy) * k;
     // and never through a wall: along it, or up
     let x = here.x + this.vx * dt,
       z = here.z + this.vz * dt;

@@ -71,7 +71,7 @@ const ok = (cond, name, info) => {
       ]) {
         const D = window.__shift(ci),
           p = g.player,
-          V = DRONE.v[ci] * k,
+          V = DRONE.v[ci] * k, // (beside the drone it is up against: a box as heavy as Harlem's has a slower one)
           home = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
         g.run.offerDraft = () => false;
         D.events = [];
@@ -85,7 +85,7 @@ const ok = (cond, name, info) => {
           const waits = o.state === 'open' && o.drone.phase === 'hover';
           const A = { x: o.pick.x, y: o.pick.y + 10, z: o.pick.z },
             dt = 1 / 30,
-            T = crow(o.pick, o.drop) / V + o.wall + stall; // (it flies through walls, so it is charged for them as a courier would be)
+            T = crow(o.pick, o.drop) / (V * o.def.drone) + o.wall + stall; // (it flies through walls, so it is charged for them as a courier would be)
           let t = 0,
             seen = 0,
             raced = 0,
@@ -244,24 +244,24 @@ const ok = (cond, name, info) => {
     };
     D.streak = 0;
     out.clear = [by(HEAT.clear + 0.5), by(HEAT.clear - 0.5)];
-    // an ace is a bet: what it would pay comes out of the shift's pay when it is lost, down to nothing and no further
+    // an ace is a bet: what it would pay comes out of the shift's pay when it is lost, but never more than a third of it
     const bet = (coins) => {
+      r.coins = coins;
       D.streak = 7;
       D.clock = 300;
       const q = D._newOrder();
       q.ace = true;
       q.pay *= 2;
       const sum = D.stakeOf(q),
-        pays = Math.round(D.quote(q).pay);
+        pays = Math.round(Math.min(D.quote(q).pay, coins / 3));
       D.board.splice(D.board.indexOf(q), 1);
       g.entities.removeBeacon(q.pin);
       D._take(q);
       r.tier = 5; // (what it pays goes up with the Flow; what is bet on it does not)
       const fixed = D.stakeOf(q);
       r.tier = 1;
-      r.coins = coins;
       D._fail(q, 'late');
-      return [sum === pays && fixed === sum, Math.round(coins - r.coins) === Math.min(sum, coins), D.streak];
+      return [sum === pays && fixed === sum, Math.round(coins - r.coins) === sum, D.streak];
     };
     out.bet = [bet(5000), bet(10)];
     r.coins = 0;
@@ -296,7 +296,7 @@ const ok = (cond, name, info) => {
   ok(heat.clear[0] === 2 && heat.clear[1] === 1, 'a clear win counts twice toward the streak', heat.clear);
   ok(
     heat.bet.every((b) => b[0] && b[1] && b[2] === 3),
-    'an ace is a bet: what it pays, on its sign from the start, comes out of the pay when it is lost, and no more than there is',
+    'an ace is a bet: what it pays, on its sign from the start, comes out of the pay when it is lost, and never more than a third of it',
     heat.bet,
   );
   ok(
@@ -417,7 +417,7 @@ const ok = (cond, name, info) => {
   ok(grid.street < grid.base * 0.75, 'down on the street a shift wades through gridlock', grid);
 
   // ---------------------------------------------------------------- knocking the drones about, and the shift's surprises
-  const kn = await page.evaluate(() => {
+  const kn = await page.evaluate(async () => {
     const g = game,
       p = g.player,
       out = {},
@@ -465,7 +465,12 @@ const ok = (cond, name, info) => {
     step(0.1);
     out.sign = !!p.knockAt && g.cues && g.cues.cur ? g.cues.cur.id : !!p.knockAt;
     g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: ['boost'] });
-    step(1);
+    // (a thumb held down all the way there catches no line until it lands)
+    out.held = p.homing;
+    for (let i = 0; i < 60 && !o.drone.hit; i++) {
+      g.step(1 / 60, { hold: true, steer: 0, lift: 0, events: [] });
+      if (!o.drone.hit && p.mode !== 'air') out.held = p.mode;
+    }
     out.boost = !!o.drone.hit;
     // a boost out of the Flow is as good as one with a charge
     D = window.__shift(0);
@@ -494,8 +499,9 @@ const ok = (cond, name, info) => {
     out.back = D.dark === 0 && o.drone.left < l0;
 
     // a priority order pays three times over
+    const { FARE } = await import('/src/game/dispatch.js');
     const pr = D._event('priority') && D.board.find((q) => q.priority);
-    out.priority = pr ? +(pr.pay / ((pr.def.pay + 0.06 * pr.dist) * (pr.sky ? 1.6 : 1))).toFixed(2) : 0;
+    out.priority = pr ? +(pr.pay / ((pr.def.pay + FARE.metre * pr.dist) * (pr.sky ? FARE.sky : 1))).toFixed(2) : 0;
 
     // the payroll drone runs down a street, and pays when it is brought down
     D = window.__shift(0);
@@ -532,7 +538,11 @@ const ok = (cond, name, info) => {
   ok(kn.there[0] !== 'carried' && kn.there[1] < 12, 'a drone that wins is at the door when it does', kn.there);
   ok(kn.burn, '...and so does one burned out of the Flow', kn.burn);
   ok(kn.idle === false, 'the network does not go down with nobody racing', kn.idle);
-  ok(kn.sign && kn.boost, 'a boost goes for the drone in front of you', { sign: kn.sign, hit: kn.boost });
+  ok(kn.sign && kn.boost && kn.held === true, 'a boost goes for the drone in front of you, and no line is caught on the way', {
+    sign: kn.sign,
+    hit: kn.boost,
+    held: kn.held,
+  });
   ok(kn.dark.moved < 0.01 && Math.abs(kn.dark.eta) < 0.01 && kn.back, 'a blackout stops every drone and its clock, then lets them go', kn.dark);
   ok(kn.priority === 3, 'a priority order pays three times over', kn.priority);
   ok(kn.sent && kn.ran > 25 && kn.paid[0] && kn.paid[1] >= 45, 'the payroll drone runs, and pays when it is caught', { ran: kn.ran, paid: kn.paid });
@@ -597,7 +607,7 @@ const ok = (cond, name, info) => {
       D._fail(o, 'late');
       (out.insured ||= [])[k] = [D.streak, g.run.coins];
     }
-    // High Roller: nothing until the Flow is full, and then half as much again as the pay on top of it
+    // High Roller: nothing until the Flow is full, and then the pay over again
     D = shift('highroller');
     g.run.tier = 4;
     out.roller = [D._flowK()];
@@ -608,11 +618,46 @@ const ok = (cond, name, info) => {
     o = D._newOrder();
     const a = D.quote(o).pay;
     g.run.tier = 5;
-    out.flow = +(D.quote(o).pay / a).toFixed(2);
+    out.flow = [+(D.quote(o).pay / a).toFixed(2)];
+    // ...of the pay the streak has brought it to, so a tier burnt costs as much of an order at any streak
+    D.streak = 10;
+    const c = D.quote(o).pay;
+    g.run.tier = 1;
+    out.flow.push(+(c / D.quote(o).pay).toFixed(2));
+    // Special Handling: more for what a package asks for, less for one that gets none of it
+    D = shift();
+    o = window.__race(D, 0.1);
+    o.parcel.bonus = 0;
+    const plain = o.parcel.worth;
+    o.parcel.bonus = 0.5;
+    const full = o.parcel.worth;
+    D = shift('special');
+    o = window.__race(D, 0.1);
+    o.parcel.bonus = 0;
+    out.special = [+(o.parcel.worth / plain).toFixed(2)];
+    o.parcel.bonus = 0.5;
+    out.special.push(+(o.parcel.worth / full).toFixed(2));
+    // the odds against an ace are how the last few races would have gone against it
+    D = shift();
+    const form = g.save.data.form;
+    o = D._newOrder();
+    o.ace = true;
+    const pace = D._pace(o);
+    g.save.data.form = [pace * 1.2];
+    out.odds = [D.odds(o)];
+    g.save.data.form = [pace * 1.2, pace * 0.8, pace * 1.1, pace * 0.7, pace * 0.9];
+    out.odds.push(D.odds(o));
+    // a race won or lost goes on the end of it, as fast as it was flown
+    g.save.data.form = [1, 2, 3, 4, 5];
+    o = window.__race(D, 0.1);
+    o.drone.left = 0;
+    D._form(o);
+    out.form = [g.save.data.form.length, g.save.data.form[0], g.save.data.form[4] > 5 && g.save.data.form[4] < 60];
+    g.save.data.form = form;
     return out;
   });
   ok(md.arm[1] >= md.arm[0] * 1.4, 'Good Arm throws the line at the door from half as far again', md.arm);
-  ok(md.roller[0] === 0 && md.roller[1] === 1.5, 'High Roller pays at full Flow, and only there', md.roller);
+  ok(md.roller[0] === 0 && md.roller[1] === 1, 'High Roller pays at full Flow, and only there', md.roller);
   ok(
     md.relay[0] === md.relay[1] && md.relay[2] && Math.abs(md.extra - 5) < 0.5,
     'Relay refills the boosts and throws the hero on; Time and a Half puts seconds back',
@@ -624,7 +669,10 @@ const ok = (cond, name, info) => {
     cut: md.cut,
   });
   ok(md.insured.join('|') === '6,100|3,60', 'Insurance covers one loss: the streak and the bet', md.insured);
-  ok(md.flow === 1.5, 'top Flow is worth half as much again, and the card shows it', md.flow);
+  ok(md.flow.join() === '1.4,1.4', 'top Flow is worth four tenths more at any streak, and the card shows it', md.flow);
+  ok(md.special[0] === 0.85 && md.special[1] > 1.1, 'Special Handling pays for what a package asks for, and less without it', md.special);
+  ok(!md.odds[0] && md.odds[1].join() === '2,5', 'an ace’s odds are how many of the last few races would have beaten it', md.odds);
+  ok(md.form[0] === 5 && md.form[1] === 2 && md.form[2], '...and every race goes into them', md.form);
 
   // ---------------------------------------------------------------- how a shift builds, what carries over, and what cannot be lost
   const arc = await page.evaluate(async () => {
@@ -779,7 +827,7 @@ const ok = (cond, name, info) => {
   });
 
   // ---------------------------------------------------------------- a raid on a free district, and what the regulars give
-  const rd = await page.evaluate(() => {
+  const rd = await page.evaluate(async () => {
     const g = game,
       p = g.player,
       d = g.save.data,
@@ -808,7 +856,8 @@ const ok = (cond, name, info) => {
     g.run.state = 'shift';
     const o1 = D.board.find((o) => o.stain);
     out.aimed = !!o1 && g.world.media.isHeld(o1.drop.x, o1.drop.z);
-    out.rate = o1 ? +(o1.pay / (o1.def.pay + 0.06 * o1.dist)).toFixed(2) : 0;
+    const { FARE } = await import('/src/game/dispatch.js');
+    out.rate = o1 ? +(o1.pay / (o1.def.pay + FARE.metre * o1.dist)).toFixed(2) : 0;
     const coins = g.run.coins;
     for (let i = 0; i < 3; i++) {
       const o = D.board[0] || D._newOrder();
@@ -837,6 +886,7 @@ const ok = (cond, name, info) => {
       const E = g.run.dispatch;
       E.started || E.begin();
       const q = E.board[0] || E._newOrder();
+      g.run.coins = 9000; // (it is never more than a third of what there is)
       out.ledger = [+(E.stakeOf(q) / E.quote(q).pay).toFixed(2), g.run.mods.coinMult];
     }
     g.startShift(null, { daily: '2026-12-18' });
@@ -869,7 +919,7 @@ const ok = (cond, name, info) => {
       p = g.player,
       out = {},
       { streetRule } = await import('/src/game/dispatch.js'),
-      { ORDER, RANK } = await import('/src/game/campaign.js');
+      { ORDER } = await import('/src/game/campaign.js');
     const shift = (ci, opts) => {
       const D = window.__shift(ci, opts);
       g.run.offerDraft = () => false;
@@ -877,17 +927,17 @@ const ok = (cond, name, info) => {
       D.sinceDrop = 1e3;
       return D;
     };
-    // market hours: an order falls until it is taken, and stays where it was
+    // market hours: an order falls to its own price while the bag is empty, and stays where it was once it is taken
     let D = shift(3),
       o = D._newOrder();
-    const at = (t) => ((o.t = t), D._ruleK(o)); // (the rule's share of its price: a package has bonuses of its own)
+    const at = (t) => ((o.faded = t), D._ruleK(o)); // (the rule's share of its price: a package has bonuses of its own)
     const now = at(0);
     out.market = [+(at(5) / now).toFixed(3), +(at(60) / now).toFixed(3), +(at(90) / now).toFixed(3)];
-    o.t = 5;
+    o.faded = 5;
     const five = D._ruleK(o);
     D.board.splice(D.board.indexOf(o), 1);
     D._take(o);
-    o.t = 60;
+    o.faded = 60;
     out.frozen = +(D._ruleK(o) / five).toFixed(3);
     // gridlock: an order that touches the street loses its bonus
     D = shift(2);
@@ -897,15 +947,20 @@ const ok = (cond, name, info) => {
     out.jam = +(dry / D.quote(o).pay).toFixed(3);
     // a storm is wet every other time and blows the times between; nobody without the grip is sent out in the rain
     out.storm = [0, 1, 2, 3].map((n) => (streetRule('uptown', 11, n).wet ? 'wet' : streetRule('uptown', 11, n).gale ? 'gale' : ''));
-    // a rank brings in another district's rule, better pay and quicker drones
+    // a rank brings in another district's rule and better pay, and no quicker drones
     const ch = (g.save.data.chapters.midtown ||= {}),
       was = JSON.stringify(ch),
       { rulesOf, rulesOffered, chooseRule, raise, wonMods } = await import('/src/game/campaign.js');
-    Object.assign(ch, { freed: true, rank: 0, got: 0, rules: undefined });
+    Object.assign(ch, { freed: false, rank: 0, got: 0, rules: undefined });
+    const mine = () => ['wingsuit', 'rush', 'pocket'].map((id) => +wonMods(g.save).has(id)).join('');
+    out.wonMods = [mine()];
+    ch.freed = true;
+    out.wonMods.push(mine());
     out.ranks = [];
     out.offers = [];
     for (let n = 1; n <= 5; n++) {
       raise(g.save, 'midtown');
+      if (n === 1) out.wonMods.push(mine());
       const two = rulesOffered(g.save, 'midtown'),
         had = out.ranks[out.ranks.length - 1] || [];
       out.offers.push(two[0] !== two[1] && !two.includes(had[0]) && rulesOf(g.save, 'midtown')[0] === two[0]);
@@ -915,7 +970,8 @@ const ok = (cond, name, info) => {
     }
     chooseRule(g.save, 'midtown', 'nonsense');
     out.offers.push(rulesOf(g.save, 'midtown')[0] === out.ranks[4][0]);
-    out.wonMods = ['rush', 'afterburner', 'pocket'].map((id) => wonMods(g.save).has(id));
+    raise(g.save, 'midtown');
+    out.top = [ch.rank];
     out.named = [
       streetRule('midtown', 11, 0, ['fidi']).name,
       streetRule('midtown', 11, 0, ['fidi', 'chelsea']).name,
@@ -928,7 +984,7 @@ const ok = (cond, name, info) => {
     o = D._newOrder();
     const v = D._pace(o);
     D.rank = 2;
-    out.rank = [+(D._pace(o) / v).toFixed(3), +(1 + 2 * RANK.speed).toFixed(3)];
+    out.rank = +(D._pace(o) / v).toFixed(3);
     // the mods that help win a race pay for winning it
     D = shift(0);
     o = window.__race(D, 0.1);
@@ -991,18 +1047,18 @@ const ok = (cond, name, info) => {
     return out;
   });
   ok(
-    pay.market[0] < 0.9 && pay.market[1] === 0.5 && pay.market[2] === 0.5 && pay.frozen === 1,
-    'market hours: an order falls to half until it is taken, then holds',
+    pay.market[0] < 0.9 && pay.market[1] === 0.625 && pay.market[2] === 0.625 && pay.frozen === 1,
+    'market hours: an order falls to its own price until it is taken, then holds',
     [pay.market, pay.frozen],
   );
   ok(pay.jam === 1.25, 'gridlock: an order kept off the street pays a quarter more', pay.jam);
   ok(pay.storm.join() === 'gale,wet,gale,wet', 'a storm front is wet every other shift, and blows the ones between', pay.storm);
   ok(
-    pay.offers.every(Boolean) && pay.ranks.map((r) => r.length).join() === '1,1,1,2,2' && pay.own && pay.rank[0] === pay.rank[1],
-    'a rank brings quicker drones and another district’s rule, picked from two that are new to it, and a second one from rank four',
-    [pay.ranks, pay.offers, pay.rank],
+    pay.offers.every(Boolean) && pay.ranks.map((r) => r.length).join() === '1,1,1,2,2' && pay.own && pay.rank === 1 && pay.top[0] === 5,
+    'a rank brings another district’s rule, picked from two that are new to it, a second one from rank four, and no quicker drones; five is the last',
+    [pay.ranks, pay.offers, pay.rank, pay.top],
   );
-  ok(pay.wonMods.join() === 'true,true,false', 'a district’s first rematch wins its mods', pay.wonMods);
+  ok(pay.wonMods.join() === '000,100,110', 'freeing a district wins a mod, and its rematch another', pay.wonMods);
   ok(new Set(pay.named).size === 3 && pay.named.every(Boolean), 'one, two or three rules at once have a name', pay.named);
   ok(pay.mods.led && pay.mods.relay && pay.mods.wreck, 'Head Start, Relay and Wrecking Ball pay for the race they help win', pay.mods);
   ok(pay.stack[0] && !pay.stack[1], 'two orders stack, but not on the first one’s doorstep', pay.stack);
@@ -1127,8 +1183,9 @@ const ok = (cond, name, info) => {
     for (let i = 0; i < 60 * 28; i++) D.update(1 / 60), p.pos.set(b.pick.x + 300, 200, b.pick.z);
     out.stale.push(D.board.includes(b));
     // closing the app in a race that is being lost is losing it; in one that is being won it costs nothing
-    const shut = (margin, stake = 0) => {
+    const shut = (margin, stake = 0, insure = 0) => {
       D = shift(0, { streak: 6 });
+      g.run.mods.insure = insure;
       o = window.__race(D, 0.1);
       o.stake = stake;
       o.drone.margin = margin;
@@ -1140,7 +1197,7 @@ const ok = (cond, name, info) => {
       delete g.save.data.pending;
       return copy.data.streak + ':' + paid + (copy.data.owe === undefined ? '' : '!');
     };
-    out.shut = [shut(5, 40), shut(-5), shut(-5, 40), shut(-5, 400)];
+    out.shut = [shut(5, 40), shut(-5), shut(-5, 40), shut(-5, 400), shut(-5, 40, 1)];
     // races thrown do not soften the last call, and leaving does not slow the drones
     D = shift(0);
     o = D._newOrder();
@@ -1181,7 +1238,11 @@ const ok = (cond, name, info) => {
   );
   ok(fair.lead.length === 5 && fair.lead.every((k) => Math.abs(k) < 0.8), 'a race is won by what the sign said', fair.lead);
   ok(fair.stale[0] && !fair.stale[1], 'an order waits while another is carried, and goes when nobody comes for it', fair.stale);
-  ok(fair.shut.join() === '6:100,3:100,3:60,3:0', 'closing the app in a race being lost is losing it, bet and all, and in one being won is not', fair.shut);
+  ok(
+    fair.shut.join() === '6:100,3:100,3:60,3:0,6:100',
+    'closing the app in a race being lost is losing it, bet and all; in one being won, or insured, it is not',
+    fair.shut,
+  );
   ok(fair.soft === 1 && fair.left === 0, 'races thrown do not soften the last call, nor does leaving slow the drones', [fair.soft, fair.left]);
   ok(fair.three === 3, 'Harlem’s ranks bring in a third rule', fair.three);
   ok(fair.pack[0] && fair.pack[1], 'looking at another district does not deal the first mod again', fair.pack);
@@ -1219,6 +1280,41 @@ const ok = (cond, name, info) => {
     let n = 0;
     while (n < 150 && o.state === 'carried') step(1, { hold: true }), n++;
     out.door = [thrown > 0, o.state, +(n / 60).toFixed(2)];
+    // with the corner of a block in the way it goes to where the door is seen from, and at the foot of a tower up the face of
+    // it: held, it is thrown again from there, and there is no door that is near and cannot be finished at
+    out.ways = { round: [], up: [] };
+    for (let seed = 1; seed < 60 && (out.ways.round.length < 3 || out.ways.up.length < 3); seed++) {
+      g.startShift(seed % 2 ? 0 : 3, { seed });
+      for (let i = 0; i < 60 * 9 && g.run.state === 'intro'; i++) step(1);
+      D = g.run.dispatch;
+      D.events = [];
+      g.run.offerDraft = () => false;
+      o = D.board.find((q) => q.drop.y > 45) || D.board[0];
+      if (!o) continue;
+      D.board.splice(D.board.indexOf(o), 1);
+      D._take(o);
+      const high = o.drop.y > 45,
+        kind = high ? 'up' : 'round';
+      if (out.ways[kind].length >= 3) continue;
+      for (let k = 0; k < 32; k++) {
+        const a = (k * Math.PI) / 8,
+          far = k < 16 ? 34 : 50,
+          x = o.drop.x + Math.sin(a) * far,
+          z = o.drop.z + Math.cos(a) * far,
+          y = high ? 12 : o.drop.y + 14;
+        if (g.world.city.maxHeightNear(x, z, 3) > y - 6) continue;
+        p.reset(x, y, z, Math.atan2(x - o.drop.x, z - o.drop.z));
+        p.mode = 'air';
+        p.vel.set(0, 2, 0);
+        step(2);
+        if (!p.doorAt || !p.doorAt.of) continue;
+        const said = g.cues.cur?.id;
+        let t = 0;
+        while (t < 60 * 8 && o.state === 'carried') step(1, { hold: t % 90 > 6 }), t++;
+        out.ways[kind].push([o.state, +(t / 60).toFixed(1), said || '']);
+        break;
+      }
+    }
     // well clear of the drone it falls away for real, and nothing points at it; when it gains again the courier is told
     D = shift(0);
     o = window.__race(D, 0.5);
@@ -1226,7 +1322,7 @@ const ok = (cond, name, info) => {
     const pop = g.run.pop;
     g.run.pop = (t, c) => (said.push(t), pop.call(g.run, t, c));
     const hang = () => ((p.mode = 'air'), p.vel.set(0, 0, 0), p.pos.set(o.pick.x, o.pick.y + 40, o.pick.z));
-    o.drone.left += 16;
+    o.drone.left += 26;
     for (let i = 0; i < 330; i++) hang(), step(1); // (long enough for "in front" to have been said, and done with)
     g.hud.update(1 / 60); // (it is drawn with the frame, and there has been none)
     out.lost = [
@@ -1283,6 +1379,16 @@ const ok = (cond, name, info) => {
     play.saw && play.door[0] && play.door[1] === 'done' && play.door[2] < 1.6,
     'near a door, a press throws the line at it and that is the delivery',
     play.door,
+  );
+  ok(
+    play.ways.round.length === 3 && play.ways.round.every((w) => w[0] === 'done' && w[1] < 5),
+    'near a door with a corner in the way, held presses are enough to get round to it',
+    play.ways.round,
+  );
+  ok(
+    play.ways.up.length > 0 && play.ways.up.every((w) => w[0] === 'done' && w[1] < 8),
+    '...and at the foot of a tower, to get up to one on its roof',
+    play.ways.up,
   );
   ok(play.lost[0] && play.lost[1] && play.lost[2] > 45 && !play.lost[3], 'a drone well beaten falls away, and nothing points back at it', play.lost);
   ok(!play.back[0] && play.back[1], '...and when it gains again the courier is told', play.back);

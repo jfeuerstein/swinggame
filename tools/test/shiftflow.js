@@ -106,6 +106,12 @@ const ok = (cond, name, info) => {
     });
     ok(ot.mid.overtime && ot.mid.board === 0 && ot.mid.bag >= 1 && !ot.mid.over, label + ': time up closes the board but the bag still goes out', ot.mid);
     ok(ot.mid.last && ot.over, label + ': the bag empty, the last call comes, and the shift ends with it', ot);
+    const crane = await page.evaluate(() => [!!game.finale, document.querySelector('#freed .k')?.textContent, !document.querySelector('.res')]);
+    ok(crane[0] && /^Last call (won|lost)$/.test(crane[1]) && crane[2], label + ': the end of a shift is seen from over its blocks before the report', crane);
+    // (a tap goes on to it; left alone it follows by itself, on the game's clock, which a software renderer runs slowly)
+    await page.evaluate(() => {
+      if (game.finale) (game.finale.t = 1.2), document.querySelector('#freed').dispatchEvent(new Event('pointerdown'));
+    });
     // the report follows the outro after a beat: wait for it rather than for a fixed time (software WebGL is slow)
     await page.waitForFunction(() => !!document.querySelector('.res'), null, { timeout: 12000 }).catch(() => {});
     const res = await page.evaluate(() => {

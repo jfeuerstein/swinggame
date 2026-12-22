@@ -18,6 +18,25 @@ export const ZIP = {
   lift: 1.8, // how far above the lip, and
   off: 0.9, // how far out from the wall, the haul aims (clear of the parapet)
 };
+/**
+ * A door that is near and out of sight.  Behind something: the line goes to the corner it can be seen from, or over the
+ * roof in the way.  On a roof far above: it goes straight up the face, as much of it at a time as a line will reach.
+ * The next press (or the same one, held) goes on from there.
+ */
+const WAY = {
+  every: 0.24, // how often it looks (seconds),
+  yaw: [0.3, 0.6, 0.95, 1.3, 1.65], // how far round to either side,
+  step: [9, 16, 24, 33, 42], // and how far along (m)
+  up: 42, // the most it goes up to get over a roof in the way (m), and
+  over: 7, // what that has to save against going round
+  turn: 7, // how much shorter another way has to be before it is offered instead of the last
+  max: 2, // how many corners in a row
+  near: 45, // how near the foot of a tower (m) its roof can be gone for from,
+  high: 20, // when it is this far up, and
+  reach: 0.7, // how much of a line's length one throw goes up
+  open: 55, // on a wall with the door still a long way off: how much clear air toward it there has to be round the corner (m)
+  wall: 1.35, // how much further the line to a door goes for somebody holding on to a wall: they can take aim
+};
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** Turns velocity `v` a share `k` of the way round toward the unit direction (ux,uy,uz), and gives it speed `spd`. */
@@ -107,31 +126,186 @@ export class ReachMoves {
     return best;
   }
 
-  /** Whether a line would reach the door being raced for (`doorFor`, set by the race): near, and nothing in the way. */
+  /**
+   * Whether a line would reach the door being raced for (`doorFor`, set by the race): near, and nothing in the way.  When
+   * something is, `doorAt` is the way round it instead ({x, y, z, of: the door, over}).
+   */
   _doorTick(dt) {
     const D = this.doorFor,
       m = this.mode;
+    if (m === 'ground' || m === 'swing' || !D) this.ways = 0;
     if (!D || (m !== 'air' && m !== 'swing' && m !== 'wall')) return (this.doorAt = null);
-    if ((this.doorT -= dt) > 0 && (!this.doorAt || this.doorAt === D)) return;
+    const was = this.doorAt;
+    if ((this.doorT -= dt) > 0 && (!was || (was.of || was) === D)) return;
     this.doorT = 0.08;
     const p = this.pos,
-      dx = D.x - p.x,
-      dy = D.y + 2.2 - p.y,
-      dz = D.z - p.z,
-      d = Math.hypot(dx, dy, dz);
-    this.doorAt =
-      d < this.stats.doorLine && d > 6 && !(this.city.raycast(p.x, p.y + 0.4, p.z, dx / d, dy / d, dz / d, d, _hit, false) && _hit.t < d - 2.5) ? D : null;
+      d = Math.hypot(D.x - p.x, D.y + 2.2 - p.y, D.z - p.z),
+      far = this.stats.doorLine * (m === 'wall' ? WAY.wall : 1);
+    if (D.y - p.y > WAY.high && Math.hypot(D.x - p.x, D.z - p.z) < WAY.near && !(d < far && this._sees(p.x, p.y + 0.4, p.z, D.x, D.y + 2.2, D.z)))
+      return (this.doorAt = this._upTo(D));
+    if (d > far && m === 'wall' && this.wallKind === 'up') {
+      // a long way off yet, and nothing in front of them but a wall: a line takes them round the end of it, or over
+      if (was && was.of === D && (this.wayT -= 0.08) > 0) return;
+      this.wayT = WAY.every;
+      return (this.doorAt = this._offWall(D, was && was.of === D ? was : null));
+    }
+    if (d > far || d < 6) return (this.doorAt = null);
+    if (this._sees(p.x, p.y + 0.4, p.z, D.x, D.y + 2.2, D.z)) {
+      this.ways = 0;
+      return (this.doorAt = D);
+    }
+    if (was && was.of === D && (this.wayT -= 0.08) > 0) return;
+    this.wayT = WAY.every;
+    this.doorAt = this.ways < WAY.max ? this._wayTo(D, was && was.of === D ? was : null) : null;
   }
-  /** The line goes to the door itself, and hauls the hero in to it. */
+  _sees(ax, ay, az, bx, by, bz, short = 2.5) {
+    const dx = bx - ax,
+      dy = by - ay,
+      dz = bz - az,
+      d = Math.hypot(dx, dy, dz) || 1;
+    return !(this.city.raycast(ax, ay, az, dx / d, dy / d, dz / d, d, _hit, false) && _hit.t < d - short);
+  }
+  /** Up the face of the tower the door is on top of: to its roof, or as far toward it as the line goes. */
+  _upTo(D) {
+    const p = this.pos,
+      off = this.mode === 'wall' ? 1 : 0,
+      ox = p.x + this.wallN.x * off,
+      oy = p.y + 0.5,
+      oz = p.z + this.wallN.z * off,
+      l = Math.hypot(D.x - ox, D.z - oz) || 1;
+    if (!this.city.raycast(ox, oy, oz, (D.x - ox) / l, 0, (D.z - oz) / l, WAY.near, _hit, false) || !_hit.prism) return null;
+    const x = _hit.x + _hit.nx * 1.1,
+      z = _hit.z + _hit.nz * 1.1,
+      top = _hit.prism.y1 + 2.4,
+      y = Math.min(top, oy + this.stats.tether * WAY.reach);
+    return this._sees(ox, oy, oz, x, y, z, 1.5) ? { x, y, z, of: D, over: y === top, up: true } : null;
+  }
+  /** Off a wall and on toward a door that is out of reach: the nearest place a line gets to with open air that way. */
+  _offWall(D, was) {
+    const p = this.pos,
+      city = this.city,
+      ox = p.x + this.wallN.x,
+      oy = p.y + 0.5,
+      oz = p.z + this.wallN.z,
+      to = Math.atan2(D.x - ox, D.z - oz),
+      need = Math.min(WAY.open, Math.hypot(D.x - ox, D.z - oz) - 4),
+      free = (x, y, z) => !city.raycast(x, y, z, Math.sin(to), 0, Math.cos(to), need, _hit, false);
+    if (free(ox, oy, oz)) return null; // (it is open from here: a kick off the wall is all it takes)
+    let best = null,
+      bs = 1e9;
+    const y = oy + 4;
+    for (const a of WAY.yaw)
+      for (const side of [1, -1]) {
+        const ux = Math.sin(to + a * side),
+          uz = Math.cos(to + a * side),
+          open = city.raycast(ox, oy, oz, ux, 0, uz, 45, _hit, false) ? _hit.t : 45;
+        for (const s of WAY.step) {
+          if (s > open - 3) break;
+          const l = s * (1.6 - Math.cos(a)); // (a way that goes on toward the door is worth more than one across it)
+          if (l >= bs) break;
+          const x = ox + ux * s,
+            z = oz + uz * s;
+          if (!free(x, y, z)) continue;
+          bs = l;
+          best = { x, y, z, of: D, over: false };
+          break;
+        }
+      }
+    if (!best) best = this._lip(D, ox, oy, oz);
+    if (was && best && !was.over && Math.hypot(was.x - best.x, was.z - best.z) < WAY.turn && was.y > oy - 2 && this._sees(ox, oy, oz, was.x, was.y, was.z, 1.5))
+      return was;
+    return best;
+  }
+  /** The lip of the roof right above a climber, when nothing juts out on the way up to it. */
+  _lip(D, ox, oy, oz) {
+    if (!this.city.raycast(ox, oy, oz, -this.wallN.x, 0, -this.wallN.z, 4, _hit, false) || !_hit.prism) return null;
+    const y = _hit.prism.y1 + 2.4;
+    return y - oy > 6 && y - oy < this.stats.tether * WAY.reach && this._sees(ox, oy, oz, ox, y, oz, 1.5) ? { x: ox, y, z: oz, of: D, over: true } : null;
+  }
+  /** The nearest place a line reaches that the door can be seen from: round the side of what is in the way, or over it. */
+  _wayTo(D, was) {
+    const p = this.pos,
+      city = this.city,
+      off = this.mode === 'wall' ? 1 : 0, // (on a wall: from just clear of it)
+      ox = p.x + this.wallN.x * off,
+      oy = p.y + 0.5,
+      oz = p.z + this.wallN.z * off,
+      to = Math.atan2(D.x - ox, D.z - oz),
+      long = (x, y, z) => Math.hypot(x - ox, y - oy, z - oz) + Math.hypot(D.x - x, D.y - y, D.z - z);
+    let best = null,
+      bs = 1e9;
+    const y = Math.max(oy, D.y + 5);
+    for (const a of WAY.yaw)
+      for (const side of [1, -1]) {
+        const ux = Math.sin(to + a * side),
+          uz = Math.cos(to + a * side),
+          open = city.raycast(ox, oy, oz, ux, 0, uz, 45, _hit, false) ? _hit.t : 45;
+        for (const s of WAY.step) {
+          if (s > open - 3) break;
+          const x = ox + ux * s,
+            z = oz + uz * s,
+            l = long(x, y, z);
+          if (l >= bs) break; // (and further along is longer still)
+          if (!this._sees(x, y, z, D.x, D.y + 2.2, D.z)) continue;
+          bs = l;
+          best = { x, y, z, of: D, over: false };
+          break;
+        }
+      }
+    // over the roof in the way, if it is not far up and not too deep to look down the other side of
+    if (city.raycast(ox, oy, oz, Math.sin(to), 0, Math.cos(to), 40, _hit, false) && _hit.prism && _hit.prism.y1 - oy < WAY.up) {
+      const x = _hit.x + _hit.nx * 0.9,
+        z = _hit.z + _hit.nz * 0.9,
+        up = _hit.prism.y1 + 2.4,
+        l = long(x, up, z) + WAY.over;
+      if (l < bs && this._sees(ox, oy, oz, x, up, z, 1.5))
+        for (const k of [10, 20, 30])
+          if (this._sees(x + Math.sin(to) * k, up + WAY.over, z + Math.cos(to) * k, D.x, D.y + 2.2, D.z)) {
+            bs = l;
+            best = { x, y: up, z, of: D, over: true };
+            break;
+          }
+    }
+    // the way already offered stands until another is a good deal shorter, so the mark does not hop about
+    if (was && (!best || long(was.x, was.y, was.z) < bs + WAY.turn) && this._sees(ox, oy, oz, was.x, was.y, was.z, 1.5)) return was;
+    return best;
+  }
+  /** The line goes to the door itself, and hauls the hero in to it (or to the corner or the roof it is behind). */
   _doorLine() {
-    const D = this.doorAt;
-    this._startZip({ x: D.x, y: D.y + R, z: D.z, lip: null, ax: D.x, ay: D.y + R + 1.6, az: D.z, door: true }, false);
+    const D = this.doorAt,
+      way = D.of ? D : null,
+      up = way ? 0 : 1.6 + R;
+    this._startZip({ x: D.x, y: D.y + (way ? 0 : R), z: D.z, lip: null, ax: D.x, ay: D.y + up, az: D.z, door: true }, false);
     const z = this.zipS;
     z.door = true;
+    z.way = way;
     z.top = Math.max(z.top, Math.min(64, this.vel.length() + 8)); // (never slower for having thrown it)
-    z.end = 20;
+    z.end = way && way.up && !way.over ? 42 : 20; // (part of the way up a tower, the next throw takes it from there)
     this.doorAt = null;
-    this.emit('doorLine');
+    this.emit('doorLine', !!way);
+  }
+  /** Hauled to the corner (or over the lip of the roof): thrown on round it at the door, which is in sight from here. */
+  _rounded(way, hold) {
+    if (way.up && !way.over && hold && this.doorFor === way.of) {
+      this.doorAt = this._upTo(way.of);
+      if (this.doorAt) return this._doorLine();
+    }
+    const D = way.of,
+      p = this.pos,
+      dx = D.x - p.x,
+      dz = D.z - p.z,
+      l = Math.hypot(dx, dz) || 1,
+      out = clamp(this.vel.length(), 18, 26);
+    if (way.up && !way.over) this.vel.set((dx / l) * 2, 24, (dz / l) * 2);
+    else this.vel.set((dx / l) * out, way.over ? 11 : 4, (dz / l) * out);
+    this.heading += angDiff(this.heading, Math.atan2(-dx, -dz));
+    this.mode = 'air';
+    this.airTime = this.modeTime = this.zipShot = 0;
+    this.jumpsLeft = this.stats.doubleJump;
+    this.swingLock = 0.12;
+    this.doorT = 0;
+    if (!way.up) this.ways++;
+    this.emit('launch', true);
   }
   /** Handed over on the line: it springs the hero off, up and on, along the front of the building if that is what is ahead. */
   doorDone() {
@@ -257,7 +431,8 @@ export class ReachMoves {
     z.stuck = along < 3 && z.t > 0.25 ? z.stuck + h : 0;
     // there: in over the lip (or at a roof spot), and the fall takes it from here with the speed you have
     const inside = lip && (p.x - lip.x) * lip.nx + (p.z - lip.z) * lip.nz < -0.7 && p.y > lip.y + R;
-    if (inside || d < Math.max(0.9, z.s * h * 1.5) || this.modeTime > 2.8) return this._zipOut(!lip && (hold || this.zipLaunch));
+    if (inside || d < Math.max(0.9, z.s * h * 1.5) || this.modeTime > 2.8)
+      return z.way ? this._rounded(z.way, hold) : this._zipOut(!lip && (hold || this.zipLaunch));
     if (z.stuck > 0.2) {
       // something got in the way after all: let go
       this.mode = 'air';

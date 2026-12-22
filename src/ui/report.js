@@ -6,7 +6,7 @@ import { bullet, face, facts, list, row, stars, tips, DISTRICT_NAME } from './bi
 import { shareShift } from './sharecard.js';
 import { CREW } from '../player/crew.js';
 import { isCharm } from '../game/keepsakes.js';
-import { ORDER, isFreed, raid, ranked, showdownReady, rulesOf, rulesOffered, chooseRule, RANK } from '../game/campaign.js';
+import { ORDER, district, isFreed, raid, ranked, showdownReady, rulesOf, rulesOffered, chooseRule, RANK } from '../game/campaign.js';
 import { STREETS } from '../game/dispatch.js';
 import { RULE_ICON } from './menus.js';
 import { PACKAGES } from '../game/packages.js';
@@ -39,6 +39,47 @@ function shareButton(m, r) {
     busy = false;
   }, 'tab');
   return b;
+}
+
+/**
+ * How a district is flown from now on: one of two rules, to be picked by whoever has just beaten its flagship again.  In
+ * the shift report, and on the district's page for as long as it has not been picked.  `then`: once one is.
+ */
+export function rulePick(m, id, then) {
+  const rank = district(m.save, id).rank || 0,
+    was = rulesOf(m.save, id)
+      .slice(1)
+      .filter((k) => STREETS[k]), // (from rank four the last one stays)
+    until = rank < RANK.max ? ', until its next rank.' : ', for good.';
+  const pick = h(
+    'div',
+    { class: 'rules', role: 'group', 'aria-label': 'Pick a rule' },
+    h('h3', {}, 'Pick a rule for ' + ranked(DISTRICT_NAME[id], rank)),
+    h(
+      'div',
+      { class: 'note' },
+      was.length ? 'It joins ' + was.map((k) => STREETS[k].name.toLowerCase()).join(' and ') + until : 'Every shift there is flown by it' + until,
+    ),
+    ...rulesOffered(m.save, id).map((k) =>
+      h(
+        'button',
+        {
+          class: 'mod',
+          'aria-pressed': 'false',
+          onclick: (e) => {
+            chooseRule(m.save, id, k);
+            m.save.commit();
+            m.game.audio.play('mod', 0.7);
+            for (const b of pick.querySelectorAll('.mod')) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+            then?.();
+          },
+        },
+        bullet(RULE_ICON[k]),
+        h('span', { class: 'grow' }, h('div', { class: 'n' }, STREETS[k].name), h('div', { class: 'd' }, STREETS[k].text)),
+      ),
+    ),
+  );
+  return pick;
 }
 
 const ORDER_WORD = { d: 'delivered', p: 'photo finish', a: 'last call won', x: 'lost' };
@@ -212,7 +253,8 @@ export function shiftReport(m, r, onDone) {
 
   // the details
   const redrawn = r.redrawn || 0, // what mods dealt again cost,
-    staked = (D && D.staked) || 0; // and the bets lost
+    staked = (D && D.staked) || 0, // and the bets lost
+    prize = r.raised ? RANK.prize * r.raised : 0;
   const more = [
     D && ['Pay', tips(D.pay)],
     D && ['Tips on top', tips(D.tips)],
@@ -232,7 +274,8 @@ export function shiftReport(m, r, onDone) {
     D && D.broken && ['Broken or spilled', D.broken],
     D && D.knocks && ['Drones knocked down', D.knocks],
     D && D.washed && ['Stains washed out', D.washed],
-    Math.round(r.coins) !== Math.round(r.pay) && ['Earned in all', tips(r.coins)],
+    prize > 0 && ['For the rank', tips(prize)],
+    Math.round(r.coins + prize) !== Math.round(r.pay) && ['Earned in all', tips(r.coins + prize)],
     ['Top speed', Math.round(r.stat.topSpeed * 2.237) + ' mph'],
     ['Experience', '+' + fmtNum(r.xp) + ' · level ' + r.level + ', ' + Math.round((100 * r.xpNow) / r.xpNeed) + '%'],
   ].filter(Boolean);
@@ -244,43 +287,12 @@ export function shiftReport(m, r, onDone) {
   const on = h('button', { class: 'btn', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Continue');
   let pick = null;
   if (r.raised) {
-    const id = r.chapter.id,
-      was = rulesOf(m.save, id)
-        .slice(1)
-        .filter((k) => STREETS[k]); // (from rank four the last one stays)
     on.disabled = true;
     on.textContent = 'Pick a rule';
-    pick = h(
-      'div',
-      { class: 'rules', role: 'group', 'aria-label': 'Pick a rule' },
-      h('h3', {}, 'Pick a rule for ' + ranked(r.chapter.name, r.raised)),
-      h(
-        'div',
-        { class: 'note' },
-        was.length
-          ? 'It joins ' + was.map((k) => STREETS[k].name.toLowerCase()).join(' and ') + ', until its next rank.'
-          : 'Every shift there is flown by it, until its next rank.',
-      ),
-      ...rulesOffered(m.save, id).map((k) =>
-        h(
-          'button',
-          {
-            class: 'mod',
-            'aria-pressed': 'false',
-            onclick: (e) => {
-              chooseRule(m.save, id, k);
-              m.save.commit();
-              g.audio.play('mod', 0.7);
-              for (const b of pick.querySelectorAll('.mod')) b.setAttribute('aria-pressed', String(b === e.currentTarget));
-              on.disabled = false;
-              on.textContent = 'Continue';
-            },
-          },
-          bullet(RULE_ICON[k]),
-          h('span', { class: 'grow' }, h('div', { class: 'n' }, STREETS[k].name), h('div', { class: 'd' }, STREETS[k].text)),
-        ),
-      ),
-    );
+    pick = rulePick(m, r.chapter.id, () => {
+      on.disabled = false;
+      on.textContent = 'Continue';
+    });
   }
 
   const body = h(

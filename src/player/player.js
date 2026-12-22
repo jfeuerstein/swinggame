@@ -88,9 +88,11 @@ export class Player extends Emitter {
     this.zipTarget = new THREE.Vector3();
     this.zipLaunch = false;
     this.zipS = null; // the zip under way (src/player/move_reach.js)
+    this.homing = false; // a boost is on its way into a drone (src/game/knock.js): no line, no whip until it is there
     this.doorFor = null; // the door being raced for (src/game/dispatch.js, src/game/showdown.js),
-    this.doorAt = null; // while a line would reach it
-    this.doorT = 0;
+    this.doorAt = null; // while a line would reach it, or the way round to it (src/player/move_reach.js)
+    this.doorT = this.wayT = 0;
+    this.ways = 0; // how many corners it has been thrown round since
     this.zipShot = 0; // how far the zip's line has flown out (0..1)
     this.invuln = 0;
     this.hurtT = 0;
@@ -473,9 +475,9 @@ export class Player extends Emitter {
     this._doorTick(dt);
     if (m === 'air') {
       // the door in reach: the next press is a line to it, whatever else there is to hang one on
-      if (hold && this.doorAt && this.swingLock <= 0.15) this._doorLine();
-    }
-    if (this.mode === 'air' && m === 'air') {
+      if (hold && this.doorAt && this.swingLock <= 0.15 && !this.homing) this._doorLine();
+    } else if (m === 'wall' && press && this.doorAt) this._doorLine(); // (up a wall the thumb is down already: let go, and press)
+    if (this.mode === 'air' && m === 'air' && !this.homing) {
       this.gliding = this.stats.glide > 0 && hold && this.swingLock <= -0.25 && this.noAnchorT > 0;
       if (!this._whipTick(dt, inp, hold) && hold && !this.lineBlocked && !(this.padPress > 0) && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding)
         this._attach(inp.steer);

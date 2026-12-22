@@ -10,7 +10,7 @@
 import { Vector3 } from 'three';
 import { clamp } from '../core/util.js';
 import { Boards } from './boards.js';
-import { ORDER, district, isFreed, rulesOf, RANK } from './campaign.js';
+import { ORDER, district, isFreed, rulesOf } from './campaign.js';
 import { Racer, asFlown } from './racer.js';
 import { Approach, wallOn } from './approach.js';
 
@@ -25,10 +25,11 @@ const REACH = 13,
 /** What each flagship is good for, as the crow flies (m/s: a courier never stops between stops, so more than a drone);
  * how much more for every stop it is behind (and less for every one it is ahead), and how much it eases off for each
  * time it has already won this race. */
-const PACE = [22, 18.1, 22, 20.7, 23.6, 23.6],
+const PACE = [23.6, 26.5, 26, 24.6, 26, 24.6],
   PRESS = 0.12,
   LEAD = 30, // the most a stop won or lost is worth on the way to the next (metres): each is a race of its own
-  AGAIN = 0.04;
+  AGAIN = 0.04,
+  STIFFER = 0.024; // ...and how much quicker one comes back for every time it has been beaten
 
 /**
  * Each flagship races by a rule of its own, so the six showdowns play differently:
@@ -137,7 +138,7 @@ export class Showdown {
       this.rule = run.chapter.id === 'midtown' ? b : { ...a, ...b, name: a.name + ' and ' + b.name.toLowerCase(), text: a.text + '. ' + b.text };
     }
     // what it is good for, as the crow flies (m/s)
-    this.v = PACE[this.L - 1] * (1 - AGAIN * Math.min(3, rec.tries || 0)) * (1 + 0.6 * RANK.speed * this.rank); // (the rule it picks up is most of what makes it harder)
+    this.v = PACE[this.L - 1] * (1 - AGAIN * Math.min(3, rec.tries || 0)) * (1 + STIFFER * this.rank); // (the rule it picks up is most of what makes it harder)
   }
 
   /** Lays out the route from where the courier stands: each stop a few hundred metres on from the last. */
@@ -227,7 +228,7 @@ export class Showdown {
     if (this.done || !this.boss) return;
     this.boards?.update(dt);
     if (this.boss && !this.target)
-      this.target = { key: 'boss', pos: this.boss.pos, r: 5, reach: 46, brace: (s) => this.racer.brace(s), knock: () => this._knock() };
+      this.target = { key: 'boss', pos: this.boss.pos, r: 5, reach: 46, brace: (s) => this.racer.brace(s), knock: (by) => this._knock(by) };
     if (this.count > 0) {
       const before = Math.ceil(this.count);
       this.count -= dt;
@@ -269,11 +270,11 @@ export class Showdown {
   }
 
   /** Hit with a boost, a flagship loses a few seconds: once for every stop. */
-  _knock() {
+  _knock(by) {
     const r = this.run;
     this.knocked = this.live;
     const down = DOWN * (r.mods.bumper ? 2 : 1); // Wrecking Ball
-    this.racer.knock(down);
+    this.racer.knock(down, by && { x: by.x * 0.4, z: by.z * 0.4 }); // (it is a big thing to send anywhere)
     this.boss.flash = 0.3;
     r.addCoins(8);
     this.game.hud.toast(r.chapter.boss.name + ' knocked back', '+' + Math.round(down) + ' s: go');

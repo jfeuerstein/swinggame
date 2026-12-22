@@ -157,7 +157,7 @@ export class Parcel {
   /** What it pays, as a multiple of its price: what is left of it, and its bonus. */
   get worth() {
     const whole = CONDITION.has(this.type) ? 0.25 + 0.75 * Math.max(0, this.cond) : 1;
-    return whole * (1 + this.bonus * (1 + (this.mods.asks || 0)));
+    return whole * (1 - (this.mods.plain || 0)) * (1 + this.bonus * (1 + (this.mods.asks || 0)));
   }
 
   /** The handling this package lends the hero: balloons and boxes, eased toward normal by trim weights. */

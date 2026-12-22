@@ -13,9 +13,11 @@ import { REGULARS } from './customers.js';
 
 const KEY = 'skyhook.save.v1';
 
+const VERSION = 4; // what a save is written as; _merge brings an older one up to it
+
 function fresh() {
   return {
-    v: 3,
+    v: VERSION,
     coins: 0,
     xp: 0,
     level: 1,
@@ -156,7 +158,8 @@ export class Save extends Emitter {
       out.chapters = Object.fromEntries(Object.entries(out.chapters || {}).map(([id, r]) => [id, { ...r, best: 0 }]));
       out.daily = {};
     }
-    if (!Array.isArray(d.modsHad)) out.modsHad = Object.keys(MOD_ONCE).filter((id) => MOD_ONCE[id] <= (out.level || 1));
+    // mods that came with a level once are won now (src/game/mods.js MOD_FROM): the ones a save had, it keeps
+    if (!(d.v >= 4)) out.modsHad = Object.keys(MOD_ONCE).filter((id) => MOD_ONCE[id] <= (d.level || 1) || (d.modsHad || []).includes(id));
     // a save from before the city had anything to lose: Halcyon is already there if any work has been done
     if (d.fell === undefined) out.fell = out.stats.shifts > 0 || Object.keys(out.chapters || {}).length > 0;
     // a regular's story already heard out has its keepsake waiting; nothing worn that is not owned
@@ -165,7 +168,7 @@ export class Save extends Emitter {
     if (!out.keeps[out.charm] || !CHARM_BY_ID[out.charm]) out.charm = '';
     if (!out.keeps[out.line] || !LINE_BY_ID[out.line]) out.line = '';
     if (!out.raid || !Array.isArray(out.raid.stains) || !out.chapters[out.raid.id]) out.raid = null;
-    out.v = 3;
+    out.v = VERSION;
     return out;
   }
 

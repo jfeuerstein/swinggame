@@ -388,6 +388,7 @@ textarea.code{width:100%;border:0;border-radius:12px;background:var(--raise);col
 .play .btns{margin-top:10px}
 .news{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin-bottom:8px;font-weight:var(--b)}
 .news::before{content:'';width:10px;height:10px;border-radius:50%;background:var(--bad)}
+.news.wet::before{background:var(--go)}
 .updchip{position:absolute;left:var(--pad);right:var(--pad);top:calc(var(--sat) + 64px);min-height:44px;border-radius:12px;background:var(--fg);color:var(--on-acc);font-weight:var(--b);text-align:center;z-index:3}
 
 /* ---------- Courier: pick from the strip, read about it, one button */

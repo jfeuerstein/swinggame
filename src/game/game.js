@@ -17,7 +17,7 @@ import { LANDMARKS, placeLandmarks } from './landmarks.js';
 import { Hud, h } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
-import { clamp, smooth, TAU } from '../core/util.js';
+import { clamp, smooth, fmtNum, TAU } from '../core/util.js';
 import { view } from '../core/viewport.js';
 import { setOutlineViewport } from '../core/toon.js';
 import { setLineViewport } from '../world/inklines.js';
@@ -876,6 +876,7 @@ export class Game {
 
   // ------------------------------------------------------------------ hub
   toHub() {
+    this._uncrane();
     this.letters.clear();
     if (this.open.active) this.open.leave();
     this.recruits?.leave();
@@ -1271,13 +1272,15 @@ export class Game {
     this.audio.setScene(null);
     this.audio.play(run.result.victory ? 'success' : 'fail');
     if (run.result.victory) this.audio.play('bigboom', 0.6);
-    if (run.result.freed) return this._freed(run.result);
+    const r = run.result;
+    if (r.freed) return this._freed(r);
+    if (r.dispatch && r.victory) return this._knockOff(r);
     setTimeout(
       () => {
         this.hud.show(false);
-        this.menus.summary(run.result, () => this.toHub());
+        this.menus.summary(r, () => this.toHub());
       },
-      run.result.victory ? 1800 : 1200,
+      r.victory ? 1800 : 1200,
     );
   }
 
@@ -1286,39 +1289,90 @@ export class Game {
    * the colour is watched all the way across.  A tap goes on to the report.
    */
   _freed(r) {
-    this.hud.show(false);
-    this.cam.rival = null;
-    // up until it is over whatever stands in the way of the view
-    const p = this.player.pos,
-      yaw = this.cam.yaw;
-    let up = 46;
-    for (let k = -40; k < 260; k += 12)
-      for (const s of [-26, 0, 26]) {
-        const h0 = this.world.city.heightAt(p.x - Math.sin(yaw) * k + Math.cos(yaw) * s, p.z - Math.cos(yaw) * k - Math.sin(yaw) * s);
-        up = Math.max(up, h0 + 22 - p.y - Math.max(0, k) * 0.25);
-      }
-    this.cam.orbit = { t: yaw, speed: 0.05, radius: 7, height: 3, rise: 2.4, back: 30, up: Math.min(up, 170) };
-    const el = h(
-      'div',
-      { id: 'freed', role: 'status' },
+    this._crane(r, 2.4, 6, [
       h('div', { class: 'k' }, r.chapter.boss.name + ' is beaten'),
       h('div', { class: 'h' }, r.chapter.name),
       h('div', { class: 's' }, 'is ours again'),
+    ]);
+  }
+  /**
+   * The end of a shift, seen from over the blocks it was flown in: what it paid is counted up there, before the report.
+   * Longer with the last call won.
+   */
+  _knockOff(r) {
+    const won = r.dispatch.last === 'won',
+      n = h('div', { class: 'h' }, '0'),
+      over = won ? 1.5 : 0.9; // seconds it counts for
+    const S = this._crane(
+      r,
+      won ? 2.2 : 1.7,
+      won ? 4.6 : 2.8,
+      [
+        h('div', { class: 'k' }, won ? 'Last call won' : r.dispatch.last ? 'Last call lost' : 'Shift over'),
+        n,
+        h('div', { class: 's' }, 'tips · ' + r.dispatch.delivered + ' delivered'),
+      ],
+      r.ink,
     );
+    S.tick = (t) => {
+      const k = clamp((t - 0.5) / over, 0, 1),
+        s = fmtNum(Math.round(r.pay * (1 - (1 - k) ** 3)));
+      if (n.textContent === s) return;
+      n.textContent = s;
+      if (k < 1 && t - (S.at || 0) > 0.07) (S.at = t), this.audio.play('coin', 0.35, 1 + k * 0.5);
+    };
+  }
+  /**
+   * A crane shot before the report, up over whatever is in the way, with `lines` on it.  A tap, or `last` seconds, ends it.
+   * `ink`: the blocks the shift brought back in colour ([x, z, radius] each), to look over them and not past them.
+   */
+  _crane(r, rise, last, lines, ink = null) {
+    this.hud.show(false);
+    this.cam.rival = null;
+    const p = this.player.pos;
+    let yaw = this.cam.yaw,
+      up = 46,
+      over = null;
+    if (ink && ink.length) {
+      const x = ink.reduce((a, q) => a + q[0], 0) / ink.length - p.x,
+        z = ink.reduce((a, q) => a + q[1], 0) / ink.length - p.z,
+        far = Math.hypot(x, z);
+      if (far > 40) yaw = Math.atan2(-x, -z);
+      over = { reach: clamp(far, 90, 240), down: 20, back: 70 };
+      up = 150;
+    }
+    for (let k = -40; k < 260; k += 12)
+      for (const s of [-26, 0, 26]) {
+        const h0 = this.world.city.heightAt(p.x - Math.sin(yaw) * k + Math.cos(yaw) * s, p.z - Math.cos(yaw) * k - Math.sin(yaw) * s);
+        // (looking down on them, it has to be over the top of whatever stands between)
+        up = Math.max(up, over ? (k < over.reach * 0.8 ? h0 + 50 - p.y : 0) : h0 + 22 - p.y - Math.max(0, k) * 0.25);
+      }
+    this.cam.orbit = { t: yaw, speed: 0.05, radius: 7, height: 3, rise, back: 30, up: Math.min(up, over ? 300 : 170), ...over };
+    const el = h('div', { id: 'freed', role: 'status' }, ...lines);
     this.menus.root.append(el);
     this.letters.clear();
     // (on the game's own clock, so a slow phone sees all of it too)
     const S = (this.finale = {
       t: 0,
+      last,
+      el,
       on: () => {
         if (S.t < 0.9 || this.finale !== S) return; // (not the last swipe of the race)
-        this.finale = null;
-        el.classList.add('out');
-        setTimeout(() => el.remove(), 400);
+        this._uncrane();
         if (this.state === 'summary') this.menus.summary(r, () => this.toHub());
       },
     });
     el.addEventListener('pointerdown', S.on);
+    return S;
+  }
+
+  /** The shot is over, or whatever it was of is being left: its lines go. */
+  _uncrane() {
+    const S = this.finale;
+    this.finale = null;
+    if (!S) return;
+    S.el.classList.add('out');
+    setTimeout(() => S.el.remove(), 400);
   }
 
   // ------------------------------------------------------------------ landmarks
@@ -1529,7 +1583,9 @@ export class Game {
     } else if (this.state === 'summary') {
       // let the world coast behind the result banner
       this.entities.update(dt * 0.3);
-      if (this.finale && (this.finale.t += dt) > 6) this.finale.on();
+      const S = this.finale;
+      if (S && (S.t += dt) > S.last) S.on();
+      else S?.tick?.(S.t);
     } else if (this.state === 'hub') {
       this.entities.fx.update(dt);
       this._skyShade();

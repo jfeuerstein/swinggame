@@ -39,6 +39,9 @@ const CUE = {
   launch: [['hold', 'HOLD · LAUNCH']],
   door: [['tap', 'LINE TO IT']],
   doorgo: [['release', 'LET GO, THEN PRESS']],
+  round: [['tap', 'ROUND THE CORNER']],
+  over: [['tap', 'OVER THE ROOF']],
+  climb: [['hold', 'HOLD · STRAIGHT UP']],
   trick: [['swipe', 'TRICK']],
   knock: [['up', 'BOOST AT IT']],
   reel: [['reel', 'REEL']],
@@ -108,8 +111,16 @@ export class MoveCues {
     }
     if (m === 'rail') return this._cue('rail', 'rail');
     // the door being raced for, within a line's throw: nothing else matters
-    if (p.doorAt) return this._cue('door', m === 'air' ? 'door' : 'doorgo', { at: { x: p.doorAt.x, y: p.doorAt.y + 2, z: p.doorAt.z }, mark: 'door' });
-    if (m === 'wall') return p.wallKind === 'up' ? this._cue('wall', 'wall') : this._cue('wall', 'wallrun');
+    if (p.doorAt) {
+      const D = p.doorAt,
+        free = m === 'air' || (m === 'wall' && !hold);
+      return this._cue('door', !free ? 'doorgo' : D.up ? 'climb' : D.of ? (D.over ? 'over' : 'round') : 'door', {
+        at: { x: D.x, y: D.y + (D.of ? 0 : 2), z: D.z },
+        mark: 'door',
+      });
+    }
+    // (in a race nobody wants to hang on a wall)
+    if (m === 'wall') return p.wallKind === 'up' && !p.doorFor ? this._cue('wall', 'wall') : this._cue('wall', 'wallrun');
     // the corner a whip is going round stays marked (locked) until it lets you go
     if (m === 'whip' && p.whip) {
       const w = p.whip;

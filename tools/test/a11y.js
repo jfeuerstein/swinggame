@@ -160,6 +160,16 @@ const { open } = require('./harness');
     game.save.data.coins = 123456;
     const okImport = game.save.importCode(code);
     ok('a backup code restores the profile exactly', okImport && JSON.stringify(game.save.data) === before);
+    // mods that are won with districts: a save from before that keeps the ones its level gave it, a new one has none to keep
+    const had = (d) => game.save._merge(d).modsHad,
+      made = JSON.parse(before);
+    ok(
+      'a save made now is not given mods when it is loaded, and one from before they were won keeps its own',
+      had({ ...made, level: 9 }).length === 0 &&
+        had({ v: 3, level: 5 }).join() === 'extratime,afterburner,drafting,double' &&
+        had({ v: 3, level: 1, modsHad: ['rush'] }).join() === 'rush',
+      { now: had({ ...made, level: 9 }), then: had({ v: 3, level: 5 }) },
+    );
     ok('a mangled code is refused', !game.save.importCode('SKY1.nope') && !game.save.importCode('hello'));
     return out;
   });

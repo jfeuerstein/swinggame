@@ -6,9 +6,10 @@
 // tool goes in the kit (src/game/gear.js) and the next district opens.
 //
 // It does not end there.  A free district goes on counting, and after AGAIN more its flagship comes back for it.  Beat
-// it again and the district is the crew's by one more rank (RANK), for good: quicker drones, better pay, and another
-// district's rule on top of its own, which the courier picks (rulesOffered).  The first time, it brings a mod or two for
-// every shift from then on (src/game/mods.js MOD_FROM).  Losing a rematch costs nothing.
+// it again and the district is the crew's by one more rank (RANK), for good: better pay, and another district's rule on
+// top of its own, which the courier picks (rulesOffered).  (Not quicker drones: the streak finds how good a courier is, and
+// a rank that took back what it gave would be no prize.)  Freeing a district and beating its flagship again each bring a
+// mod for every shift from then on (src/game/mods.js MOD_FROM).  Losing a rematch costs nothing.
 import { CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
 import { MOD_FROM } from './mods.js';
@@ -19,8 +20,8 @@ export const ORDER = CHAPTERS.map((c) => c.id);
 export const NEED = [10, 14, 17, 20, 22, 24];
 /** ...and the ones that bring it back once the district is free. */
 export const AGAIN = 12;
-/** What every rank makes of a free district's drones and pay, what beating the flagship again pays, and the most ranks. */
-export const RANK = { speed: 0.04, pay: 0.15, prize: 150, max: 9 };
+/** What every rank adds to a free district's pay, what beating the flagship again pays, and the most ranks. */
+export const RANK = { pay: 0.15, prize: 150, max: 5 };
 /** The districts whose rule can be had in another (src/game/dispatch.js STREETS), and the rank from which two are. */
 export const RULE_KEYS = ['chelsea', 'downtown', 'fidi', 'uptown'];
 const TWO_RULES = 4;
@@ -57,6 +58,17 @@ export function share(save, id) {
 
 export function isFreed(save, id) {
   return !!district(save, id).freed;
+}
+
+/**
+ * The district it is raining over just now, or null.  It moves on with every shift worked, and is out over the river some of
+ * the time; Uptown has weather of its own, and it is only told of once the courier has the grip to fly in it.  A wet shift
+ * pays better (src/game/dispatch.js RAIN), so it is a reason to go somewhere else today.
+ */
+export function rainOver(save) {
+  if (!hasTool(save, 'b_gecko')) return null;
+  const open = ORDER.filter((id, i) => id !== 'uptown' && unlocked(save, i));
+  return open[((save.data.stats.shifts || 0) * 5 + 2) % (open.length + 2)] || null;
 }
 
 /** The district a shift can be worked in: the first one, and every one after a freed one. */
@@ -182,19 +194,20 @@ export function rulesOffered(save, id) {
   const r = district(save, id),
     n = r.rank || 0,
     had = n > 1 ? (r.rules && r.rules[n - 2]) || '' : '',
-    rest = RULE_KEYS.filter((k) => k !== id && k !== had),
+    rest = RULE_KEYS.filter((k) => k !== id && k !== had && (k !== 'uptown' || hasTool(save, 'b_gecko'))), // (no storm without the grip for it)
     i = Math.max(0, n - 1) % rest.length;
   return [rest[i], rest[(i + 1) % rest.length]];
 }
 export function chooseRule(save, id, key) {
   const r = district(save, id);
-  if (r.rank && rulesOffered(save, id).includes(key)) (r.rules ||= [])[r.rank - 1] = key;
+  if (!r.rank || !rulesOffered(save, id).includes(key)) return;
+  (r.rules ||= [])[r.rank - 1] = key;
+  delete r.unpicked;
 }
-
-/** The mods won in rematches (and those a save had by its level, from before they were won there). */
+/** The mods won with districts and in their rematches (and those a save had by its level, from before they were won). */
 export function wonMods(save) {
   const got = new Set(save.data.modsHad || []);
-  for (const [m, id] of Object.entries(MOD_FROM)) if ((district(save, id).rank || 0) > 0) got.add(m);
+  for (const [m, [id, at]] of Object.entries(MOD_FROM)) if (isFreed(save, id) && (district(save, id).rank || 0) >= at) got.add(m);
   return got;
 }
 
@@ -202,7 +215,8 @@ export function wonMods(save) {
 export function raise(save, id) {
   const r = district(save, id);
   r.rank = Math.min(RANK.max, (r.rank || 0) + 1);
-  chooseRule(save, id, rulesOffered(save, id)[0]); // (until they have picked: src/ui/report.js)
+  chooseRule(save, id, rulesOffered(save, id)[0]); // (until they have picked: src/ui/report.js, and the district's own page)
+  r.unpicked = true;
   r.got = 0;
   r.tries = 0;
   return r.rank;

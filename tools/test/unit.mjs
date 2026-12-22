@@ -201,9 +201,19 @@ const { xpForLevel } = await import('../../src/game/chapters.js');
     'every mod comes with a level or is won in a district, and never both',
     { mods: ids.size, levels: unlock.length, won: won.length },
   );
-  ok(new Set(Object.values(mods.MOD_FROM)).size === 6, 'every district has a mod to be won in it', mods.MOD_FROM);
+  const at = Object.values(mods.MOD_FROM);
+  ok(
+    new Set(at.filter((q) => !q[1]).map((q) => q[0])).size === 6 && new Set(at.filter((q) => q[1]).map((q) => q[0])).size === 6 && at.length === 12,
+    'every district has a mod that comes with freeing it, and one to be won in a rematch',
+    mods.MOD_FROM,
+  );
+  ok(
+    Object.keys(mods.MOD_FROM).every((id) => mods.MOD_ONCE[id] > 1),
+    'a save that had a mod by its level keeps it',
+    mods.MOD_ONCE,
+  );
   const has = mods.modPool(20, null, null, new Set(['meteor'])).map((m) => m.id);
-  ok(has.includes('meteor') && !has.includes('pocket') && has.includes('wingsuit'), 'the ones won are the ones dealt', has);
+  ok(has.includes('meteor') && !has.includes('pocket') && has.includes('special'), 'the ones won are the ones dealt', has);
   const lv1 = mods.modPool(1);
   ok(
     lv1.length >= 6,
@@ -234,6 +244,30 @@ const { xpForLevel } = await import('../../src/game/chapters.js');
 // ------------------------------------------------------------------ packages: how each changes the swing (src/game/packages.js)
 const pk = await import('../../src/game/packages.js');
 const camp = await import('../../src/game/campaign.js');
+{
+  // rain moves over one open district at a time, once there is the grip for it
+  const save = (n) => ({
+      data: { chapters: Object.fromEntries(camp.ORDER.slice(0, n).map((id) => [id, { got: 0, freed: true, rank: 0 }])), stats: { shifts: 0 } },
+    }),
+    over = (n) => {
+      const s = save(n);
+      return Array.from({ length: 24 }, (_, k) => ((s.data.stats.shifts = k), camp.rainOver(s)));
+    };
+  ok(
+    over(2).every((id) => id === null),
+    'it rains on nobody without the grip for it',
+  );
+  for (const n of [3, 4, 5, 6]) {
+    const r = over(n),
+      at = new Set(r.filter(Boolean)),
+      open = camp.ORDER.slice(0, Math.min(6, n + 1)).filter((id) => id !== 'uptown');
+    ok(
+      open.every((id) => at.has(id)) && at.size === open.length && r.includes(null) && r.every((id, k) => !id || id !== r[k + 1]),
+      'with ' + n + ' districts free the rain gets to every open one, moves on each shift, and some days it is dry',
+      r.slice(0, 8),
+    );
+  }
+}
 {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
