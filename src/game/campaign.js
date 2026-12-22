@@ -20,14 +20,32 @@ export const ORDER = CHAPTERS.map((c) => c.id);
 export const NEED = [10, 14, 17, 20, 22, 24];
 /** ...and the ones that bring it back once the district is free. */
 export const AGAIN = 12;
-/** What every rank adds to a free district's pay, what beating the flagship again pays, and the most ranks. */
-export const RANK = { pay: 0.15, prize: 150, max: 5 };
+/**
+ * What every rank adds to a free district's pay, what beating the flagship again pays, and the last rank that does either.
+ * There is always another: from there on it is a purse.  The courier puts up so many tips for each rank they hold, double
+ * or nothing, and the flagship gets quicker by more each time (src/game/showdown.js), so how far a district can be taken
+ * is how good its courier is.
+ */
+export const RANK = { pay: 0.15, prize: 150, max: 5, purse: 1000, back: 2 };
 /** The districts whose rule can be had in another (src/game/dispatch.js STREETS), and the rank from which two are. */
 export const RULE_KEYS = ['chelsea', 'downtown', 'fidi', 'uptown'];
 const TWO_RULES = 4;
 export const need = (id, free = false) => (free ? AGAIN : NEED[Math.max(0, ORDER.indexOf(id))]);
 /** A district's name with its rank: Midtown, Midtown II... */
-export const ranked = (name, rank) => (rank ? name + ' ' + ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][rank - 1] : name);
+export const ranked = (name, rank) => (rank ? name + ' ' + roman(rank + 1) : name);
+const roman = (n) =>
+  [
+    ['L', 50],
+    ['XL', 40],
+    ['X', 10],
+    ['IX', 9],
+    ['V', 5],
+    ['IV', 4],
+    ['I', 1],
+  ].reduce((s, [a, v]) => {
+    for (; n >= v; n -= v) s += a;
+    return s;
+  }, '');
 /** Who joins the crew when a district is freed. */
 export const RECRUIT = { midtown: 'rosa', chelsea: 'kenji', downtown: 'sol', fidi: 'june', uptown: 'nico', harlem: 'imani' };
 
@@ -79,7 +97,12 @@ export function unlocked(save, i) {
 /** Whether the district's flagship will race you now. */
 export function showdownReady(save, id) {
   const r = district(save, id);
-  return r.got >= need(id, r.freed) && (r.rank || 0) < RANK.max;
+  return r.got >= need(id, r.freed);
+}
+/** What it takes to race the flagship of a district that has been taken as far as its ranks pay (RANK): 0 before that. */
+export function purse(save, id) {
+  const r = district(save, id);
+  return r.freed && (r.rank || 0) >= RANK.max ? RANK.purse * r.rank : 0;
 }
 
 /** The route tools in the kit: one for each freed district (so an old save that freed a district has its tool). */
@@ -169,13 +192,13 @@ export function frontline(save) {
  * `ink` the blots of colour they left.  Returns where the district stood before and after, how many it takes, and
  * whether the showdown just opened.
  */
-export function recordShift(save, id, got, ink = []) {
+export function recordShift(save, id, got, ink = [], worked = got > 0) {
   const r = district(save, id),
     before = r.got,
     wasReady = showdownReady(save, id);
   r.got += got;
   if (!r.freed) r.ink = [...(r.ink || []), ...ink].slice(-INK_MAX);
-  r.shifts = (r.shifts || 0) + 1;
+  if (worked) r.shifts = (r.shifts || 0) + 1; // (one started and left does not bring the next day's weather round)
   return { before, after: r.got, need: need(id, r.freed), opened: !wasReady && showdownReady(save, id) };
 }
 
@@ -189,12 +212,14 @@ export function rulesOf(save, id) {
   for (let k = n; k > 0 && out.length < (n >= TWO_RULES ? 2 : 1); k--) if (!out.includes(at(k))) out.push(at(k));
   return out;
 }
-/** The two rules to pick from for the rank a district has just come to: never the one it had last. */
+/** The two rules to pick from for the rank a district has just come to: never the one it had last, while there are two others. */
 export function rulesOffered(save, id) {
   const r = district(save, id),
     n = r.rank || 0,
     had = n > 1 ? (r.rules && r.rules[n - 2]) || '' : '',
-    rest = RULE_KEYS.filter((k) => k !== id && k !== had && (k !== 'uptown' || hasTool(save, 'b_gecko'))), // (no storm without the grip for it)
+    can = RULE_KEYS.filter((k) => k !== id && (k !== 'uptown' || hasTool(save, 'b_gecko'))), // (no storm without the grip for it)
+    fresh = can.filter((k) => k !== had),
+    rest = fresh.length > 1 ? fresh : can, // (with only two to be had, the last one is on offer again)
     i = Math.max(0, n - 1) % rest.length;
   return [rest[i], rest[(i + 1) % rest.length]];
 }
@@ -214,7 +239,7 @@ export function wonMods(save) {
 /** The flagship of a free district beaten again: one more rank, and the count toward its next return starts over. */
 export function raise(save, id) {
   const r = district(save, id);
-  r.rank = Math.min(RANK.max, (r.rank || 0) + 1);
+  r.rank = (r.rank || 0) + 1;
   chooseRule(save, id, rulesOffered(save, id)[0]); // (until they have picked: src/ui/report.js, and the district's own page)
   r.unpicked = true;
   r.got = 0;
@@ -251,11 +276,11 @@ export function free(save, id) {
  */
 export function bankPending(save) {
   const p = save.data.pending,
-    { left, owe = 0 } = save.data; // closed in the middle of a race that was being lost, and what was bet on it (dispatch.js park)
+    { left = 0, owe = 0 } = save.data; // closed in the middle of a race that was being lost, and what was bet on it (dispatch.js park)
   delete save.data.pending;
   delete save.data.left;
   delete save.data.owe;
-  if (left) save.data.streak = Math.floor((save.data.streak || 0) / 2);
+  for (let i = 0; i < left; i++) save.data.streak = Math.floor((save.data.streak || 0) / 2);
   if (p && left) p.pay = Math.max(0, (p.pay || 0) - owe);
   if (!p || !p.got || !ORDER.includes(p.id)) return left ? { got: 0, pay: 0, left } : null;
   recordShift(save, p.id, p.got, p.ink || []);

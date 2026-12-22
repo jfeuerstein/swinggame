@@ -186,6 +186,7 @@ export class Player extends Emitter {
   // ------------------------------------------------------------------ intents
   _intent(ev, inp) {
     if (this.frozen) return;
+    if (ev !== 'tap' && ev !== 'cancel') this.emit('flick', ev); // (whatever comes of it: something coming at them has been answered)
     if (this.mode === 'rail') {
       // on a washing line: a tap hops off, a flick up jumps off, a flick down drops, a swipe spins on it
       if (ev === 'tap') return this._railOff('hop');
@@ -199,7 +200,8 @@ export class Player extends Emitter {
       if (this.mode === 'ground') return this._jump(1);
       if (this.mode === 'wall') return this._wallJump();
       if (this.mode === 'zip') return;
-      if ((this.mode === 'air' || this.mode === 'swing') && this.jumpsLeft > 0 && this.dash <= 0) {
+      if ((this.mode === 'air' || this.mode === 'swing') && this.jumpsLeft > 0 && this.dash <= 0 && !this.knockAt) {
+        // (with a drone picked out it is that they are after: the boost comes out of the Flow)
         if (this.mode === 'swing') this._release(false, true);
         this.jumpsLeft--;
         this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump;

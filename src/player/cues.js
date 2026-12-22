@@ -44,6 +44,8 @@ const CUE = {
   climb: [['hold', 'HOLD · STRAIGHT UP']],
   trick: [['swipe', 'TRICK']],
   knock: [['up', 'BOOST AT IT']],
+  burn: [['up', 'BURN A BOOST AT IT']],
+  dodge: [['swipe', 'FLICK CLEAR']],
   reel: [['reel', 'REEL']],
 };
 
@@ -88,7 +90,7 @@ export class MoveCues {
     } else {
       this.cand = null;
       // (a locked cue, the move under way, goes the moment the move ends: its gesture no longer does anything)
-      if (this.cur && (this.cur.lock || (this.goneT += dt) > 0.18)) this.cur = null;
+      if (this.cur && (this.cur.lock || this.cur.id === 'dodge' || (this.goneT += dt) > 0.18)) this.cur = null;
     }
     return this.cur;
   }
@@ -103,6 +105,8 @@ export class MoveCues {
     const p = this.p,
       m = p.mode;
     if (p.frozen) return null;
+    // a drone about to cut across them: nothing else is worth saying for that second (src/game/lunge.js)
+    if (p.lungeAt) return this._cue('dodge', 'dodge', { at: p.lungeAt, mark: 'drone' });
     // hauled up a zip line: the ledge stays marked (locked), and holding as you come over springs you off it
     if (m === 'zip' && p.zipS) {
       const z = p.zipS;
@@ -131,7 +135,10 @@ export class MoveCues {
     if (c && c.along <= WHIP_CUE && (air || m === 'swing'))
       return this._cue('whip', c.side > 0 ? 'whipR' : 'whipL', { at: { x: c.cx, y: p.pos.y, z: c.cz }, mark: 'corner', side: c.side });
     // a Halcyon drone within a boost's reach (src/game/knock.js), marked for as long as it is
-    if (p.knockAt && (air || m === 'swing')) return this._cue('knock', 'knock', { at: p.knockAt, mark: 'drone' });
+    if (p.knockAt && (air || m === 'swing')) {
+      const q = p.dash > 0 ? 'knock' : 'burn'; // (out of boosts, one comes out of the Flow, and the pay)
+      return this._cue(q, q, { at: p.knockAt, mark: 'drone' });
+    }
     if (air && Math.hypot(p.vel.x, p.vel.z) > 9 && p.rollSoon()) return this._cue('roll', 'roll');
     if (air && p._padSoon()) return this._cue('bounce', 'bounce');
     if (m === 'swing' && p.ride) return this._cue(p.ride.kind === 'jib' ? 'jib' : 'spire', p.ride.kind === 'jib' ? 'jib' : 'spire');

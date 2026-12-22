@@ -20,6 +20,7 @@ const ok = (cond, name, info) => {
   ]) {
     await page.evaluate((o) => {
       game.save.data.settings.tutorialDone = true;
+      game.save.data.stats.shifts = Math.max(3, game.save.data.stats.shifts); // (past the first, which has one order up at a time: see below)
       if (o.daily) game.startShift(null, { daily: o.daily });
       else game.startShift(o.i, {});
       window.__flow = { states: [], drafts: 0, t: 0, before: game.save.data.chapters[game.run.chapter.id]?.H };
@@ -282,7 +283,7 @@ const ok = (cond, name, info) => {
       const before = m.isHeld(o.drop.x, o.drop.z);
       step(0.5);
       step(2);
-      out.delivered = [D.tally.delivered, before, m.isHeld(o.drop.x, o.drop.z), D.lead, D.board.length >= 2, R.ink.length, D.clock < 240];
+      out.delivered = [D.tally.delivered, before, m.isHeld(o.drop.x, o.drop.z), D.lead, D.board.length === 1, R.ink.length, D.clock < 240];
       // what it printed is kept
       R.abandon();
       out.kept = (d.chapters.midtown.ink || []).length;
@@ -296,7 +297,7 @@ const ok = (cond, name, info) => {
     ok(r.lesson.join() === 'lesson,0,0,true,false', 'a first shift opens in full colour with nothing on the clock', r.lesson);
     ok(r.fell.join() === 'shift,6,1,true,true,240', '...then Halcyon takes the city, once, and one order comes up', r.fell);
     ok(r.practice.join() === '1,0,0' && r.leg > 200 && r.leg < 360, '...which cannot be lost for good', { ...r.practice, leg: r.leg });
-    ok(r.delivered.join() === '1,true,false,false,true,1,true', '...and whose delivery brings back colour, the board and the clock', r.delivered);
+    ok(r.delivered.join() === '1,true,false,false,true,1,true', '...and whose delivery brings back colour, the next order and the clock', r.delivered);
     ok(r.kept >= 1 && r.hub.join() === '6,false', 'the colour a shift brings back stays', { kept: r.kept, hub: r.hub });
   }
 

@@ -183,14 +183,28 @@ const { xpForLevel } = await import('../../src/game/chapters.js');
     zip: +kit('g_winch').zipRange.toFixed(1),
   });
   // a mod the kit already gives never comes up in a draft
-  const kitted = { ...base(), glide: 1, doubleJump: 1 },
+  const kitted = { ...base(), glide: 1 },
     pool = mods.modPool(99, kitted).map((m) => m.id),
     bare = mods.modPool(99, base()).map((m) => m.id);
-  ok(
-    bare.includes('wingsuit') && bare.includes('springheels') && !pool.includes('wingsuit') && !pool.includes('springheels'),
-    'the wingsuit and springheels mods drop out of the draft once the kit grants them',
-  );
-  ok(mods.MODS.length === 23 && mods.MODS.every((m) => m.desc && m.max >= 1), 'there are twenty-three run mods', mods.MODS.length);
+  ok(bare.includes('wingsuit') && !pool.includes('wingsuit'), 'the wingsuit mod drops out of the draft once the kit grants it');
+  ok(mods.MODS.length === 21 && mods.MODS.every((m) => m.desc && m.max >= 1), 'there are twenty-one run mods', mods.MODS.length);
+  // every mod goes with another, and once one is held one of the three on offer always goes with it
+  const lone = mods.MODS.filter((m) => !mods.MODS.some((o) => o.id !== m.id && mods.goesWith(m.id, o.id))).map((m) => m.id),
+    ids = Object.values(mods.BUILDS).flat();
+  ok(!lone.length && ids.every((id) => mods.MOD_BY_ID[id]), 'every mod goes with some other', { lone, unknown: ids.filter((id) => !mods.MOD_BY_ID[id]) });
+  let fits = 0,
+    sets = 0,
+    first = 0;
+  let seed = 5;
+  const dr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const m of mods.MODS)
+    for (let i = 0; i < 20; i++) {
+      const three = mods.rollDraft(dr, 30, { [m.id]: 1 });
+      sets++;
+      fits += three.length === 3 && new Set(three.map((o) => o.id)).size === 3 && three.some((o) => mods.goesWith(o.id, m.id));
+      first += mods.goesWith(three[0].id, m.id);
+    }
+  ok(fits === sets && first < sets * 0.75, 'a draft always has one that goes with what is held, and not always in the same place', { fits, sets, first });
 }
 {
   const ids = new Set(mods.MODS.map((m) => m.id)),
@@ -212,7 +226,7 @@ const { xpForLevel } = await import('../../src/game/chapters.js');
     'a save that had a mod by its level keeps it',
     mods.MOD_ONCE,
   );
-  const has = mods.modPool(20, null, null, new Set(['meteor'])).map((m) => m.id);
+  const has = mods.modPool(20, null, new Set(['meteor'])).map((m) => m.id);
   ok(has.includes('meteor') && !has.includes('pocket') && has.includes('special'), 'the ones won are the ones dealt', has);
   const lv1 = mods.modPool(1);
   ok(
@@ -390,9 +404,6 @@ const camp = await import('../../src/game/campaign.js');
   ok(cat.bonus > 0 && cat.land(10, false) === 0 && cat.land(26, false) > 0.15 && !cat.broken, 'a cat likes a climb and not a hard landing', {
     cond: +cat.cond.toFixed(2),
   });
-  const heavy = new pk.Parcel('bulky').carry,
-    trimmed = new pk.Parcel('bulky', { ballast: 0.5 }).carry;
-  ok(trimmed.g < heavy.g && trimmed.g > 1 && trimmed.tricks, 'trim weights ease a box toward normal (and allow tricks again)', { heavy, trimmed });
   // each district brings its own kind, on top of what the earlier ones brought
   const pools = camp.ORDER.map((id) => pk.packagePool(id, camp.ORDER));
   ok(
@@ -406,12 +417,6 @@ const camp = await import('../../src/game/campaign.js');
     'each district adds its own package to the mix, weighted most, plus one only it hands out',
     pools.map((pl) => Object.keys(pl).join('+')),
   );
-  // mods tied to a package only come up in a draft where that package does
-  const poolOf = (i) => mods.modPool(30, {}, pools[i]).map((m) => m.id);
-  ok(!poolOf(0).includes('ballast') && poolOf(5).includes('ballast'), 'package mods only come up where their package does', [
-    poolOf(0).length,
-    poolOf(5).length,
-  ]);
 }
 
 // ------------------------------------------------------------------ customers and regulars (src/game/customers.js)
@@ -563,15 +568,15 @@ const camp = await import('../../src/game/campaign.js');
     'a free district’s flagship comes back after enough deliveries, and beating it again is a rank',
     { early, back, due, rank },
   );
-  for (let i = 0; i < camp.RANK.max + 3; i++) camp.recordShift(sv, id, camp.AGAIN), camp.showdownReady(sv, id) && camp.raise(sv, id);
+  for (let i = 0; i < 40; i++) camp.recordShift(sv, id, camp.AGAIN), camp.showdownReady(sv, id) && camp.raise(sv, id);
   ok(
-    camp.district(sv, id).rank === camp.RANK.max &&
-      !camp.showdownReady(sv, id) &&
+    camp.district(sv, id).rank === 41 &&
       camp.ranked('Midtown', 0) === 'Midtown' &&
       camp.ranked('Midtown', 2) === 'Midtown III' &&
-      !/undefined/.test(camp.ranked('Midtown', camp.RANK.max)),
-    'ranks stop somewhere, and every one has a name',
-    camp.ranked('Midtown', camp.RANK.max),
+      camp.ranked('Midtown', 8) === 'Midtown IX' &&
+      camp.ranked('Midtown', 41) === 'Midtown XLII',
+    'there is always another rank, and every one has a name',
+    [camp.district(sv, id).rank, camp.ranked('Midtown', 41)],
   );
   const long = { data: { chapters: { [id]: { stars: 3, best: 900, clears: 1, got: 41, freed: true } }, suits: {} } };
   ok(

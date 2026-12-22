@@ -5,6 +5,7 @@ import { view } from '../core/viewport.js';
 import { LANDMARKS } from '../game/landmarks.js';
 import { icon } from './icons.js';
 import { DispatchHud } from './dispatchhud.js';
+import { times } from '../game/dispatch.js';
 
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -25,7 +26,7 @@ const FOOT = 70,
   FOOT_HINT = 124;
 const BASIC = new Set(['hold', 'steer', 'release']);
 /** Signs whose moment will not wait for a word in the air to clear. */
-const URGENT = new Set(['roll', 'whip', 'bounce']);
+const URGENT = new Set(['dodge', 'roll', 'whip', 'bounce']);
 
 /** Words that reach the interface in capitals (a call's label, a move's name) are set as a sentence. */
 export const plain = (t) => (t === t.toUpperCase() && /[A-Z]{2}/.test(t) ? t[0] + t.slice(1).toLowerCase() : t);
@@ -53,8 +54,8 @@ export class Hud {
           { class: 'sign stat' },
           (this.clock = h('span', { class: 'clock' }, '4:00')),
           h('span', {}, icon('coin'), (this.pay = h('span', {}, '0'))),
-          (this.mult = h('span', { id: 'mult' }, (this.multN = h('span', {}, '×1')), (this.flow = h('i')))),
-          (this.streak = h('span', { class: 'streak hide', role: 'img' }, icon('flame'), (this.streakN = h('span', {}, '0')))),
+          (this.mult = h('span', { id: 'mult' }, (this.multN = h('span', {}, 'Flow')), (this.flow = h('i')))),
+          (this.streak = h('span', { class: 'streak hide', role: 'img' }, icon('flame'), (this.streakN = h('span', {}, '0')), (this.streakX = h('small', {})))),
         )),
         h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause')),
       ),
@@ -219,15 +220,30 @@ export class Hud {
     return !!s && Math.hypot(s.x - p.x, s.z - p.z) < 70;
   }
   /**
-   * A word over the action.  With `fold`, a repeat of the same word while the last one is still up folds into it
-   * ("Perfect ×3"): a run of perfect swings is one beat, not five.  There is only ever one.
+   * A word about a move or a package.  In a race it is said at the edge of the screen, with the Flow: the middle is for
+   * the race (race()).  With `fold`, a repeat of the same word while the last one is still up folds into it ("Perfect ×3"):
+   * a run of perfect swings is one beat, not five.  There is only ever one.
    */
   pop(text, color, fold = false) {
-    if (fold && this.game.run?.hush > 0) return; // (a move, with something bigger on the page: src/game/run.js hush)
+    const run = this.game.run;
+    if (fold && run?.hush > 0) return; // (a move, with something bigger on the page: src/game/run.js hush)
     text = plain(text);
     const now = performance.now(),
-      last = this.lastPop;
-    if (fold && last && last.key === text && now - last.at < 900 && last.el.isConnected) {
+      last = this.lastPop,
+      again = fold && last && last.key === text && now - last.at < 900 && last.el.isConnected;
+    if (run && (run.dispatch || run.showdown)) {
+      if (this.chainT > 90) return; // (an open chain of tricks has that place)
+      const n = again ? last.n + 1 : 1,
+        el = h('div', { class: 'word' }, n > 1 ? text + ' ×' + n : text);
+      if (!fold && color) el.style.color = color;
+      this.chainEl.replaceChildren(el);
+      this.chainEl.className = 'on';
+      this.chainT = 0.9;
+      this._placeChain();
+      this.lastPop = { key: text, el, n, at: now };
+      return;
+    }
+    if (again) {
       last.n++;
       last.at = now;
       last.el.textContent = text + ' ×' + last.n;
@@ -242,6 +258,17 @@ export class Hud {
     this.pops.replaceChildren(el);
     const timer = setTimeout(() => el.remove(), 900);
     this.lastPop = fold ? { key: text, el, n: 1, at: now, timer } : null;
+  }
+  /**
+   * What has just happened in the race, in the middle of the screen and big enough to be read without looking away from
+   * it: the lead changing hands, a knock, a dodge, a door.  Teal is theirs (`way` 1), coral the drone's (-1).
+   */
+  race(text, way = 0, sub = '') {
+    const el = h('div', { class: 'pop race' + (way > 0 ? ' up' : way < 0 ? ' down' : '') + (sub ? ' long' : '') }, text, sub ? h('small', {}, sub) : null);
+    this.pops.replaceChildren(el);
+    this.lastPop = null;
+    clearTimeout(this.raceT);
+    this.raceT = setTimeout(() => el.remove(), sub ? 1500 : 1100);
   }
   /**
    * The trick chain: the trick being turned, how many are in the chain and the Flow it will bank; that Flow once it is
@@ -475,8 +502,8 @@ export class Hud {
     this.flag('clockOff', this.clock, 'hide', !shift);
     // Flow, once it multiplies anything
     this.flag('multOff', this.mult, 'quiet', run.tier <= 1);
-    // Flow: what it adds to every tip on a shift; anywhere else, how full it is
-    this.set('mult', this.multN, run.dispatch ? '+' + Math.round(100 * run.dispatch._flowK()) + '%' : '×' + run.tier);
+    // Flow: what it adds to every tip on a shift.  Anywhere else it pays nothing (it is speed, and boosts), so no number
+    this.set('mult', this.multN, run.dispatch ? '+' + Math.round(100 * run.dispatch._flowK()) + '%' : 'Flow');
     this.flow.style.width = (run.tier >= 5 ? 100 : ((run.flow % 20) / 20) * 100).toFixed(0) + '%';
     this.flag('statOff', this.stat, 'quiet', run.roam && this.coinT <= 0 && run.tier <= 1);
     if (this.cache.flowfx !== run.tier) {
@@ -489,7 +516,8 @@ export class Hud {
     if (was !== row) {
       this.cache.row = row;
       this.streakN.textContent = row;
-      this.streak.setAttribute('aria-label', row + ' in a row');
+      this.streakX.textContent = row > 1 ? times(row) : '';
+      this.streak.setAttribute('aria-label', row + ' in a row, pay ' + times(row));
       const fell = row < was && was > 1;
       this.streakT = fell ? 2.4 : 0;
       this.streak.classList.toggle('fell', fell);
@@ -713,13 +741,19 @@ export class Hud {
       seen = this.project(p.pos.x, p.pos.y + 1.2, p.pos.z, o0); // (never with the hero out of frame)
     const b = this.betAt,
       over = !!b && Math.abs(b.x - o0.x) < 105 && Math.abs(b.y - 34 - (o0.y - 48)) < 52; // (an order on the way has its pay standing there)
-    const sign = seen && !over && !!(c && c.level > 0 && c.items.length) && !BASIC.has(this.lesson) && !(this.game.run?.hush > 0 && !URGENT.has(c.id));
+    const sign =
+      seen &&
+      (!over || c?.id === 'dodge') &&
+      !!(c && c.level > 0 && c.items.length) &&
+      !BASIC.has(this.lesson) &&
+      !(this.game.run?.hush > 0 && !URGENT.has(c.id));
     if (sign) {
       const key = c.key + c.level;
       if (this.cache.cue !== key) {
         this.cache.cue = key;
         this.cueEl.replaceChildren(...c.items.map(([g, words]) => h('span', { class: 'it' }, icon(g), c.level > 1 ? h('b', {}, plain(words)) : null)));
         this.cueEl.classList.toggle('g', c.level < 2);
+        this.cueEl.classList.toggle('hot', c.id === 'dodge'); // (a second to read it in, and it is about to cost them something)
         // its width, read once per new sign (it is hidden by opacity, so it has one), keeps all of it on screen
         this.cueW = this.cueEl.offsetWidth;
         this.cueH = this.cueEl.offsetHeight;

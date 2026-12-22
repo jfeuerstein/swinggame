@@ -95,6 +95,8 @@ export function fmtTime(s) {
   const r = Math.floor(s % 60);
   return m + ':' + (r < 10 ? '0' : '') + r;
 }
+/** Every digit of it, for a price. */
+export const fmtFull = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 export function fmtNum(n) {
   n = Math.round(n);
   if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 1 : 2) + 'M';

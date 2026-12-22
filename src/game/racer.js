@@ -12,9 +12,9 @@
 // courier two seconds to the good has gone past it.  What is seen, what the sign says and what is paid at the door are one
 // number.  One that is well clear stops keeping company and flies its own way there (GONE).
 //
-// The clock itself has a rubber band on it: it takes it easy when it is well ahead and pushes when it is well behind, so
-// a race is still a race at the last corner.  It is never enough to catch a courier who is flying well, only one who
-// stops to look around (at half as fast again as the drone, a courier still gains on it).
+// The clock itself has half a rubber band on it: it takes it easy when it is well ahead, so a race is still a race at the
+// last corner.  One that is behind finds nothing more on the quiet: it comes for the courier, where they can see it coming
+// and get out of its way (src/game/lunge.js).
 import { clamp, angDiff } from '../core/util.js';
 
 const CRUISE = 30, // metres up, in the canyon, before it settles to the courier's height
@@ -25,7 +25,7 @@ const CRUISE = 30, // metres up, in the canyon, before it settles to the courier
   LEVEL = 4, // how far in front of them it is when the race is level: at their shoulder, where they can see it,
   CLOSE = 6, // how much further for every second it is winning by (or nearer, and then behind, for every one it is losing by),
   OVER = 1.2, // seconds: behind by this much it is just past their shoulder, and
-  HANG = 0.45, // it hangs on there, in the frame, dropping only so much for every second more,
+  HANG = 0.8, // it hangs on there, in the frame, dropping only so much for every second more,
   CLEAR = 8, // until they are this far clear of it (which is a clear win: src/game/dispatch.js HEAT).  Then it is beaten for now and falls away down the street for real,
   DROP = 15, // so far for every second, out of sight: when it is seen again it is because it is catching up
   BESIDE = 0.65, // how much of its lane it keeps to from there on, out to one side: not over their head, and not in the way of them
@@ -38,10 +38,16 @@ const CRUISE = 30, // metres up, in the canyon, before it settles to the courier
   FAST = 58, // and the most it will do to get there (m/s)
   HELD = 16, // how fast it goes with a boost coming at it
   HURRY = 40; // when it has to do this much to be on time, it stops keeping anybody company
-// The rubber band: for every second it is losing by, past the fourth, it finds this much more; for every one it is winning
-// by it takes it this much easier; and the most it will do of either.
-const PUSH = 0.045,
-  EASE = 0.05;
+// The rubber band: for every second it is winning by it takes it this much easier, down to so much of its pace.  (One that
+// is losing finds nothing more on the quiet.  It comes for the courier instead, where they can see it: src/game/lunge.js)
+const EASE = 0.05,
+  AHEAD = 0.8;
+// The lunge, as it is flown: metres in front of the courier and to the side of them it winds up at, how long it takes to
+// be through (seconds), and how much further out it goes when they were not there to be cut across.
+const WIND = { at: 5.5, lane: 3, up: 0.8 },
+  LOOM = { at: 13, lane: 8, up: 7 }, // (a flagship needs more room to do it in)
+  DART = 0.75,
+  WIDE = 2.4;
 // What going up is worth: a metre up a wall is a metre on the way, so a door on a roof is so much further away.  Going down
 // costs a drone something and gives a courier a little speed.
 const UP = 1,
@@ -54,8 +60,6 @@ const HIGH_UP = 48;
 const climb = (h) => (Math.min(h, TALL) + Math.max(0, h - TALL) * HAULED) * UP;
 /** How far it is from one place to another for somebody who has to get up there, in metres. */
 export const asFlown = (a, b) => Math.hypot(b.x - a.x, b.z - a.z) + (b.y > a.y ? climb(b.y - a.y) : (a.y - b.y) * DOWN);
-export const BEHIND = 1.35,
-  AHEAD = 0.8;
 
 const WAYS = [0, 0.18, -0.18, 0.36, -0.36, 0.6, -0.6, 0.9, -0.9], // the ways it looks for open air, off the courier's own
   _hit = {};
@@ -303,7 +307,10 @@ export class Racer {
     this.i = 1;
     this.t = 0;
     this.held = 0; // seconds it is holding its line for (a boost is coming for it)
-    this.push = true; // whether it finds more when it is losing
+    this.cut = 0; // how far it is into winding up to cut across the courier (0: it is not),
+    this.dartT = 0; // seconds it is still going through for,
+    this.dartW = 1; // how wide,
+    this.wobble = 0; // and shaking itself level again
     this.lookT = 0.5; // seconds until it looks at where the courier has got to
     this.off = 0; // how far off its path's height it has settled, to be level with the courier
     this.down = 0; // knocked: seconds before it is flying again, of
@@ -345,6 +352,14 @@ export class Racer {
     this.phase = 'start';
     this.wait = Math.max(0, after);
   }
+  /** The lunge is over: `way` 1, across in front of the courier; -1, they were not there, and it goes wide; 0, it never came. */
+  dart(way) {
+    if (!way) return;
+    this.lane = -this.lane; // (it comes out on the other side of them, and stays there)
+    this.dartT = DART;
+    this.dartW = way < 0 ? WIDE : 1;
+    this.wobble = way < 0 ? 1.1 : 0;
+  }
   /** A boost is coming for it: it holds its line for this long, so one aimed at it gets there. */
   brace(secs) {
     this.held = secs;
@@ -355,7 +370,6 @@ export class Racer {
     this.kz = by ? by.z : 0;
     this.held = 0;
     this.hit = true;
-    this.push = false; // (what that cost it is not made up again on the quiet)
     this.down = this.downT = secs;
     this.y0 = this.pos.y;
   }
@@ -402,6 +416,7 @@ export class Racer {
   /** Moves it on by dt.  `p`, `v`, `f`: the courier's place, velocity and facing.  True when it reaches the door. */
   update(dt, p, v, f) {
     this.t += dt;
+    this.wobble = Math.max(0, this.wobble - dt);
     if (this.phase === 'leave') return false;
     if (this.down > 0) {
       this.down = Math.max(0, this.down - dt);
@@ -457,7 +472,7 @@ export class Racer {
   _run(dt, p, v, f) {
     const D = this.drop,
       m = this.gauge(p),
-      want = clamp(1 + (m > 0 ? (this.push ? Math.max(0, m - 4) * PUSH : 0) : Math.min(0, m) * EASE), AHEAD, BEHIND);
+      want = Math.max(AHEAD, 1 + Math.min(0, m) * EASE);
     this.pace += (want - this.pace) * Math.min(1, dt * 0.9);
     const rate = this.pace * this.load,
       far = Math.hypot(D.x - p.x, D.z - p.z) || 1,
@@ -530,11 +545,15 @@ export class Racer {
       up1 = !!(f && f.climb),
       by = 1 - clamp(at / 26, 0, 1), // how nearly it is going past them: over their head then, and not beside them;
       past = smooth(-at / 3), // and once they are past it, down at their shoulder again
-      climb = up1 ? clamp(at, -4, 26) : (this.wide || SHOULDER) * (this.wide ? smooth(1 - Math.abs(at) / 22) : by) * (1 - 0.8 * past),
-      gap = up1 ? -3.5 : Math.min(at, Math.max(9, this.room - 5)),
+      dart = this.dartT > 0 && !up1,
+      wind = this.cut > 0 && !up1 ? (this.wide ? LOOM : WIND) : null, // (beside them and a little in front, winding up to cut across)
+      climb = up1 ? clamp(at, -4, 26) : wind ? wind.up : (this.wide || SHOULDER) * (this.wide ? smooth(1 - Math.abs(at) / 22) : by) * (1 - 0.8 * past),
+      gap = up1 ? -3.5 : Math.min(wind ? wind.at : dart ? (this.wide ? 26 : 9) * this.dartW : at, Math.max(9, this.room - 5)),
       cx = up1 ? f.x : Math.cos(this.way),
       cz = up1 ? f.z : Math.sin(this.way),
-      lane = this.lane * (1 + 0.35 * Math.sin(this.t * 0.8)) * (1 - 0.7 * by + (BESIDE - 0.3) * past),
+      lane = wind
+        ? Math.sign(this.lane) * wind.lane
+        : this.lane * (dart ? this.dartW : (1 + 0.35 * Math.sin(this.t * 0.8)) * (1 - 0.7 * by + (BESIDE - 0.3) * past)),
       wall = f && f.wall && !up1, // (along a wall it keeps to the open side of them)
       tx = p.x + cx * gap + (wall ? f.wall.x * 3 : -cz * lane),
       tz = p.z + cz * gap + (wall ? f.wall.z * 3 : cx * lane);
@@ -545,7 +564,8 @@ export class Racer {
     const back = (here.x - p.x) * Math.cos(h) + (here.z - p.z) * Math.sin(h) < BLIND,
       g = Math.hypot(gx, gz),
       top = this.held > 0 ? HELD : Math.max(FAST, Math.hypot(v.x, v.z) + (back ? 60 : 24)),
-      k = Math.min(1, dt * (this.held > 0 ? 14 : 6));
+      k = Math.min(1, dt * (this.held > 0 || wind || dart ? 14 : 6));
+    this.dartT -= dt;
     if (g > top) (gx *= top / g), (gz *= top / g);
     this.vx += (gx - this.vx) * k;
     this.vz += (gz - this.vz) * k;

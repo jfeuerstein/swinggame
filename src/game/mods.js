@@ -15,7 +15,21 @@ export const RARITY = {
   epic: { name: 'Epic', color: '#b97d08', weight: 10 },
 };
 
-export const TAGS = { swing: 'Traversal', pack: 'Package', route: 'Route', flow: 'Flow' };
+/**
+ * The mods that make something of each other.  Once one is held, a draft always has one on it that goes with it, and says
+ * so: a build is put together, and not a matter of what happened to come up.
+ */
+export const BUILDS = {
+  wrecker: ['bumper', 'hotwire', 'whiplash', 'afterburner', 'matador'], // boosts to have, and drones to spend them on
+  flyer: ['highroller', 'showboat', 'pump', 'meteor', 'drafting', 'wingsuit'], // a full Flow, and what fills it
+  asks: ['special', 'showboat', 'whiplash', 'meteor'], // what the packages want
+  carrier: ['double', 'pocket', 'insurance'], // more in the bag, and more to lose
+  clock: ['relay', 'extratime', 'rush', 'goodarm'], // more doors in a shift
+  lead: ['headstart', 'relay', 'pump', 'afterburner'], // seconds ahead, and what they pay
+  bets: ['bounty', 'insurance'], // aces, and what makes one safer:
+  odds: ['bounty', 'headstart'], // ...not losing the stake, or a start on them
+};
+export const goesWith = (a, b) => Object.values(BUILDS).some((ids) => ids.includes(a) && ids.includes(b));
 
 /** Fresh run modifier bag (anything that is not a movement stat). */
 export function baseRunMods() {
@@ -32,12 +46,10 @@ export function baseRunMods() {
     highRoller: 0, // all or nothing: what a full Flow adds, with nothing below it
     showboat: 0, // tips for every trick landed with a package in the bag
     burn: 20, // what a boost costs in Flow when there is no charge for it: a whole tier
-    ink: 0, // bigger splashes, and faster over ground that is back in colour
     // the bag (src/game/packages.js)
     care: 1, // how much damage fragile packages and coffee take
     asks: 0, // how much more a package's bonus is worth
     plain: 0, // ...and how much less it pays without one
-    ballast: 0, // 0..1: balloons and bulky boxes handle that much nearer normal
     double: 0, // stacked orders pay far more, one alone less
     insure: 0, // races lost that cost nothing
     owe: 0, // how much of its pay a race lost is charged (the Red Ledger)
@@ -45,6 +57,7 @@ export function baseRunMods() {
     droneDelay: 0, // seconds later Halcyon's drones leave
     lead: 0, // more pay for every second won by
     drafting: 0, // a push in a Halcyon drone's wake
+    matador: 0, // dodging a drone that cuts across costs it twice as much, and gives a boost back
     bumper: 0, // knocked drones stay down longer, and beating one pays more
     knock: 5, // tips for knocking one down
     bounty: 0, // the quick drones' orders pay far more
@@ -60,7 +73,7 @@ export function baseRunMods() {
   };
 }
 
-const mod = (id, name, glyph, tag, rarity, max, desc, apply, more = {}) => ({ id, name, glyph, tag, rarity, max, desc, apply, ...more });
+const mod = (id, name, glyph, tag, rarity, max, desc, apply) => ({ id, name, glyph, tag, rarity, max, desc, apply });
 
 export const MODS = [
   // ---- the swing
@@ -74,9 +87,6 @@ export const MODS = [
     s.dashCharges += 1;
     s.dashPower *= 1.34;
     s.dashRush = 14;
-  }),
-  mod('springheels', 'Spring Heels', 'boots', 'swing', 'rare', 2, 'One more jump in mid-air: tap with no ledge in reach.', (s, m, n) => {
-    s.doubleJump += n;
   }),
   mod('meteor', 'Meteor', 'meteor', 'swing', 'rare', 1, 'Dive, then catch a line: it throws you on a third faster.', (s, m) => {
     s.diveGravity *= 1.3;
@@ -94,9 +104,6 @@ export const MODS = [
   }),
   mod('highroller', 'High Roller', 'dice', 'flow', 'rare', 1, 'At full Flow a delivery pays double. Below it, Flow adds nothing.', (s, m) => {
     m.highRoller = 1;
-  }),
-  mod('freshink', 'Fresh Ink', 'drop', 'flow', 'common', 1, 'Splashes of colour are half as big again, and you fly faster over blocks in colour.', (s, m) => {
-    m.ink = 1.5;
   }),
   // ---- the bag
   mod('special', 'Special Handling', 'fragile', 'pack', 'rare', 1, 'What a package asks for pays double. The rest of its pay is 15% less.', (s, m) => {
@@ -118,19 +125,6 @@ export const MODS = [
   mod('insurance', 'Insurance', 'shield', 'pack', 'common', 2, 'The next race you lose costs nothing: not your streak, not your bet.', (s, m, n) => {
     m.insure += n;
   }),
-  mod(
-    'ballast',
-    'Trim Weights',
-    'balloons',
-    'pack',
-    'common',
-    1,
-    'Balloons and bulky boxes handle halfway to normal, and you can trick with a bulky one.',
-    (s, m) => {
-      m.ballast = 0.5;
-    },
-    { pkg: ['balloons', 'bulky'] },
-  ),
   mod('pocket', 'Side Pocket', 'pocket', 'pack', 'epic', 1, 'Carry one more order at once.', (s) => {
     s.bag += 1;
   }),
@@ -158,6 +152,18 @@ export const MODS = [
     'A drone you knock down stays down twice as long, and beating it pays a quarter more.',
     (s, m) => {
       m.bumper = 1;
+    },
+  ),
+  mod(
+    'matador',
+    'Matador',
+    'gauntlet',
+    'route',
+    'rare',
+    1,
+    'Get clear of a drone cutting across you and it loses twice the time, and you get a boost back.',
+    (s, m) => {
+      m.matador = 1;
     },
   ),
   mod('drafting', 'Drafting', 'drone', 'route', 'common', 1, 'Fly in a drone’s wake: it pulls you along and builds Flow.', (s, m) => {
@@ -200,20 +206,7 @@ export const MODS = [
   }),
 ];
 /** Mods with nothing to do in a showdown, which has no orders, no clock and no streak in it. */
-export const NOT_IN_A_RACE = [
-  'insurance',
-  'special',
-  'double',
-  'pocket',
-  'ballast',
-  'bounty',
-  'rush',
-  'extratime',
-  'showboat',
-  'highroller',
-  'freshink',
-  'drafting',
-];
+export const NOT_IN_A_RACE = ['insurance', 'special', 'double', 'pocket', 'bounty', 'rush', 'extratime', 'showboat', 'highroller', 'drafting'];
 /** Seconds Rush Hour takes. */
 export const RUSH = 40;
 export const MOD_BY_ID = Object.fromEntries(MODS.map((m) => [m.id, m]));
@@ -227,10 +220,8 @@ export const MOD_UNLOCK_LEVEL = {
   insurance: 1,
   showboat: 1,
   bumper: 1,
-  freshink: 1,
   headstart: 1,
   goodarm: 1,
-  springheels: 1,
   hotwire: 2,
   special: 3,
 };
@@ -244,7 +235,7 @@ export const MOD_FROM = {
   meteor: ['harlem', 0],
   rush: ['midtown', 1],
   highroller: ['downtown', 1],
-  ballast: ['uptown', 1],
+  matador: ['uptown', 1],
   drafting: ['chelsea', 2],
   afterburner: ['fidi', 2],
   pocket: ['harlem', 2],
@@ -257,9 +248,9 @@ export const MOD_ONCE = {
   afterburner: 5,
   drafting: 5,
   double: 5,
+  matador: 6, // (in the place of one that is gone)
   pump: 6,
   meteor: 6,
-  ballast: 6,
   rush: 7,
   wingsuit: 8,
   bounty: 8,
@@ -268,37 +259,35 @@ export const MOD_ONCE = {
 };
 
 /**
- * Mods on offer at this level, with the ones won (`has`: a set of ids; null is all of them); anything the courier's kit
- * already does (the wingsuit, the springs' mid-air jump: the route tools in src/game/gear.js, through the stats they
- * set) is left out, and so is anything for a package the shift will not hand out (`packages`: the shift's package pool,
- * or null for any).
+ * Mods on offer at this level, with the ones won (`has`: a set of ids; null is all of them).  The wingsuit is left out once
+ * the courier's kit has one (the route tools in src/game/gear.js, through the stats they set).
  */
-export function modPool(level, stats = null, packages = null, has = null) {
+export function modPool(level, stats = null, has = null) {
   return MODS.filter(
-    (m) =>
-      (MOD_FROM[m.id] ? !has || has.has(m.id) : (MOD_UNLOCK_LEVEL[m.id] || 1) <= level) &&
-      !(stats && ((m.id === 'wingsuit' && stats.glide > 0) || (m.id === 'springheels' && stats.doubleJump > 0))) &&
-      !(m.pkg && packages && !m.pkg.some((k) => packages[k])),
+    (m) => (MOD_FROM[m.id] ? !has || has.has(m.id) : (MOD_UNLOCK_LEVEL[m.id] || 1) <= level) && !(stats && m.id === 'wingsuit' && stats.glide > 0),
   );
 }
 
-/** Roll `count` distinct draft choices. `held` maps mod id -> stacks; `skip` leaves out mods that make no sense now. */
-export function rollDraft(rnd, level, held, count = 3, luck = 0, stats = null, packages = null, skip = [], has = null) {
-  const pool = modPool(level, stats, packages, has).filter((m) => (held[m.id] || 0) < m.max && !skip.includes(m.id));
+/** Roll a draft of `count` distinct mods. held: map id->stacks; `skip`: ids that may not come up. */
+export function rollDraft(rnd, level, held, count = 3, luck = 0, stats = null, skip = [], has = null) {
+  const pool = modPool(level, stats, has).filter((m) => (held[m.id] || 0) < m.max && !skip.includes(m.id));
   const out = [];
+  const mine = Object.keys(held).filter((id) => held[id] > 0),
+    fits = (m) => mine.some((id) => goesWith(id, m.id));
   while (out.length < count && pool.length) {
     let total = 0;
-    const w = pool.map((m) => {
-      let k = RARITY[m.rarity].weight;
-      if (m.rarity !== 'common') k *= 1 + luck;
-      if (held[m.id]) k *= 1.35; // gently favour deepening an existing build
-      total += k;
-      return k;
-    });
+    const must = !out.length && pool.some(fits), // (the first of them goes with something held)
+      w = pool.map((m) => {
+        if (must && !fits(m)) return 0;
+        let k = RARITY[m.rarity].weight;
+        if (m.rarity !== 'common') k *= 1 + luck;
+        total += k;
+        return k;
+      });
     let r = rnd() * total,
       i = 0;
-    while (i < pool.length - 1 && (r -= w[i]) > 0) i++;
-    out.push(pool[i]);
+    while (i < pool.length - 1 && (!w[i] || (r -= w[i]) > 0)) i++;
+    out.splice(Math.floor(rnd() * (out.length + 1)), 0, pool[i]);
     pool.splice(i, 1);
   }
   return out;

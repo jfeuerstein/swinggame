@@ -36,7 +36,7 @@ import { SunShadow } from '../world/shadows.js';
 import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
 import { CityMap } from '../ui/map.js';
-import { heldIds, inkMarks, raid } from './campaign.js';
+import { heldIds, inkMarks, raid, rainOver } from './campaign.js';
 import { applyInk } from './inks.js';
 import { Playtest } from '../ui/playtest.js';
 
@@ -373,7 +373,8 @@ export class Game {
     p.on('jump', (kind) => kind === 'wall' && cu.did('wall'));
     p.on('trickHit', () => cu.did('trick'));
     p.on('reel', () => cu.did('reel'));
-    p.on('knock', () => cu.did('knock'));
+    p.on('knock', (burned) => cu.did(burned ? 'burn' : 'knock'));
+    p.on('dodge', () => cu.did('dodge'));
     p.on('release', (perfect, auto, kind) => (kind === 'jib' || kind === 'spire') && cu.did(kind));
   }
 
@@ -1236,7 +1237,8 @@ export class Game {
       },
       onRestart: () => {
         this.run.abandon();
-        this._begin(this.lastStart.ch, this.lastStart.opts);
+        const { ch, opts } = this.lastStart; // (the weather is whatever it is by now)
+        this._begin(ch, opts.daily || opts.showdown || opts.roam ? opts : { ...opts, rain: rainOver(this.save) === ch.id });
       },
       onMap: () => {
         this.state = 'play';
@@ -1250,17 +1252,12 @@ export class Game {
     this.input.enabled = false;
     this.input.reset();
     this.player.holdGrace = true;
-    this.menus.draft(
-      choices,
-      this.run,
-      (mod) => {
-        this.run.pickMod(mod);
-        this.hud.toast(mod.name, mod.desc);
-        this.state = 'play';
-        this.input.enabled = true;
-      },
-      () => this.openDraft(this.run.redraw(choices)),
-    );
+    this.menus.draft(choices, this.run, (mod) => {
+      this.run.pickMod(mod);
+      this.hud.toast(mod.name, mod.desc);
+      this.state = 'play';
+      this.input.enabled = true;
+    });
   }
 
   onRunEnd(run) {
@@ -1477,6 +1474,7 @@ export class Game {
     if (!r || t.step >= TUTORIAL.length) return false;
     if (t.step < BASICS) return r.state !== 'fall';
     if (r.roam) return true;
+    if (r.dispatch?.coaching) return false; // (a first shift has lines of its own: src/game/dispatch.js _coach)
     return (
       !!r.dispatch &&
       r.state === 'shift' &&

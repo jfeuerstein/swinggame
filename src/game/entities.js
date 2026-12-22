@@ -749,7 +749,17 @@ export class Entities extends Emitter {
         e.holder.rotation.y = e.yaw + e.spin * 11;
         e.holder.rotation.z = Math.sin(e.spin * 9) * Math.min(1, e.spin * 0.6) * 0.9;
       } else if (e.holder.rotation.z) e.holder.rotation.z = 0;
-      if (e.flash > 0) {
+      // winding up to cut across them (src/game/lunge.js): it shakes, and burns coral, faster and faster
+      if (e.flare > 0) {
+        const f = e.flare,
+          beat = 0.5 + 0.5 * Math.sin(this.time * (14 + 30 * f));
+        e.holder.rotation.z = Math.sin(this.time * 41) * 0.22 * f;
+        e.holder.scale.multiplyScalar(1 + 0.3 * f * beat);
+        e.inst.traverse((o) => {
+          if (o.isMesh && o.material.emissive) o.material.emissive.setRGB(1.1 * beat * (0.4 + f), 0.16 * beat, 0.08 * beat);
+        });
+        e._lit = true;
+      } else if (e.flash > 0) {
         e.flash -= dt;
         e.inst.traverse((o) => {
           if (o.isMesh && o.material.emissive) o.material.emissive.setRGB(1.6, 1.6, 1.6);

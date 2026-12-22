@@ -10,7 +10,7 @@
 import { Vector3 } from 'three';
 import { clamp } from '../core/util.js';
 import { Boards } from './boards.js';
-import { ORDER, district, isFreed, rulesOf } from './campaign.js';
+import { ORDER, RANK, district, isFreed, purse, rulesOf } from './campaign.js';
 import { Racer, asFlown } from './racer.js';
 import { Approach, wallOn } from './approach.js';
 
@@ -25,11 +25,11 @@ const REACH = 13,
 /** What each flagship is good for, as the crow flies (m/s: a courier never stops between stops, so more than a drone);
  * how much more for every stop it is behind (and less for every one it is ahead), and how much it eases off for each
  * time it has already won this race. */
-const PACE = [23.6, 26.5, 26, 24.6, 26, 24.6],
+const PACE = [23.6, 26.5, 25.1, 24.6, 25.3, 23.6],
   PRESS = 0.12,
   LEAD = 30, // the most a stop won or lost is worth on the way to the next (metres): each is a race of its own
   AGAIN = 0.04,
-  STIFFER = 0.024; // ...and how much quicker one comes back for every time it has been beaten
+  STIFFER = [0.024, 0.07]; // ...and how much quicker one comes back for every time it has been beaten: while a rank pays, and past that (campaign.js RANK)
 
 /**
  * Each flagship races by a rule of its own, so the six showdowns play differently:
@@ -44,7 +44,7 @@ const PACE = [23.6, 26.5, 26, 24.6, 26, 24.6],
  */
 export const RULES = {
   midtown: { name: 'Opening night', text: 'A straight race. Knock it and it loses its place' },
-  chelsea: { name: 'High line', text: 'Every stop is a tall roof', high: true },
+  chelsea: { name: 'High line', text: 'Every stop is up on a roof', high: true },
   downtown: { name: 'Gridlock', text: 'The streets are jammed. Stay off them', jam: true },
   fidi: { name: 'Compound interest', text: 'Each stop it takes makes it quicker', interest: true },
   uptown: { name: 'Storm front', text: 'Rain, and no marker. Follow the searchlight', rain: true, dark: true },
@@ -137,8 +137,12 @@ export class Showdown {
         b = RULES[run.chapter.id === 'harlem' ? 'chelsea' : rulesOf(run.save, run.chapter.id)[0]];
       this.rule = run.chapter.id === 'midtown' ? b : { ...a, ...b, name: a.name + ' and ' + b.name.toLowerCase(), text: a.text + '. ' + b.text };
     }
+    this.purse = purse(run.save, run.chapter.id); // what the courier puts up for it, paid as it starts
     // what it is good for, as the crow flies (m/s)
-    this.v = PACE[this.L - 1] * (1 - AGAIN * Math.min(3, rec.tries || 0)) * (1 + STIFFER * this.rank); // (the rule it picks up is most of what makes it harder)
+    this.v =
+      PACE[this.L - 1] *
+      (1 - AGAIN * Math.min(3, rec.tries || 0)) *
+      (1 + STIFFER[0] * Math.min(RANK.max, this.rank) + STIFFER[1] * Math.max(0, this.rank - RANK.max)); // (the rule it picks up is most of what makes it harder)
   }
 
   /** Lays out the route from where the courier stands: each stop a few hundred metres on from the last. */
@@ -147,11 +151,11 @@ export class Showdown {
     let from = { x: r.player.pos.x, z: r.player.pos.z };
     for (let i = 0; i < this.K; i++) {
       let s = null;
-      for (let tries = 0; tries < (this.rule.high ? 40 : 20) && !s; tries++) {
-        s = this.rule.high ? this._highRoof(from) : r.pickSpot(260, 440, 'any', from);
+      if (this.rule.high) s = this._highRoof(from);
+      for (let tries = 0; tries < 20 && !s; tries++) {
+        s = r.pickSpot(260, 440, 'any', from);
         if (s && this.stops.some((q) => Math.hypot(q.x - s.x, q.z - s.z) < 150)) s = null;
       }
-      if (!s && this.rule.high) s = r.pickSpot(260, 440, 'any', from);
       if (!s) s = { x: from.x + 300 * Math.cos(i), y: 0, z: from.z + 300 * Math.sin(i) };
       s.addr = this.game.world.streets.describe(s.x, s.z) || '';
       s.owner = null;
@@ -160,21 +164,24 @@ export class Showdown {
     }
   }
 
-  /** A roof of 70 m or more, 260-440 m on from `from` (the High line). */
+  /** A roof of 70 m or more, 260-440 m on from `from` (the High line), or the tallest there is where none of them is that tall. */
   _highRoof(from) {
     const r = this.run,
       w = this.game.world,
       c = r.center;
-    for (let i = 0; i < 30; i++) {
+    let best = null;
+    for (let i = 0; i < 400; i++) {
       const a = r.rnd() * Math.PI * 2,
-        d = 260 + r.rnd() * 180,
+        d = 260 + r.rnd() * (i < 200 ? 180 : 320),
         x = from.x + Math.cos(a) * d,
         z = from.z + Math.sin(a) * d;
       if (Math.hypot(x - c.x, z - c.z) > r.areaRadius * 1.1 || !w.isMainland(x, z)) continue;
       const h = w.city.heightAt(x, z);
-      if (h >= 70 && h < 330) return { x, y: h, z };
+      if (h >= 330 || (best && h <= best.y) || this.stops.some((q) => Math.hypot(q.x - x, q.z - z) < 150)) continue;
+      best = { x, y: h, z };
+      if (h >= 70) break;
     }
-    return null;
+    return best && best.y > 12 ? best : null;
   }
 
   begin() {
@@ -182,6 +189,8 @@ export class Showdown {
       p = r.player.pos,
       spec = r.chapter.boss;
     this.plan();
+    this.purse = Math.min(this.purse, r.save.data.coins);
+    if (this.purse) r.save.addCoins(-this.purse), r.save.commit();
     // the flagship comes down out of the sky in front of the courier and looks them over
     const a = this.game.cam.yaw;
     this.at = { x: p.x - Math.sin(a) * AHEAD, y: p.y + OVER, z: p.z - Math.cos(a) * AHEAD };
@@ -252,13 +261,14 @@ export class Showdown {
     this.run.player.doorFor = this.stops[this.live];
     this.racer.round = this.approach.update(dt, this.run.player.pos, this.stops[this.live], this.racer.wall);
     const there = this.racer.update(dt, this.run.player.pos, this.run.player.vel, this.face);
-    this.boss.spin = this.racer.down * 0.4;
+    this.boss.spin = Math.max(this.racer.down, this.racer.wobble) * 0.4;
+    this.run.lunge.update(dt, this.racer, this.boss);
     Object.assign(this.track, this.racer.pos);
     this.game.cam.rival = this.racer.phase === 'race' ? this.racer.pos : null;
     if (there) return this._claim('them');
     const passed = this.racer.passed(this.run.player.pos);
-    if (passed) {
-      this.run.pop(passed > 0 ? 'In front' : 'It’s past you', passed > 0 ? '#39c9bd' : '#ff705c');
+    if (passed && !(this.run.sayT > 0)) {
+      this.run.say(passed > 0 ? 'In front' : 'It’s past you', passed);
       this.game.audio.play(passed > 0 ? 'dash' : 'deny', passed > 0 ? 0.5 : 0.3, passed > 0 ? 1.2 : 1.3);
     }
     const p = this.run.player.pos,
@@ -298,14 +308,14 @@ export class Showdown {
       b.flash = 0.4;
       r.addFlow(14);
       r.addCoins(STOP_PAY + 5 * this.L);
-      r.pop('Stop ' + (this.live + 1) + ' is yours', '#39c9bd');
+      r.say('Stop ' + (this.live + 1) + ' is yours', 1);
       r.relay(); // Relay
       g.audio.play('success', 0.7);
       g.haptic(25);
       g.cam.addShake(0.4);
     } else {
       this.theirs++;
-      r.pop(name + ' takes stop ' + (this.live + 1), '#ff705c');
+      r.say(name + ' takes stop ' + (this.live + 1), -1);
       g.audio.play('deny', 0.6);
     }
     // Compound interest: the flagship banks every stop it takes, and loses a little for each one you take
@@ -387,7 +397,7 @@ export class Showdown {
     this.game.cam.closer = this.game.avatar.ready = false;
     this.game.cam.rival = null;
     const p = this.run.player;
-    p.knockAt = p.doorFor = p.doorAt = null;
+    p.knockAt = p.lungeAt = p.doorFor = p.doorAt = null;
     this.game.audio.drone(0);
     this.boards?.dispose();
     this.boards = null;

@@ -78,6 +78,8 @@ export class Knocker {
     if (!this.lock) return;
     this.home = this.lock.key;
     this.homeT = HOME;
+    this.burned = this.run.stat.burns !== this.burns; // (this one came out of the Flow)
+    this.burns = this.run.stat.burns;
     this.run.player.homing = true;
     this.lock.brace?.(HOME);
     this._bend(this.lock);
@@ -112,7 +114,7 @@ export class Knocker {
     g.letters.sfx('klonk', p.pos, 1.2);
     run.ents.fx.burst(t.pos.x, t.pos.y, t.pos.z, 0xf5b83d, 26, 17, 0.6, 0.7, 6);
     run.stat.knocks = (run.stat.knocks || 0) + 1;
-    p.emit('knock');
+    p.emit('knock', this.burned);
     t.knock(by);
   }
 }

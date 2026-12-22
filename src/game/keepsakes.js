@@ -139,7 +139,7 @@ export const LINES = [
   {
     id: 'live',
     name: 'Live Wire',
-    price: 1500,
+    price: 3000,
     pat: 4,
     ink: ['#1f7fe0', '#b8fbff'],
     css: 'radial-gradient(ellipse 9px 5px,#b8fbff 60%,transparent) 0 50%/38px 100%,#1f7fe0',
@@ -147,7 +147,7 @@ export const LINES = [
   {
     id: 'foil',
     name: 'Holo Foil',
-    price: 4000,
+    price: 10000,
     pat: 6,
     ink: ['#ff9ad8', '#8ff0ff'],
     css: 'linear-gradient(100deg,#ff9ad8,#c9b6ff,#8ff0ff,#d8ffb0,#ff9ad8)',

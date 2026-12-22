@@ -130,7 +130,7 @@ export function pickPackage(pool, rnd) {
   return 'parcel';
 }
 
-/** One package in the bag. `mods` is the run's modifier bag (care, spill, ballast, asks). */
+/** One package in the bag. `mods` is the run's modifier bag (care, spill, asks). */
 export class Parcel {
   constructor(type, mods = {}) {
     this.type = type;
@@ -162,11 +162,7 @@ export class Parcel {
 
   /** The handling this package lends the hero: balloons and boxes, eased toward normal by trim weights. */
   get carry() {
-    const c = this.def.carry;
-    if (!c) return CARRY_NONE;
-    const b = this.mods.ballast || 0,
-      e = (v) => v + (1 - v) * b;
-    return { g: e(c.g), air: e(c.air), wind: e(c.wind), tricks: c.tricks || b >= 0.5 };
+    return this.def.carry || CARRY_NONE;
   }
 
   /** It got some of what it asked for.  Returns how much that added (0 when it is already full). */

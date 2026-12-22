@@ -46,11 +46,15 @@ const JOB = [
   ],
   ['pack', 'Do what it asks', 'Every package wants something: tricks, perfect releases, a dive. Do it on the way and it pays up to half as much again.'],
   ['double', 'Carry two', 'An order framed in teal is on your way. With both in the bag, each pays half as much again.'],
-  ['flow', 'Build Flow', 'Swings, tricks and perfects fill it. The fuller it is, the more every delivery pays. Out of boosts, a step of it buys one more.'],
+  [
+    'flow',
+    'Build Flow',
+    'Swings, tricks and perfects fill it. The fuller it is, the more every delivery pays. Out of boosts, a step of it buys one more, and a drone already knocked down can be knocked again with that.',
+  ],
   [
     'flame',
     'Keep winning',
-    'Every win in a row pays more and brings quicker drones. Win by eight seconds and it counts twice. Your streak carries over to the next shift.',
+    'Every win in a row pays more than the last, up to nearly four times over at twelve, and brings quicker drones. Win by eight seconds and it counts twice. Your streak carries over to the next shift.',
   ],
   [
     'cross',
@@ -282,7 +286,7 @@ function career(m) {
         ['Perfect releases', d.stats.perfects],
         ['Distance', (d.stats.distance / 1609).toFixed(1) + ' mi'],
         ['Top speed', Math.round(d.stats.topSpeed * 2.237) + ' mph'],
-        ['Best Flow', '×' + (1 + Math.min(4, Math.floor((d.stats.bestFlow || 0) / 20)))],
+        ['Best Flow', '+' + 10 * Math.min(4, Math.floor((d.stats.bestFlow || 0) / 20)) + '%'],
         ['Time in the air', Math.floor(t / 3600) + ' h ' + Math.floor((t % 3600) / 60) + ' min'],
         ['Postcards', m.save.landmarkCount() + ' of ' + LANDMARKS.length],
       ]),

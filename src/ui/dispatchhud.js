@@ -48,9 +48,16 @@ export class DispatchHud {
     this.dpt = h('div', { id: 'dronept', class: 'hide' }, (this.dptA = h('i', { class: 'a' })), icon('drone'), (this.dptM = h('span')));
     hud.el.append(this.dpt);
     this._pt = { x: 0, y: 0 };
-    // the second order, said at its own pin in the street: what going round by it adds, and how the race would stand after
-    this.bet = h('div', { id: 'bet', class: 'hide' }, (this.betA = h('b')), (this.betB = h('em')));
-    hud.el.append(this.bet);
+    // an order's price, said at its own pin in the street: with nothing in the bag, what each of them pays (they are
+    // chosen by flying at one); in a race, what going round by the second one adds, and how the race would stand after
+    this.tags = [0, 1, 2].map(() => {
+      const a = h('b'),
+        b = h('em'),
+        el = h('div', { class: 'tag hide' }, a, b);
+      hud.el.append(el);
+      return { el, big: a, small: b, x: 0, y: 0 }; // (x, y: where it is, as screenEdge writes it)
+    });
+    this.bet = this.tags[0].el;
     this.wind = h('div', { id: 'wind', class: 'hide' });
     hud.el.append(this.wind);
   }
@@ -75,7 +82,7 @@ export class DispatchHud {
     this._wind(run);
     if (!on) {
       this.pointAt(null);
-      this._bet(null, D);
+      this._price(null, D);
       return;
     }
     const t = D.last ? 'Last call' : D.overtime ? 'Overtime' : fmtTime(Math.max(0, D.clock) + 0.99);
@@ -142,7 +149,7 @@ export class DispatchHud {
       let what = (o.last ? 'Last call · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace · ' : '') + o.def.name,
         some = 0;
       const odds = o.ace && !carried && !o.last ? D.odds(o) : null; // (a bet: how the last few races would have gone against it)
-      if (odds) what = odds[0] ? 'Win ' + odds[0] + ' in ' + odds[1] : 'Long shot'; // (short: beside both halves of a bet there is room for no more)
+      if (odds) what = 'Win ' + odds + ' in 10'; // (short: beside both halves of a bet there is room for no more)
       if (carried && o.parcel) {
         const pc = o.parcel;
         some = pc.bonus;
@@ -164,7 +171,7 @@ export class DispatchHud {
       this.hud.flag('asked', this.fWhat, 'got', carried && some >= 0.01);
       // what it pays as it stands, and what taking it on top of the one in the bag adds
       const q = D.quote(o),
-        pk = bet(Math.round(q.pay) + (q.extra >= 1 ? ' +' + Math.round(q.extra) : ''), D.stakeOf(o));
+        pk = bet(Math.round(q.pay) + (q.extra >= 1 ? ' +' + Math.round(q.extra) : ''), D.owes(o));
       if (c.fpay !== pk) {
         c.fpay = pk;
         this.fPay.replaceChildren(icon('coin'), ' ' + pk);
@@ -253,7 +260,7 @@ export class DispatchHud {
         rank = (q) => (D.onTheWay(q) ? 0 : q.priority || q.last ? 1e4 : 2e4) + near(q),
         open = racing ? D.board.filter((q) => q !== o) : null,
         best = open && open.length ? open.reduce((a, q) => (rank(q) < rank(a) ? q : a)) : null;
-      let gamble = null;
+      const offers = [];
       for (const b of this.chips.children) {
         if (b._gone) continue;
         const q = b._o;
@@ -270,44 +277,74 @@ export class DispatchHud {
           then = mine ? q.drone.margin : way ? D.detour(q) : 0,
           to = b.children[2];
         const sum = String(Math.round(both ? pay.pay + pay.extra : pay.pay)),
-          owe = D.stakeOf(q);
+          owe = D.owes(q);
         // (in a race it is one number: what it would pay, or how the other race stands)
         b.children[1].firstChild.textContent = racing && mine ? '' : owe ? bet(sum, owe) : (both ? '+' : '') + sum;
         b.children[1].lastChild.textContent = mine ? secs(then) : racing ? '' : far + ' m';
         to.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + g.cam.yaw).toFixed(2) + 'rad)';
         b.classList.toggle('soon', (mine || way) && then < 0);
         b.classList.toggle('way', way);
-        if (way && q === best) gamble = { q, b, up: 'Both ' + (owe ? bet(sum, owe) : '+' + sum), then };
+        if (way && q === best) offers.push({ q, b, up: 'Both ' + (owe ? bet(sum, owe) : '+' + sum), sub: 'then ' + secs(then), bad: then < 0, ring: true });
+        else if (!racing && q.state === 'open') offers.push(this._offer(D, q, b));
       }
-      c.bet = gamble;
+      if (o && !racing && o.state === 'open') offers.push(this._offer(D, o, null));
+      c.offers = offers;
+      // (what is being said keeps clear of them, and they are as wide as the sums on them)
+      const wide = Math.ceil(this.chips.offsetWidth / 8) * 8;
+      if (c.wide !== wide) this.hud.el.style.setProperty('--chips', (c.wide = wide) + 'px');
     }
-    this._bet(o && !won && c.bet && c.bet.q.state === 'open' ? c.bet : null, D);
+    this._price(o && !won ? c.offers : null, D, o);
+  }
+  /** An open order as its pin has it: what it pays (or what is bet on it, both ways), and what it is. */
+  _offer(D, q, b) {
+    const pay = D.quote(q),
+      owe = D.owes(q),
+      odds = q.ace && !q.last ? D.odds(q) : null;
+    return {
+      q,
+      b,
+      up: bet(Math.round(pay.pay), owe),
+      sub: q.last ? 'Last call' : odds ? 'Win ' + odds + ' in 10' : q.def.name,
+      bad: q.ace && !q.last,
+    };
   }
   /**
-   * The gamble, where it can be taken: over the pin of an order on the way, "+166" and "then +5 s".  While it is on
-   * screen its chip steps aside, so it is said once; the pin itself wears a wider ring (entities.js).
+   * The prices, where they can be taken: over the pin of each order on offer.  While one is on screen its chip steps
+   * aside, so it is said once, and the one being gone for is the brighter.  One on the way in a race also gets a wider
+   * ring in the street (entities.js).
    */
-  _bet(bet, D) {
-    let show = false;
-    if (bet) {
-      const s = bet.q.pick,
-        q = this.hud.screenEdge(s.x, s.y + (bet.q.pin ? this.game.entities.headOf(bet.q.pin, this.game.camera.position) : 7), s.z, this._pt, 40),
-        w = this.hud.banTop;
-      show = !q.edge && !(this.hud.bannerT > 0 && w && q.y < this.hud.banBottom + 40);
-      if (show) {
-        this.bet.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;
-        this.hud.set('betA', this.betA, bet.up);
-        this.hud.set('betB', this.betB, 'then ' + secs(bet.then));
-        this.hud.flag('betBad', this.bet, 'bad', bet.then < 0);
+  _price(list, D, o) {
+    const w = this.hud.banTop;
+    let n = 0,
+      ring = null,
+      at = null;
+    for (const f of list || []) {
+      let show = false;
+      if (f.q.state === 'open' && n < this.tags.length) {
+        const t = this.tags[n],
+          s = f.q.pick,
+          q = this.hud.screenEdge(s.x, s.y + (f.q.pin ? this.game.entities.headOf(f.q.pin, this.game.camera.position) : 7), s.z, t, 40);
+        // (two pins in a line: one price over the other)
+        for (let i = 0; i < n; i++) if (Math.abs(this.tags[i].x - q.x) < 96 && Math.abs(this.tags[i].y - q.y) < 46) q.y = this.tags[i].y - 46;
+        show = !q.edge && !(this.hud.bannerT > 0 && w && q.y < this.hud.banBottom + 40);
+        if (show) {
+          t.el.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;
+          if (t.up !== f.up) t.big.textContent = t.up = f.up;
+          if (t.sub !== f.sub) t.small.textContent = t.sub = f.sub;
+          const cls = 'tag' + (f.bad ? ' bad' : '') + (f.ring ? ' ring' : f.q === o ? ' on' : '');
+          if (t.cls !== cls) t.el.className = t.cls = cls;
+          if (f.ring || f.q === o) at = t;
+          if (f.ring) ring = f.q;
+          n++;
+        }
       }
+      if (f.b && f.b._bet !== show) f.b.classList.toggle('there', (f.b._bet = show));
     }
-    this.hud.betAt = show ? this._pt : null; // (what else is said over the hero keeps off it)
-    const c = this.cache;
-    if (c.betOn !== show) this.bet.classList.toggle('hide', !(c.betOn = show));
-    if (bet && bet.b._bet !== show) bet.b.classList.toggle('there', (bet.b._bet = show));
-    if (D && D.bet !== (bet ? bet.q : null)) {
+    for (let i = n; i < this.tags.length; i++) if (this.tags[i].cls !== '') (this.tags[i].el.className = 'tag hide'), (this.tags[i].cls = '');
+    this.hud.betAt = at; // (what else is said over the hero keeps off it)
+    if (D && D.bet !== ring) {
       if (D.bet && D.bet.pin) D.bet.pin.wide = 0;
-      D.bet = bet ? bet.q : null;
+      D.bet = ring;
       if (D.bet && D.bet.pin) D.bet.pin.wide = 1;
     }
   }

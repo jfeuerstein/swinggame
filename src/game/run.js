@@ -2,26 +2,29 @@
 // or the open city.  Keeps the Flow meter and the pay, hands out mod drafts, applies the bag's handling and
 // the street's gridlock to the hero, and resolves into a summary (and the district's deliveries: src/game/campaign.js).
 // There is no points score: a shift is measured in what it paid.  The moves feed Flow, which is a tank with a leak: it
-// raises the tips and the swing speed while it is full, and a boost with no charge left burns some of it.
+// raises the tips while it is full, and a boost with no charge left burns some of it.
 import * as THREE from 'three';
-import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
+import { mulberry32, clamp, fmtFull, TAU, hashStr } from '../core/util.js';
 import { CALLS } from './calls.js';
 import { rollDraft, MOD_BY_ID, modsOf, RUSH } from './mods.js';
 import { xpForLevel, CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
-import { Dispatch, SHIFT_TIME, RAIN } from './dispatch.js';
+import { Dispatch, SHIFT_TIME, RAIN, GALE } from './dispatch.js';
 import { Showdown } from './showdown.js';
 import { recordShift, bankPending, free, raise, need, ranked, wonMods, RANK, district, isFreed, tickRaid, ORDER } from './campaign.js';
 import { CARRY_NONE } from './packages.js';
+import { Lunge } from './lunge.js';
 import { Knocker } from './knock.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
 
 const _UP = new THREE.Vector3(0, 1, 0);
 
 export const FLOW_TIERS = [0, 20, 40, 60, 80];
+/** What being out on a job adds to the swing (m/s).  (It came with the Flow once, so a boost burned out of it cost speed as
+ * well as pay and was never worth it.) */
+const WARM = 2.4;
 /** What Flow leaks a second, at each tier: the fuller it is, the more it takes to keep it there. */
 const LEAK = [0.8, 1.6, 2.6, 3.7, 5];
 /** What three other mods cost at a draft, the first time in a shift: a tenth of what it has made, and at least this many tips. */
-const REDRAW = 40;
 const FIRST_BLOT = 150; // metres of colour left round the courier when Halcyon takes the rest
 /** XP per tip of a shift's pay.  Calibrated with tools/test/shift.js against the points a shift used to score: over
  * the finished shifts of eight seeds, points/90 came to about 2.6 per tip of delivery pay, so a finished shift gives
@@ -72,11 +75,12 @@ export class Run {
     this._hooks = [];
     this._wire();
     this.knocker = this.roam ? null : new Knocker(this); // Halcyon's machines can be hit (src/game/knock.js)
+    this.lunge = this.roam ? null : new Lunge(this); // ...and have something of their own to try (src/game/lunge.js)
     // what kind of run this is: the open city, a showdown, or (anything else) a dispatch shift
     this.dispatch = !this.roam && !opts.showdown ? new Dispatch(this, opts) : null;
     if (this.daily) {
       // the daily shift hands everyone the same two starting mods
-      for (const m of rollDraft(this.draftRnd, 99, {}, 2, 1, this.player.stats, this.dispatch.pool)) this.held[m.id] = 1;
+      for (const m of rollDraft(this.draftRnd, 99, {}, 2, 1, this.player.stats)) this.held[m.id] = 1;
       this.rebuild(true);
       if (this.mods.rush) this.dispatch.cutClock(RUSH);
     }
@@ -86,6 +90,7 @@ export class Run {
     // a boost with no charge left burns Flow, if there is enough of it (the open city's boosts are free of it)
     this.player.fuel = this.roam ? null : () => this._burn();
     this.gifts = []; // what regulars have given the courier this run (dispatch.js _keepsake)
+    this.sayT = 0; // seconds the middle of the screen is taken for (say)
     this.hush = 0; // seconds the HUD's move signs keep quiet for, while something big is on the page
     this.ink = []; // the blots of colour this run's deliveries have won back (src/world/media.js splash)
     // The first shift of a save is when Halcyon comes: the city is in full colour until then.  A courier who has not
@@ -102,7 +107,9 @@ export class Run {
   rebuild(full = false) {
     const { stats, mods } = this.save.build(this.held, this.kit);
     const p = this.player;
-    if (this.dispatch?.rain) mods.coinMult += RAIN.pay; // a wet shift pays for itself (whole-shift bonuses add up, they do not multiply)
+    if (this.dispatch?.rain)
+      mods.coinMult += RAIN.pay; // a wet shift pays for itself (whole-shift bonuses add up, they do not multiply)
+    else if (this.dispatch?.rule.storm) mods.coinMult += GALE;
     if (this.dispatch?.rule.gale) (mods.tail *= 1.9), (mods.head *= 1.4); // Storm front, on a dry day
     this.mods = mods;
     p.stats = stats;
@@ -198,7 +205,7 @@ export class Run {
     on(p, 'trickBank', (b) => {
       this.stat.tricks += b.names.length;
       this.stat.bestChain = Math.max(this.stat.bestChain, b.links);
-      // a banked chain is Flow, and Flow is the tier: bigger tips, a faster swing
+      // a banked chain is Flow, and Flow is the tier: bigger tips
       const v = this.addFlow(bankFlow(b.pts)),
         D = this.dispatch;
       if (D && D.bag.length) {
@@ -320,6 +327,11 @@ export class Run {
   pop(text, color = '#fff') {
     this.game.hud.pop(text, color);
   }
+  /** The race's own news, in the middle of the screen where nothing else is said: `way` 1 theirs, -1 the drone's. */
+  say(text, way = 0, sub = '') {
+    this.sayT = sub ? 1.4 : 1;
+    this.game.hud.race(text, way, sub);
+  }
   toast(title, sub) {
     this.game.hud.toast(title, sub);
   }
@@ -403,6 +415,7 @@ export class Run {
         head: ch.boss.name,
         sub: [
           'First to ' + sd.need + ' of ' + sd.K + ' stops ' + (sd.again ? 'makes it ' + ranked(ch.name, rank + 1) : 'frees ' + ch.name),
+          sd.purse ? fmtFull(sd.purse) + ' tips on it, and ' + fmtFull(sd.purse * RANK.back) + ' if you win' : '',
           sd.rule.name ? sd.rule.name + '. ' + sd.rule.text : '',
         ].filter(Boolean),
       });
@@ -412,11 +425,9 @@ export class Run {
         ? 'Daily shift'
         : this.dispatch.rain
           ? 'Rain shift'
-          : rank >= RANK.max
-            ? 'Yours for good'
-            : got >= of
-              ? ch.boss.name + ' is waiting'
-              : got + ' of ' + of + ' deliveries' + (freed ? ' to a rematch' : ''),
+          : got >= of
+            ? ch.boss.name + ' is waiting'
+            : got + ' of ' + of + ' deliveries' + (freed ? ' to a rematch' : ''),
       head: this.daily ? ch.name : ranked(ch.name, rank),
       sub: this.kit
         ? [
@@ -458,21 +469,6 @@ export class Run {
     g.cam.addShake(0.35);
   }
 
-  /** What three other mods would cost at a draft: a tenth of the shift's own pay, twice as much every time. */
-  get redrawCost() {
-    return Math.max(REDRAW, Math.round(this.coins * 0.1)) * 2 ** (this.redraws || 0);
-  }
-  /** Pays for three others and draws them: none of the ones just turned down, while there are enough. */
-  redraw(had) {
-    const n = this.redrawCost;
-    this.coins -= n;
-    this.redrawn = (this.redrawn || 0) + n;
-    this.redraws = (this.redraws || 0) + 1;
-    const kept = !this.daily && this.dispatch?.started && this.save.data.pending;
-    if (kept) (kept.pay = Math.round(this.coins)), this.save.commit(); // (starting over does not give it back)
-    const more = this._draw(had.map((m) => m.id));
-    return more.length === 3 ? more : this._draw();
-  }
   /** A mod draft (a dispatch shift offers one before it starts and as deliveries go in: dispatch.js DRAFTS). */
   offerDraft() {
     const choices = this._draw();
@@ -481,7 +477,7 @@ export class Run {
     this.game.openDraft(choices);
     return true;
   }
-  _draw(not = []) {
+  _draw() {
     return rollDraft(
       this.draftRnd,
       this.daily ? 99 : this.save.data.level,
@@ -489,11 +485,9 @@ export class Run {
       3,
       this.callsDone * 0.04,
       this.player.stats,
-      this.dispatch?.pool,
       [
         ...(this.dispatch && this.dispatch.clock < 110 ? ['rush'] : []), // (an hour's rush needs an hour to cut)
         ...(this.mods.bumper ? ['bumper'] : []), // (the Cat Bell does it already)
-        ...not,
       ],
       this.daily ? null : wonMods(this.save),
     );
@@ -533,7 +527,18 @@ export class Run {
 
   /** Starting over: a shift under way ends as one quit does: what it delivered counts and is paid (no report shown). */
   abandon() {
-    if (this.over || this.daily || !this.dispatch?.started) return;
+    if (this.over || !this.dispatch?.started) return;
+    if (this.daily) {
+      // (the daily has no record of its own to settle from: what it has paid is put down here)
+      this.dispatch.walkOut();
+      const d = this.save.data,
+        pay = Math.round(this.coins);
+      d.daily[this.daily] = Math.max(d.daily[this.daily] || 0, pay);
+      this.save.addCoins(pay);
+      if (pay) this.save.addXp(Math.round(pay * XP_PER_TIP + this.callsDone * 40));
+      this.save.commit();
+      return;
+    }
     this.dispatch.walkOut();
     bankPending(this.save);
     this.save.commit();
@@ -621,6 +626,7 @@ export class Run {
     this.stateT += dt;
     this.stat.time += dt;
     this.hush -= dt;
+    this.sayT -= dt;
     this.frame++;
     this.stat.distance += p.speed * dt;
     if (p.speed > this.stat.topSpeed) this.stat.topSpeed = p.speed;
@@ -634,13 +640,9 @@ export class Run {
     if (this.state === 'draft' || this.state === 'outro') decay = 0;
     this.addFlow(-decay * this.mods.flowDecay * dt, true);
     if (p.mode === 'ground' || p.mode === 'wall') this.pumpN = 0;
-    if (this.mods.ink && (this.inkT = (this.inkT || 0) - dt) <= 0) {
-      this.inkT = 0.25;
-      this.onInk = !w.media.isHeld(p.pos.x, p.pos.z);
-    }
-    // Pump Action and Fresh Ink: more speed on the line, and leave to keep it off the line
-    const more = (this.pumpN || 0) + (this.mods.ink && this.onInk ? 3 * this.mods.ink : 0);
-    p.stats.swingSpeed = this.baseSwingSpeed + (this.tier - 1) * 1.2 + more;
+    // Pump Action: more speed on the line, and leave to keep it off the line
+    const more = this.pumpN || 0;
+    p.stats.swingSpeed = this.baseSwingSpeed + WARM + more;
     p.stats.free = more;
     if (this.dispatch) {
       // the bag: how it flies, and how fast it lets the hero pump
@@ -702,9 +704,13 @@ export class Run {
     // edge of the quay, a player still holding would swing straight back in.
     this.safeT += dt;
     this.splashT = Math.max(0, (this.splashT || 0) - dt);
-    if (p.mode === 'ground' && this.safeT > 0.5 && w.isLand(p.pos.x, p.pos.z) && this._dry(p.pos.x, p.pos.z, 22)) {
-      this.safeT = 0;
-      this.lastSafe.copy(p.pos);
+    // (flown over counts, or the better they were flying the further back they would be put)
+    if (this.safeT > 0.5 && w.isLand(p.pos.x, p.pos.z) && this._dry(p.pos.x, p.pos.z, 22)) {
+      const y = p.mode === 'ground' ? p.pos.y : w.city.heightAt(p.pos.x, p.pos.z);
+      if (p.mode === 'ground' || (y < p.pos.y && y < 60)) {
+        this.safeT = 0;
+        this.lastSafe.set(p.pos.x, y, p.pos.z);
+      }
     }
     if ((p.mode === 'ground' && p.pos.y < 1.5 && !w.isLand(p.pos.x, p.pos.z)) || p.pos.y < -5) {
       g.audio.play('splash');
@@ -836,15 +842,17 @@ export class Run {
     // the district's deliveries, and freeing it
     let market = null,
       freed = false;
-    if (!this.daily && report) market = recordShift(this.save, ch.id, report.counts, this.ink);
+    if (!this.daily && report) market = recordShift(this.save, ch.id, report.counts, this.ink, victory || report.counts > 0);
     const had = wonMods(this.save),
       won = (rank) => {
         for (const id of modsOf(ch.id, rank)) if (!had.has(id)) unlocked.push({ type: 'mod', mod: MOD_BY_ID[id] });
       };
-    let raised = 0; // a free district's flagship beaten again: the rank that makes it
+    let prize = 0,
+      raised = 0; // a free district's flagship beaten again: the rank that makes it
     if (!this.daily && this.showdown && victory && isFreed(this.save, ch.id)) {
       raised = raise(this.save, ch.id);
-      this.save.addCoins(RANK.prize * raised);
+      prize = this.showdown.purse ? this.showdown.purse * RANK.back : RANK.prize * raised;
+      this.save.addCoins(prize);
       won(raised);
     } else if (!this.daily && this.showdown && victory) {
       freed = true;
@@ -896,6 +904,8 @@ export class Run {
       firstClear: freed,
       freed,
       raised,
+      prize, // what that paid
+      purse: this.showdown ? this.showdown.purse : 0, // and what was put up for it
       rank: this.daily ? 0 : district(this.save, ch.id).rank || 0,
       unlocked,
       calls: this.callsDone,
@@ -909,7 +919,6 @@ export class Run {
         : null,
       stat: this.stat,
       held: { ...this.held },
-      redrawn: this.redrawn || 0,
       chapter: ch,
       daily: this.daily,
       level: d.level,
