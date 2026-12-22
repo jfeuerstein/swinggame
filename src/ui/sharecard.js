@@ -12,8 +12,8 @@ const W = 1080,
   ACC = '#ffc72c',
   GO = '#45d0c1',
   BAD = '#ff705c';
-/** How each order went, in the order it happened: dispatch.js tally.strip ('d' delivered, 'p' a photo finish, 'x' late or broken). */
-const SQUARE = { d: '🟩', p: '🟨', x: '🟥' };
+/** How each order went, in the order it happened: dispatch.js tally.strip ('d' delivered, 'p' a photo finish, 'a' the last call won, 'x' late or broken). */
+const SQUARE = { d: '🟩', p: '🟨', a: '🏆', x: '🟥' };
 
 const day = (s) => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** Where to play: this page, without whatever is after the `?`. */

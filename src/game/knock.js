@@ -3,7 +3,7 @@
 // boost fired at one in front of you goes for it.  A shift's couriers (dispatch.js), its payroll drone and the
 // showdown's flagships (showdown.js) all come down the same way: each hands over its targets every frame.
 
-const LOCK = 42, // metres: how far off a boost can pick one out
+const LOCK = 34, // metres: how far off a boost can pick one out
   SPEED = 9, // m/s it takes to do any harm
   HOME = 1.4, // seconds a boost keeps after its drone
   CHASE = 50; // m/s it does it at: a drone cruises at twenty or so
@@ -25,7 +25,7 @@ export class Knocker {
     // the pick: the nearest one ahead with nothing in the way
     if ((this.scanT -= dt) <= 0) {
       this.scanT = 0.1;
-      this.lock = fly && p.dash > 0 ? this._pick(targets) : null;
+      this.lock = fly && (p.dash > 0 || this.run.flow >= this.run.mods.burn) ? this._pick(targets) : null; // (a boost out of the Flow will do)
     }
     if (this.lock && !targets.some((t) => t.key === this.lock.key)) this.lock = null;
     p.knockAt = this.lock && !this.home ? this.lock.pos : null; // the move sign (src/player/cues.js)
@@ -52,14 +52,14 @@ export class Knocker {
     const p = this.run.player,
       city = this.run.game.world.city;
     let best = null,
-      bd = LOCK;
+      bd = 1e9;
     for (const t of targets) {
       const dx = t.pos.x - p.pos.x,
         dy = t.pos.y - p.pos.y,
         dz = t.pos.z - p.pos.z,
         d = Math.hypot(dx, dy, dz),
         flat = Math.hypot(dx, dz) || 1;
-      if (d >= bd || d < 3 || (dx * p.fx + dz * p.fz) / flat < 0.55 || Math.abs(dy) > flat * 1.6 + 6) continue;
+      if (d >= bd || d > (t.reach || LOCK) || d < 3 || (dx * p.fx + dz * p.fz) / flat < 0.8 || Math.abs(dy) > flat * 1.6 + 6) continue;
       if (city.raycast(p.pos.x, p.pos.y, p.pos.z, dx / d, dy / d, dz / d, d - 2, this.hit, false)) continue;
       bd = d;
       best = t;
@@ -72,6 +72,7 @@ export class Knocker {
     if (!this.lock) return;
     this.home = this.lock.key;
     this.homeT = HOME;
+    this.lock.brace?.(HOME);
     this._bend(this.lock);
   }
   _bend(t) {
@@ -90,9 +91,8 @@ export class Knocker {
       p = run.player;
     this.home = null;
     this.lock = null;
-    // up and over it, with the boost it took handed back: one drone can be a step to the next
+    // up and over it.  (The boost it took is spent: hitting the drone or getting clear of it is the choice)
     if (p.mode === 'air') p.vel.set(p.vel.x * 0.75, Math.max(p.vel.y * 0.3, 0) + 10, p.vel.z * 0.75);
-    p.dash = Math.min(p.stats.dashCharges, p.dash + 1);
     run.addFlow(10);
     run.hush = 0.8;
     g.impact(0.9);

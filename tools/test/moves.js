@@ -477,6 +477,7 @@ const { open } = require('./harness');
       game.beatS = null;
       game.speedLines.glint = 0;
       game.avatar.ghostT = 0;
+      game.pass.amp = 0; // (whatever the gestures before this set off)
       p.vel.set(30, 12, 0);
       p.emit('release', true);
       const ks = [];

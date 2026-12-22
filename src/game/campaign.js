@@ -1,22 +1,27 @@
 // The campaign: Halcyon's delivery drones hold the city, and the crew wins it back one district at a time.
 //
-// Every district keeps a tally of who delivered there: H for the crew, A for Halcyon.  Each dispatch shift adds its
-// deliveries to H and the orders Halcyon got (the ones left on the board, the ones its drone beat you to, the ones
-// broken on the way, the ones still in the bag or on the board when you walked out) to A, after fading what was there
-// before (by half for a full shift's work, by less for a short one), so the share follows how you have been doing
-// lately rather than how long you have played, and a shift with nothing delivered can only lose ground.  Out-deliver Halcyon (a share of half or more) and the district's flagship
-// comes out for a showdown; beat it and the district is free: its colour comes back, a new courier joins the crew, its
-// route tool goes in the kit (src/game/gear.js) and the next district opens.
+// Every delivery made in a district counts toward it for good (`got`): nothing Halcyon does takes one away, and a shift
+// that goes badly still leaves what it delivered.  Once a district has had enough of them (NEED) its flagship comes out
+// for a showdown; beat it and the district is free: its colour comes back, a new courier joins the crew, its route
+// tool goes in the kit (src/game/gear.js) and the next district opens.
+//
+// It does not end there.  A free district goes on counting, and after AGAIN more its flagship comes back for it.  Beat
+// it again and the district is the crew's by one more rank (RANK), for good: quicker drones, better pay, and another
+// district's rule on top of its own.  Losing a rematch costs nothing.
 import { CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
 
 /** The order the districts are won back in (CHAPTERS is kept in the same order). */
 export const ORDER = CHAPTERS.map((c) => c.id);
-/** The share of a district's deliveries the crew needs before its flagship will race them. */
-export const SHOWDOWN_SHARE = 0.5;
-/** Where every district starts: Halcyon has nine deliveries in ten. */
-const H0 = 1,
-  A0 = 9;
+/** Deliveries that bring each district's flagship out: two good shifts' work in the first, three or so in the last. */
+export const NEED = [10, 14, 17, 20, 22, 24];
+/** ...and the ones that bring it back once the district is free. */
+export const AGAIN = 12;
+/** What every rank makes of a free district's drones and pay, what beating the flagship again pays, and the most ranks. */
+export const RANK = { speed: 0.04, pay: 0.15, prize: 150, max: 9 };
+export const need = (id, free = false) => (free ? AGAIN : NEED[Math.max(0, ORDER.indexOf(id))]);
+/** A district's name with its rank: Midtown, Midtown II... */
+export const ranked = (name, rank) => (rank ? name + ' ' + ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][rank - 1] : name);
 /** Who joins the crew when a district is freed. */
 export const RECRUIT = { midtown: 'rosa', chelsea: 'kenji', downtown: 'sol', fidi: 'june', uptown: 'nico', harlem: 'imani' };
 
@@ -25,18 +30,24 @@ export function district(save, id) {
   const d = save.data;
   let r = d.chapters[id];
   if (!r) r = d.chapters[id] = { stars: 0, best: 0, clears: 0 };
-  if (r.H === undefined) {
-    r.H = H0;
-    r.A = A0;
-    r.shifts = 0;
-    r.freed = (r.clears || 0) > 0;
+  if (r.got === undefined) {
+    // from before deliveries were counted: a district's record was a share of its deliveries (H to Halcyon's A), and
+    // half of them brought the flagship out
+    const was = r.H === undefined ? 0 : r.H / (r.H + r.A);
+    r.got = was > 0.1001 ? Math.min(need(id), Math.round((need(id) * was) / 0.5)) : 0;
+    delete r.H;
+    delete r.A;
+    r.shifts = r.shifts || 0;
+    r.freed = !!r.freed || (r.clears || 0) > 0;
   }
+  if (r.freed && r.rank === undefined) (r.rank = 0), (r.got = 0); // free from here on: counting toward its flagship's return
   return r;
 }
 
+/** How far along a district is, 0..1: at 1 its flagship will race for it (once more, when it is free). */
 export function share(save, id) {
   const r = district(save, id);
-  return r.freed ? 1 : r.H / (r.H + r.A);
+  return Math.min(1, r.got / need(id, r.freed));
 }
 
 export function isFreed(save, id) {
@@ -51,7 +62,7 @@ export function unlocked(save, i) {
 /** Whether the district's flagship will race you now. */
 export function showdownReady(save, id) {
   const r = district(save, id);
-  return !r.freed && share(save, id) >= SHOWDOWN_SHARE;
+  return r.got >= need(id, r.freed) && (r.rank || 0) < RANK.max;
 }
 
 /** The route tools in the kit: one for each freed district (so an old save that freed a district has its tool). */
@@ -137,47 +148,27 @@ export function frontline(save) {
 }
 
 /**
- * How much an order left on the board counts to Halcyon's share: it was never yours, and the board always holds
- * more than one courier can do, so it counts for a quarter of one you dropped.
+ * Adds a shift's deliveries to a district.  `got` is how many it made (an ace's counts double: src/game/dispatch.js);
+ * `ink` the blots of colour they left.  Returns where the district stood before and after, how many it takes, and
+ * whether the showdown just opened.
  */
-export const LOST_WEIGHT = 0.25;
-/** What a shift's work counts for Halcyon: the board it took, and in full the ones that were yours and went wrong. */
-export const against = (t) => t.lost * LOST_WEIGHT + t.late + t.broken + (t.left || 0);
-
-/** Orders settled (yours and Halcyon's, as weighed below) that make a full shift: that much halves the old tally. */
-const FULL_SHIFT = 4;
-/**
- * Where a district's tally { H, A } would stand after a shift of `got` and `lost` (the dispatch card shows it live).
- * What was there fades with the work done, not with the visit: a shift abandoned at the door barely moves it, and
- * one that delivered nothing never moves it your way.
- */
-export function tallied(r, got, lost) {
-  const H = r.H ?? H0,
-    A = r.A ?? A0,
-    k = 1 - 0.5 * Math.min(1, (got + lost) / FULL_SHIFT);
-  // never quite all one way: a very good shift cannot make the next bad one free
-  const h = Math.max(0.5, H * k + got),
-    a = Math.max(0.5, A * k + lost);
-  return got <= 0 && h * A > H * a ? { H: h, A: (h * A) / H } : { H: h, A: a };
+export function recordShift(save, id, got, ink = []) {
+  const r = district(save, id),
+    before = r.got,
+    wasReady = showdownReady(save, id);
+  r.got += got;
+  if (!r.freed) r.ink = [...(r.ink || []), ...ink].slice(-INK_MAX);
+  r.shifts = (r.shifts || 0) + 1;
+  return { before, after: r.got, need: need(id, r.freed), opened: !wasReady && showdownReady(save, id) };
 }
 
-/**
- * Adds a shift's work to a district's tally.  `got` is what the crew delivered; `lost` what Halcyon took (src/game/run.js weighs it:
- * an order left on the board counts a quarter, a late or broken one in full); `ink` the blots its deliveries left.  A share that slips
- * takes the oldest colour with it.  Returns the share before and after, and whether the showdown just opened.
- */
-export function recordShift(save, id, got, lost, ink = []) {
-  const r = district(save, id),
-    before = share(save, id),
-    wasReady = showdownReady(save, id);
-  if (!r.freed) {
-    Object.assign(r, tallied(r, got, lost));
-    const old = r.ink || [],
-      kept = Math.round(old.length * Math.min(1, share(save, id) / Math.max(before, 0.01)));
-    r.ink = [...old.slice(old.length - kept), ...ink].slice(-INK_MAX);
-  }
-  r.shifts = (r.shifts || 0) + 1;
-  return { before, after: share(save, id), opened: !wasReady && showdownReady(save, id) };
+/** The flagship of a free district beaten again: one more rank, and the count toward its next return starts over. */
+export function raise(save, id) {
+  const r = district(save, id);
+  r.rank = Math.min(RANK.max, (r.rank || 0) + 1);
+  r.got = 0;
+  r.tries = 0;
+  return r.rank;
 }
 
 /** The flagship is down: the district is free.  Returns what that unlocked (its route tool, a recruit, the next district). */
@@ -186,6 +177,9 @@ export function free(save, id) {
     out = [];
   if (r.freed) return out;
   r.freed = true;
+  r.rank = 0;
+  r.got = 0; // toward its flagship's return, from here on
+  r.tries = 0;
   delete r.ink; // all of it is in colour now
   r.clears = (r.clears || 0) + 1;
   const ch = CHAPTER_BY_ID[id];
@@ -198,4 +192,18 @@ export function free(save, id) {
   const next = ORDER[ORDER.indexOf(id) + 1];
   if (next) out.push({ type: 'district', id: next });
   return out;
+}
+
+/**
+ * A shift cut short (the app closed under it, or started over): what it had handed over by then still counts, and is
+ * paid.  `save.data.pending` is kept up to date by the shift itself (src/game/dispatch.js _keep).  Returns it, or null.
+ */
+export function bankPending(save) {
+  const p = save.data.pending;
+  delete save.data.pending;
+  if (!p || !p.got || !ORDER.includes(p.id)) return null;
+  recordShift(save, p.id, p.got, p.ink || []);
+  save.addCoins(p.pay || 0);
+  save.data.stats.shifts++;
+  return p;
 }

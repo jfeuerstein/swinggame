@@ -28,10 +28,10 @@ export const CHARMS = [
     glyph: 'fragile',
     price: 900,
     plus: 'Fragile packages and coffee take a third of the damage',
-    minus: 'every drone launches 3 s sooner',
+    minus: 'every drone leaves a second sooner',
     apply: (s, m) => {
       m.care *= 0.34;
-      m.droneDelay -= 3;
+      m.droneDelay -= 1;
     },
   },
   {
@@ -56,7 +56,7 @@ export const CHARMS = [
     plus: 'Everything pays 30% more',
     minus: 'two strikes and you are off the shift',
     apply: (s, m) => {
-      m.coinMult *= 1.3;
+      m.coinMult += 0.3;
       m.strikes = 2;
     },
   },
@@ -79,10 +79,10 @@ export const CHARMS = [
     name: 'Cat Bell',
     glyph: 'cat',
     price: 1200,
-    plus: 'Knocked drones stay down 5 s longer and drop more tips',
+    plus: 'Knocked drones stay down twice as long and drop 25 tips',
     minus: 'boosts take half as long again to come back',
     apply: (s, m) => {
-      m.bumper += 1;
+      m.bumper = 1;
       s.dashCooldown *= 1.5;
     },
   },

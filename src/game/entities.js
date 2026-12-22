@@ -728,8 +728,8 @@ export class Entities extends Emitter {
         else back.lerp(_v.copy(e.vel).multiplyScalar(-Math.min(1.1, 40 / Math.max(sp, 1)) * k ** 0.5), 1 - Math.exp(-4 * dt));
         u.uHead.value.copy(e.pos);
         u.uBack.value.copy(back);
-        u.uWide.value = 0.3 * k;
-        e.streak.visible = back.length() > 3;
+        u.uWide.value = 0.22 * k * Math.min(1, dist / 24);
+        e.streak.visible = back.length() > 3 && dist > 7; // (one going past your ear is a beam across the screen)
       }
       const face = e.track ? (Math.hypot(e.vel.x, e.vel.z) > 0.5 ? Math.atan2(e.vel.x, e.vel.z) : e.yaw) : Math.atan2(dx, dz);
       e.yaw += angDiff(e.yaw, face) * Math.min(1, dt * 5);

@@ -1247,12 +1247,17 @@ export class Game {
     this.input.enabled = false;
     this.input.reset();
     this.player.holdGrace = true;
-    this.menus.draft(choices, this.run, (mod) => {
-      this.run.pickMod(mod);
-      this.hud.toast(mod.name, mod.desc);
-      this.state = 'play';
-      this.input.enabled = true;
-    });
+    this.menus.draft(
+      choices,
+      this.run,
+      (mod) => {
+        this.run.pickMod(mod);
+        this.hud.toast(mod.name, mod.desc);
+        this.state = 'play';
+        this.input.enabled = true;
+      },
+      () => this.openDraft(this.run.redraw(choices)),
+    );
   }
 
   onRunEnd(run) {
@@ -1375,7 +1380,16 @@ export class Game {
     if (!r || t.step >= TUTORIAL.length) return false;
     if (t.step < BASICS) return r.state !== 'fall';
     if (r.roam) return true;
-    return !!r.dispatch && r.state === 'shift' && !r.dispatch.lead && !r.dispatch.overtime && r.dispatch.tally.delivered > 0 && !t.had && t.shown < 22;
+    return (
+      !!r.dispatch &&
+      r.state === 'shift' &&
+      !r.dispatch.lead &&
+      !r.dispatch.overtime &&
+      r.dispatch.tally.delivered > 0 &&
+      !t.had &&
+      t.shown < 22 &&
+      (t.on || r.dispatch.sinceDrop > 5)
+    );
   }
   /** The lesson is known already: on with it. */
   skipLesson() {

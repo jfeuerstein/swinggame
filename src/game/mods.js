@@ -1,11 +1,10 @@
-// In-run upgrades ("Mods").  Before a shift, and every couple of deliveries through it (dispatch.js DRAFTS), the
-// courier drafts one of three: a knack for the swing, or something for the bag and the route.  Each mod mutates the player's stats and/or the run modifiers; all
-// effects stack linearly with the number of copies held.
+// In-run upgrades ("Mods").  Before a shift, and after the first delivery and every other one from there (dispatch.js
+// DRAFTS), the courier drafts one of three.  Each mod mutates the player's stats and/or the run modifiers; all effects
+// stack linearly with the number of copies held.
 //
-// A mod changes what you do, not how big a number is: flat percentages (reach, tips,
-// Flow gain, pickup radius) made a draft a spreadsheet and crept the movement past
-// what it was tuned for, so they are gone.  The route tools (src/game/gear.js) are
-// the only lasting change to how the courier moves.
+// A mod changes how a shift is flown: what to go for, what to risk, what the boosts are for.  One that only makes a
+// number a little better is not worth stopping the race to read, so there are none.  The route tools (src/game/gear.js)
+// are the only lasting change to how the courier moves.
 //
 // To add a mod: append an entry here.  `apply(stats, mod, n)` receives the
 // player stats object, the run modifier bag and the stack count.
@@ -24,395 +23,223 @@ export function baseRunMods() {
     coinMult: 1,
     flowGain: 1,
     flowDecay: 1,
-    highRoller: 0,
     dropMult: 1,
-    tailwind: 0,
-    meteor: 0,
-    whiplash: 0,
-    pump: 0,
-    // the courier's: the bag (src/game/packages.js) and the route (src/game/dispatch.js, src/world/cityfx.js)
-    cool: 1, // how fast hot food cools
+    // the swing
+    meteor: 0, // a line caught out of a dive throws the hero on
+    whiplash: 0, // a perfect release gives a boost back
+    pump: 0, // speed for swings in a row
+    // the Flow
+    highRoller: 0, // all or nothing: double at the top, nothing below it
+    showboat: 0, // tips for every trick landed with a package in the bag
+    burn: 30, // what a boost costs in Flow when there is no charge for it
+    ink: 0, // bigger splashes, and faster over ground that is back in colour
+    // the bag (src/game/packages.js)
     care: 1, // how much damage fragile packages and coffee take
-    spill: 1, // how much coffee slops
+    asks: 0, // how much more a package's bonus is worth
     ballast: 0, // 0..1: balloons and bulky boxes handle that much nearer normal
-    styleTip: 0, // extra tip for delivering at high Flow
-    droneDelay: 0, // seconds later Halcyon's drones launch
+    double: 0, // stacked orders pay far more, one alone less
+    insure: 0, // strikes forgiven
+    strikes: 3, // late or broken orders before dispatch pulls the courier off
+    // the race (src/game/dispatch.js, src/world/cityfx.js)
+    droneDelay: 0, // seconds later Halcyon's drones leave
+    lead: 0, // more pay for every second won by
+    drafting: 0, // a push in a Halcyon drone's wake
+    bumper: 0, // knocked drones stay down longer, and beating one pays more
+    hot: 0, // each win counts for more of a streak
+    bounty: 0, // the quick drones' orders pay far more
+    rush: 0, // a shorter shift that pays half as much again
+    extra: 0, // seconds each delivery puts back on the clock
+    throw: 0, // extra metres round a drop that count as there
+    relay: 0, // a delivery refills the boosts and throws the hero on
     tail: 1, // how hard a tailwind pushes
     head: 1, // ...and a headwind
     gridlock: 1, // how much the street slows a courier on foot
-    drafting: 0, // a push in a Halcyon drone's wake
-    throw: 0, // extra metres round a drop that count as there
-    relay: 0, // a delivery refills the boosts and throws the hero on
-    double: 0, // stacked orders pay far more, one alone less
-    rush: 0, // a shorter shift that pays half as much again
-    extra: 0, // seconds each delivery puts back on the clock
-    insure: 0, // strikes forgiven
-    ink: 0, // bigger splashes, and faster over ground that is back in colour
-    bumper: 0, // knocked drones stay down longer and drop more
     scout: 0, // hidden perches on the minimap (Ari)
     grab: 0, // extra metres round a pickup that count as there (Ari)
     lift: 0, // an awning gives a boost back (Imani)
-    strikes: 3, // late or broken orders before dispatch pulls the courier off
   };
 }
 
+const mod = (id, name, glyph, tag, rarity, max, desc, apply, more = {}) => ({ id, name, glyph, tag, rarity, max, desc, apply, ...more });
+
 export const MODS = [
-  // ---- traversal
-  {
-    id: 'whiplash',
-    name: 'Whiplash',
-    glyph: 'release',
-    tag: 'swing',
-    rarity: 'common',
-    max: 1,
-    desc: 'A perfect release refills a boost charge.',
-    apply: (s, m) => {
-      m.whiplash = 1;
-    },
-  },
-  {
-    id: 'pump',
-    name: 'Pump Action',
-    glyph: 'pump',
-    tag: 'swing',
-    rarity: 'common',
-    max: 2,
-    desc: 'Each swing in a row without touching down adds 1 m/s of top speed, up to 5 a copy.',
-    apply: (s, m, n) => {
-      m.pump += n;
-    },
-  },
-  {
-    id: 'afterburner',
-    name: 'Afterburner',
-    glyph: 'flame',
-    tag: 'swing',
-    rarity: 'rare',
-    max: 2,
-    desc: '+1 boost charge.',
-    apply: (s, m, n) => {
-      s.dashCharges += n;
-    },
-  },
-  {
-    id: 'springheels',
-    name: 'Spring Heels',
-    glyph: 'boots',
-    tag: 'swing',
-    rarity: 'rare',
-    max: 2,
-    desc: '+1 mid-air jump (tap with no target).',
-    apply: (s, m, n) => {
-      s.doubleJump += n;
-    },
-  },
-  {
-    id: 'wingsuit',
-    name: 'Wingsuit',
-    glyph: 'wing',
-    tag: 'swing',
-    rarity: 'epic',
-    max: 1,
-    desc: 'Hold with no anchor in reach to glide.',
-    apply: (s) => {
-      s.glide = 1;
-    },
-  },
-  {
-    id: 'meteor',
-    name: 'Meteor',
-    glyph: 'meteor',
-    tag: 'swing',
-    rarity: 'rare',
-    max: 2,
-    desc: 'Dives fall faster and catching a line out of a dive gives a speed burst.',
-    apply: (s, m, n) => {
-      s.diveGravity *= 1 + 0.2 * n;
-      m.meteor += n;
-    },
-  },
-  // ---- flow / economy
-  {
-    id: 'highroller',
-    name: 'High Roller',
-    glyph: 'dice',
-    tag: 'flow',
-    rarity: 'rare',
-    max: 1,
-    desc: 'At max Flow (x5), every tip is half as much again.',
-    apply: (s, m) => {
-      m.highRoller = 1;
-    },
-  },
-  {
-    id: 'tailwind',
-    name: 'In the Zone',
-    glyph: 'flow',
-    tag: 'flow',
-    rarity: 'common',
-    max: 2,
-    desc: 'Staying above 28 m/s steadily builds Flow.',
-    apply: (s, m, n) => {
-      m.tailwind += n;
-    },
-  },
-  {
-    id: 'tipjar',
-    name: 'Tip Jar',
-    glyph: 'jar',
-    tag: 'flow',
-    rarity: 'common',
-    max: 2,
-    desc: 'Delivering on a high Flow tips half as much again.',
-    apply: (s, m, n) => {
-      m.styleTip += 0.5 * n;
-    },
-  },
-  {
-    id: 'double',
-    name: 'Double Up',
-    glyph: 'double',
-    tag: 'flow',
-    rarity: 'rare',
-    max: 1,
-    desc: 'Orders carried two at a time pay 70% more instead of 20%. One on its own pays a quarter less.',
-    apply: (s, m) => {
+  // ---- the swing
+  mod('whiplash', 'Whiplash', 'release', 'swing', 'common', 1, 'Every perfect release gives a boost back.', (s, m) => {
+    m.whiplash = 1;
+  }),
+  mod('pump', 'Pump Action', 'pump', 'swing', 'common', 1, 'Every swing in a row without touching down is faster than the last, up to eight.', (s, m) => {
+    m.pump = 1;
+  }),
+  mod('afterburner', 'Afterburner', 'flame', 'swing', 'rare', 1, 'One more boost. Every boost hits a third harder, and the speed stays with you.', (s) => {
+    s.dashCharges += 1;
+    s.dashPower *= 1.34;
+    s.dashRush = 14;
+  }),
+  mod('springheels', 'Spring Heels', 'boots', 'swing', 'rare', 2, 'One more jump in mid-air: tap with no ledge in reach.', (s, m, n) => {
+    s.doubleJump += n;
+  }),
+  mod('meteor', 'Meteor', 'meteor', 'swing', 'rare', 1, 'Dive, then catch a line: it throws you on a third faster.', (s, m) => {
+    s.diveGravity *= 1.3;
+    m.meteor = 1;
+  }),
+  mod('wingsuit', 'Wingsuit', 'wing', 'swing', 'epic', 1, 'Hold with no anchor in reach to glide.', (s) => {
+    s.glide = 1;
+  }),
+  // ---- the Flow
+  mod('hotwire', 'Hot Wire', 'flow', 'flow', 'common', 1, 'Burning Flow for a boost costs half as much.', (s, m) => {
+    m.burn = 15;
+  }),
+  mod('showboat', 'Showboat', 'swipe', 'flow', 'common', 1, 'Every trick you land with a package in the bag pays 6 tips.', (s, m) => {
+    m.showboat = 6;
+  }),
+  mod('highroller', 'High Roller', 'dice', 'flow', 'rare', 1, 'At full Flow the tip doubles. Below it, Flow tips nothing.', (s, m) => {
+    m.highRoller = 1;
+  }),
+  mod('freshink', 'Fresh Ink', 'drop', 'flow', 'common', 1, 'Splashes of colour are half as big again, and you fly faster over blocks in colour.', (s, m) => {
+    m.ink = 1.5;
+  }),
+  // ---- the bag
+  mod('special', 'Special Handling', 'fragile', 'pack', 'rare', 1, 'What a package asks for pays double, and nothing in the bag can break.', (s, m) => {
+    m.asks = 1;
+    m.care = 0;
+  }),
+  mod(
+    'double',
+    'Double Up',
+    'double',
+    'pack',
+    'rare',
+    1,
+    'Two orders in the bag at once both pay more than double. One on its own pays a quarter less.',
+    (s, m) => {
       m.double = 1;
     },
-  },
-  {
-    id: 'rush',
-    name: 'Rush Hour',
-    glyph: 'clock',
-    tag: 'flow',
-    rarity: 'rare',
-    max: 1,
-    desc: 'A minute off the clock, now. Everything after it pays half as much again.',
-    apply: (s, m) => {
-      m.rush = 1;
-      m.coinMult *= 1.5;
-    },
-    onPick: (run) => run.dispatch?.cutClock(60),
-  },
-  {
-    id: 'freshink',
-    name: 'Fresh Ink',
-    glyph: 'drop',
-    tag: 'flow',
-    rarity: 'common',
-    max: 2,
-    desc: 'Your splashes of colour are a third bigger, and you swing 3 m/s faster over blocks that are back in colour.',
-    apply: (s, m, n) => {
-      m.ink += n;
-    },
-  },
-  // ---- the bag
-  {
-    id: 'insurance',
-    name: 'Insurance',
-    glyph: 'shield',
-    tag: 'pack',
-    rarity: 'common',
-    max: 2,
-    desc: 'The next late or broken order is not a strike.',
-    apply: (s, m, n) => {
-      m.insure += n;
-    },
-  },
-  {
-    id: 'insulated',
-    name: 'Insulated Liner',
-    glyph: 'hot',
-    tag: 'pack',
-    rarity: 'common',
-    max: 2,
-    pkg: ['hot'],
-    desc: 'Hot food cools a third slower.',
-    apply: (s, m, n) => {
-      m.cool *= Math.pow(0.65, n);
-    },
-  },
-  {
-    id: 'foam',
-    name: 'Foam Wrap',
-    glyph: 'fragile',
-    tag: 'pack',
-    rarity: 'common',
-    max: 2,
-    pkg: ['fragile', 'coffee'],
-    desc: 'Fragile packages and coffee take 30% less from every knock, and tricks crack them less.',
-    apply: (s, m, n) => {
-      m.care *= Math.pow(0.7, n);
-    },
-  },
-  {
-    id: 'lids',
-    name: 'Snap Lids',
-    glyph: 'coffee',
-    tag: 'pack',
-    rarity: 'common',
-    max: 2,
-    pkg: ['coffee'],
-    desc: 'Coffee spills 40% less.',
-    apply: (s, m, n) => {
-      m.spill *= Math.pow(0.6, n);
-    },
-  },
-  {
-    id: 'ballast',
-    name: 'Trim Weights',
-    glyph: 'balloons',
-    tag: 'pack',
-    rarity: 'rare',
-    max: 1,
-    pkg: ['balloons', 'bulky'],
-    desc: 'Balloons and bulky boxes handle halfway to normal, and you can trick with a bulky one.',
-    apply: (s, m) => {
+  ),
+  mod('insurance', 'Insurance', 'shield', 'pack', 'common', 2, 'The next race you lose is not a strike, and keeps your streak.', (s, m, n) => {
+    m.insure += n;
+  }),
+  mod(
+    'ballast',
+    'Trim Weights',
+    'balloons',
+    'pack',
+    'common',
+    1,
+    'Balloons and bulky boxes handle halfway to normal, and you can trick with a bulky one.',
+    (s, m) => {
       m.ballast = 0.5;
     },
-  },
-  {
-    id: 'pocket',
-    name: 'Side Pocket',
-    glyph: 'pocket',
-    tag: 'pack',
-    rarity: 'epic',
-    max: 1,
-    desc: 'Carry one more order at once.',
-    apply: (s) => {
-      s.bag += 1;
-    },
-  },
-  // ---- the route
-  {
-    id: 'goodarm',
-    name: 'Good Arm',
-    glyph: 'throw',
-    tag: 'route',
-    rarity: 'rare',
-    max: 1,
-    desc: 'Throw it: a delivery counts from 30 m away.',
-    apply: (s, m) => {
-      m.throw = 18;
-    },
-  },
-  {
-    id: 'relay',
-    name: 'Relay',
-    glyph: 'signals',
-    tag: 'route',
-    rarity: 'common',
-    max: 1,
-    desc: 'Every delivery refills your boosts and throws you on toward the next.',
-    apply: (s, m) => {
-      m.relay = 1;
-    },
-  },
-  {
-    id: 'extratime',
-    name: 'Time and a Half',
-    glyph: 'moretime',
-    tag: 'route',
-    rarity: 'common',
-    max: 2,
-    desc: 'Every delivery puts 7 s back on the clock.',
-    apply: (s, m, n) => {
-      m.extra += 7 * n;
-    },
-  },
-  {
-    id: 'bumper',
-    name: 'Bumper',
-    glyph: 'burst',
-    tag: 'route',
-    rarity: 'common',
-    max: 1,
-    desc: 'A drone you knock stays down twice as long and drops 15 tips.',
-    apply: (s, m) => {
+    { pkg: ['balloons', 'bulky'] },
+  ),
+  mod('pocket', 'Side Pocket', 'pocket', 'pack', 'epic', 1, 'Carry one more order at once.', (s) => {
+    s.bag += 1;
+  }),
+  // ---- the race
+  mod('headstart', 'Head Start', 'flag', 'route', 'common', 2, 'Every drone leaves 2.5 s after you, and each second you win by pays 3% more.', (s, m, n) => {
+    m.droneDelay += 2.5 * n;
+    m.lead += 0.03 * n;
+  }),
+  mod(
+    'bumper',
+    'Wrecking Ball',
+    'burst',
+    'route',
+    'common',
+    1,
+    'A drone you knock down stays down twice as long, and beating it pays a quarter more.',
+    (s, m) => {
       m.bumper = 1;
     },
-  },
-  {
-    id: 'headstart',
-    name: 'Head Start',
-    glyph: 'flag',
-    tag: 'route',
-    rarity: 'rare',
-    max: 2,
-    desc: "Halcyon's drones launch 3 s later.",
-    apply: (s, m, n) => {
-      m.droneDelay += 3 * n;
+  ),
+  mod('drafting', 'Drafting', 'drone', 'route', 'common', 1, 'Fly in a drone’s wake: it pulls you along and builds Flow.', (s, m) => {
+    m.drafting = 1;
+  }),
+  mod('goodarm', 'Good Arm', 'throw', 'route', 'rare', 1, 'Throw it: a delivery counts from 40 m away.', (s, m) => {
+    m.throw = 28;
+  }),
+  mod(
+    'relay',
+    'Relay',
+    'signals',
+    'route',
+    'common',
+    1,
+    'A delivery refills your boosts and throws you on. Make the next within 25 s and it pays a third more.',
+    (s, m) => {
+      m.relay = 1;
     },
-  },
-  {
-    id: 'slipstream',
-    name: 'Slipstream',
-    glyph: 'wind',
-    tag: 'route',
-    rarity: 'common',
-    max: 2,
-    desc: 'Tailwinds down the one-way streets push 40% harder; headwinds 30% less.',
-    apply: (s, m, n) => {
-      m.tail *= 1 + 0.4 * n;
-      m.head *= Math.pow(0.7, n);
+  ),
+  mod('bounty', 'Bounty', 'boss', 'route', 'rare', 1, 'Orders with an ace on them pay three times over.', (s, m) => {
+    m.bounty = 1;
+  }),
+  mod('hotstreak', 'Hot Streak', 'level', 'route', 'rare', 1, 'Every win counts one more toward your streak: more pay, quicker drones.', (s, m) => {
+    m.hot = 1;
+  }),
+  mod(
+    'rush',
+    'Rush Hour',
+    'clock',
+    'route',
+    'rare',
+    1,
+    'Forty seconds off the clock, now. Everything after it pays a third more.',
+    (s, m) => {
+      m.rush = 1;
+      m.coinMult += 0.33;
     },
-  },
-  {
-    id: 'streetwise',
-    name: 'Streetwise',
-    glyph: 'street',
-    tag: 'route',
-    rarity: 'common',
-    max: 1,
-    desc: 'Gridlock slows you half as much on the street.',
-    apply: (s, m) => {
-      m.gridlock *= 0.5;
-    },
-  },
-  {
-    id: 'drafting',
-    name: 'Drafting',
-    glyph: 'drone',
-    tag: 'route',
-    rarity: 'rare',
-    max: 1,
-    desc: "Fly in a Halcyon drone's wake and it pulls you along.",
-    apply: (s, m) => {
-      m.drafting = 1;
-    },
-  },
+    { onPick: (run) => run.dispatch?.cutClock(RUSH) },
+  ),
+  mod('extratime', 'Time and a Half', 'moretime', 'route', 'common', 2, 'Every delivery puts 8 s back on the clock.', (s, m, n) => {
+    m.extra += 8 * n;
+  }),
 ];
+/** Mods with nothing to do in a showdown, which has no orders, no clock and no streak in it. */
+export const NOT_IN_A_RACE = [
+  'insurance',
+  'special',
+  'double',
+  'pocket',
+  'ballast',
+  'bounty',
+  'hotstreak',
+  'rush',
+  'extratime',
+  'showboat',
+  'highroller',
+  'freshink',
+  'drafting',
+];
+/** Seconds Rush Hour takes. */
+export const RUSH = 40;
 export const MOD_BY_ID = Object.fromEntries(MODS.map((m) => [m.id, m]));
 
 // Mods unlock into the draft pool as the courier levels up, so early shifts
 // stay readable and later ones open into real builds.
 export const MOD_UNLOCK_LEVEL = {
   whiplash: 1,
-  pump: 1,
-  insulated: 1,
-  foam: 1,
-  lids: 1,
-  tipjar: 1,
-  streetwise: 1,
   relay: 1,
   insurance: 1,
-  extratime: 1,
+  showboat: 1,
+  bumper: 1,
   freshink: 1,
-  bumper: 2,
-  goodarm: 2,
-  double: 3,
-  rush: 4,
-  slipstream: 2,
-  springheels: 2,
-  afterburner: 3,
-  headstart: 3,
-  meteor: 4,
-  ballast: 4,
-  highroller: 5,
-  tailwind: 6,
-  drafting: 8,
-  pocket: 10,
-  wingsuit: 13,
+  headstart: 1,
+  goodarm: 1,
+  hotwire: 2,
+  pump: 2,
+  special: 3,
+  extratime: 3,
+  springheels: 3,
+  double: 4,
+  afterburner: 5,
+  drafting: 5,
+  meteor: 6,
+  ballast: 6,
+  rush: 7,
+  bounty: 8,
+  highroller: 9,
+  hotstreak: 10,
+  pocket: 12,
+  wingsuit: 14,
 };
 
 /**

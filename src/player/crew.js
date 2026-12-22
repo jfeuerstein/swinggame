@@ -100,7 +100,7 @@ export const CREW_HINT = {
 export const CREW_PERK = {
   tobi: { name: 'Steady Hands', desc: 'Fragile packages and coffee take 40% less damage', apply: (s, m) => (m.care *= 0.6) },
   rosa: { name: 'On the Beat', desc: 'A wider perfect-release window', apply: (s) => (s.sweet += 0.06) },
-  kenji: { name: 'Route Planner', desc: 'Halcyon drones launch 4 s later', apply: (s, m) => (m.droneDelay += 4) },
+  kenji: { name: 'Route Planner', desc: 'Halcyon drones leave the pickup 1.5 s later', apply: (s, m) => (m.droneDelay += 1.5) },
   sol: {
     name: 'Wind Reader',
     desc: 'Tailwinds push 60% harder, headwinds half as hard',
@@ -112,10 +112,10 @@ export const CREW_PERK = {
   june: { name: 'Quick Line', desc: 'Reels in and out half again as fast', apply: (s) => (s.reel *= 1.5) },
   nico: {
     name: 'Big Bag',
-    desc: 'Carries three orders at once, but the drones launch 2 s sooner',
+    desc: 'Carries three orders at once, but the drones leave a second sooner',
     apply: (s, m) => {
       s.bag = Math.max(s.bag, 3);
-      m.droneDelay -= 2;
+      m.droneDelay -= 1;
     },
   },
   imani: {

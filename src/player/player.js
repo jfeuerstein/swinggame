@@ -3,7 +3,7 @@
 // Pure simulation — rendering lives in avatar.js.
 import * as THREE from 'three';
 import { clamp, Emitter, angDiff } from '../core/util.js';
-import { G, EXIT_KEEP_LINE, SWEET_LO, SWEET_HI, MAX_SUBSTEP, R, WIND_END, WHIP_END, trickCurve, _hit, _res } from './physics.js';
+import { G, EXIT_KEEP_LINE, FREE_SPEED, FREE_TEMPO, SWEET_LO, SWEET_HI, MAX_SUBSTEP, R, WIND_END, WHIP_END, trickCurve, _hit, _res } from './physics.js';
 import { SwingMoves } from './move_swing.js';
 import { GroundMoves } from './move_ground.js';
 import { WallMoves } from './move_wall.js';
@@ -286,17 +286,22 @@ export class Player extends Emitter {
   }
 
   _dash() {
-    if (this.dash <= 0) {
+    // no charge left: a run may let the hero burn Flow for one (src/game/run.js)
+    let more = 9; // what it adds to a hero already going fast (m/s)
+    if (this.dash > 0) this.dash--;
+    else if (this.fuel && this.fuel())
+      more = 17; // paid for, so worth it
+    else {
       this.emit('denied', 'dash');
       return;
     }
-    this.dash--;
     if (this.mode === 'swing') this._release(false, true);
-    const sp = Math.max(this.stats.dashPower, Math.hypot(this.vel.x, this.vel.z) + 9);
+    const sp = Math.max(this.stats.dashPower, Math.hypot(this.vel.x, this.vel.z) + (more * this.stats.dashPower) / BASE_STATS.dashPower);
     this.vel.set(this.fx * sp, Math.max(this.vel.y * 0.3, 0) + 7.5, this.fz * sp);
     this.diving = false;
     this.mode = 'air';
     this.swingLock = 0.14;
+    if (this.stats.dashRush) this.rush(2.5, this.stats.dashRush); // Afterburner
     this._link('dash');
     this.emit('dash');
   }
@@ -363,6 +368,19 @@ export class Player extends Emitter {
     return true;
   }
 
+  /**
+   * The speed (m/s) above which the air starts to hold the hero back, from `base`: out of rhythm it bites early; every
+   * perfect release in a row (the tempo, 0..4) lets them carry more.  This is what timing is worth, in metres.
+   */
+  _free(base) {
+    return base + FREE_TEMPO[this.tempo] + (this.stats.free || 0) + (this.rushT > 0 ? this.rushK : 0);
+  }
+  /** For `secs` seconds the air lets the hero carry `k` m/s more than it would (Afterburner, Meteor). */
+  rush(secs, k) {
+    this.rushT = secs;
+    this.rushK = k;
+  }
+
   /** Inside the release timing window (the gold rope and the PERFECT test share this). */
   _inSweet(up, sp) {
     const w = this.stats.sweet || 0;
@@ -382,6 +400,7 @@ export class Player extends Emitter {
     this.swingLock -= dt;
     this.wallCooldown -= dt;
     this.noAnchorT -= dt;
+    this.rushT -= dt;
     this.invuln -= dt;
     this.hurtT -= dt;
     this.modeTime += dt;
@@ -699,9 +718,10 @@ export class Player extends Emitter {
     }
     this._alignVelToHeading(h, 1.4 * this.stats.airControl * this.carry.air);
     // light drag at very high horizontal speed
-    const hs = Math.hypot(v.x, v.z);
-    if (hs > 36) {
-      const k = 1 - Math.min(1.6, 0.05 * (hs - 36)) * h;
+    const hs = Math.hypot(v.x, v.z),
+      free = this._free(FREE_SPEED);
+    if (hs > free) {
+      const k = 1 - Math.min(1.6, 0.05 * (hs - free)) * h;
       v.x *= k;
       v.z *= k;
     }

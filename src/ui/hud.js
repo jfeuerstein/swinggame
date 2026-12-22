@@ -23,7 +23,7 @@ const _v = new THREE.Vector3();
 
 /** How much of the foot of the screen (px) markers at the edge keep off: the street name, and a hint while there is one. */
 const FOOT = 70,
-  FOOT_HINT = 112;
+  FOOT_HINT = 124;
 const BASIC = new Set(['hold', 'steer', 'release']);
 /** Signs whose moment will not wait for a word in the air to clear. */
 const URGENT = new Set(['roll', 'whip', 'bounce']);
@@ -52,9 +52,10 @@ export class Hud {
         (this.stat = h(
           'div',
           { class: 'sign stat' },
-          (this.clock = h('span', { class: 'clock' }, '5:00')),
+          (this.clock = h('span', { class: 'clock' }, '4:00')),
           h('span', {}, icon('coin'), (this.pay = h('span', {}, '0'))),
           (this.mult = h('span', { id: 'mult' }, (this.multN = h('span', {}, '×1')), (this.flow = h('i')))),
+          (this.streak = h('span', { class: 'streak hide', role: 'img' }, icon('flame'), (this.streakN = h('span', {}, '0')))),
           (this.strikes = h('span', { class: 'strikes', role: 'img' }, h('i'), h('i'), h('i'))),
         )),
         h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause')),
@@ -76,11 +77,11 @@ export class Hud {
           h(
             'div',
             { class: 'wayto' },
-            (this.objI = h('span', { class: 'bul acc' })),
+            h('div', { class: 'dial' }, (this.objN = h('i', { class: 'needle hide' })), (this.objI = h('span', { class: 'bul acc' }))),
             h('div', { class: 'mid' }, (this.objT = h('div', { class: 'a' })), (this.objP = h('div', { class: 'b' }))),
-            h('div', { class: 'end' }, (this.objTime = h('div', { class: 'eta time' }))),
+            h('div', { class: 'end' }, (this.objTime = h('div', { class: 'eta time' })), (this.objS = h('div', { class: 'pay' }))),
           ),
-          // a showdown's race to the live stop: you and the flagship, in seconds to the stop
+          // a showdown's race to the live stop: you and the flagship, by how much of the way is done
           (this.sdRace = h(
             'div',
             { class: 'race hide', 'aria-hidden': 'true' },
@@ -385,19 +386,14 @@ export class Hud {
     out.y = py;
     return out;
   }
-  /** The showdown strip: both racers in seconds to the live stop, on a scale set when the stop went live. */
+  /** The showdown strip: how much of the way to the live stop each of them has done, as the crow flies. */
   _sdRace(sd) {
     const c = this.cache,
-      on = sd.count <= 0 && sd.mineT != null;
+      on = sd.count <= 0 && !sd.done;
     this.sdRace.classList.toggle('hide', !on);
     if (!on) return;
-    if (c.sdLive !== sd.live || !(c.sdS > 0)) {
-      c.sdLive = sd.live;
-      c.sdS = Math.max(sd.mineT, sd.theirT, 4) * 1.08;
-    }
-    c.sdS = Math.max(c.sdS, sd.mineT, sd.theirT);
-    const kMe = (100 * (1 - sd.mineT / c.sdS)).toFixed(1),
-      kDr = (100 * (1 - sd.theirT / c.sdS)).toFixed(1);
+    const kMe = (100 * sd.along('me')).toFixed(1),
+      kDr = (100 * sd.along('them')).toFixed(1);
     if (c.sdMe !== kMe) this.sdMe.style.left = (c.sdMe = kMe) + '%';
     if (c.sdDr !== kDr) this.sdDr.style.left = (c.sdDr = kDr) + '%';
   }
@@ -469,12 +465,21 @@ export class Hud {
     this.flag('clockOff', this.clock, 'hide', !shift);
     // Flow, once it multiplies anything
     this.flag('multOff', this.mult, 'quiet', run.tier <= 1);
-    this.set('mult', this.multN, '×' + run.tier);
+    // Flow: what it adds to every tip on a shift; anywhere else, how full it is
+    this.set('mult', this.multN, run.dispatch ? '+' + Math.round(100 * run.dispatch._flowK()) + '%' : '×' + run.tier);
     this.flow.style.width = (run.tier >= 5 ? 100 : ((run.flow % 20) / 20) * 100).toFixed(0) + '%';
     this.flag('statOff', this.stat, 'quiet', run.roam && this.coinT <= 0 && run.tier <= 1);
     if (this.cache.flowfx !== run.tier) {
       this.cache.flowfx = run.tier;
       this.flowfx.className = 't' + run.tier;
+    }
+    // wins in a row, once there are two
+    const row = run.dispatch ? run.dispatch.streak : 0;
+    if (this.cache.row !== row) {
+      this.cache.row = row;
+      this.streak.classList.toggle('hide', row < 2);
+      this.streakN.textContent = row;
+      this.streak.setAttribute('aria-label', row + ' in a row');
     }
     const sk = run.roam ? 0 : run.strikes;
     if (this.cache.strikes !== sk + '/' + run.mods.strikes) {
@@ -500,18 +505,38 @@ export class Hud {
     const showObj = (call && (run.state === 'call' || run.state === 'travel')) || !!sd;
     this.flag('objOff', this.objective, 'hide', !showObj);
     if (showObj) {
-      const glyph = sd ? 'boss' : call.type;
+      const glyph = sd ? 'flag' : call.type;
       if (this.cache.objI !== glyph) {
         this.cache.objI = glyph;
         this.objI.replaceChildren(icon(glyph));
-        this.objI.className = 'bul ' + (sd ? 'bad' : 'acc');
+        this.objI.className = 'bul ' + (sd ? 'go' : 'acc');
+        if (!sd)
+          this.objN.classList.add('hide'),
+            (this.cache.objN = undefined),
+            this.objTime.classList.remove('ahead', 'behind'),
+            (this.objS.textContent = ''),
+            this.objT.classList.remove('long'),
+            (this.cache.objLong = undefined);
       }
       let time = '',
         low = false;
       if (sd) {
-        this.set('objT', this.objT, run.chapter.boss.name);
-        time = sd.mine + ' – ' + sd.theirs;
-        this.set('objP', this.objP, sd.count > 0 ? 'Get ready' : sd.progress());
+        // a showdown is flown by the same sign as an order: where the stop is, which way and how far, and who is winning
+        const st = sd.count > 0 ? null : sd.stops[sd.live];
+        this.set('objT', this.objT, st ? st.addr || 'The next stop' : run.chapter.boss.name);
+        this.flag('objLong', this.objT, 'long', !!st && (st.addr || '').length > 20);
+        this.set('objS', this.objS, 'You ' + sd.mine + ' – ' + sd.theirs);
+        if (st) {
+          const dx = st.x - p.pos.x,
+            dz = st.z - p.pos.z,
+            m = Math.round(sd.margin);
+          this.set('objP', this.objP, 'Stop ' + (sd.live + 1) + ' of ' + sd.K + ' · ' + Math.round(Math.hypot(dx, dz) / 10) * 10 + ' m');
+          this.objN.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + g.cam.yaw).toFixed(2) + 'rad)';
+          time = m ? (m > 0 ? '+' : '−') + Math.abs(m) + ' s' : 'Level';
+          this.flag('objUp', this.objTime, 'ahead', m > 0);
+          this.flag('objDown', this.objTime, 'behind', m < 0);
+        } else this.set('objP', this.objP, 'Get ready');
+        this.flag('objN', this.objN, 'hide', !st || !!sd.rule.dark); // (Storm front: no pointer, there is a searchlight to follow)
         this._sdRace(sd);
       } else {
         this.set('objT', this.objT, call.title);
@@ -551,8 +576,10 @@ export class Hud {
         x = W - x;
         y = H * 2;
       }
-      // in a dispatch shift the edge arrow is the Assist setting: by default you go by the bearing and the address
-      const bearing = run.dispatch && g.save.data.settings.nav !== 'arrow';
+      // in a dispatch shift the edge arrow is the Assist setting: by default you go by the bearing and the address, and it
+      // comes up for a courier's first shifts and for one who has lost sight of the door (up a wall, or turned about)
+      this.lostT = front && x > m && x < W - m ? 0 : (this.lostT || 0) + dt;
+      const bearing = run.dispatch && g.save.data.settings.nav !== 'arrow' && !(run.dispatch.rookie < 3 || this.lostT > 1.5 || p.mode === 'wall');
       if (x < m || x > W - m || y < top || y > H - m - this.foot) {
         edge = true;
         const cx = W / 2,
@@ -835,18 +862,17 @@ export class Hud {
       D = run && run.dispatch;
     if (run && !run.roam) this._scout(c, p, R, run);
     if (D) {
-      // the board: pickups (gold diamonds), drops (teal rings), each drone's line to where it is going
+      // the board: pickups (gold diamonds), drops (teal rings), and the way each racing drone will fly
       c.lineWidth = 3;
       for (const o of [...D.board, ...D.bag]) {
         const s = o.state === 'carried' ? o.drop : o.pick,
           dr = o.drone;
-        if (dr && dr.e && !dr.e.dead && dr.phase !== 'leave') {
+        if (dr && dr.e && !dr.e.dead && dr.racing) {
           c.strokeStyle = 'rgba(255,112,92,.6)';
           c.setLineDash([10, 9]);
           c.beginPath();
           c.moveTo(dr.pos.x, dr.pos.z);
-          if (dr.phase === 'wait' || dr.phase === 'fly1') c.lineTo(o.pick.x, o.pick.z);
-          c.lineTo(o.drop.x, o.drop.z);
+          for (let i = dr.i; i < dr.path.pts.length; i++) c.lineTo(dr.path.pts[i].x, dr.path.pts[i].z);
           c.stroke();
           c.setLineDash([]);
         }

@@ -69,7 +69,7 @@ export class Playtest {
       why: res.reason || '',
       secs: Math.round(r.stat ? r.stat.time : 0),
       strikes: r.strikes || 0,
-      d: D ? { delivered: D.delivered, late: D.late, broken: D.broken, lost: D.lost, pay: D.pay, photo: D.photo || 0 } : null,
+      d: D ? { delivered: D.delivered, late: D.late, broken: D.broken, streak: D.streak, last: D.last, pay: D.pay, photo: D.photo || 0 } : null,
       sd: res.showdown ? res.showdown.mine + '–' + res.showdown.theirs : '',
       freed: !!res.freed,
     });
@@ -175,7 +175,9 @@ export class Playtest {
               ' · ' +
               r.secs +
               ' s' +
-              (r.d ? ' · delivered ' + r.d.delivered + ', late ' + r.d.late + ', broken ' + r.d.broken + ', left ' + r.d.lost + ', pay ' + r.d.pay : '') +
+              (r.d
+                ? ' · delivered ' + r.d.delivered + ', late ' + r.d.late + ', broken ' + r.d.broken + ', best streak ' + r.d.streak + ', pay ' + r.d.pay
+                : '') +
               (r.sd ? ' · stops ' + r.sd : '') +
               (r.strikes ? ' · strikes ' + r.strikes : ''),
           )

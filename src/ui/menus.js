@@ -18,11 +18,15 @@ import { shiftReport } from './report.js';
 import { fmtTime } from '../core/util.js';
 import { CHAPTERS } from '../game/chapters.js';
 import { TOOL_BY_ID } from '../game/gear.js';
-import { RARITY, MOD_BY_ID, rollDraft } from '../game/mods.js';
+import { RARITY, MOD_BY_ID, rollDraft, NOT_IN_A_RACE } from '../game/mods.js';
 import { CREW, CREW_PERK } from '../player/crew.js';
 import { todayStr } from '../game/run.js';
-import { share, isFreed, showdownReady, district, hasTool, RECRUIT, SHOWDOWN_SHARE, ORDER, RAID, raid } from '../game/campaign.js';
+import { share, isFreed, showdownReady, district, need, ranked, hasTool, RECRUIT, ORDER, RAID, RANK, raid } from '../game/campaign.js';
 import { PACKAGES, DISTRICT_PACKAGE, packagePool } from '../game/packages.js';
+import { STREETS, streetRule } from '../game/dispatch.js';
+
+/** The mark on each district's own rule (src/game/dispatch.js STREETS). */
+const RULE_ICON = { chelsea: 'flag', downtown: 'street', fidi: 'flame', uptown: 'rain', harlem: 'map' };
 
 /** Where each tab lives.  'gear' is the Courier tab opened on the tools, and 'more' is Settings, which has no tab. */
 const TABS = [
@@ -150,7 +154,7 @@ export class Menus {
       unlocked = this.save.chapterUnlocked(this.chapter),
       freed = isFreed(this.save, ch.id),
       ready = showdownReady(this.save, ch.id),
-      pct = Math.round(share(this.save, ch.id) * 100),
+      { got, rank = 0 } = district(this.save, ch.id),
       bad = raid(this.save), // Halcyon back over a free district
       raided = bad && bad.id === ch.id;
     body.classList.add('play');
@@ -189,25 +193,41 @@ export class Menus {
         : raided
           ? ['Raided: ', h('b', {}, bad.stains.length + ' of ' + bad.n), ' stains to wash out']
           : freed
-            ? ['Freed', ...(district(this.save, ch.id).best ? [' · best shift ', h('b', {}, ...tips(district(this.save, ch.id).best))] : [])]
+            ? ready
+              ? [h('b', {}, ch.boss.name), ' is back for a rematch']
+              : rank >= RANK.max
+                ? ['Yours, and nobody disputes it']
+                : [h('b', {}, got + ' of ' + need(ch.id, true)), ' deliveries to a rematch']
             : ready
               ? [h('b', {}, ch.boss.name), ' will race you for it']
-              : ['You deliver ', h('b', {}, pct + '%'), ' · showdown at ' + Math.round(SHOWDOWN_SHARE * 100) + '%'];
+              : [h('b', {}, got + ' of ' + need(ch.id)), ' deliveries to the showdown'];
       body.append(
         h(
           'button',
           { class: 'place', onclick: this.click(() => this._details(this.chapter), 'tab') },
-          h('span', { class: 'grow' }, h('h2', { class: ch.name.length > 16 ? 'long' : '' }, ch.name), h('div', { class: 's' }, ...[].concat(says))),
+          h(
+            'span',
+            { class: 'grow' },
+            h('h2', { class: ch.name.length > 16 ? 'long' : '' }, ranked(ch.name, rank)),
+            h('div', { class: 's' }, ...[].concat(says)),
+          ),
           h('span', { class: 'more' }, 'Details', icon('right')),
         ),
       );
     }
-    const go = this._start(this.chapter);
+    const go = this._start(this.chapter),
+      row = d.streak || 0, // wins in a row, carried from the last shift
+      again = freed && ready;
     const main = !unlocked
       ? h('button', { class: 'btn', disabled: true }, 'Locked')
-      : ready
-        ? h('button', { class: 'btn', onclick: go.showdown }, 'Showdown')
-        : h('button', { class: 'btn', onclick: go.shift }, rookie ? 'First shift' : raided ? 'Defend' : 'Start shift');
+      : ready && !raided
+        ? h('button', { class: 'btn', onclick: go.showdown }, 'Race ' + ch.boss.name, again ? h('small', {}, 'For ' + ranked(ch.name, rank + 1)) : null)
+        : h(
+            'button',
+            { class: 'btn', onclick: go.shift },
+            rookie ? 'First shift' : raided ? 'Defend' : 'Start shift',
+            row > 1 ? h('small', {}, 'Streak ' + row + ': ' + row * 10 + '% more pay, drones ' + row * 5 + '% quicker') : null,
+          );
     const best = d.daily[todayStr()];
     body.append(
       main,
@@ -229,13 +249,13 @@ export class Menus {
   }
 
   /** The ways to set off for a district: { shift, showdown, rain }, each a click handler. */
-  _start(i) {
+  _start(i, onBack = null) {
     const g = this.game,
       rookie = this.save.data.stats.shifts < 1;
     const go = (opts) => this.click(() => g.transition(() => g.startShift(i, opts)), 'start');
     // a shift is packed for before it starts: one mod of three (not the first shift of all: it has a lesson in it)
-    const pack = (opts) => (rookie ? go(opts) : this.click(() => this.pack(i, (m) => go(m ? { ...opts, mods: [m.id] } : opts)())));
-    return { shift: pack({}), rain: pack({ rain: true }), showdown: go({ showdown: true }) };
+    const pack = (opts) => (rookie ? go(opts) : this.click(() => this.pack(i, (m) => go(m ? { ...opts, mods: [m.id] } : opts)(), !!opts.showdown, onBack)));
+    return { shift: pack({}), rain: pack({ rain: true }), showdown: pack({ showdown: true }) };
   }
 
   /** What there is to know about a district before going: what it carries, what it takes to free it, what that brings. */
@@ -245,33 +265,43 @@ export class Menus {
       freed = isFreed(this.save, ch.id),
       bad = raid(this.save),
       raided = bad && bad.id === ch.id,
-      pct = share(this.save, ch.id),
       pkg = PACKAGES[DISTRICT_PACKAGE[ch.id]],
       who = RECRUIT[ch.id],
       tool = TOOL_BY_ID[ch.reward],
       grip = hasTool(this.save, 'b_gecko'),
+      rank = rec.rank || 0,
+      back = showdownReady(this.save, ch.id),
+      rule = rank && !STREETS[ch.id].two ? streetRule(ch.id, 0, 0, rank) : STREETS[ch.id], // (Harlem draws its two afresh each shift)
       close = this.click(() => this.closeOverlay(), 'back');
     this.sheet(
-      ch.name,
+      ranked(ch.name, rank),
       ch.sub,
-      freed
+      freed && rank >= RANK.max
         ? null
         : h(
             'div',
             { style: 'margin:-4px 0 18px' },
-            h('div', { class: 'share' }, h('i', { style: 'width:' + pct * 100 + '%' }), h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' })),
-            h('div', { class: 'note' }, 'You make ' + Math.round(pct * 100) + '% of the deliveries here.'),
+            h('div', { class: 'share' }, h('i', { style: 'width:' + share(this.save, ch.id) * 100 + '%' })),
+            h('div', { class: 'note' }, Math.min(rec.got, need(ch.id, freed)) + ' of ' + need(ch.id, freed) + ' deliveries. Every one counts for good.'),
           ),
       list(
         row({ mark: bullet(DISTRICT_PACKAGE[ch.id], 'acc'), n: pkg.name, d: pkg.desc }),
+        rule.name ? row({ mark: bullet(RULE_ICON[ch.id], 'acc'), n: rule.name, d: rule.text }) : null,
         raided
           ? row({ mark: bullet('drone', 'bad'), n: 'Raided', d: 'Every delivery washes out a stain, and pays ' + Math.round((RAID.pay - 1) * 100) + '% more.' })
           : row({
               mark: bullet('boss', freed ? '' : 'bad'),
               n: ch.boss.name,
               d: freed
-                ? 'Beaten. The district is yours.'
-                : 'Races you for the district once you make ' + Math.round(SHOWDOWN_SHARE * 100) + '% of its deliveries.',
+                ? rank >= RANK.max
+                  ? 'Beaten for good.'
+                  : (back ? 'Back for a rematch' : 'Comes back for a rematch after ' + need(ch.id, true) + ' deliveries') +
+                    '. Beat it for ' +
+                    ranked(ch.name, rank + 1) +
+                    ': another rule, quicker drones and ' +
+                    Math.round(RANK.pay * 100) +
+                    '% more pay, for good.'
+                : 'Races you for the district after ' + need(ch.id) + ' deliveries.',
             }),
         freed
           ? row({ mark: bullet('star'), n: 'Best shift', v: h('span', {}, ...tips(rec.best || 0)), d: stars(rec.stars || 0) })
@@ -356,22 +386,28 @@ export class Menus {
    * Packing for a shift: the first mod of the build, chosen on the ground.  The three on offer stay the same until a
    * shift has been worked, so backing out does not deal again.
    */
-  pack(chapter, onPick) {
+  pack(chapter, onPick, race = false, onBack = null) {
     const d = this.save.data,
       ch = CHAPTERS[chapter],
-      key = d.stats.shifts + ':' + chapter + ':' + Math.round(share(this.save, ch.id) * 1000);
+      key = d.stats.shifts + ':' + chapter + ':' + district(this.save, ch.id).got + (race ? ':race' : '');
+    const worn = this.save.build({}).mods?.bumper ? ['bumper'] : []; // (the Cat Bell does it already)
     if (!this._packed || this._packed.key !== key)
       this._packed = {
         key,
-        choices: rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, packagePool(ch.id, ORDER)),
+        choices: race
+          ? rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, {}, [...NOT_IN_A_RACE, ...worn])
+          : rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, packagePool(ch.id, ORDER), worn),
       };
     if (!this._packed.choices.length) return onPick(null);
-    this._draft(this._packed.choices, {}, 'Pack one', 'A mod to start the shift with. Deliveries bring more.', onPick, () => this.closeOverlay());
+    const sub = race ? 'One mod, for the race with ' + ch.boss.name + '.' : 'A mod to start the shift with. Deliveries bring more.';
+    this._draft(this._packed.choices, {}, 'Pack one', sub, onPick, () => (onBack ? onBack() : this.closeOverlay()));
   }
-  draft(choices, run, onPick) {
-    this._draft(choices, run.held, 'Pick a mod', 'It lasts the shift.', onPick);
+  draft(choices, run, onPick, onAgain) {
+    const cost = run.redrawCost;
+    this._draft(choices, run.held, 'Pick a mod', 'It lasts the shift.', onPick, null, run.coins >= cost ? { cost, go: onAgain } : null);
   }
-  _draft(choices, held, title, sub, onPick, onBack = null) {
+  /** `again`: three others for a price ({ cost, go }), when the shift has paid enough for them. */
+  _draft(choices, held, title, sub, onPick, onBack = null, again = null) {
     const opened = performance.now();
     this.sheet(
       title,
@@ -403,6 +439,21 @@ export class Menus {
           ),
         ),
       ),
+      again
+        ? h(
+            'button',
+            {
+              class: 'btn g',
+              onclick: () => {
+                if (performance.now() - opened < 480) return;
+                this.game.audio.play('tab', 0.8);
+                this.closeOverlay();
+                again.go();
+              },
+            },
+            h('span', {}, 'Three others · ', ...tips(again.cost)),
+          )
+        : null,
       onBack ? h('button', { class: 'btn g', onclick: this.click(onBack, 'back') }, 'Back') : null,
     );
   }
@@ -443,7 +494,19 @@ export class Menus {
         run.roam ? act('Leave', onQuit, 'g', 'back') : h('div', { class: 'btns' }, act('Restart', onRestart), act('End shift', onQuit, 'g', 'back')),
       ),
       // leaving early is allowed, and costs what it says
-      D && D.started && !run.daily ? h('div', { class: 'note', style: 'margin-top:12px' }, 'If you end the shift now, the open orders go to Halcyon.') : null,
+      D && D.started && !run.daily
+        ? h(
+            'div',
+            { class: 'note', style: 'margin-top:12px' },
+            D.bag.some((o) => !o.last) && D.streak > 1
+              ? 'What you have delivered counts. The race you are in is lost, and ' +
+                  (D.bag.some((o) => o.ace && !o.last) ? 'the whole of' : 'half') +
+                  ' your streak of ' +
+                  D.streak +
+                  ' with it.'
+              : 'What you have delivered counts, and your streak stands.',
+          )
+        : null,
     );
   }
 

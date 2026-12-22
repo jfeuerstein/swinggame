@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { World } from './world/world.js';
 import { Game } from './game/game.js';
 import { Save } from './game/save.js';
+import { bankPending } from './game/campaign.js';
 import { BUILD } from './version.js';
 import { notice, closeNotice, hasNotice } from './ui/notice.js';
 import { statsOverlay } from './ui/stats.js';
@@ -82,6 +83,8 @@ async function boot() {
   resize();
 
   const save = new Save();
+  const cut = bankPending(save); // a shift the app was closed in the middle of: what it had delivered still counts
+  if (cut) save.commit();
   const world = await World.load(scene, progress);
   const game = new Game(renderer, scene, camera, world, save);
   await game.init(progress);
@@ -126,6 +129,13 @@ async function boot() {
       id: 'recovered',
       title: 'Save restored',
       text: 'Your save was damaged, so it was rebuilt from the last good copy (from when you last opened the game).',
+      actions: [['OK', null, true]],
+    });
+  if (cut)
+    notice({
+      id: 'cut',
+      title: 'Your last shift was cut short',
+      text: cut.got + (cut.got === 1 ? ' delivery' : ' deliveries') + ' and ' + Math.round(cut.pay) + ' tips from it are banked.',
       actions: [['OK', null, true]],
     });
   // leaving the app (home button, app switcher, closing the tab) saves right away

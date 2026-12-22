@@ -6,7 +6,7 @@ import { bullet, face, facts, list, row, stars, tips, DISTRICT_NAME } from './bi
 import { shareShift } from './sharecard.js';
 import { CREW } from '../player/crew.js';
 import { isCharm } from '../game/keepsakes.js';
-import { isFreed, raid, SHOWDOWN_SHARE } from '../game/campaign.js';
+import { ORDER, isFreed, raid, ranked, showdownReady, RANK } from '../game/campaign.js';
 import { PACKAGES } from '../game/packages.js';
 import { fmtNum } from '../core/util.js';
 
@@ -39,7 +39,7 @@ function shareButton(m, r) {
   return b;
 }
 
-const ORDER_WORD = { d: 'delivered', p: 'photo finish', x: 'lost' };
+const ORDER_WORD = { d: 'delivered', p: 'photo finish', a: 'last call won', x: 'lost' };
 
 export function shiftReport(m, r, onDone) {
   const D = r.dispatch,
@@ -48,17 +48,32 @@ export function shiftReport(m, r, onDone) {
     g = m.game,
     media = g.world.media,
     snaps = g.snaps || [];
-  if (k) g.syncHeld(); // what this shift won back, less what slipped
+  if (k) g.syncHeld(); // what this shift won back
   const bad = raid(m.save),
     freed = !!k && isFreed(m.save, r.chapter.id),
     left = freed && bad?.id === r.chapter.id ? bad.stains.length : 0;
+
+  const at = ORDER.indexOf(r.chapter.id),
+    ready = !!k && showdownReady(m.save, r.chapter.id);
 
   // the top: what it was, what it paid
   const top = h(
     'div',
     { class: 'res ' + (r.victory ? 'win' : 'lose') },
     h('div', { class: 'k' }, (r.daily ? 'Daily shift · ' : sd ? 'Showdown · ' : D && D.rain ? 'Rain shift · ' : '') + r.chapter.name),
-    h('h2', {}, sd ? (r.victory ? r.chapter.name + ' is free' : 'Beaten to the door') : r.victory ? 'Shift over' : 'Off the shift'),
+    h(
+      'h2',
+      {},
+      sd
+        ? r.victory
+          ? r.raised
+            ? ranked(r.chapter.name, r.raised)
+            : r.chapter.name + ' is free'
+          : 'Beaten to the door'
+        : r.victory
+          ? 'Shift over'
+          : 'Off the shift',
+    ),
     r.victory || !r.reason ? null : h('div', { class: 'k' }, r.reason),
     h('div', { class: 'pay' }, h('b', {}, fmtNum(Math.round(r.pay))), h('span', {}, 'tips'), r.victory ? stars(r.stars) : null),
     r.newBest ? h('div', { class: 'best' }, 'Your best yet') : D && r.best ? h('div', { class: 'k' }, 'Best ' + fmtNum(Math.round(r.best))) : null,
@@ -77,6 +92,11 @@ export function shiftReport(m, r, onDone) {
           'div',
           { class: 'key' },
           h('span', {}, h('b', {}, String(D.delivered)), ' delivered'),
+          D.now > 1 && !r.daily
+            ? h('span', {}, 'streak ', h('b', {}, String(D.now)), ' to carry on')
+            : D.streak > 2
+              ? h('span', {}, h('b', {}, String(D.streak)), ' in a row')
+              : null,
           D.photo ? h('span', {}, h('b', {}, String(D.photo)), D.photo > 1 ? ' photo finishes' : ' photo finish') : null,
           D.late + D.broken ? h('span', {}, h('b', {}, String(D.late + D.broken)), ' lost') : null,
         ),
@@ -96,18 +116,20 @@ export function shiftReport(m, r, onDone) {
   const district = [];
   if (k) {
     const inked = (!freed || left) && media.inked ? Math.round(media.inked(r.chapter.id) * 100) : -1,
-      from = Math.round(k.before * 100),
-      to = Math.round(k.after * 100);
+      from = Math.min(k.need, k.before),
+      to = Math.min(k.need, k.after),
+      more = k.need - to;
     const says = freed
-      ? D.held
-        ? 'The raid is over, and the block paid you for it.'
-        : left
-          ? left + (left === 1 ? ' stain' : ' stains') + ' still to wash out.'
-          : ''
-      : k.opened || k.after >= SHOWDOWN_SHARE
+      ? (D.held ? 'The raid is over, and the block paid you for it. ' : left ? left + (left === 1 ? ' stain' : ' stains') + ' still to wash out. ' : '') +
+        (r.rank >= RANK.max
+          ? ''
+          : more <= 0
+            ? r.chapter.boss.name + ' is back, for a rematch.'
+            : more + ' more and ' + r.chapter.boss.name + ' comes back for a rematch.')
+      : more <= 0
         ? r.chapter.boss.name + ' will race you for it now.'
-        : 'At ' + Math.round(SHOWDOWN_SHARE * 100) + '%, ' + r.chapter.boss.name + ' races you for it.';
-    if (!freed || says)
+        : more + ' more and ' + r.chapter.boss.name + ' races you for it.' + (D.aces ? (D.aces > 1 ? ' Aces count twice.' : ' The ace counted twice.') : '');
+    if (says)
       district.push(
         h(
           'div',
@@ -116,17 +138,16 @@ export function shiftReport(m, r, onDone) {
           h(
             'div',
             { class: 'grow' },
-            h('h3', {}, freed ? r.chapter.name : 'You make ' + to + '% of the deliveries here'),
-            freed
+            h('h3', {}, freed && r.rank >= RANK.max ? ranked(r.chapter.name, r.rank) : to + ' of ' + k.need + ' deliveries'),
+            freed && r.rank >= RANK.max
               ? null
               : h(
                   'div',
-                  { class: 'share', role: 'img', 'aria-label': from + '% before, ' + to + '% now' },
-                  h('i', { style: 'width:' + Math.min(from, to) + '%' }),
-                  to > from ? h('u', { style: 'left:' + from + '%;width:' + (to - from) + '%' }) : null,
-                  h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' }),
+                  { class: 'share', role: 'img', 'aria-label': from + ' before, ' + to + ' now' },
+                  h('i', { style: 'width:' + (100 * from) / k.need + '%' }),
+                  to > from ? h('u', { style: 'left:' + (100 * from) / k.need + '%;width:' + (100 * (to - from)) / k.need + '%' }) : null,
                 ),
-            h('div', { class: 'note' }, (freed || to === from ? '' : (to > from ? 'Up from ' : 'Down from ') + from + '%. ') + says),
+            h('div', { class: 'note' }, says),
           ),
         ),
       );
@@ -170,17 +191,20 @@ export function shiftReport(m, r, onDone) {
   const more = [
     D && ['Pay', tips(D.pay)],
     D && ['Tips on top', tips(D.tips)],
+    D && r.pay - D.pay - D.tips > 1 && ['Knocks, tricks and the rest', tips(r.pay - D.pay - D.tips)],
     D && D.delivered && ['Average lead on the drone', Math.round(D.lead) + ' s'],
     D && D.best && ['Best delivery', [...tips(D.best.paid), ' · ' + PACKAGES[D.best.type].name]],
+    D && D.asks && ['For what the packages asked', tips(D.asks)],
+    D && D.streak > 1 && ['Longest streak', D.streak],
+    D && D.aces && ['Aces beaten', D.aces],
+    D && D.last && ['Last call', D.last === 'won' ? 'Won' : 'Lost'],
     D && D.stacked && ['Stacked', D.stacked],
     D && D.combos && ['Combos', D.combos],
     D && D.regulars && ['Regulars', D.regulars],
     D && D.late && ['Late', D.late],
     D && D.broken && ['Broken or spilled', D.broken],
-    D && D.lost && ['Left to Halcyon', D.lost],
     D && D.knocks && ['Drones knocked down', D.knocks],
     D && D.washed && ['Stains washed out', D.washed],
-    D && D.left && ['Still in the bag', D.left],
     Math.round(r.coins) !== Math.round(r.pay) && ['Earned in all', tips(r.coins)],
     ['Top speed', Math.round(r.stat.topSpeed * 2.237) + ' mph'],
     ['Experience', '+' + fmtNum(r.xp) + ' · level ' + r.level + ', ' + Math.round((100 * r.xpNow) / r.xpNeed) + '%'],
@@ -205,7 +229,13 @@ export function shiftReport(m, r, onDone) {
       'div',
       { class: 'foot' },
       D && D.delivered ? shareButton(m, r) : null,
-      h('button', { class: 'btn', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Continue'),
+      // enough delivered: the race for the district is the next thing to do, and one tap away
+      ...(ready
+        ? [
+            h('button', { class: 'btn g', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Later'),
+            h('button', { class: 'btn', onclick: m._start(at, () => shiftReport(m, r, onDone)).showdown }, 'Race ' + r.chapter.boss.name),
+          ]
+        : [h('button', { class: 'btn', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Continue')]),
     ),
   );
   if (r.unlocked.length) g.audio.play('levelup', 0.7);

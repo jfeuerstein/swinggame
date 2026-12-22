@@ -41,11 +41,36 @@ const JOB = [
   [
     'drone',
     'Beat the drone',
-    'Halcyon has a drone on every order. It climbs over the roofs, crosses, and comes down at a steady pace. A good line between the towers beats it.',
+    'A Halcyon drone waits at every pickup. Take the package and it goes too. The sign counts the seconds you are ahead or behind. A boost aimed at it knocks it back three.',
   ],
-  ['pack', 'Stack the bag', 'Two orders at once both pay more. Every kind of package changes how you swing.'],
-  ['cross', 'Three strikes', 'A late or broken order pays nothing and is a strike. The third ends the shift.'],
-  ['boss', 'Free the district', 'Make half of a district’s deliveries and its flagship races you. Win, and a new courier joins.'],
+  ['pack', 'Do what it asks', 'Every package wants something: tricks, perfect releases, a dive. Do it on the way and it pays up to half as much again.'],
+  ['double', 'Carry two', 'An order framed in teal is on your way. With both in the bag, each pays half as much again.'],
+  ['flow', 'Build Flow', 'Swings, tricks and perfects fill it. The fuller it is, the more every delivery pays.'],
+  [
+    'flame',
+    'Keep winning',
+    'Every win in a row pays more and brings quicker drones. Win by eight seconds and it counts twice. Your streak carries over to the next shift.',
+  ],
+  [
+    'cross',
+    'Three strikes',
+    'A race lost or a package broken pays nothing, halves the streak and is a strike. The third closes the board. Three wins in a row wipe one out.',
+  ],
+  [
+    'star',
+    'Take on an ace',
+    'A red drone is an ace: quicker, for double pay, and the win counts twice for the district. Lose to one and the whole streak goes.',
+  ],
+  [
+    'clock',
+    'Finish strong',
+    'The last minute pays half as much again. Then comes the last call: one order against their quickest drone, for five times the pay.',
+  ],
+  [
+    'boss',
+    'Free the district',
+    'Every delivery counts for good. Make enough and the district’s flagship races you for it. Win, and a new courier joins. Later it comes back for a rematch: better pay, and a new rule.',
+  ],
 ];
 const howRows = (rows) => list(...rows.map(([glyph, n, d]) => row({ mark: bullet(glyph), n, d })));
 

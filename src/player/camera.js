@@ -4,6 +4,8 @@ import { clamp, damp, angDiff, spring } from '../core/util.js';
 import { view } from '../core/viewport.js';
 
 const _hit = {};
+/** How far (rad) the camera will lean off the hero's own heading for a rival at the side of the frame. */
+const LEAN = 0.16;
 export class ChaseCamera {
   constructor(camera, player, world) {
     this.camera = camera;
@@ -17,6 +19,7 @@ export class ChaseCamera {
     this.shake = 0;
     this.kick = 0;
     this.focus = new THREE.Vector3().copy(player.pos);
+    this.rival = null; // {x, z} of the drone being raced, while there is one (src/game/dispatch.js, src/game/showdown.js)
     this.orbit = null; // {t, speed, radius, height} for menu / intro shots
     this.lookAhead = 0;
     // physical follow: the camera has mass.  It is left behind by acceleration and catches up after.
@@ -142,11 +145,21 @@ export class ChaseCamera {
     const err = Math.abs(angDiff(this.yaw, p.heading));
     this.sweepK = Math.max(clamp((err - 1) / 1.3, 0, 1), damp(this.sweepK || 0, 0, 3, dt));
     const yawK = (p.mode === 'wall' ? 7.5 : p.mode === 'ground' ? 9 : 13) * (1 - 0.6 * this.sweepK);
-    spring(this, 'yaw', 'yawV', this.yaw + angDiff(this.yaw, p.heading), yawK, dt);
+    // a rival just out of the side of the frame (src/game/dispatch.js): in the air, the camera leans its way a little
+    let lean = 0;
+    if (this.rival && (p.mode === 'air' || p.mode === 'swing')) {
+      const off = angDiff(p.heading, Math.atan2(p.pos.x - this.rival.x, p.pos.z - this.rival.z));
+      if (Math.abs(off) < 1.3) lean = clamp(off * 0.4, -LEAN, LEAN);
+    }
+    this.leanK = damp(this.leanK || 0, lean, 2.4, dt);
+    spring(this, 'yaw', 'yawV', this.yaw + angDiff(this.yaw, p.heading + this.leanK), yawK, dt);
     // pitch looks along the flight path a little
     let tp = p.mode === 'ground' ? 0.015 : -0.1;
     if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.1 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
-    if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62;
+    // up a wall, half a second of looking where the hero is going is enough: after that the camera comes back for the street
+    this.climbT = p.mode === 'wall' && p.wallKind === 'up' ? (this.climbT || 0) + dt : 0;
+    this.climbK = damp(this.climbK || 0, this.climbT > 0.45 ? 1 : 0, 2.8, dt);
+    if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62 - 0.5 * this.climbK;
     if (p.diving) tp = -1.0; // look down the drop so the landing marker is in view
     if (this.vistaK > 0.01) tp += (-0.32 - tp) * this.vistaK; // a summit: look out and down over the city
     this.revealT = Math.max(0, (this.revealT || 0) - dt);
@@ -182,7 +195,7 @@ export class ChaseCamera {
       1.2 * this.footK -
       2.5 * this.closeK +
       clamp(sp * 0.06, 0, 3) +
-      (p.mode === 'wall' ? 2 : 0) +
+      (p.mode === 'wall' ? 2.5 + 4.5 * this.climbK : 0) +
       clamp((g - 1) * 0.6, -0.5, 1.5) +
       this.vistaK * 9 +
       (this.revealK || 0) * 2.5 +

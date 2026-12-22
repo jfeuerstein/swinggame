@@ -2,7 +2,7 @@
 
 ## Goal
 
-Make swinging through a real New York feel great with one thumb on a phone held upright, and make it a game: every shift asks for the best line across a real district against an opponent that flies the straight one, and the city is won back a district at a time.
+Make swinging through a real New York feel great with one thumb on a phone held upright, and make it a game: every shift asks for the best line across a real district against an opponent that flies it beside you, and the city is won back a district at a time.
 
 The reference points were the traversal of open-city web-swinging games, and the run / draft / meta-progression shape of current mobile roguelites (Dicero!: every fight feeds a build of stacking skills; Lumi Master: a large collection where everything you find has a use, two-tap actions, portrait play).
 
@@ -10,7 +10,7 @@ The reference points were the traversal of open-city web-swinging games, and the
 
 1. **Honest swinging.** Lines attach to real buildings. No anchor in reach, no swing. That single rule makes the city itself the level design: avenues are highways, low-rise blocks force wall-runs and boosts, parks are a hazard you plan around.
 2. **One thumb.** Hold, drag, flick, tap. No virtual buttons. Everything contextual hangs off those four gestures.
-3. **Short shifts, long campaign.** A shift is five minutes on one district's order board. A mod is packed before it and more are drafted along the way; every freed district adds a courier, a perk and a route tool.
+3. **Short shifts, long campaign.** A shift is four minutes on one district's order board, and one last call. A mod is packed before it and more are drafted along the way; every freed district adds a courier, a perk and a route tool.
 4. **The map is the collection.** Postcards are real landmarks at their real coordinates. Collecting them teaches the actual city; the City tab keeps them a page per district.
 
 ## The open city
@@ -44,58 +44,71 @@ Code: `src/game/openworld.js` owns all of it; `Run.startJob(site)` borrows the s
 
 ### Why
 
-By the movement pass the city was a great toy: everything to swing on, everything to find, and nothing that made one way through it better than another. Collectables were easter eggs, jobs were six unrelated mini-games, and the shift was a chain of them. The fix was to make the one thing the game is about (getting across a real Manhattan faster and better than the obvious way) the thing every shift is scored on, and to give it an opponent that makes "better" measurable: Halcyon's delivery drones, which fly the straight line at a steady speed. A courier only beats one by reading the city: which avenue to swing up, where the tall anchors are, which street the wind is blowing down, when to stack a second order on the way.
+By the movement pass the city was a great toy: everything to swing on, everything to find, and nothing that made one way through it better than another. The fix was to make the one thing the game is about (getting across a real Manhattan faster and better than the obvious way) the thing every shift is scored on, and to give it an opponent that makes "better" measurable: Halcyon's delivery drones.
+
+The first version of that had the opponent on paper only. A drone crossed above the roofs on a timer, the courier swung through the streets below it, and the two were almost never in the same picture. Measured, the middle race was won by 12 to 20 seconds, no race in the sample was a photo finish, Flow sat at its maximum 90% of the time, the best mods earned what none did, and a district could be lost again as fast as it was won. It was a delivery game with a countdown. The loop below is what replaced it, over several rounds of building, measuring with bots, and reviewing each round cold.
 
 ```
-Hub (City tab) ─► pick a district ─► pack 1 of 3 mods ─► SHIFT (5 minutes)
-                                      │  board: up to 3 orders, each with its drone       (leave one: the drone takes it)
-                                      │  collect (gold pin) ─► bag of 2 ─► drop (teal pin) (stack two: both pay 20% more)
-                                      │  after deliveries 2, 4, 7, 10... → draft 1 of 3 mods
-                                      │  late or broken → strike (3 = off shift)
-                                      │  clock out → overtime: the bag still goes out, the board closes
-                                      ▼
-                                   Shift report: pay, tips, lead, left to Halcyon, the district's share, Share ─► Hub
-share ≥ 50% ─► SHOWDOWN: the flagship, head to head over 5–7 stops ─► won: the district is free
+Hub ─► pick a district ─► pack 1 of 3 mods ─► SHIFT (4 minutes)
+                            │  two orders up, a drone waiting over each       (nothing races yet)
+                            │  take one (gold pin) ─► the drone goes too      (the sign: seconds ahead or behind)
+                            │     on the way: do what the package asks, hit the drone, take a second order
+                            │  first to the door (teal pin) is paid           (a win: streak +1, better pay, quicker drones)
+                            │  beaten, or broken ─► a strike, half the streak (3 strikes = off shift; 3 wins in a row wipe one)
+                            │  deliveries 1, 2, 4, 6... ─► draft 1 of 3 mods
+                            │  last minute: everything pays half as much again
+                            │  clock out ─► the bag still goes out ─► LAST CALL: one ace, for triple
+                            ▼
+                         Report ─► enough deliveries, ever? ─► SHOWDOWN: the flagship, first to 3 of 5 (or 4 of 7) stops ─► the district is free
 ```
 
 ### The race
 
-Each order's drone is timed from where the courier is when the order comes up (`_fly` in `src/game/dispatch.js`), so every race on the board can be won and none is won by luck of position:
+`src/game/racer.js` flies a drone; `src/game/dispatch.js` says how quick it is.
 
-- A *good route* is the crow-flies distance (plus half the climb) at `V_REF` = 20 m/s, with two seconds to read the card. The drone reaches the drop a margin after that route would: 25% of its time in the first district down to 10% in the last, measured with a kinematic courier in `tools/test/dispatch.js`. A first-time courier gets 15 points more for their first two shifts.
-- The drone never reaches the pickup before a courier who set off straight away could, so an order is only lost by leaving it.
-- It leaves one of the district's three depots (its tallest roofs) or, when none is close enough, is already out on patrol; its speed is steady and visible, so the card's ETA is honest.
-- Targets, as measured: a good route wins every order; one fall (about ten seconds lost getting back up to speed) eats the whole lead in the first district and loses after that; three quarters of the good pace loses. The shift autopilot (`tools/test/shift.js`), which steers straight at the pin, manages 10–16 m/s and loses most races, which is the right side of the line for a bot that never plans a route.
-- An order left on the board costs nothing but goes to Halcyon (a quarter of a delivery in the share). A late one, or one broken or spilled on the way, pays nothing and is a strike.
-- **The race is on screen.** The drone is a model in the sky from the moment the order comes up: it climbs out of its depot, crosses above the roofs and drops on the door, with its cargo slung underneath once it has the package. The focused card carries a strip with two runners, you and the drone, each placed by their seconds to the door at a good pace, and the card turns red when the speed you are making would lose. Taking a package from under a drone that is just arriving is a *snatch* and goes on the shift's page; a delivery within about a second of the drone is a *photo finish* (a slow-motion beat and a panel).
-- **Drops are fair to the path, not just the crow.** A drone's route is up, across and down, so a short hop over a supertall is mostly climb. A drop whose drone path is more than 1.9 times the crow-flies distance plus 120 m is drawn again (sky drops excepted: the climb is the point), and the spots are drawn at their intended distance whichever way the district's centre lies.
+- **It starts when you do.** A drone waits over every open order. Take the package and it goes. So nothing is lost by looking round, no race is decided before it begins, and the first thing that happens is the other one setting off.
+- **A clock decides it, and one number says how it stands.** The order gives the drone so many seconds to the door (the crow-flies distance at the district's pace: `DRONE.v`). How far ahead of that clock the courier is, in seconds, is `margin`, and everything on screen is that number: the sign (*+4 s* in teal, *−6 s* in coral), *In front* and *It's past you* when it changes hands, and where the drone is in the picture.
+- **It flies in your air.** Through the middle of a race the drone keeps to whatever open way the courier is taking, in front of them by a distance that is the margin made visible: a few swings ahead when level, further as it wins, alongside and then behind as it loses. It is in the frame for a third to a half of the open road, from one part in eight before. Well clear (nine seconds) it goes its own way, and the last block is flown by the clock alone.
+- **A rubber band, on a short leash.** It eases off when it is well ahead and finds a little more when well behind (`EASE`, `PUSH`), so a race is still a race at the last corner. Measured in `tools/test/dispatch.js` with a kinematic courier: one a sixth quicker than the drone wins every order, by seconds; one who falls for eight seconds on the way has a photo finish or loses; one a quarter slower loses them all.
+- **It can be hit.** Fly through it, or boost at it inside 34 m and in sight (the boost homes, and the drone holds its line for it): three seconds, a boost handed back and some Flow. Once a race.
+- **The end is a moment.** The sign turns into the result and holds it before the next order takes its place. A win inside about a second is a photo finish (slow motion and a panel). A loss says by how much and what the time went on: *Beaten by 2.1 s · 6 s on foot*.
+
+### Winning makes it harder and worth more
+
+- **The streak.** Each win in a row pays a tenth more and brings drones a twentieth quicker (`HEAT`). A loss halves it. It is the courier's, not the shift's: it is there again next time, so it finds the level each player is at and stays a little above it. The Daily starts everybody at none.
+- **Strikes** are the shift's: three end it, three wins in a row wipe one out, and each eases the drones a little.
+- **Aces.** From the third order or so about one in four has an ace on it: quicker, double pay, and two deliveries' worth toward the district.
+- **The arc.** The drones find 8% more over the four minutes, the last minute pays half as much again and the music picks up its feet, and then the last call: one ace, close by, for triple, with nothing to lose.
+- **Skill pays.** Flow used to be a bar that filled. It leaks now, faster the fuller it is, and is worth up to half as much again; boosts with no charge left burn it. A skilled bot earns about twice what a casual one does on the same shifts; before, it earned 12% more.
 
 ### Packages change the swing
 
-| Package | District | What it does |
-| --- | --- | --- |
-| Parcel | everywhere | nothing: the easy one |
-| Hot food | Midtown | pays less every second it cools (a third of its price after a minute and a half) |
-| Fragile | Chelsea | hard landings and wall slaps crack it; every trick is a gamble (one in three cracks it; three cracks break it); a roll on landing soaks most of a hard one |
-| Coffee tray | Downtown | spills when the line snaps tight (over about four g on a line, two and a half off one): an ordinary swing runs about three, so a courier with coffee flies longer, rounder arcs |
-| Express docs | Financial District | light and urgent: its drone is a fifth faster |
-| Balloons | Uptown | floaty (gravity × 0.6, more air control) and the wind shoves you about |
-| Bulky box | Harlem & The Heights | heavy and low (gravity × 1.2, less air control), a slower pump, and no tricks at all |
+Every package asks for one thing on the way, and pays up to half as much again for it, building on the sign as it is earned (`ASKS` in `src/game/packages.js`). It is what makes one race different from the next: the same six blocks are flown low with a bouquet, high with balloons, and without once touching down with glass.
+
+| Package | District | What it asks for | How it handles |
+| --- | --- | --- | --- |
+| Parcel | everywhere | tricks | |
+| Coffee tray | everywhere | perfect releases | spills on a hard landing, or a line snapping tight past five g |
+| Hot food | Midtown | dives, each caught on a line | |
+| Fragile | Chelsea | never landing | hard landings and wall slaps crack it |
+| Express docs | Financial District | winning by five seconds | a quicker drone, with no rubber band to keep it close |
+| Balloons | Uptown | flying high | floaty (gravity × 0.6), and the wind shoves you about |
+| Bulky box | Harlem & The Heights | knocking the drone down | heavy (gravity × 1.2), slower swings, no tricks |
 
 Each district brings its own kind on top of what the earlier ones brought (`packagePool` in `src/game/packages.js`), so the bag gets harder to fly as the city is won back. The bag flies as its heaviest item.
 
 Each district also has one package that only its own shifts hand out (`DISTRICT_SPECIAL`), so a district's board has a flavour of its own:
 
-| Package | District | What it does |
+| Package | District | What it asks for |
 | --- | --- | --- |
-| Curtain tickets | Midtown | a deadline inside the race: the curtain goes up at 0.8 of the drone's time from pickup, and after that the tickets are worth a fraction |
-| Wet canvas | Chelsea | every trick smudges the paint (about a sixth each) |
-| Pizza | Downtown | stays hot while the courier keeps moving and cools fast when they stop |
-| Sealed bid | Financial District | pays 1.6 times if it never touches the street |
-| Bouquet | Uptown | high wind strips the petals: it wants a low line under the roofs |
-| Cat carrier | Harlem & The Heights | hard landings and tricks upset it |
+| Curtain tickets | Midtown | being there before the curtain, a little ahead of the drone's own time |
+| Wet canvas | Chelsea | flying fast: it dries the paint |
+| Pizza | Downtown | keeping moving |
+| Sealed bid | Financial District | never touching the street |
+| Bouquet | Uptown | flying low, out of the wind |
+| Cat carrier | Harlem & The Heights | running up walls, and landing softly |
 
-Two packages in the bag can work together (`bagCombos`): **Lift** (balloons carry a box, so the bag handles like an empty one), **Warm** (a coffee tray halves how fast hot food or a pizza cools), **Padded** (a box takes 40% of the knocks off glass) and **Pair** (two of a kind pay 10% more each). A combo is toasted the moment it forms and shown under the order card. They reward picking the second order for what is already in the bag, not just for where it is. Calibration of the coffee threshold came from measuring line tension across a minute of bot swinging (median 2.9 g, 75th percentile 4.1 g, 90th 5.5 g); the crack odds and spill are checked in `tools/test/unit.mjs`.
+A second order in the bag pays half as much again on both, and slows both drones: the shift's biggest choice, and it was the easiest to miss. The small signs down the side now say what taking it adds, which way it is and how far, and one that is on the way is framed in teal. Two packages can also work together (`bagCombos`): **Lift** (balloons carry a box, so the bag handles like an empty one), **Padded** (a box takes 40% of the knocks off glass) and **Pair** (two of a kind pay 10% more each).
 
 ### Customers and regulars
 
@@ -107,10 +120,11 @@ Every order has a customer and a line from them on the card (`src/game/customers
 - **Gridlock.** On foot in the street during a shift the courier wades at half speed, so a fall costs real seconds.
 - **Parks** have no high anchors, as before: a route across Central Park is a decision.
 - **Rain shifts** (once the Gecko Soles are in the kit) pay half again and make every wall slick.
+- **Each district has a rule of its own on every shift** (`STREETS` in `src/game/dispatch.js`), a gentler form of the one its flagship races by: Chelsea's doors are mostly on the roofs, Downtown's street is jammed solid, a streak is worth half as much again in the Financial District (and so are the drones it brings), every other Uptown shift is a wet one, and Harlem has two of those at a time.
 
 ### Flow and tips
 
-There is no points score: a shift is measured in what it paid. Flow (0–100, five tiers) rises from staying airborne at speed, perfect releases, tricks and catches, and a banked trick chain adds to it (the chain's tally shows the trick names and the Flow it will add). Flow pays: a delivery's tip is the Flow tier (style) plus up to 20 for how far ahead of the drone it arrived (lead). Every trick with glass in the bag is a gamble against that.
+There is no points score: a shift is measured in what it paid. Flow (0–100, five tiers) rises from perfect releases, dives caught, tricks, close passes and deliveries, and leaks all the time, faster the fuller it is: the top is somewhere to visit, not to live. Every tier past the first adds an eighth of an order's price to it, shown beside the pay as what it is (*+38%*). A boost with no charge left burns 30 of it, so there is always a choice between speed now and pay at the door.
 
 ### Music follows the shift
 
@@ -118,7 +132,7 @@ Each district plays its own take on the shift music (`DISTRICT_MUSIC` in `src/au
 
 ### The campaign
 
-Each district keeps a tally of who delivered there (`src/game/campaign.js`): the crew's deliveries against Halcyon's (orders left at a quarter, late and broken in full), halved before each shift is added so it follows recent form rather than time played. A district starts at 10%. Three typical shifts (five delivered, fifteen left) or one great one (eight delivered) bring it past half, and then its flagship comes out for a **showdown**: a run of five to seven stops, one live at a time, each claimed by whoever gets there first; the flagship flies like the couriers' drones and loses one of its boards for every stop the courier takes. Each flagship races by a rule of its own (`RULES` in `src/game/showdown.js`), so the six showdowns play differently:
+Every delivery made in a district counts toward it for good (`got` in `src/game/campaign.js`): nothing Halcyon does takes one away, and a shift that goes badly still leaves what it delivered. At 10 in Midtown, up to 24 in Harlem (`NEED`; an ace's counts twice), its flagship comes out for a **showdown**: first to three of five stops, or four of seven, one live at a time, each claimed by whoever gets there first. It was a share of recent deliveries before, which a weak player could push back and forth for ever without a showdown coming. The flagship flies the way the drones do and is read off the same sign, and one mod is packed for it. A shift is saved as it goes, so an app closed in the middle of one loses nothing that was handed over. Each flagship races by a rule of its own (`RULES` in `src/game/showdown.js`), so the six showdowns play differently:
 
 | District | Rule | What changes |
 | --- | --- | --- |
@@ -126,14 +140,14 @@ Each district keeps a tally of who delivered there (`src/game/campaign.js`): the
 | Chelsea | High line | every stop is a tall roof, and the flagship cruises higher to reach it |
 | Downtown | Gridlock | the avenues are jammed: on foot in the street a courier barely moves |
 | Financial District | Compound interest | every stop it takes makes it quicker; every stop you take slows it |
-| Uptown | Storm front | rain and the lights out for the whole race: slick walls, heavy air, and no marker, only a searchlight on the skyline (the card's bearing still points) |
+| Uptown | Storm front | rain and the lights out for the whole race: slick walls, heavy air, and no marker, only a searchlight on the skyline (the sign has the address and the distance, and no pointer) |
 | Harlem & The Heights | The whole board | jammed streets, rain, and a flagship that speeds up |
 
 Win, and:
 
 - the district is **free**: its colour comes back in a wave from where you stand (Halcyon's districts are drained and cold until then), Halcyon's coral boards and banners peel off its walls as the wave reaches them (`src/world/billboards.js`), and the people in the street turn and cheer;
 - the next district opens;
-- a **recruit** joins, and in the open city waits on a roof near the district's heart, a cut-out in their own hoodie under a pin of the same colour, until the hero drops in to meet them: a line about the flagship you beat and a cover for the City tab (`src/game/recruits.js`). Each has one movement perk (Rosa a wider perfect window, Kenji drones a beat later, Sol a stronger tailwind and weaker headwind, June a faster reel, Nico a bag of three, though the drones launch two seconds sooner for them, Imani higher bounces that give a boost back; Tobi, the first, has steady hands for glass and coffee, and Ari, who joins when every landmark is found, sees hidden perches and picks up from further off);
+- a **recruit** joins, and in the open city waits on a roof near the district's heart, a cut-out in their own hoodie under a pin of the same colour, until the hero drops in to meet them: a line about the flagship you beat and a cover for the City tab (`src/game/recruits.js`). Each has one movement perk (Rosa a wider perfect window, Kenji drones a beat later, Sol a stronger tailwind and weaker headwind, June a faster reel, Nico a bag of three, though the drones leave a second sooner for them, Imani higher bounces that give a boost back; Tobi, the first, has steady hands for glass and coffee, and Ari, who joins when every landmark is found, sees hidden perches and picks up from further off);
 - its **route tool** goes in the kit for good (`src/game/gear.js`): Coil Springs (a mid-air jump) for Midtown, the Long Line (a 98 m tether becomes 108: sky drops on supertall roofs, which pay 60% more) for Chelsea, Gecko Soles (grip on wet walls: rain shifts) for Downtown, Rocket Heels (a second air boost) for the Financial District, the Fold-out Wingsuit (a glide) for Uptown and the Winch Reel (a faster reel, longer zips) for Harlem.
 
 ### Colour is what a delivery wins
@@ -141,26 +155,22 @@ Win, and:
 The campaign's prize was colour, but it used to arrive only when a district was freed, three or more shifts away. Now it is what every delivery does:
 
 - **The fall.** A new save starts over a city in full colour. A short lesson (hold, let go, steer) with nothing on the clock, then Halcyon comes: the colour drains in from the edges and stops at a small pool round the courier. The first order is alone on the board, close by, and prints the first blocks back.
-- **Blots.** A delivery on held ground bursts colour over about 215 m round its door, more with Flow, a stacked order or a photo finish. The blots are kept in the save (60 a district) and drawn into the same held map the liberation wave uses, so they show in the world, on the shift report's map and on the billboards (which come down). A share that slips takes the oldest with it.
+- **Blots.** A delivery on held ground bursts colour over about 215 m round its door, more with Flow, a stacked order or a photo finish. The blots are kept in the save (60 a district) and drawn into the same held map the liberation wave uses, so they show in the world, on the shift report's map and on the billboards (which come down).
 - **Raids.** With two districts free, Halcyon comes back for one after three quiet shifts (two once the whole city is free): three grey stains, one more for every shift worked elsewhere, up to six. It takes nothing for good, because losing a district you had won would punish a player for playing the campaign in order; it is a reason to go back with a stronger courier. Orders there go to the stained blocks, pay a quarter more, and each delivery washes a stain out. The last pays 60 tips a stain.
 
-### Knocking drones
+### Surprises
 
-The drones were scenery you raced against. Now they can be touched: fly through one, or boost at one inside 42 m and in sight (the boost homes on it), and it tumbles for five seconds, the courier bounces up with a boost back and some Flow, and its card's countdown says so. A drone already carrying the order it beat you to gives the order up. Each can be knocked once, so a race is delayed rather than broken, and a drone's stated time stays true.
-
-Two of three **surprises** come up in a shift at about 1:28 and 3:16 in, from dice of their own: a priority order at three times the pay, a payroll drone running down an avenue with tips in it, or an 18-second blackout with every drone stuck in the air.
+Two of three come up in a shift, at about 1:10 and 2:40 in, from dice of their own and never on a first shift: a priority order at three times the pay with an ace on it, a payroll drone running down an avenue with tips in it, or a blackout that leaves every drone stuck in the air for seven seconds, kept for when one is racing you.
 
 ### The open city: scouting
 
 The open city is where routes are learned. Every crown, washing line, climb and crane found there is pinned on the city map and the minimap (a shift shows the minimap with a scout on the line, or if asked for in Settings), and with Ari (or the Shortcut Sense perk) the unfound ones show too. The courses are route training (`train` in `src/game/courses.js`, shown on their markers and map cards): Laundry Day teaches the low lines across the yards, the Crown Tour Midtown over its crowns, Awning Alley a block clear of the gridlock, the sky routes square to square without touching the street and the Summit Runs roof to roof over a district's tallest towers, and everything touched on one is pinned like any other find. Its other jobs and collections stay, optional. The Drone Sweep job was cut: drones are racers now, not targets. Hot Pursuit is a game of tag: swing or fly right through the thief three times (a second apart), and it speeds up and drops tips at each tag.
 
-### Mods (26)
+### Mods (24)
 
-Four families, each tied to the loop: **swing** (pumping, boosts, air jumps, dive bursts), **flow** (In the Zone, tips from style), **package** (insulated bag, foam, lids, trim weights: only drafted where their package comes in) and **route** (head start on the drones, a pocket for a third order, slipstream in a drone's wake, streetwise in gridlock, drafting). One is packed before the shift (three to choose from on the hub; a first shift skips it), and drafts come after deliveries 2, 4, 7, 10, 14 and 18: close together at the start, so a four-delivery shift still has a build and an eight-delivery one a strong one.
+Four families, each tied to the loop: **swing** (perfects that give a boost back, swings that build speed, harder boosts, dive bursts, a glide), **flow** (cheap boosts, tips for tricks, all or nothing at the top), **package** (double for what a package asks, double for two at once, strikes forgiven) and **route** (a head start, drones that stay down, throwing it from 40 m, a streak that counts double). One is packed before the shift (a first shift skips it), and drafts come after deliveries 1, 2, 4, 6, 8, 10 and 12: early enough that a shift gets some use out of its build. One is packed for a showdown too, from the ones that do something there.
 
-Eight of them change a rule of the shift rather than a move, and are where builds come from: Good Arm (a delivery counts from 30 m), Relay (a delivery refills the boosts and throws you on), Double Up (stacked orders pay 70% more, single ones 25% less), Rush Hour (a minute off the clock, everything pays half as much again), Fresh Ink (bigger splashes, and you swing faster over ground in colour), Insurance (a strike forgiven), Time and a Half (deliveries put seconds back) and Bumper (knocked drones stay down longer).
-
-A mod changes what you do, not how big a number is. The flat percentages there used to be (+reach, +tips, +Flow gain, +pickup radius) made a draft a spreadsheet and, stacked, pushed the movement past what it was tuned for, so they were cut (`src/game/mods.js`). The kit is the only place a stat grows, and each tool opens a way round rather than making a number bigger.
+A mod changes what you do, not how big a number is. When the best six were flown against none by the same bot they came out level, so the ones that only nudged a number were cut or given a rule: a sensible build is now worth about a third more pay. Bonuses that last the whole shift (Rush Hour, rain, the Red Ledger) add up rather than multiply.
 
 ### Meta-progression
 

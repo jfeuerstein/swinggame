@@ -1,7 +1,7 @@
 // Swinging: finding an anchor on a real building, catching the line, riding the arc and letting go.
 // Mixed into Player (src/player/player.js): `this` is the hero.
 import { clamp } from '../core/util.js';
-import { G, CATCH_CAP, SWEET_HI, SWEET_MID, ROPE_K, ROPE_C, _hit, D2R, FAN } from './physics.js';
+import { G, CATCH_CAP, SNATCH, SWEET_LO, SWEET_HI, SWEET_MID, ROPE_K, ROPE_C, _hit, D2R, FAN } from './physics.js';
 
 export class SwingMoves {
   // ------------------------------------------------------------------ tether
@@ -182,11 +182,14 @@ export class SwingMoves {
       perfect = !auto && this._inSweet(up, sp);
       // the closer to the middle of the window, the bigger the kick
       const q = perfect ? 0.6 + 0.4 * Math.max(0, 1 - Math.abs(up - SWEET_MID) / (SWEET_HI - SWEET_MID)) : 0;
-      const k = st.releaseBoost + st.perfectBoost * q;
+      // let go down in the flat of the arc, with the line at its heaviest, and it snatches: the kick is in the climb, and
+      // it grows with every perfect release in a row (the tempo)
+      const rise = clamp((up - 0.05) / (SWEET_LO - st.sweet - 0.05), 0, 1),
+        k = perfect ? st.releaseBoost + st.perfectBoost * q * (1 + 0.12 * this.tempo) : st.releaseBoost * rise - Math.min(SNATCH, sp * 0.2) * (1 - rise);
       const hs = Math.hypot(v.x, v.z) || 1;
       v.x += (v.x / hs) * k;
       v.z += (v.z / hs) * k;
-      v.y += perfect ? 4.5 : up > 0 ? 2.2 : 0.6;
+      v.y += perfect ? 4.5 : up > 0 ? 2.2 * rise : 0;
     }
     this.swingLock = silent ? 0.2 : 0.3;
     this.floatT = silent ? 0 : perfect ? 0.6 : 0.4; // a beat of hang time at the top of the launch
@@ -288,8 +291,9 @@ export class SwingMoves {
         ride.a0 = ang;
       }
     } else this._alignVelToHeading(h, 2.2);
-    if (sp > st.swingSpeed + 6) {
-      const k = 1 - Math.min(1.6, 0.05 * (sp - st.swingSpeed - 6)) * h;
+    const free = this._free(st.swingSpeed + 6);
+    if (sp > free) {
+      const k = 1 - Math.min(1.6, 0.05 * (sp - free)) * h;
       v.x *= k;
       v.y *= k;
       v.z *= k;

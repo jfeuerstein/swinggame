@@ -3,6 +3,9 @@
 export const G = 27;
 export const EXIT_KEEP_LINE = 8; // leaving a surface faster than this (m/s) while holding keeps the line armed
 export const CATCH_CAP = 46; // the most speed a line catch can hand on along the arc (m/s)
+export const SNATCH = 6; // m/s lost letting go of a line at the bottom of its arc, where it pulls hardest
+export const FREE_SPEED = 36, // off the line the air holds back anything faster than this (m/s)...
+  FREE_TEMPO = [-6, -2, 2, 5, 8]; // ...give or take, by how many perfect releases in a row the hero is on
 export const SWEET_LO = 0.28,
   SWEET_HI = 0.7,
   SWEET_MID = 0.49; // release window, as the upward share of velocity

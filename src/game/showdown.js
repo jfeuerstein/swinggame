@@ -1,23 +1,33 @@
 // A showdown: the district's flagship, head to head.
 //
-// Once the crew has out-delivered Halcyon in a district (src/game/campaign.js), its flagship comes out to settle it
+// Once the crew has made enough deliveries in a district (src/game/campaign.js), its flagship comes out to settle it
 // in a race rather than a fight: a run of stops across the district, one live at a time, each claimed by whoever
-// gets there first.  Both set off for the live stop together, so winning one is a head start on the next.  Take
-// most of them and the district is free.  The flagship flies like Halcyon's couriers, straight and steady above the
-// roofs; every stop the courier claims pays, and knocks a layer of boards off it (src/game/boards.js) and a bar off
-// its board. Each flagship has a rule of its own (RULES below) that changes how its race plays.
+// gets there first.  Take most of them and the district is free.  The flagship flies as Halcyon's couriers do
+// (src/game/racer.js), down the same streets as the courier and just in front of them, filling the road; every stop the
+// courier claims pays, and knocks a layer of boards off it (src/game/boards.js) and a bar off its board.  It presses
+// harder for every stop it is behind and gets careless when it is ahead (PRESS), so most races go to the last stop or
+// the one before.  Each flagship has a rule of its own (RULES below) that changes how its race plays.
 import { Vector3 } from 'three';
 import { clamp } from '../core/util.js';
 import { Boards } from './boards.js';
-import { V_REF } from './dispatch.js';
-import { ORDER } from './campaign.js';
+import { ORDER, district, isFreed, RANK } from './campaign.js';
+import { ruleFrom } from './dispatch.js';
+import { Racer } from './racer.js';
 
 const STOPS = [5, 5, 5, 7, 7, 7];
 /** What a stop taken from the flagship pays, and winning the race (each a little more in the later districts). */
 const STOP_PAY = 15,
   WIN_PAY = 50;
+/** Seconds a flagship that has been hit is out of it for. */
+const DOWN = 3.2;
 const REACH = 13,
   REACH_H = 34;
+/** What each flagship is good for, as the crow flies (m/s: a courier never stops between stops, so more than a drone);
+ * how much more for every stop it is behind (and less for every one it is ahead), and how much it eases off for each
+ * time it has already won this race. */
+const PACE = [18.6, 17.4, 19.6, 18, 20, 20.2],
+  PRESS = 0.08,
+  AGAIN = 0.04;
 
 /**
  * Each flagship races by a rule of its own, so the six showdowns play differently:
@@ -111,12 +121,18 @@ export class Showdown {
     this.done = false;
     this.count = 0;
     this.track = { x: 0, y: 0, z: 0 };
-    this.path = null;
-    this.s = 0;
-    this.v = V_REF * (0.92 + 0.035 * this.L);
+    this.racer = null;
+    const rec = district(run.save, run.chapter.id);
+    this.again = isFreed(run.save, run.chapter.id); // it has come back for a free district: a rematch,
+    this.rank = rec.rank || 0; // a little quicker for every one it has lost, and by the rule the shifts there have picked up
     this.rule = RULES[run.chapter.id] || {};
-    if (this.rule.high) this.v *= 1.06;
-    this.pace = 1; // the rubber band: the flagship eases off when it is far ahead and pushes when it is far behind
+    if (this.rank) {
+      const a = this.rule,
+        b = RULES[run.chapter.id === 'harlem' ? 'chelsea' : ruleFrom(run.chapter.id, this.rank)];
+      this.rule = run.chapter.id === 'midtown' ? b : { ...a, ...b, name: a.name + ' and ' + b.name.toLowerCase(), text: a.text + '. ' + b.text };
+    }
+    // what it is good for, as the crow flies (m/s)
+    this.v = PACE[this.L - 1] * (1 - AGAIN * Math.min(3, rec.tries || 0)) * (1 + 0.6 * RANK.speed * this.rank); // (the rule it picks up is most of what makes it harder)
   }
 
   /** Lays out the route from where the courier stands: each stop a few hundred metres on from the last. */
@@ -175,37 +191,27 @@ export class Showdown {
     this.count = 3.2;
   }
 
+  /** The next stop goes live: the flagship is off for it from wherever it is. */
   _aim() {
-    // the flagship's route to the live stop: up clear of the roofs, across, down onto it
-    const city = this.game.world.city,
-      a = { ...this.track },
-      st = this.stops[this.live];
-    const dx = st.x - a.x,
-      dz = st.z - a.z,
-      d = Math.hypot(dx, dz),
-      n = Math.max(1, Math.ceil(d / 20));
-    let top = 0;
-    for (let i = 0; i <= n; i++) top = Math.max(top, city.maxHeightNear(a.x + (dx * i) / n, a.z + (dz * i) / n, 12));
-    const alt = Math.max(top + (this.rule.high ? 24 : 10), st.y + 10, 45);
-    // it climbs on the slant and comes down on the slant, so it stays in the same sky as a courier on the swing
-    // rather than standing on its tail; the slants are short enough that the roofs under them are cleared
-    const k1 = Math.min(0.3, Math.max(0, alt - a.y) / Math.max(1, d) / 1.5),
-      k2 = Math.min(0.25, Math.max(0, alt - st.y) / Math.max(1, d) / 1.5);
-    const pts = [a, { x: a.x + dx * k1, y: alt, z: a.z + dz * k1 }, { x: st.x - dx * k2, y: alt, z: st.z - dz * k2 }, { x: st.x, y: st.y + 6, z: st.z }];
-    const seg = [];
-    for (let i = 1; i < pts.length; i++) seg.push(Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].z - pts[i - 1].z));
-    this.path = { pts, seg, len: seg.reduce((x, y) => x + y, 0) };
-    this.s = 0;
+    const from = { ...this.track },
+      st = this.stops[this.live],
+      p = this.run.player.pos,
+      crow = Math.hypot(st.x - from.x, st.z - from.z) + Math.abs(st.y - from.y) * 0.5,
+      press = this.rule.interest ? 0 : PRESS * (this.mine - this.theirs);
+    this.racer = new Racer(this.game.world, from, st, crow / (this.v * (1 + press)) + 0.6, { from, grid: 0, lane: 2, over: 6, level: 24, wide: 13 });
+    this.racer.go(Math.max(0, this.run.mods.droneDelay || 0)); // Head Start, Kenji
+    this.far = Math.max(60, Math.hypot(st.x - from.x, st.z - from.z), Math.hypot(st.x - p.x, st.z - p.z)); // the strip's scale (src/ui/hud.js)
     if (this.pin) this.run.ents.removeBeacon(this.pin);
     // Lights out: the stop is a searchlight on the skyline, tall enough to steer by from anywhere in the district
-    this.pin = this.run.ents.spawnBeacon(st.x, st.y, st.z, 0xff705c, this.rule.dark ? 11 : 8, this.rule.dark ? 320 : 140, 2);
+    this.pin = this.run.ents.spawnBeacon(st.x, st.y, st.z, 0x39c9bd, this.rule.dark ? 11 : 8, this.rule.dark ? 320 : 140, 1);
   }
 
   update(dt) {
     this.game.cam.closer = this.game.avatar.ready = this.count > 0; // the face-off is held close, with the courier on their feet
     if (this.done || !this.boss) return;
     this.boards?.update(dt);
-    if (this.boss && !this.target) this.target = { key: 'boss', pos: this.boss.pos, r: 5, knock: () => this._knock() };
+    if (this.boss && !this.target)
+      this.target = { key: 'boss', pos: this.boss.pos, r: 5, reach: 46, brace: (s) => this.racer.brace(s), knock: () => this._knock() };
     if (this.count > 0) {
       const before = Math.ceil(this.count);
       this.count -= dt;
@@ -223,53 +229,37 @@ export class Showdown {
       }
       return;
     }
-    // the rubber band: measured in seconds to the stop, the flagship eases off when it is more than a few seconds
-    // ahead and pushes a little when it is behind, so the race stays in sight without being handed over
-    const st0 = this.stops[this.live],
-      pp = this.run.player.pos;
-    const mine = (Math.hypot(st0.x - pp.x, st0.z - pp.z) + Math.abs(st0.y - pp.y) * 0.5) / V_REF,
-      theirs = this.path ? (this.path.len - this.s) / this.v : 0,
-      lead = mine - theirs;
-    const want = lead > 4 ? 0.9 : lead < -4 ? 1.07 : 1;
-    this.pace += (want - this.pace) * Math.min(1, dt * 0.8);
-    this.mineT = mine;
-    this.theirT = theirs;
     this._hum();
     this.run.knocker.update(dt, this.knocked === this.live ? [] : [this.target]);
-    // the flagship flies its route (unless it has just been hit: it wallows for a moment, shaking it off)
-    if (this.down > 0) {
-      this.down -= dt;
-      this.boss.spin = Math.max(0, this.down) * 0.4;
-    } else if (this.path) {
-      this.s = Math.min(this.path.len, this.s + this.v * this.pace * dt);
-      let s = this.s,
-        i = 0;
-      const P = this.path;
-      while (i < P.seg.length - 1 && s > P.seg[i]) s -= P.seg[i++];
-      const a = P.pts[i],
-        b = P.pts[i + 1],
-        k = clamp(P.seg[i] > 0 ? s / P.seg[i] : 1, 0, 1);
-      this.track.x = a.x + (b.x - a.x) * k;
-      this.track.y = a.y + (b.y - a.y) * k;
-      this.track.z = a.z + (b.z - a.z) * k;
-      if (this.s >= P.len) return this._claim('them');
+    // the flagship flies its way to the stop (unless it has just been hit: it wallows for a moment, shaking it off)
+    const there = this.racer.update(dt, this.run.player.pos, this.run.player.vel, this.face);
+    this.boss.spin = this.racer.down * 0.4;
+    Object.assign(this.track, this.racer.pos);
+    this.game.cam.rival = this.racer.phase === 'race' ? this.racer.pos : null;
+    if (there) return this._claim('them');
+    const passed = this.racer.passed(this.run.player.pos);
+    if (passed) {
+      this.run.pop(passed > 0 ? 'In front' : 'It’s past you', passed > 0 ? '#39c9bd' : '#ff705c');
+      this.game.audio.play(passed > 0 ? 'dash' : 'deny', passed > 0 ? 0.5 : 0.3, passed > 0 ? 1.2 : 1.3);
     }
     const p = this.run.player.pos,
       st = this.stops[this.live];
     const dx = p.x - st.x,
       dz = p.z - st.z,
       dy = p.y - 0.55 - st.y;
-    if (dx * dx + dz * dz < REACH * REACH && dy > -4 && dy < REACH_H) this._claim('me');
+    const arm = this.run.mods.throw || 0; // Good Arm
+    if (dx * dx + dz * dz < (REACH + arm) * (REACH + arm) && dy > -4 - arm && dy < REACH_H + arm) this._claim('me');
   }
 
   /** Hit at speed, a flagship loses a few seconds: once for every stop. */
   _knock() {
     const r = this.run;
     this.knocked = this.live;
-    this.down = 3.2;
+    const down = DOWN * (r.mods.bumper ? 2 : 1); // Wrecking Ball
+    this.racer.knock(down);
     this.boss.flash = 0.3;
     r.addCoins(8);
-    this.game.hud.toast(r.chapter.boss.name + ' knocked back', 'Three seconds: go');
+    this.game.hud.toast(r.chapter.boss.name + ' knocked back', '+' + Math.round(down) + ' s: go');
   }
 
   _claim(who) {
@@ -287,13 +277,14 @@ export class Showdown {
       b.flash = 0.4;
       r.addFlow(14);
       r.addCoins(STOP_PAY + 5 * this.L);
-      r.pop('STOP ' + (this.live + 1) + ' YOURS', '#39c9bd');
+      r.pop('Stop ' + (this.live + 1) + ' is yours', '#39c9bd');
+      r.relay(); // Relay
       g.audio.play('success', 0.7);
       g.haptic(25);
       g.cam.addShake(0.4);
     } else {
       this.theirs++;
-      r.pop(name + ' TAKES STOP ' + (this.live + 1), '#ff705c');
+      r.pop(name + ' takes stop ' + (this.live + 1), '#ff705c');
       g.audio.play('deny', 0.6);
     }
     // Compound interest: the flagship banks every stop it takes, and loses a little for each one you take
@@ -301,7 +292,6 @@ export class Showdown {
     this.live++;
     if (this.mine >= this.need) return this._finish(true);
     if (this.theirs >= this.need || this.live >= this.K) return this._finish(this.mine > this.theirs);
-    g.hud.toast(this.mine + ' – ' + this.theirs, 'Next stop: ' + (this.stops[this.live].addr || 'the red pin'));
     this._aim();
   }
 
@@ -338,10 +328,33 @@ export class Showdown {
     g.audio.drone(Math.min(1, near * near * 1.4), Math.sin(a), 0.85);
   }
 
+  /** Which way the courier faces, for the flagship to keep in front of one who is hardly moving. */
+  get face() {
+    const f = (this._face ||= { x: 0, z: 0 }),
+      p = this.run.player;
+    f.x = p.fx;
+    f.z = p.fz;
+    f.climb = p.mode === 'wall' && p.wallKind === 'up';
+    f.wall = p.mode === 'wall' ? p.wallN : null;
+    return f;
+  }
+  /** Seconds the courier is ahead by on the way to the live stop (less than nothing: behind). */
+  get margin() {
+    return this.racer ? this.racer.margin : 0;
+  }
+
+  /** How far along each of them is to the live stop, 0..1, as the crow flies. */
+  along(who) {
+    const st = this.stops[this.live],
+      p = this.run.player.pos,
+      lead = who === 'me' || !this.racer ? 0 : this.racer.margin * this.racer.par; // (the flagship's place is the number on the sign, in metres)
+    return st && this.far ? clamp(1 - (Math.hypot(st.x - p.x, st.z - p.z) + lead) / this.far, 0, 1) : 0;
+  }
+
   waypoint() {
     if (this.done || this.count > 0 || !this.stops.length || this.live >= this.K) return null;
     const s = this.stops[this.live];
-    return { x: s.x, y: s.y + 1.5, z: s.z, color: '#ff705c', addr: s.addr, hidden: !!this.rule.dark };
+    return { x: s.x, y: s.y + 1.5, z: s.z, color: '#39c9bd', addr: s.addr, hidden: !!this.rule.dark };
   }
 
   progress() {
@@ -350,6 +363,7 @@ export class Showdown {
 
   cleanup() {
     this.game.cam.closer = this.game.avatar.ready = false;
+    this.game.cam.rival = null;
     this.run.player.knockAt = null;
     this.game.audio.drone(0);
     this.boards?.dispose();

@@ -1,18 +1,16 @@
 // The sign: the one thing on screen a shift is flown by.  A round mark in the colour of the pin it points to (yellow a
 // pickup, teal a drop), with a pointer on its rim that turns toward the address as the crow flies; the cross streets;
-// what is asked for and how far; and on the right how long Halcyon's drone needs, and what the order pays.  Under it the
-// race, as a line to the door.  Every other order on the board and in the bag is a small mark down the edge: tap one
-// to go for it instead.
+// what the package asks for, how much of that it has had, and how far; and on the right the race: seconds ahead of the
+// drone, or behind it, and what the order pays.  Before it is taken there is no race, so there is only the pay.  Under
+// it, once the order is taken, the way to the door as a line with the two of you on it.  Every other order up or in the
+// bag is a small sign down the edge with which way it is and how far: tap one to go for it instead.
 //
 // The full on-screen arrow at the edge of the screen is the Assist setting (settings.nav === 'arrow', src/ui/hud.js).
 import { h } from './hud.js';
 import { icon } from './icons.js';
 import { fmtTime, clamp } from '../core/util.js';
-import { V_REF } from '../game/dispatch.js';
+import { view } from '../core/viewport.js';
 import { CONDITION } from '../game/packages.js';
-
-/** The flying distance from p to a spot: across, plus a little for the climb or the drop. */
-const toGo = (p, s) => Math.hypot(s.x - p.x, s.z - p.z) + Math.abs(s.y - p.y) * 0.5;
 
 export class DispatchHud {
   constructor(hud) {
@@ -32,7 +30,7 @@ export class DispatchHud {
           (this.fAddr = h('div', { class: 'a' })),
           h('div', { class: 'b' }, (this.fWhat = h('span')), (this.fDist = h('em')), (this.fCond = h('span'))),
         ),
-        h('div', { class: 'end' }, h('div', { class: 'eta' }, icon('drone'), (this.fEta = h('span'))), (this.fPay = h('div', { class: 'pay' }))),
+        (this.end = h('div', { class: 'end' }, (this.fEta = h('div', { class: 'eta' })), (this.fPay = h('div', { class: 'pay' })))),
       )),
       // the customer, for a moment, as the package is picked up
       (this.fNote = h('div', { class: 'note hide' })),
@@ -42,7 +40,7 @@ export class DispatchHud {
     );
     hud.stack.prepend(this.el);
     // the focused order's drone while it is close and off screen: a mark at the edge of the screen turned toward it
-    this.dpt = h('div', { id: 'dronept', class: 'hide' }, (this.dptA = h('i', { class: 'a' })), icon('drone'));
+    this.dpt = h('div', { id: 'dronept', class: 'hide' }, (this.dptA = h('i', { class: 'a' })), icon('drone'), (this.dptM = h('span')));
     hud.el.append(this.dpt);
     this._pt = { x: 0, y: 0 };
     this.wind = h('div', { id: 'wind', class: 'hide' });
@@ -66,27 +64,48 @@ export class DispatchHud {
       this.pointAt(null);
       return;
     }
-    const t = D.overtime ? 'Overtime' : fmtTime(Math.max(0, D.clock) + 0.99);
+    const t = D.last ? 'Last call' : D.overtime ? 'Overtime' : fmtTime(Math.max(0, D.clock) + 0.99);
     this.hud.set('clock', this.hud.clock, t);
-    this.hud.flag('clockLow', this.hud.clock, 'low', D.overtime || D.clock < 30);
+    this.hud.flag('clockLow', this.hud.clock, 'low', D.overtime || D.final);
     // the order being worked
-    const o = D.focused;
-    this.card.classList.toggle('hide', !o);
-    this.race.classList.toggle('hide', !o || !o.drone);
+    const o = D.focused,
+      won = D.won;
+    this.card.classList.toggle('hide', !o && !won);
+    this.race.classList.toggle('hide', !!won || !o || o.state !== 'carried');
+    // a delivery just made: the sign says so before it says where to next
+    if (c.won !== won) {
+      c.won = won;
+      this.card.classList.toggle('won', !!won);
+      if (won) {
+        this.fIcon.replaceChildren(icon('check'));
+        this.fIcon.className = 'bul go';
+        this.fAddr.textContent = won.a;
+        this.fAddr.classList.remove('long');
+        this.fWhat.textContent = won.b;
+        this.fDist.textContent = this.fCond.textContent = '';
+        this.fEta.textContent = '+' + won.pay;
+        this.fPay.textContent = 'tips';
+        this.fNote.classList.add('hide');
+      }
+      c.fid = c.what = c.fpay = c.dFDist = c.dFCond = c.dFEta = undefined; // (all of it is written again after)
+      for (const k of ['dFDist', 'dFCond', 'dFEta', 'asked', 'openEnd', 'ahead', 'behind']) delete this.hud.cache[k];
+      if (won) this.end.classList.remove('open'), this.fEta.classList.remove('ahead', 'behind'), this.fWhat.classList.remove('got');
+    }
     const dr = o && o.drone;
     // (the payroll drone comes first while there is one to chase)
     const rich = D.payroll && !D.payroll.leaving;
-    this.pointAt(rich ? D.payroll.pos : dr && dr.e && !dr.e.dead && (dr.phase === 'fly1' || dr.phase === 'dwell' || dr.phase === 'fly2') ? dr.pos : null);
+    this.pointAt(rich ? D.payroll.pos : dr && dr.e && !dr.e.dead && dr.racing ? dr.pos : null);
     if (c.rich !== !!rich) this.dpt.classList.toggle('rich', (c.rich = !!rich));
     const off = D.dark > 0;
     if (c.off !== off) this.el.classList.toggle('off', (c.off = off));
-    if (o) {
+    if (o && !won) {
       const carried = o.state === 'carried',
         s = carried ? o.drop : o.pick;
       if (c.fid !== o.id + o.state) {
         c.fid = o.id + o.state;
         this.fIcon.replaceChildren(icon(o.type));
         this.fIcon.className = 'bul ' + (carried ? 'go' : 'acc');
+        this.card.classList.toggle('ace', o.ace);
         this.fAddr.textContent = s.addr;
         this.fAddr.classList.toggle('long', s.addr.length > 20);
         // the customer: a regular's name and the next line of their story, or a one-off's note.  Read once, on the way out
@@ -94,22 +113,33 @@ export class DispatchHud {
         const rg = o.regular;
         if (carried && rg) this.fNote.replaceChildren(h('b', {}, rg.name), ' “' + rg.line + '”');
         else this.fNote.textContent = carried && o.note ? '“' + o.note + '”' : '';
-        c.noteT = this.fNote.textContent ? (rg ? 6.5 : 4) : 0;
+        c.noteT = this.fNote.textContent && !this.hud.lesson ? (rg ? 6.5 : 4) : 0; // (a lesson is on: one thing to read at a time)
         this.fNote.classList.toggle('hide', !c.noteT);
         c.fpay = c.what = '';
       }
       if (c.noteT > 0 && g.state === 'play' && (c.noteT -= dt) <= 0) this.fNote.classList.add('hide');
-      // what is asked for: curtain tickets count down to the curtain; a sealed bid owns up once it has touched the street
-      let what = carried ? (o.sky ? 'Sky drop' : 'Drop off') : o.priority ? 'Priority pickup' : 'Pick up';
+      // before it is taken, what it is; from then on what it asks for, and the bonus that has earned so far
+      let what = (o.last ? 'Last call · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace ×2 · ' : '') + o.def.name,
+        some = 0;
       if (carried && o.parcel) {
         const pc = o.parcel;
+        some = pc.bonus;
+        what = pc.lost ? 'Bonus gone' : pc.ask.text;
         if (pc.def.curtain) what = pc.t > pc.deadline ? 'Curtain up' : 'Curtain ' + fmtTime(pc.deadline - pc.t + 0.99);
-        else if (pc.def.clean) what = pc.street ? 'Scuffed' : 'Sealed';
+        else if (some >= 0.01) what = (pc.ask.short || what) + ' +' + Math.round(some * 100 * (1 + (run.mods.asks || 0))) + '%';
       }
       if (c.what !== what) {
         c.what = what;
         this.fWhat.textContent = what + ' · ';
+        // something done that it asked for: the line says so
+        if (some > (c.some || 0) + 0.02) {
+          this.fWhat.classList.remove('hit');
+          void this.fWhat.offsetWidth;
+          this.fWhat.classList.add('hit');
+        }
+        c.some = some;
       }
+      this.hud.flag('asked', this.fWhat, 'got', carried && some >= 0.01);
       // what it pays as it stands, and what taking it on top of the one in the bag adds
       const q = D.quote(o),
         pk = Math.round(q.pay) + (q.extra >= 1 ? ' +' + Math.round(q.extra) : '');
@@ -120,7 +150,11 @@ export class DispatchHud {
       const dx = s.x - p.pos.x,
         dz = s.z - p.pos.z,
         d = Math.hypot(dx, dz);
-      this.hud.set('dFDist', this.fDist, d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m');
+      // how far, or how the package is holding up once it is a good deal worse for the trip
+      const k = carried && o.parcel && CONDITION.has(o.type) ? Math.max(0, o.parcel.cond) : 1;
+      this.hud.set('dFDist', this.fDist, k < 0.85 ? '' : d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m');
+      this.hud.set('dFCond', this.fCond, k < 0.85 ? Math.round(k * 100) + '% whole' : '');
+      this.hud.flag('condLow', this.fCond, 'low', k < 0.5);
       // the bearing, relative to where the camera looks (screen up is straight ahead)
       const a = Math.atan2(dx, -dz) + g.cam.yaw;
       const ak = a.toFixed(2);
@@ -128,49 +162,27 @@ export class DispatchHud {
         c.needle = ak;
         this.needle.style.transform = 'rotate(' + ak + 'rad)';
       }
-      const eta = D.droneETA(o);
-      this.hud.set('dFEta', this.fEta, off ? 'Stuck' : dr && dr.down > 0 ? 'Down' : Math.ceil(eta) + 's');
-      // the strip: both runners in seconds to the door, on a scale set when this leg began.  Yours is at the pace you
-      // have been making good toward it over the last few seconds (a swing's own ups and downs average out), starting
-      // from a good courier's
-      const far = toGo(p.pos, s),
-        leg = c.rid !== c.fid;
-      if (leg || !(c.pace > 0)) {
-        c.pace = V_REF;
-        c.far = far;
-        c.behind = false;
-        c.behindT = 0;
+      // the race: how far ahead of the drone they are, in seconds, once there is one.  It eases to a new number, so a drone
+      // knocked down can be watched counting up, and it takes a little more than a rounding to change it
+      this.hud.flag('openEnd', this.end, 'open', !carried);
+      if (carried && dr) {
+        const m = dr.margin;
+        if (c.rid !== o.id) (c.rid = o.id), (c.lead = m), (c.shown = 99);
+        c.lead += (m - c.lead) * Math.min(1, dt * 4);
+        if (Math.abs(c.lead - c.shown) > 0.6) c.shown = Math.round(c.lead);
+        const up = c.shown > 0,
+          even = c.shown === 0;
+        this.hud.set('dFEta', this.fEta, off ? 'Stuck' : even ? 'Level' : (up ? '+' : '−') + Math.abs(c.shown) + ' s');
+        this.hud.flag('ahead', this.fEta, 'ahead', off || up);
+        this.hud.flag('behind', this.fEta, 'behind', !off && !up && !even);
       }
-      if (dt > 0 && g.state === 'play') {
-        const v = clamp((c.far - far) / dt, -10, 60);
-        c.pace += (v - c.pace) * Math.min(1, dt / 4);
-      }
-      c.far = far;
-      const mine = far / clamp(c.pace, 9, 34);
-      if (leg || !(c.rs > 0)) {
-        c.rid = c.fid;
-        c.rs = Math.max(mine, eta, 4) * 1.08;
-      }
-      c.rs = Math.max(c.rs, mine, eta);
-      const kMe = (100 * (1 - mine / c.rs)).toFixed(1),
-        kDr = (100 * (1 - eta / c.rs)).toFixed(1);
+      // the strip: how much of the way each of you has left, as the crow flies: what you would see from the air
+      // (the drone's place is the number above: that many seconds of its flying in front of you, or behind)
+      const along = (m) => (100 * clamp(1 - m / Math.max(40, o.dist), 0, 1)).toFixed(1),
+        kMe = along(d),
+        kDr = along(dr && carried ? d + (c.lead || 0) * dr.par : o.dist);
       if (c.kMe !== kMe) this.rMe.style.left = (c.kMe = kMe) + '%';
       if (c.kDr !== kDr) this.rDr.style.left = (c.kDr = kDr) + '%';
-      // is the drone winning?  It takes a clear second either way to change its mind, so the warning never flickers
-      c.behindT = mine > eta + (c.behind ? -1.2 : 1.2) === c.behind ? 0 : c.behindT + dt;
-      if (c.behindT > 0.7) {
-        c.behind = !c.behind;
-        c.behindT = 0;
-      }
-      this.hud.flag('behind', this.el, 'behind', c.behind && !off);
-      // how the package is holding up, once it is worse for the trip
-      let k = 1;
-      if (carried && o.parcel) {
-        if (o.parcel.def.cool) k = o.parcel.temp;
-        else if (CONDITION.has(o.type)) k = Math.max(0, o.parcel.cond);
-      }
-      this.hud.set('dFCond', this.fCond, k > 0.99 ? '' : ' · ' + Math.round(k * 100) + '%' + (o.parcel.def.cool ? ' warm' : ' whole'));
-      this.hud.flag('condLow', this.fCond, 'low', k < 0.4);
     }
     // the chips: everything else on the board and in the bag
     const others = [...D.bag, ...D.board].filter((q) => q !== o);
@@ -182,7 +194,7 @@ export class DispatchHud {
       for (const b of [...this.chips.children])
         if (b._gone) continue;
         else if (others.includes(b._o)) had.set(b._o, b);
-        else if (b._o.state === 'lost') this._gone(b);
+        else if (b._o.state === 'closed') this._gone(b);
         else b.remove();
       for (const q of others) {
         const old = had.get(q);
@@ -194,12 +206,12 @@ export class DispatchHud {
         const b = h(
           'button',
           {
-            class: 'chip' + (q.state === 'carried' ? ' carried' : '') + (q.priority ? ' prio' : ''),
+            class: 'chip' + (q.state === 'carried' ? ' carried' : '') + (q.priority ? ' prio' : '') + (q.ace ? ' ace' : ''),
             'aria-label': q.def.name + (q.state === 'carried' ? ' in the bag' : ' on the board'),
           },
           icon(q.type),
-          h('span'),
-          h('u'),
+          h('span', {}, h('b'), h('em')),
+          h('i', { class: 'to' }),
         );
         b.addEventListener('pointerup', (e) => {
           e.stopPropagation();
@@ -215,12 +227,22 @@ export class DispatchHud {
       for (const b of this.chips.children) {
         if (b._gone) continue;
         const q = b._o,
-          eta = D.droneETA(q);
-        // what it pays, and under it how long is left before a drone has it
-        b._eta = Math.max(b._eta || 12, eta);
-        b.children[1].textContent = Math.round(D.quote(q).pay);
-        b.children[2].style.width = ((100 * eta) / b._eta).toFixed(0) + '%';
-        b.classList.toggle('soon', eta < 12);
+          mine = q.state === 'carried',
+          s = mine ? q.drop : q.pick,
+          dx = s.x - p.pos.x,
+          dz = s.z - p.pos.z,
+          far = Math.round(Math.hypot(dx, dz) / 10) * 10,
+          pay = D.quote(q),
+          // taken on top of what is in the bag it pays more on both: what that comes to
+          both = pay.extra >= 1,
+          way = both && D.onTheWay(q), // close by, and going much the same way: what it would do to the race is said, not how far
+          then = mine ? q.drone.margin : way ? D.detour(q) : 0,
+          to = b.children[2];
+        b.children[1].firstChild.textContent = (both ? '+' : '') + Math.round(both ? pay.pay + pay.extra : pay.pay);
+        b.children[1].lastChild.textContent = mine || way ? (way ? 'then ' : '') + (then >= 0 ? '+' : '−') + Math.abs(Math.round(then)) + ' s' : far + ' m';
+        to.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + g.cam.yaw).toFixed(2) + 'rad)';
+        b.classList.toggle('soon', (mine || way) && then < 0);
+        b.classList.toggle('way', way);
       }
     }
   }
@@ -234,7 +256,7 @@ export class DispatchHud {
     return (this.cache = { run });
   }
 
-  /** An order Halcyon took off the board: its mark slides away, with no noise about it. */
+  /** An order nobody took, let go: its mark slides away, with no noise about it. */
   _gone(b) {
     b._gone = true;
     b.classList.add('gone');
@@ -253,6 +275,8 @@ export class DispatchHud {
       show = q.edge && far < (this.hud.full ? 900 : 260) && !(w && Math.hypot(q.x - w[0], q.y - w[1]) < 52);
       if (show) {
         this.dpt.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;
+        this.hud.set('dptM', this.dptM, Math.round(far / 5) * 5 + ' m');
+        this.dptM.classList.toggle('up', q.y > view.h * 0.6);
         const a = q.a.toFixed(2);
         if (this.cache.dptA !== a) {
           this.cache.dptA = a;
