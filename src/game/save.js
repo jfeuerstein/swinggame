@@ -66,6 +66,7 @@ function fresh() {
       looksV: 3,
       anim: 'smooth',
       nav: 'bearing', // a shift's waypoint: 'bearing' (the needle and the address) or 'arrow' (Assist: the full arrow)
+      hud: 'essential', // what is on screen in play: 'essential' (what is needed now) or 'full' (speed, height, wind, street and minimap too)
       cues: 'learn', // move cues (src/player/cues.js): 'learn' (they step back as you learn each move), 'always' or 'off'
     },
     seenIntro: false,

@@ -198,7 +198,7 @@ const { open } = require('./harness');
       inWindow(tab) && tab.page === 797 && tab.strip === 0 && !tab.cls && tab.inset === 34,
       tab,
     ],
-    ['below a short window the page shows its ink', near(margin.edge, '#161c36') && near(margin.below, '#161c36'), margin],
+    ['below a short window the page shows its ink', near(margin.edge, '#0f1218') && near(margin.below, '#0f1218'), margin],
   ];
   for (const [check, p, info] of fits) {
     pass = pass && p;

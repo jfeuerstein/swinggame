@@ -142,7 +142,7 @@ export class Recruits {
     this._drop(r);
     g.save.data.world.met[id] = 1;
     g.save.commit();
-    g.hud.banner(r.name.toUpperCase() + ' JOINS', (LINES[id] || 'I’m in.').replace('%B', r.boss), 'good');
+    g.hud.banner(r.name + ' joins the crew', (LINES[id] || 'I’m in.').replace('%B', r.boss), 'good');
     g.audio.play('levelup', 0.7);
     g.haptic(25);
     g.letters.titleCard(r.name.toUpperCase(), CREW[id].hoodie, true);

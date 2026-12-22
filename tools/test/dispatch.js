@@ -504,11 +504,13 @@ const ok = (cond, name, info) => {
     const c = g.world.project(40.757, -73.981),
       at = { x: c.x, z: c.z, r: 900 },
       stains = [];
-    for (let i = 0; i < 3; i++) stains.push(g.world.media.spotFor('midtown', at, stains));
+    let sd = 11;
+    const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647; // the same three stains every run (one board in sixty has no order near any)
+    for (let i = 0; i < 3; i++) stains.push(g.world.media.spotFor('midtown', at, stains, rnd));
     out.spots = stains.every((q) => q && g.world.media.districtAt(q[0], q[1]) === 'midtown');
     d.raid = { id: 'midtown', n: 3, stains };
     g.toHub();
-    out.hub = [document.querySelector('.strip .st').textContent, [...document.querySelectorAll('.fold .btn')][0].textContent];
+    out.hub = [document.querySelector('.place .s').textContent, document.querySelector('.play > .btn').textContent];
     g.startShift(0, { seed: 3 });
     const D = g.run.dispatch;
     D.events = [];
@@ -554,7 +556,7 @@ const ok = (cond, name, info) => {
     g.syncHeld();
     return out;
   });
-  ok(rd.spots && rd.hub[0] === 'Raided' && /Defend/.test(rd.hub[1]), 'a raided district says so on the hub, and its shift is a defence', rd.hub);
+  ok(rd.spots && /^Raided: 3 of 3/.test(rd.hub[0]) && /Defend/.test(rd.hub[1]), 'a raided district says so on the hub, and its shift is a defence', rd.hub);
   ok(rd.aimed && rd.rate >= 1.2, 'in a raid orders go to the stains and pay a quarter more', { aimed: rd.aimed, rate: rd.rate });
   ok(
     rd.left0 === 2 && rd.left1 === 1 && rd.left2 === 0 && rd.done[0] && rd.done[1] === 3 && rd.done[2] === 0 && !rd.done[3] && rd.done[4] === 1 && rd.tips,

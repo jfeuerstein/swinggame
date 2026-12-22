@@ -41,7 +41,7 @@ const SHOTS = [
   ['dash', `play(); clock(0.45); place(40.7535, -73.9845, 60, 0, 'air', -22); run(0.4, IDLE); run(1 / 60, { ...IDLE, events: ['dash'] }); run(0.16, IDLE);`],
   [
     'letters',
-    `play(); clock(0.45); place(40.7640, -73.9920, 70, 0, 'air', -22); run(0.4, IDLE); game.letters.cd = 0; game.letters.wordCd = {}; game.letters.titleCard("Hell's Kitchen", '#ff3d7f'); run(0.25, IDLE); game.letters.update(0.25); game.letters.sfx('release', game.player.pos); game.letters.update(0.2);`,
+    `play(); clock(0.45); place(40.7640, -73.9920, 70, 0, 'air', -22); run(0.4, IDLE); game.letters.cd = 0; game.letters.all = true; game.letters.wordCd = {}; game.letters.titleCard("Hell's Kitchen", '#ff3d7f'); run(0.25, IDLE); game.letters.update(0.25); game.letters.sfx('release', game.player.pos); game.letters.update(0.2);`,
     120,
   ],
   ['map', `play(); clock(0.3); game.state = 'play'; game.openMap();`, 900],

@@ -56,16 +56,24 @@ const { open } = require('./harness');
         empty.every((m) => !m.visible),
       { used: used.length, empty: empty.length },
     );
-    // opaque screens: no 3D render behind them
+    // opaque screens: no 3D render behind them (Play and Courier stand in the live scene)
     game.toHub();
-    game.menus.showHub('gear');
-    const f0 = r.info.render.frame;
-    game.render(1 / 60);
-    const f1 = r.info.render.frame;
-    game.menus.showHub('shift');
-    game.render(1 / 60);
-    const f2 = r.info.render.frame;
-    ok('nothing is drawn behind a paper screen, the city tab draws again', f1 === f0 && f2 > f1, { behindPaper: f1 - f0, cityTab: f2 - f1 });
+    const drawn = (tab) => {
+      game.menus.showHub(tab);
+      const f = r.info.render.frame;
+      game.render(1 / 60);
+      return r.info.render.frame - f;
+    };
+    const city = drawn('cards'),
+      settings = drawn('more'),
+      courier = drawn('suits'),
+      play = drawn('shift');
+    ok('nothing is drawn behind City or Settings, and Play and Courier draw the scene', !city && !settings && courier > 0 && play > 0, {
+      city,
+      settings,
+      courier,
+      play,
+    });
     game.startRoam();
     game.state = 'play';
     game.render(1 / 60);

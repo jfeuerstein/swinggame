@@ -126,7 +126,7 @@ export class ChaseCamera {
       o.k = o.k === undefined ? k : k < o.k ? k : damp(o.k, k, 2, dt);
       cam.position.set(cx + dx * o.radius * o.k, cy + 0.6 + (o.height - 0.6) * o.k + 0.0, cz + dz * o.radius * o.k);
       cam.lookAt(cx, cy + (o.lookUp || 0) * o.k, cz);
-      cam.fov = portrait ? 70 : 50;
+      cam.fov = portrait || o.lookUp ? 70 : 50; // (a shot composed around a page keeps its framing on a wide window)
       cam.updateProjectionMatrix();
       return;
     }

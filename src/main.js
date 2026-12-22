@@ -14,7 +14,7 @@ const loading = $('#loading'),
   msg = $('#loading .msg');
 const buildTag = document.createElement('div');
 buildTag.className = 'build';
-buildTag.textContent = 'build ' + BUILD;
+buildTag.textContent = 'Build ' + BUILD;
 loading.append(buildTag);
 window.BUILD = BUILD;
 const progress = (p, text) => {
@@ -66,7 +66,7 @@ addEventListener('unhandledrejection', (e) => {
 function fail(err) {
   console.error(err);
   msg.textContent = 'Could not start: ' + (err && err.message ? err.message : err);
-  msg.style.color = '#e8452c';
+  msg.style.color = '#ff705c';
 }
 
 async function boot() {
@@ -183,8 +183,9 @@ async function boot() {
   // first tap dismisses the loading card and unlocks audio (iOS needs a gesture)
   msg.textContent = '';
   const tap = document.createElement('div');
-  tap.className = 'tap';
-  tap.textContent = 'TAP TO START';
+  tap.className = 'tap btn';
+  tap.textContent = 'Tap to start';
+  loading.classList.add('ready');
   loading.append(tap);
   const go = () => {
     loading.style.opacity = '0';

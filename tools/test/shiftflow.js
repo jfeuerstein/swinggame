@@ -138,7 +138,7 @@ const ok = (cond, name, info) => {
     if (opts.daily) ok(!res.market, label + ': a daily does not move any district’s share', res.market);
     else
       ok(
-        res.market && res.market.after > res.market.before && /Market share/.test(res.text),
+        res.market && res.market.after > res.market.before && /You make \d+% of the deliveries here/.test(res.text),
         label + ': the district’s share goes up and the report says so',
         res.market,
       );

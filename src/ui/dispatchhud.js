@@ -1,14 +1,13 @@
-// The dispatch card: the shift's clock and the district's share across the top, the order the courier is working
-// (what it is, a bearing needle and how far as the crow flies, the cross streets, Halcyon's drone's time to the
-// door, how the package is holding up), and a row of chips for everything else on the board and in the bag (tap
-// one to work it next).  Plus the wind plate by the speed readout: TAILWIND or HEADWIND down a one-way street.
+// The sign: the one thing on screen a shift is flown by.  A round mark in the colour of the pin it points to (yellow a
+// pickup, teal a drop), with a pointer on its rim that turns toward the address as the crow flies; the cross streets;
+// what is asked for and how far; and on the right how long Halcyon's drone needs, and what the order pays.  Under it the
+// race, as a line to the door.  Every other order on the board and in the bag is a small mark down the edge: tap one
+// to go for it instead.
 //
-// Navigation is the bearing and the address by default: the city is a grid, and reading it is the skill.  The full
-// on-screen arrow at the edge of the screen is the Assist setting (settings.nav === 'arrow', src/ui/hud.js).
+// The full on-screen arrow at the edge of the screen is the Assist setting (settings.nav === 'arrow', src/ui/hud.js).
 import { h } from './hud.js';
 import { icon } from './icons.js';
 import { fmtTime, clamp } from '../core/util.js';
-import { share, tallied, against } from '../game/campaign.js';
 import { V_REF } from '../game/dispatch.js';
 import { CONDITION } from '../game/packages.js';
 
@@ -22,59 +21,31 @@ export class DispatchHud {
     this.cache = {};
     this.el = h(
       'div',
-      { id: 'dispatch', class: 'hide' },
-      h(
-        'div',
-        { class: 'hd' },
-        (this.clock = h('div', { class: 'clock' }, '5:00')),
-        h(
-          'div',
-          { class: 'share', title: 'Share of deliveries in this district' },
-          (this.barWho = h('span', { class: 'k' }, 'Halcyon')),
-          (this.bar = h('div', { class: 'sb' }, (this.barYou = h('i')))),
-          (this.pct = h('span', { class: 'k you' }, 'You 10%')),
-        ),
-      ),
+      { id: 'dispatch', class: 'sign hide' },
       (this.card = h(
         'div',
-        { class: 'focus' },
-        (this.fIcon = h('span', { class: 'pi' })),
+        { class: 'wayto' },
+        h('div', { class: 'dial' }, (this.needle = h('i', { class: 'needle' })), (this.fIcon = h('span', { class: 'bul' }))),
         h(
           'div',
-          { class: 'grow' },
-          h('div', { class: 'l1' }, (this.fName = h('b')), (this.fPay = h('span', { class: 'price' }))),
-          h('div', { class: 'addr' }, (this.fWhat = h('span', { class: 'k' })), (this.fAddr = h('span'))),
-          (this.fNote = h('div', { class: 'note' })),
-          (this.fCond = h('div', { class: 'cond' }, h('i'))),
+          { class: 'mid' },
+          (this.fAddr = h('div', { class: 'a' })),
+          h('div', { class: 'b' }, (this.fWhat = h('span')), (this.fDist = h('em')), (this.fCond = h('span'))),
         ),
-        h(
-          'div',
-          { class: 'nav' },
-          (this.needle = h('div', {
-            class: 'needle',
-            html: '<svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="10.5"/><path d="M0-8.5L4.2 4.5 0 2-4.2 4.5Z"/></svg>',
-          })),
-          (this.fDist = h('div', { class: 'dist' })),
-        ),
+        h('div', { class: 'end' }, h('div', { class: 'eta' }, icon('drone'), (this.fEta = h('span'))), (this.fPay = h('div', { class: 'pay' }))),
       )),
-      // the race, as a strip to the door: your pip and the drone's, each at how much of the way it has left
-      (this.race = h(
-        'div',
-        { class: 'race', 'aria-hidden': 'true' },
-        h('span', { class: 'k' }, 'You'),
-        h('div', { class: 'trk' }, (this.rDr = h('b', { class: 'dr' }, icon('drone'))), (this.rMe = h('b', { class: 'me' })), h('i', { class: 'door' })),
-        (this.fEta = h('b', { class: 'eta' })),
-      )),
+      // the customer, for a moment, as the package is picked up
+      (this.fNote = h('div', { class: 'note hide' })),
+      // the race: you and the drone, each at how much of the way it has left
+      (this.race = h('div', { class: 'race', 'aria-hidden': 'true' }, h('i'), (this.rDr = h('b', { class: 'dr' })), (this.rMe = h('b', { class: 'me' })))),
       (this.chips = h('div', { class: 'chips', 'data-ui': true })),
-      // what the packages in the bag are doing together (Lift, Warm, Padded, Pair)
-      (this.combo = h('div', { class: 'combo hide' })),
     );
     hud.stack.prepend(this.el);
-    // the focused order's drone when it is off screen: a red tick at the edge of the screen turned toward it
+    // the focused order's drone while it is close and off screen: a mark at the edge of the screen turned toward it
     this.dpt = h('div', { id: 'dronept', class: 'hide' }, (this.dptA = h('i', { class: 'a' })), icon('drone'));
     hud.el.append(this.dpt);
     this._pt = { x: 0, y: 0 };
-    this.wind = h('div', { id: 'wind', class: 'plate hide' });
+    this.wind = h('div', { id: 'wind', class: 'hide' });
     hud.el.append(this.wind);
   }
 
@@ -87,7 +58,7 @@ export class DispatchHud {
     const D = run.dispatch,
       g = this.game,
       p = g.player,
-      c = this.cache;
+      c = this.cache.run === run ? this.cache : this._fresh(run);
     const on = !!D && (run.state === 'shift' || run.state === 'between' || run.state === 'draft') && D.started;
     this.el.classList.toggle('hide', !on);
     this._wind(run);
@@ -95,25 +66,9 @@ export class DispatchHud {
       this.pointAt(null);
       return;
     }
-    // the clock and the share
-    const t = D.overtime ? 'OVERTIME' : fmtTime(Math.max(0, D.clock) + 0.99);
-    if (c.clock !== t) {
-      c.clock = t;
-      this.clock.textContent = t;
-      this.clock.classList.toggle('low', D.overtime || D.clock < 30);
-    }
-    if ((c.shareT = (c.shareT || 0) - dt) <= 0) {
-      c.shareT = 1;
-      // the share as it would stand if the shift ended now
-      const r = run.save.data.chapters[run.chapter.id] || {},
-        q = D.tally,
-        s2 = tallied(r, q.delivered, against(q)),
-        k = run.daily || r.freed ? share(run.save, run.chapter.id) : clamp(s2.H / (s2.H + s2.A), 0, 1);
-      const bad = D.raid; // a raid shows how much of it is washed out instead
-      this.barWho.textContent = bad ? 'Raid' : 'Halcyon';
-      this.barYou.style.width = ((bad ? 1 - bad.stains.length / bad.n : k) * 100).toFixed(0) + '%';
-      this.pct.textContent = bad ? bad.n - bad.stains.length + ' of ' + bad.n + ' clean' : 'You ' + Math.round(k * 100) + '%';
-    }
+    const t = D.overtime ? 'Overtime' : fmtTime(Math.max(0, D.clock) + 0.99);
+    this.hud.set('clock', this.hud.clock, t);
+    this.hud.flag('clockLow', this.hud.clock, 'low', D.overtime || D.clock < 30);
     // the order being worked
     const o = D.focused;
     this.card.classList.toggle('hide', !o);
@@ -130,47 +85,37 @@ export class DispatchHud {
         s = carried ? o.drop : o.pick;
       if (c.fid !== o.id + o.state) {
         c.fid = o.id + o.state;
-        this.fIcon.innerHTML = '';
-        this.fIcon.append(icon(o.type));
-        this.fIcon.style.setProperty('--pc', o.def.ink);
-        this.fName.textContent = (o.priority ? 'Priority: ' : '') + o.def.name;
-        this.fWhat.textContent = carried ? (o.sky ? 'Sky drop' : 'Drop off') : 'Pick up';
-        delete this.hud.cache.dFWhat;
+        this.fIcon.replaceChildren(icon(o.type));
+        this.fIcon.className = 'bul ' + (carried ? 'go' : 'acc');
         this.fAddr.textContent = s.addr;
-        // the customer: a regular's name and the next line of their story, or a one-off's note
+        this.fAddr.classList.toggle('long', s.addr.length > 20);
+        // the customer: a regular's name and the next line of their story, or a one-off's note.  Read once, on the way out
+        // of the door, and gone: the sign goes back to being two lines and a race
         const rg = o.regular;
-        this.fNote.textContent = rg ? rg.name + ', ' + rg.where + ': “' + rg.line + '”' : o.note ? '“' + o.note + '”' : '';
-        this.fNote.classList.toggle('reg', !!rg);
-        this.fNote.classList.toggle('hide', !this.fNote.textContent);
-        this.card.classList.toggle('carried', carried);
-        this.card.classList.toggle('prio', o.priority);
-        c.noteT = rg ? 7 : 4.5;
+        if (carried && rg) this.fNote.replaceChildren(h('b', {}, rg.name), ' “' + rg.line + '”');
+        else this.fNote.textContent = carried && o.note ? '“' + o.note + '”' : '';
+        c.noteT = this.fNote.textContent ? (rg ? 6.5 : 4) : 0;
+        this.fNote.classList.toggle('hide', !c.noteT);
+        c.fpay = c.what = '';
       }
-      // the note is read once, then folds away: the card goes back to being two lines and a race
       if (c.noteT > 0 && g.state === 'play' && (c.noteT -= dt) <= 0) this.fNote.classList.add('hide');
-      // curtain tickets count down to the curtain; a sealed bid owns up once it has touched the street
+      // what is asked for: curtain tickets count down to the curtain; a sealed bid owns up once it has touched the street
+      let what = carried ? (o.sky ? 'Sky drop' : 'Drop off') : o.priority ? 'Priority pickup' : 'Pick up';
       if (carried && o.parcel) {
         const pc = o.parcel;
-        let what = o.sky ? 'Sky drop' : 'Drop off';
         if (pc.def.curtain) what = pc.t > pc.deadline ? 'Curtain up' : 'Curtain ' + fmtTime(pc.deadline - pc.t + 0.99);
         else if (pc.def.clean) what = pc.street ? 'Scuffed' : 'Sealed';
-        this.hud.set('dFWhat', this.fWhat, what);
+      }
+      if (c.what !== what) {
+        c.what = what;
+        this.fWhat.textContent = what + ' · ';
       }
       // what it pays as it stands, and what taking it on top of the one in the bag adds
       const q = D.quote(o),
-        pk = Math.round(q.pay) + '+' + Math.round(q.extra);
+        pk = Math.round(q.pay) + (q.extra >= 1 ? ' +' + Math.round(q.extra) : '');
       if (c.fpay !== pk) {
-        // it ticks up as the Flow builds: that is what the Flow is for
-        const up = c.fpid === c.fid && q.pay > c.fpn + 1.5;
         c.fpay = pk;
-        c.fpid = c.fid;
-        c.fpn = q.pay;
-        if (up) {
-          this.fPay.classList.remove('up');
-          void this.fPay.offsetWidth;
-          this.fPay.classList.add('up');
-        }
-        this.fPay.replaceChildren(icon('coin'), ' ' + Math.round(q.pay), q.extra >= 1 ? h('em', {}, '+' + Math.round(q.extra) + ' stacked') : '');
+        this.fPay.replaceChildren(icon('coin'), ' ' + pk);
       }
       const dx = s.x - p.pos.x,
         dz = s.z - p.pos.z,
@@ -184,7 +129,7 @@ export class DispatchHud {
         this.needle.style.transform = 'rotate(' + ak + 'rad)';
       }
       const eta = D.droneETA(o);
-      this.hud.set('dFEta', this.fEta, off ? 'Stuck' : dr && dr.down > 0 ? 'Down!' : Math.ceil(eta) + 's');
+      this.hud.set('dFEta', this.fEta, off ? 'Stuck' : dr && dr.down > 0 ? 'Down' : Math.ceil(eta) + 's');
       // the strip: both runners in seconds to the door, on a scale set when this leg began.  Yours is at the pace you
       // have been making good toward it over the last few seconds (a swing's own ups and downs average out), starting
       // from a good courier's
@@ -205,7 +150,6 @@ export class DispatchHud {
       if (leg || !(c.rs > 0)) {
         c.rid = c.fid;
         c.rs = Math.max(mine, eta, 4) * 1.08;
-        this.race.classList.toggle('carried', carried);
       }
       c.rs = Math.max(c.rs, mine, eta);
       const kMe = (100 * (1 - mine / c.rs)).toFixed(1),
@@ -218,26 +162,15 @@ export class DispatchHud {
         c.behind = !c.behind;
         c.behindT = 0;
       }
-      const behind = c.behind;
-      this.card.classList.toggle('behind', behind);
-      this.race.classList.toggle('behind', behind);
-      // how the package is holding up
-      let k = -1;
+      this.hud.flag('behind', this.el, 'behind', c.behind && !off);
+      // how the package is holding up, once it is worse for the trip
+      let k = 1;
       if (carried && o.parcel) {
         if (o.parcel.def.cool) k = o.parcel.temp;
         else if (CONDITION.has(o.type)) k = Math.max(0, o.parcel.cond);
       }
-      this.fCond.classList.toggle('hide', k < 0);
-      if (k >= 0) {
-        this.fCond.firstChild.style.width = (k * 100).toFixed(0) + '%';
-        this.fCond.classList.toggle('low', k < 0.4);
-      }
-    }
-    const cn = D.combos.map((q) => q.name).join(' · ');
-    if (c.combo !== cn) {
-      c.combo = cn;
-      this.combo.textContent = cn ? 'Combo · ' + cn : '';
-      this.combo.classList.toggle('hide', !cn);
+      this.hud.set('dFCond', this.fCond, k > 0.99 ? '' : ' · ' + Math.round(k * 100) + '%' + (o.parcel.def.cool ? ' warm' : ' whole'));
+      this.hud.flag('condLow', this.fCond, 'low', k < 0.4);
     }
     // the chips: everything else on the board and in the bag
     const others = [...D.bag, ...D.board].filter((q) => q !== o);
@@ -265,10 +198,9 @@ export class DispatchHud {
             'aria-label': q.def.name + (q.state === 'carried' ? ' in the bag' : ' on the board'),
           },
           icon(q.type),
-          h('b'),
           h('span'),
+          h('u'),
         );
-        b.style.setProperty('--pc', q.def.ink);
         b.addEventListener('pointerup', (e) => {
           e.stopPropagation();
           D.focus(q.id);
@@ -283,23 +215,33 @@ export class DispatchHud {
       for (const b of this.chips.children) {
         if (b._gone) continue;
         const q = b._o,
-          s = q.state === 'carried' ? q.drop : q.pick,
-          d = Math.hypot(s.x - p.pos.x, s.z - p.pos.z),
-          w = D.quote(q);
-        b.children[1].replaceChildren(String(Math.round(w.pay)), w.extra >= 1 ? h('em', {}, '+' + Math.round(w.extra)) : '');
-        b.children[2].replaceChildren(Math.round(d / 10) * 10 + 'm', h('i', {}, Math.ceil(D.droneETA(q)) + 's'));
+          eta = D.droneETA(q);
+        // what it pays, and under it how long is left before a drone has it
+        b._eta = Math.max(b._eta || 12, eta);
+        b.children[1].textContent = Math.round(D.quote(q).pay);
+        b.children[2].style.width = ((100 * eta) / b._eta).toFixed(0) + '%';
+        b.classList.toggle('soon', eta < 12);
       }
     }
   }
 
-  /** An order Halcyon took off the board: its chip is struck through and drops away. */
+  /** A new shift counts its orders from one again: nothing kept of the last one's may pass for this one's. */
+  _fresh(run) {
+    this.chips.replaceChildren();
+    this.dpt.classList.add('hide');
+    this.el.classList.remove('off');
+    this.dpt.classList.remove('rich');
+    return (this.cache = { run });
+  }
+
+  /** An order Halcyon took off the board: its mark slides away, with no noise about it. */
   _gone(b) {
     b._gone = true;
     b.classList.add('gone');
-    setTimeout(() => b.remove(), 1100);
+    setTimeout(() => b.remove(), 900);
   }
 
-  /** A drone (the focused order's, or a showdown's flagship) while it is off the screen: a red tick at the edge of
+  /** A drone (the focused order's, or a showdown's flagship) while it is off the screen: a mark at the edge of
    *  the screen pointing at it.  `pos` null hides it. */
   pointAt(pos) {
     let show = false;
@@ -307,7 +249,8 @@ export class DispatchHud {
       const p = this.game.player.pos,
         far = Math.hypot(pos.x - p.x, pos.z - p.z);
       const q = this.hud.screenEdge(pos.x, pos.y + 1.2, pos.z, this._pt, 30);
-      show = q.edge && far < 900;
+      const w = this.hud.wayAt;
+      show = q.edge && far < (this.hud.full ? 900 : 260) && !(w && Math.hypot(q.x - w[0], q.y - w[1]) < 52);
       if (show) {
         this.dpt.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;
         const a = q.a.toFixed(2);
@@ -335,7 +278,7 @@ export class DispatchHud {
       this.cache.wind = txt;
       this.wind.classList.toggle('hide', !txt);
       this.wind.classList.toggle('head', txt === 'Headwind');
-      this.wind.textContent = txt ? (txt === 'Tailwind' ? '» ' : '« ') + txt : '';
+      this.wind.textContent = txt;
     }
   }
 }

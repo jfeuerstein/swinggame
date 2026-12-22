@@ -415,7 +415,7 @@ const { open } = require('./harness');
       memorialQuiet: +qw.toFixed(2),
     });
     const L = game.letters;
-    L.on = true;
+    L.on = L.all = true;
     L.cd = 0;
     L.wordCd = {};
     const before = L.live.length;
@@ -1356,8 +1356,8 @@ const { open } = require('./harness');
       { medal: brec.medal, splits: brec.splits, gold: Math.round(bc.par.gold) },
     );
     delete sd.world.jobs.broadway;
-    // the Album: a page per district in its own medium, with its postcards, its sets, its cover and its rival; a
-    // whole main set is readable a piece at a time, and a page never talks of perks
+    // the City tab: a page per district with its postcards, its sets, its cover and its rival; what is found is listed
+    // and what is not is counted.  A whole main set is readable a piece at a time, and a page never talks of perks
     W0.pages = {};
     for (const q of bySet.bonds) W0.pages[q.id] = 1;
     o._syncSets();
@@ -1365,16 +1365,21 @@ const { open } = require('./harness');
       pages = [];
     game.toHub();
     menus.album = 'districts';
+    menus.folio = null;
+    menus.showHub('cards');
+    const chips = document.querySelector('.body .list').querySelectorAll('button.row').length; // the front page: a row for each
     for (let i = 0; i < MEDIA.length; i++) {
       menus.folio = i;
       menus.showHub('cards');
       const f = document.querySelector('.folio'),
-        head = f ? f.querySelector('.fh').textContent : '';
+        head = f ? f.querySelector('.fh').textContent : '',
+        title = document.querySelector('.head h1').textContent;
       pages.push({
         m: MEDIA[i].id,
-        cls: f && f.classList.contains('m-' + MEDIA[i].id),
-        head: head.includes(MEDIA[i].name) && /\d+ of \d+ postcards · \d+ of \d+ pieces/.test(head),
-        cards: f ? f.querySelectorAll('.grid:not(.pf) .pc').length : 0,
+        cls: f && f.dataset.id === MEDIA[i].id && title.length > 5,
+        head: /\d+ of \d+ postcards · \d+ of \d+ pieces/.test(head),
+        listed: f ? f.querySelectorAll('.grid:not(.pf) .pc').length : 0,
+        cards: f ? +f.querySelector('.fs b').textContent.split(' / ')[1] : 0,
         sets: f ? f.querySelectorAll('.fs').length : 0,
         read: !!(f && f.querySelector('.read')),
         cover: !!(f && f.querySelector('.fx')),
@@ -1384,19 +1389,25 @@ const { open } = require('./harness');
     }
     menus.folio = 0;
     menus.showHub('cards');
-    const chips = document.querySelectorAll('.pf-chip').length;
     document.querySelector('.folio .read').click();
     const reader = document.querySelector('.reader'),
       art = reader && reader.querySelector('canvas.art');
     const readOk = !!(art && art.width > 100 && reader.querySelector('h3').textContent.length > 4);
     menus.closeOverlay();
     ok(
-      'the Album has a page per district in its own medium with its postcards, sets, cover and rival (no perks); a whole main set can be read a piece at a time',
+      'the City tab has a page per district with its postcards, sets, cover and rival (no perks); a whole main set can be read a piece at a time',
       chips === 6 &&
         pages.length === 6 &&
         pages.every(
           (q, i) =>
-            q.cls && q.head && q.cards === LANDMARKS.filter((l) => l.district === MEDIA[i].district).length && q.sets >= 3 && q.cover && q.rival && !q.perk,
+            q.cls &&
+            q.head &&
+            q.cards === LANDMARKS.filter((l) => l.district === MEDIA[i].district).length &&
+            q.listed === LANDMARKS.filter((l) => l.district === MEDIA[i].district && game.save.data.landmarks[l.id]).length &&
+            q.sets >= 3 &&
+            q.cover &&
+            q.rival &&
+            !q.perk,
         ) &&
         pages.reduce((a, q) => a + q.cards, 0) === LANDMARKS.length &&
         pages[0].read &&

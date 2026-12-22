@@ -377,8 +377,8 @@ const { open } = require('./harness');
             id: m.district,
             cards: names.length,
             own: names.length === LANDMARKS.filter((l) => l.district === m.district).length,
-            look: f.classList.contains('m-' + (media ? m.id : 'comic')),
-            head: f.querySelector('.fh').textContent.includes(m.name),
+            look: f.dataset.id === m.id,
+            head: document.querySelector('.head h1').textContent.length > 5 && /\d+ of \d+ postcards/.test(f.querySelector('.fh').textContent),
             sets: f.querySelectorAll('.fs').length,
             rival: !!f.querySelector('.fr'),
           };

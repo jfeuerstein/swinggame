@@ -356,7 +356,7 @@ const { open } = require('./harness');
     ok(
       'the HUD shows the sign (glyph and words) and the mark on the corner',
       sign.classList.contains('on') &&
-        /CORNER WHIP/.test(sign.textContent) &&
+        /corner whip/i.test(sign.textContent) &&
         sign.querySelector('svg') &&
         mark.classList.contains('on') &&
         mark.classList.contains('corner'),

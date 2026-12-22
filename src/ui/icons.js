@@ -7,6 +7,7 @@ const G = {
   cards: '<rect x="3" y="6" width="18" height="12" rx="1"/><rect x="14.5" y="8.5" width="4" height="4.5"/><path d="M6 10.5h5.5M6 13.5h4.5"/>',
   suits: '<circle cx="12" cy="5.5" r="2.8"/><path d="M5.5 21l2-9.5h9l2 9.5M9 11.5l3 4 3-4"/>',
   more: '<path d="M4 7h8M17 7h3M4 12h2M11 12h9M4 17h10M19 17h1"/><circle cx="14.5" cy="7" r="2"/><circle cx="8.5" cy="12" r="2"/><circle cx="16.5" cy="17" r="2"/>',
+  play: '<path class="f" d="M7 4.6c0-1 1.1-1.6 2-1.1l11 7.2c.8.5.8 1.7 0 2.2L9 20.4c-.9.6-2 0-2-1z"/>',
   // HUD
   coin: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><path d="M12 9.5v5"/>',
   pause: '<path d="M8.5 5v14M15.5 5v14" stroke-width="3.2"/>',
@@ -17,6 +18,7 @@ const G = {
   left: '<path d="M15 4.5l-7.5 7.5 7.5 7.5" stroke-width="2.6"/>',
   right: '<path d="M9 4.5l7.5 7.5-7.5 7.5" stroke-width="2.6"/>',
   plus: '<path d="M12 5v14M5 12h14" stroke-width="2.6"/>',
+  minus: '<path d="M5 12h14" stroke-width="2.6"/>',
   // calls
   delivery: '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
   rings: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2"/>',
@@ -84,4 +86,3 @@ export function icon(name, cls = '') {
   t.innerHTML = `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${G[name] || G.rings}</svg>`;
   return t.content.firstChild;
 }
-export const hasIcon = (name) => !!G[name];

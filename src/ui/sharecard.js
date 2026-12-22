@@ -3,15 +3,17 @@
 // device; nothing is sent anywhere until the player picks where in the phone's own share sheet.
 import { fmtNum } from '../core/util.js';
 
+// the interface's own colours and type (css/style.css): the frame is the only loud thing on it
 const W = 1080,
   H = 1350,
-  INK = '#161c36',
-  PAPER = '#f6ead0',
-  YEL = '#ffe04a',
-  RED = '#e8452c',
-  TEAL = '#1f9c93';
+  BG = '#0f1218',
+  FG = '#ffffff',
+  FG2 = '#bcc3cf',
+  ACC = '#ffc72c',
+  GO = '#45d0c1',
+  BAD = '#ff705c';
 /** How each order went, in the order it happened: dispatch.js tally.strip ('d' delivered, 'p' a photo finish, 'x' late or broken). */
-const SQUARE = { d: ['🟩', TEAL], p: ['🟨', YEL], x: ['🟥', RED] };
+const SQUARE = { d: '🟩', p: '🟨', x: '🟥' };
 
 const day = (s) => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** Where to play: this page, without whatever is after the `?`. */
@@ -19,7 +21,7 @@ const home = () => location.origin + location.pathname.replace(/index\.html$/, '
 
 export function shareText(r) {
   const D = r.dispatch,
-    squares = (D.strip || []).map((k) => SQUARE[k][0]).join('');
+    squares = (D.strip || []).map((k) => SQUARE[k]).join('');
   return [
     (r.daily ? 'Skyhook NYC daily · ' + day(r.daily) : 'Skyhook NYC · ' + r.chapter.name) + (r.stars ? ' ' + '★'.repeat(r.stars) : ''),
     squares,
@@ -29,119 +31,114 @@ export function shareText(r) {
     .join('\n');
 }
 
-/** The picture.  `snaps`: the shift's highlight frames (game.snaps), the best of which fills the panel. */
+/** The picture.  `snaps`: the shift's highlight frames (game.snaps), the best of which fills the top of it. */
 export async function shareCard(r, snaps = []) {
-  await Promise.all(['64px Letter', '700 30px Jup'].map((f) => document.fonts?.load(f).catch(() => {})));
+  await Promise.all(['800 64px Archivo', '500 30px Archivo'].map((f) => document.fonts?.load(f).catch(() => {})));
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const g = c.getContext('2d'),
     D = r.dispatch,
-    disp = (px) => (g.font = `400 ${px}px Letter, Impact, sans-serif`),
-    text = (px) => (g.font = `700 ${px}px Jup, system-ui, sans-serif`);
-  const box = (x, y, w, h, fill, line = 7, drop = 12, under = INK) => {
-    if (drop) {
-      g.fillStyle = under;
-      g.fillRect(x + drop, y + drop, w, h);
-    }
-    g.fillStyle = fill;
-    g.fillRect(x, y, w, h);
-    g.strokeStyle = INK;
-    g.lineWidth = line;
-    g.strokeRect(x, y, w, h);
+    M = 64; // the margin
+  const type = (px, weight = 500, spacing = 0) => {
+    g.font = `${weight} ${px}px Archivo, system-ui, sans-serif`;
+    if ('letterSpacing' in g) g.letterSpacing = spacing * px + 'px';
   };
-  // rays from low in the page, over the night blue the menus use
-  g.fillStyle = INK;
+  g.fillStyle = BG;
   g.fillRect(0, 0, W, H);
-  g.fillStyle = '#20274a';
-  for (let i = 0; i < 24; i += 2) {
-    const a = (i / 24) * Math.PI * 2;
-    g.beginPath();
-    g.moveTo(W / 2, 820);
-    g.arc(W / 2, 820, 1400, a, a + Math.PI / 12);
-    g.fill();
-  }
-  // the masthead
-  g.save();
-  g.translate(54, 146);
-  g.rotate(-0.04);
-  disp(138);
-  g.lineJoin = 'round';
-  g.fillStyle = RED;
-  g.fillText('SKYHOOK', 9, 9);
-  g.strokeStyle = INK;
-  g.lineWidth = 16;
-  g.strokeText('SKYHOOK', 0, 0);
-  g.fillStyle = YEL;
-  g.fillText('SKYHOOK', 0, 0);
-  g.restore();
-  g.textAlign = 'right';
-  disp(46);
-  g.fillStyle = PAPER;
-  g.fillText(r.daily ? 'THE DAILY' : 'DISPATCH', W - 54, 92);
-  text(29);
-  g.fillText(r.daily ? day(r.daily) : r.chapter.name, W - 54, 134);
-  g.textAlign = 'left';
-  // the best frame, cropped to the panel around where the hero is (a little below the middle)
-  const px = 54,
-    py = 190,
-    pw = W - 108,
-    ph = 700,
+  // the best frame, edge to edge, cropped around where the hero is (a little below the middle), fading into the words
+  const ph = 910,
     best = snaps.reduce((a, b) => (!a || b.weight > a.weight ? b : a), null);
-  box(px, py, pw, ph, '#2b3358', 0, 14, RED);
   if (best) {
     const im = best.img,
-      sh = Math.min(im.height, (im.width * ph) / pw),
+      sh = Math.min(im.height, (im.width * ph) / W),
       sy = Math.max(0, Math.min(im.height - sh, im.height * 0.62 - sh / 2));
     g.imageSmoothingQuality = 'high';
-    g.drawImage(im, 0, sy, im.width, sh, px, py, pw, ph);
+    g.drawImage(im, 0, sy, im.width, sh, 0, 0, W, ph);
   }
-  g.strokeStyle = INK;
-  g.lineWidth = 9;
-  g.strokeRect(px, py, pw, ph);
-  if (best) {
-    text(30);
-    const w = g.measureText(best.caption).width + 44;
-    box(px + 24, py + ph - 34, w, 62, YEL, 5, 7);
-    g.fillStyle = INK;
-    g.fillText(best.caption, px + 46, py + ph + 8);
-  }
-  // what it paid, and how each order went
-  box(54, 970, W - 108, 290, PAPER, 7, 12, RED);
-  g.fillStyle = INK;
-  disp(128);
-  const pay = fmtNum(r.pay);
-  g.fillText(pay, 90, 1100);
-  const pw2 = g.measureText(pay).width;
-  disp(48);
-  g.fillText('TIPS', 110 + pw2, 1100);
+  const shade = (y0, a0, y1, a1) => {
+    const f = g.createLinearGradient(0, y0, 0, y1);
+    f.addColorStop(0, `rgba(15,18,24,${a0})`);
+    f.addColorStop(1, `rgba(15,18,24,${a1})`);
+    g.fillStyle = f;
+    g.fillRect(0, Math.min(y0, y1), W, Math.abs(y1 - y0));
+  };
+  shade(0, 0.72, 260, 0);
+  shade(ph - 330, 0, ph, 1);
+  // the masthead, and what it was
+  g.fillStyle = FG;
+  type(76, 800, -0.035);
+  g.fillText('Skyhook', M, 122);
   g.textAlign = 'right';
-  disp(64);
-  g.fillStyle = RED;
-  g.fillText('★'.repeat(r.stars), W - 90, 1092);
+  type(34, 700);
+  g.fillText(r.daily ? 'Daily shift' : r.chapter.name, W - M, 98);
+  if (r.daily) {
+    type(28);
+    g.fillText(day(r.daily), W - M, 136);
+  }
   g.textAlign = 'left';
-  g.fillStyle = INK;
-  text(31);
-  g.fillText(
-    [D.delivered + ' delivered', D.stacked ? D.stacked + ' stacked' : '', D.knocks ? D.knocks + (D.knocks === 1 ? ' drone' : ' drones') + ' knocked' : '']
-      .filter(Boolean)
-      .join('  ·  '),
-    90,
-    1152,
-  );
+  if (best) {
+    type(32, 600);
+    g.fillText(best.caption, M, 868);
+  }
+  // what it paid
+  type(168, 800, -0.045);
+  const pay = fmtNum(r.pay);
+  g.fillText(pay, M - 6, 1046);
+  const pw = g.measureText(pay).width;
+  type(40);
+  g.fillStyle = FG2;
+  g.fillText('tips', M + pw + 14, 1046);
+  // the stars it earned, of three
+  for (let i = 0; i < 3; i++) {
+    const x = W - M - 28 - (2 - i) * 70,
+      y = 1018;
+    g.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const a = (k * Math.PI) / 5 - Math.PI / 2,
+        q = k % 2 ? 12.5 : 29;
+      g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+    }
+    g.closePath();
+    g.fillStyle = i < r.stars ? ACC : '#39404c';
+    g.fill();
+  }
+  // how each order went: a line with a stop on it for each one, as the shift report has it
   const strip = D.strip || [],
-    n = Math.max(strip.length, 1),
-    s = Math.min(58, (W - 180 - (n - 1) * 10) / n);
+    n = strip.length,
+    y = 1130,
+    R = Math.min(20, (W - 2 * M) / Math.max(1, n) / 2.6),
+    step = n > 1 ? (W - 2 * M - R * 2) / (n - 1) : 0;
+  if (n > 1) {
+    g.fillStyle = '#4a5260';
+    g.fillRect(M + R, y - 2, W - 2 * M - R * 2, 4);
+  }
   strip.forEach((k, i) => {
-    g.fillStyle = SQUARE[k][1];
-    g.fillRect(90 + i * (s + 10), 1180, s, s);
-    g.strokeStyle = INK;
-    g.lineWidth = 5;
-    g.strokeRect(90 + i * (s + 10), 1180, s, s);
+    const x = M + R + i * step;
+    g.beginPath();
+    g.arc(x, y, R + 7, 0, 7);
+    g.fillStyle = BG;
+    g.fill();
+    g.beginPath();
+    g.arc(x, y, k === 'x' ? R - 3 : R, 0, 7);
+    g.lineWidth = 6;
+    g.strokeStyle = BAD;
+    g.fillStyle = k === 'p' ? ACC : GO;
+    if (k === 'x') g.stroke();
+    else g.fill();
   });
-  text(27);
-  g.fillStyle = PAPER;
-  g.fillText('Beat the drones across a real Manhattan', 54, 1316);
+  g.fillStyle = FG;
+  type(36, 600);
+  g.fillText(
+    [D.delivered + ' delivered', D.stacked ? D.stacked + ' stacked' : '', D.knocks ? D.knocks + (D.knocks === 1 ? ' drone' : ' drones') + ' knocked down' : '']
+      .filter(Boolean)
+      .join(' · '),
+    M,
+    1212,
+  );
+  type(30);
+  g.fillStyle = FG2;
+  g.fillText('Swing across a real Manhattan. Beat the drones to the door.', M, 1286);
   return c;
 }
 

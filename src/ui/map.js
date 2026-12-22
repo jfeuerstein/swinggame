@@ -1,4 +1,5 @@
-// The city map: the whole island on one sheet, with everything found so far.
+// The city map: the whole island on one dark sheet, with everything found so far.  What there is to do is bright on it
+// and what is done is not; every kind of mark has its own shape as well as its colour.
 // Drag to pan, pinch or use the buttons to zoom, tap a symbol for details.
 // Discovered subway stations are fast-travel points; tap anywhere else to pin a waypoint.
 import { h } from './hud.js';
@@ -8,17 +9,21 @@ import { LANDMARKS } from '../game/landmarks.js';
 
 const SCALE = 0.17; // base sheet: pixels per metre (about 4 Mpx for the island; it is scaled up smoothly when zoomed in)
 const C = {
-  water: '#9fd0d8',
-  land: '#f6ead0',
-  park: '#b9d7a2',
-  street: '#e2cfa6',
-  ave: '#cfb487',
-  ink: '#161c36',
-  red: '#e8452c',
-  gold: '#f5b83d',
-  teal: '#1f9c96',
-  mint: '#3fae78',
+  water: '#0d141d',
+  land: '#252c38',
+  far: '#131b26', // the other boroughs and New Jersey
+  park: '#1f3a33',
+  street: '#39424f',
+  ave: '#4b5665',
+  unseen: 'rgba(13,20,29,.55)',
+  edge: 'rgba(255,255,255,.16)',
+  fg: '#fff',
+  dim: '#8d96a6',
+  on: '#15171c',
+  acc: '#ffc72c',
+  go: '#45d0c1',
 };
+const FONT = 'Archivo, system-ui, sans-serif';
 
 export class CityMap {
   constructor(root, game) {
@@ -32,7 +37,7 @@ export class CityMap {
     this.sel = null;
   }
 
-  /** The printed sheet (land, parks, streets, neighbourhood names) is drawn once and reused. */
+  /** The sheet (land, parks, streets, where the neighbourhoods end) is drawn once and reused. */
   _base() {
     if (this.base) return this.base;
     const w = this.game.world,
@@ -46,20 +51,6 @@ export class CityMap {
     const c = cv.getContext('2d');
     c.fillStyle = C.water;
     c.fillRect(0, 0, cv.width, cv.height);
-    // the rivers print as rows of short wave dashes, like the water in the city itself
-    c.strokeStyle = 'rgba(22,28,54,.16)';
-    c.lineWidth = 1.6;
-    c.lineCap = 'round';
-    let sd = 7;
-    const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-    for (let y = 6; y < cv.height; y += 13) {
-      c.beginPath();
-      for (let x = (y * 7) % 23; x < cv.width; x += 18 + rnd() * 26) {
-        c.moveTo(x, y);
-        c.lineTo(x + 7 + rnd() * 6, y);
-      }
-      c.stroke();
-    }
     c.setTransform(SCALE, 0, 0, SCALE, -this.x0 * SCALE, -this.z0 * SCALE);
     const poly = (p) => {
       c.beginPath();
@@ -69,37 +60,13 @@ export class CityMap {
     };
     for (const l of w.meta.land) {
       poly(l.p);
-      c.fillStyle = l.m ? C.land : '#d5dcc9';
+      c.fillStyle = l.m ? C.land : C.far;
       c.fill();
-      if (l.m) {
-        c.strokeStyle = C.ink;
-        c.lineWidth = 6;
-        c.stroke();
-      }
     }
-    // parks: flat green with a stipple of darker dots
-    const dots = document.createElement('canvas');
-    dots.width = dots.height = 10;
-    const dc = dots.getContext('2d');
-    dc.fillStyle = C.park;
-    dc.fillRect(0, 0, 10, 10);
-    dc.fillStyle = '#8fbc7e';
-    dc.beginPath();
-    dc.arc(3, 3, 1.3, 0, 7);
-    dc.arc(8, 8, 1.3, 0, 7);
-    dc.fill();
-    const pat = c.createPattern(dots, 'repeat');
-    pat.setTransform(new DOMMatrix().scale(1 / SCALE));
-    c.fillStyle = pat;
+    c.fillStyle = C.park;
     for (const k of w.meta.parks) {
       poly(k.p);
       c.fill();
-    }
-    c.strokeStyle = 'rgba(22,28,54,.5)';
-    c.lineWidth = 3;
-    for (const k of w.meta.parks) {
-      poly(k.p);
-      c.stroke();
     }
     c.lineCap = 'round';
     const line = (s) => {
@@ -114,20 +81,18 @@ export class CityMap {
       c.lineWidth = Math.max(5, s.w * 0.75);
       line(s);
     }
-    // the bridges, as inked lines out over the water
-    c.strokeStyle = 'rgba(22,28,54,.55)';
-    c.lineWidth = 7;
+    // the bridges, out over the water
+    c.strokeStyle = C.street;
+    c.lineWidth = 9;
     for (const s of w.streets.segs) if (s.type === 3 && /Bridge/i.test(s.name || '')) line(s);
-    // neighbourhood boundaries and names
-    c.setLineDash([26, 22]);
-    c.strokeStyle = 'rgba(22,28,54,.45)';
-    c.lineWidth = 5;
+    // where one neighbourhood ends and the next begins
+    c.strokeStyle = C.edge;
+    c.lineWidth = 6;
     for (const hd of this.game.open.hoods)
       for (const r of hd.rings) {
         poly(r);
         c.stroke();
       }
-    c.setLineDash([]);
     this.base = cv;
     return cv;
   }
@@ -152,6 +117,7 @@ export class CityMap {
         { class: 'mapwrap' },
         cv,
         h('div', { class: 'maptop' }, this.stats, h('button', { class: 'ibtn', 'aria-label': 'Close map', onclick: () => g.closeMap() }, icon('cross'))),
+        this.card, // (before the buttons: they step up out of its way, css/style.css)
         h(
           'div',
           { class: 'mapzoom' },
@@ -177,7 +143,7 @@ export class CityMap {
                 this.draw();
               },
             },
-            h('span', { style: 'font:400 30px Letter,sans-serif;line-height:.6' }, '–'),
+            icon('minus'),
           ),
           h(
             'button',
@@ -193,7 +159,6 @@ export class CityMap {
             icon('hold'),
           ),
         ),
-        this.card,
       ),
     );
     this.root.append(this.el);
@@ -218,19 +183,11 @@ export class CityMap {
   _stats() {
     const pr = this.game.open.progress();
     this.stats.innerHTML = '';
-    const sw = { hoods: C.land, stations: C.mint, jobs: C.teal, cards: C.red, pages: '#ff3ea5' };
+    const mark = { stations: 'ring', jobs: 'dia', cards: 'tow' },
+      short = { hoods: 'Neighbourhoods', stations: 'Subway', jobs: 'Jobs', cards: 'Postcards', pages: 'Pieces' };
     this.stats.append(
-      h('b', {}, 'New York · ' + Math.round(pr.pct * 100) + '% explored'),
-      ...pr.rows.map((r) =>
-        h(
-          'span',
-          {},
-          h('i', {
-            style: 'background:' + sw[r.key] + (r.key === 'jobs' ? ';transform:rotate(45deg) scale(.85)' : r.key === 'stations' ? ';border-radius:50%' : ''),
-          }),
-          r.label + ' ' + r.have + '/' + r.total,
-        ),
-      ),
+      h('b', {}, Math.round(pr.pct * 100) + '% of New York found'),
+      h('div', {}, ...pr.rows.map((r) => h('span', {}, mark[r.key] ? h('i', { class: mark[r.key] }) : null, short[r.key] + ' ' + r.have + '/' + r.total))),
     );
   }
 
@@ -257,11 +214,11 @@ export class CityMap {
     return out;
   }
 
-  /** A small inked glyph for something found: a crown, a line of washing, a ladder, a crane. */
+  /** A small glyph for something found: a crown, a line of washing, a ladder, a crane. */
   _found(c, sub, x, y) {
     c.lineWidth = 1.6;
-    c.strokeStyle = C.ink;
-    c.fillStyle = '#fff';
+    c.strokeStyle = C.dim;
+    c.fillStyle = C.dim;
     c.beginPath();
     if (sub === 'perch') {
       c.moveTo(x - 5, y + 3);
@@ -319,46 +276,13 @@ export class CityMap {
       cv.height = H * dpr;
     }
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // a zine's printed map: the water a screen of ink lines, the unexplored city cross-hatched, names lettered by hand
-    if (!this.pats) {
-      const mk = (draw) => {
-        const t = document.createElement('canvas');
-        t.width = t.height = 12;
-        draw(t.getContext('2d'));
-        return c.createPattern(t, 'repeat');
-      };
-      this.pats = {
-        water: mk((t) => {
-          t.fillStyle = C.water;
-          t.fillRect(0, 0, 12, 12);
-          t.strokeStyle = 'rgba(22,28,54,.16)';
-          t.lineWidth = 1.2;
-          t.beginPath();
-          t.moveTo(0, 12);
-          t.lineTo(12, 0);
-          t.stroke();
-        }),
-        unseen: mk((t) => {
-          t.fillStyle = 'rgba(22,28,54,.14)';
-          t.fillRect(0, 0, 12, 12);
-          t.strokeStyle = 'rgba(22,28,54,.34)';
-          t.lineWidth = 1.1;
-          t.beginPath();
-          t.moveTo(0, 0);
-          t.lineTo(12, 12);
-          t.moveTo(0, 12);
-          t.lineTo(12, 0);
-          t.stroke();
-        }),
-      };
-    }
-    c.fillStyle = this.pats.water;
+    c.fillStyle = C.water;
     c.fillRect(0, 0, W, H);
     const z = this.zoom,
       b = this.base;
     c.imageSmoothingEnabled = true;
     c.drawImage(b, 0, 0, b.width, b.height, this._sx(this.x0), this._sy(this.z0), (b.width / SCALE) * z, (b.height / SCALE) * z);
-    // the city you have seen is clean paper; the rest is under a cross-hatched grey screen.  Names appear once visited.
+    // the city you have seen is lit; the rest is dark until you have been there, and so is its name
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     const p = g.player,
@@ -366,7 +290,7 @@ export class CityMap {
       py = this._sy(p.pos.z);
     for (const hd of o.hoods) {
       if (d.hoods[hd.id]) continue;
-      c.fillStyle = this.pats.unseen;
+      c.fillStyle = C.unseen;
       for (const r of hd.rings) {
         c.beginPath();
         c.moveTo(this._sx(r[0]), this._sy(r[1]));
@@ -378,18 +302,19 @@ export class CityMap {
     if (z > 0.09)
       for (const hd of o.hoods) {
         const seen = !!d.hoods[hd.id];
-        c.font = `400 ${Math.round(Math.max(13, Math.min(21, 12 + z * 17)))}px Letter, Impact, sans-serif`;
-        let lx = this._sx(hd.cx),
-          ly = this._sy(hd.cz);
-        const txt = seen ? hd.name.toUpperCase() : '?',
+        if (!seen && z < 0.16) continue;
+        c.font = `700 ${Math.round(Math.max(13, Math.min(18, 11 + z * 14)))}px ${FONT}`;
+        let ly = this._sy(hd.cz);
+        const lx = this._sx(hd.cx),
+          txt = seen ? hd.name : '?',
           tw = c.measureText(txt).width;
         // a name never prints over your own arrow: it steps down out of the way
         if (Math.abs(lx - px) < tw / 2 + 16 && Math.abs(ly - py) < 22) ly = py + 28;
         c.lineJoin = 'round';
-        c.lineWidth = 4.5;
-        c.strokeStyle = seen ? C.land : C.ink;
+        c.lineWidth = 4;
+        c.strokeStyle = 'rgba(13,20,29,.85)';
         c.strokeText(txt, lx, ly);
-        c.fillStyle = seen ? C.ink : C.land;
+        c.fillStyle = seen ? C.fg : C.dim;
         c.fillText(txt, lx, ly);
       }
     // symbols
@@ -404,24 +329,38 @@ export class CityMap {
         continue;
       }
       const r = 7;
-      c.lineWidth = 2;
-      c.strokeStyle = C.ink;
+      c.lineWidth = 3;
+      c.strokeStyle = C.water;
       c.beginPath();
       if (it.kind === 'job') {
-        const m = (d.jobs[it.ref.id] || {}).medal || 0;
-        c.fillStyle = m === 3 ? C.gold : m === 2 ? '#cfd3dc' : m === 1 ? '#c9874a' : C.teal;
-        const q = r * 1.3;
+        // to do: yellow.  Done: a white one with the medal's letter in it
+        const m = (d.jobs[it.ref.id] || {}).medal || 0,
+          q = r * (m ? 1.5 : 1.25);
+        c.fillStyle = m ? '#c9d0db' : C.acc;
         c.moveTo(x, y - q);
         c.lineTo(x + q, y);
         c.lineTo(x, y + q);
         c.lineTo(x - q, y);
         c.closePath();
+        c.stroke();
+        c.fill();
+        if (m && z > 0.2) {
+          c.fillStyle = C.on;
+          c.font = '800 10px ' + FONT;
+          c.fillText(' BSG'[m], x, y + 0.5);
+        }
       } else if (it.kind === 'station') {
-        c.fillStyle = C.mint;
-        c.arc(x, y, r, 0, 7);
+        c.arc(x, y, r - 1, 0, 7);
+        c.lineWidth = 7;
+        c.stroke();
+        c.fillStyle = C.water;
+        c.fill();
+        c.lineWidth = 3;
+        c.strokeStyle = C.fg;
+        c.stroke();
       } else if (it.kind === 'card') {
-        // a little stepped-tower pictogram for each landmark
-        c.fillStyle = it.done ? '#fff' : C.red;
+        // a little stepped tower for each landmark: teal until its postcard is yours
+        c.fillStyle = it.done ? C.dim : C.go;
         c.moveTo(x - 6, y + 8);
         c.lineTo(x - 6, y - 1);
         c.lineTo(x - 3.5, y - 1);
@@ -434,94 +373,46 @@ export class CityMap {
         c.lineTo(x + 6, y - 1);
         c.lineTo(x + 6, y + 8);
         c.closePath();
-      }
-      c.fill();
-      c.stroke();
-      if (it.kind === 'station' && z > 0.5) {
-        c.fillStyle = C.ink;
-        c.font = '700 9px Jup, sans-serif';
-        c.fillText('M', x, y + 0.5);
-      }
-      // medals carry a letter too, so they never rely on telling gold, silver and bronze apart
-      if (it.kind === 'job' && z > 0.5) {
-        const m = (d.jobs[it.ref.id] || {}).medal || 0;
-        if (m) {
-          c.fillStyle = C.ink;
-          c.font = '700 9px Jup, sans-serif';
-          c.fillText(' BSG'[m], x, y + 0.5);
-        }
+        c.stroke();
+        c.fill();
       }
       this.hit.push({ it, x, y });
     }
-    // compass rose to true north (the street grid is rotated 29 degrees)
-    c.save();
-    c.translate(34, H - 160);
-    c.rotate(-g.world.gridRot);
-    c.fillStyle = C.land;
-    c.strokeStyle = C.ink;
-    c.lineWidth = 2;
-    c.beginPath();
-    c.arc(0, 0, 20, 0, 7);
-    c.fill();
-    c.stroke();
-    c.fillStyle = C.red;
-    c.beginPath();
-    c.moveTo(0, -17);
-    c.lineTo(6, 0);
-    c.lineTo(-6, 0);
-    c.closePath();
-    c.fill();
-    c.fillStyle = C.ink;
-    c.beginPath();
-    c.moveTo(0, 17);
-    c.lineTo(6, 0);
-    c.lineTo(-6, 0);
-    c.closePath();
-    c.fill();
-    c.font = '400 14px Letter, Impact, sans-serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText('N', 0, -28);
-    c.restore();
-    // pinned waypoint and the hero
+    // a pinned waypoint
     if (o.waypoint) {
       const x = this._sx(o.waypoint.x),
         y = this._sy(o.waypoint.z);
-      c.strokeStyle = C.ink;
-      c.lineWidth = 3;
-      c.fillStyle = C.land;
       c.beginPath();
       c.arc(x, y, 9, 0, 7);
-      c.fill();
+      c.lineWidth = 7;
+      c.strokeStyle = C.water;
       c.stroke();
+      c.fillStyle = C.acc;
+      c.fill();
       c.beginPath();
-      c.arc(x, y, 3, 0, 7);
-      c.fillStyle = C.ink;
+      c.arc(x, y, 3.5, 0, 7);
+      c.fillStyle = C.on;
       c.fill();
     }
-    // you: a red arrow on a paper disc with an ink ring, so it reads on any part of the sheet
+    // you: an arrow in a yellow disc, turned the way you face
     c.save();
     c.translate(px, py);
-    c.fillStyle = C.land;
-    c.strokeStyle = C.ink;
-    c.lineWidth = 2.5;
     c.beginPath();
-    c.arc(0, 0, 17, 0, 7);
-    c.fill();
+    c.arc(0, 0, 16, 0, 7);
+    c.lineWidth = 6;
+    c.strokeStyle = C.water;
     c.stroke();
+    c.fillStyle = C.acc;
+    c.fill();
     c.rotate(-p.heading);
-    c.fillStyle = C.red;
-    c.strokeStyle = C.ink;
-    c.lineWidth = 2;
-    c.lineJoin = 'round';
+    c.fillStyle = C.on;
     c.beginPath();
-    c.moveTo(0, -12);
-    c.lineTo(8.5, 9);
-    c.lineTo(0, 4);
-    c.lineTo(-8.5, 9);
+    c.moveTo(0, -10);
+    c.lineTo(7, 7.5);
+    c.lineTo(0, 3.5);
+    c.lineTo(-7, 7.5);
     c.closePath();
     c.fill();
-    c.stroke();
     c.restore();
   }
 
@@ -536,7 +427,7 @@ export class CityMap {
       h(
         'button',
         {
-          class: 'btn sm g',
+          class: 'btn g',
           onclick: () => {
             o.waypoint = { x, y, z: zz };
             g.audio.play('click', 0.6);
@@ -549,7 +440,7 @@ export class CityMap {
       card.append(
         h('h3', {}, g.world.streets.describe(wx, wz) || 'Open water'),
         h('div', { class: 's' }, (o.hoodAt(wx, wz) || { name: '' }).name),
-        h('div', { class: 'btnrow' }, pin(wx, g.world.city.heightAt(wx, wz) + 2, wz)),
+        h('div', { class: 'btns' }, pin(wx, g.world.city.heightAt(wx, wz) + 2, wz)),
       );
       return;
     }
@@ -560,11 +451,11 @@ export class CityMap {
         h('div', { class: 's' }, 'Subway · lines ' + r.routes),
         h(
           'div',
-          { class: 'btnrow' },
+          { class: 'btns' },
           h(
             'button',
             {
-              class: 'btn sm',
+              class: 'btn',
               disabled: g.run.state === 'call',
               onclick: () => {
                 g.closeMap();
@@ -580,15 +471,19 @@ export class CityMap {
       const rec = d.jobs[r.id];
       card.append(
         h('h3', {}, JOB_INFO[r.type].name),
-        h('div', { class: 's' }, (r.where || r.hood.name) + ' · ' + (rec ? 'best: ' + MEDALS[rec.medal] : 'not attempted')),
+        h(
+          'div',
+          { class: 's' },
+          (r.where || r.hood.name) + ' · ' + (rec ? (rec.medal ? 'best: ' + MEDALS[rec.medal].toLowerCase() : 'not finished yet') : 'not tried yet'),
+        ),
         JOB_INFO[r.type].train ? h('div', { class: 's' }, JOB_INFO[r.type].train) : null,
-        h('div', { class: 'btnrow' }, pin(r.x, 2, r.z)),
+        h('div', { class: 'btns' }, pin(r.x, 2, r.z)),
       );
     } else if (it.kind === 'card')
       card.append(
         h('h3', {}, it.done ? r.name : 'Unknown landmark'),
-        h('div', { class: 's' }, it.done ? r.fact : 'Swing close to collect its postcard'),
-        h('div', { class: 'btnrow' }, pin(r.x, r.top + 2, r.z)),
+        h('div', { class: 's' }, it.done ? r.fact : 'Swing close to it for its postcard'),
+        h('div', { class: 'btns' }, pin(r.x, r.top + 2, r.z)),
       );
   }
 

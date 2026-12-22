@@ -272,10 +272,7 @@ export class Run {
     this.flow = clamp(this.flow + n, 0, 100);
     const t = 1 + Math.min(4, Math.floor(this.flow / 20));
     if (t !== this.tier) {
-      if (t > this.tier) {
-        this.game.audio.play('tierUp', 0.6, 0.9 + t * 0.08);
-        this.game.hud.pulseFlow();
-      }
+      if (t > this.tier) this.game.audio.play('tierUp', 0.6, 0.9 + t * 0.08);
       this.tier = t;
     }
     if (this.flow > this.stat.maxFlow) this.stat.maxFlow = this.flow;
@@ -350,42 +347,35 @@ export class Run {
     this.stateT = 0;
     if (this.prologue) return; // no panels: straight onto the line
     const ch = this.chapter,
-      at = ORDER.indexOf(ch.id) + 1,
-      who = (g.avatar.suit && g.avatar.suit.name) || 'You',
       pct = Math.round(share(this.save, ch.id) * 100);
-    // a shift opens like an issue: three panels (the district, who holds it, who is on the line)
-    let panels, banner;
-    if (this.showdown) {
-      panels = [
-        { kicker: 'Showdown · ' + ch.name, head: ch.boss.name, sub: ch.boss.title, tone: 'a' },
-        { kicker: 'The race', head: this.showdown.K + ' stops', sub: 'First to ' + this.showdown.need + ' frees the district', tone: 'b' },
-        this.showdown.rule.name
-          ? { kicker: 'House rule', head: this.showdown.rule.name, sub: this.showdown.rule.text, tone: 'c' }
-          : { kicker: 'On the line', head: who, sub: 'Straight lines win', tone: 'c' },
-      ];
-      banner = [ch.boss.name, 'Showdown · first to ' + this.showdown.need + ' of ' + this.showdown.K + ' stops'];
-    } else {
-      const mins = Math.round(SHIFT_TIME / 60);
-      panels = [
-        { kicker: this.daily ? 'Daily shift' : this.dispatch.rain ? 'Rain shift' : 'District ' + at, head: ch.name, sub: ch.sub, tone: 'a' },
-        { kicker: 'Halcyon holds', head: 100 - pct + '%', sub: 'of the deliveries here', tone: 'b' },
-        this.kit
-          ? {
-              kicker: 'Today’s kit',
-              head: this.kit.map((id) => TOOL_BY_ID[id].name).join(' + '),
-              sub:
-                'with ' +
-                Object.keys(this.held)
-                  .map((id) => MOD_BY_ID[id].name)
-                  .join(' and '),
-              tone: 'c',
-            }
-          : { kicker: 'On the line', head: who, sub: mins + ' minutes · bag of ' + this.player.stats.bag, tone: 'c' },
-      ];
-      banner = [ch.name.toUpperCase(), (this.daily ? 'Daily shift' : 'Dispatch shift') + ' · ' + mins + ' minutes · beat the drones'];
-    }
-    if (g.letters.on) g.hud.opener(panels);
-    else g.hud.banner(banner[0], banner[1]);
+    // a shift opens on its place: the district, and a line on what stands in the way
+    const mins = Math.round(SHIFT_TIME / 60) + ' minutes',
+      sd = this.showdown;
+    if (sd)
+      return g.hud.opener({
+        kicker: 'Showdown',
+        head: ch.boss.name,
+        sub: ['First to ' + sd.need + ' of ' + sd.K + ' stops frees ' + ch.name, sd.rule.name ? sd.rule.name + '. ' + sd.rule.text : ''].filter(Boolean),
+      });
+    if (this.save.data.fell === false) return g.hud.opener({ kicker: 'First shift', head: ch.name, sub: 'Somebody is waiting for a package.' });
+    g.hud.opener({
+      kicker: this.daily
+        ? 'Daily shift'
+        : this.dispatch.rain
+          ? 'Rain shift'
+          : isFreed(this.save, ch.id)
+            ? 'Free district'
+            : 'Halcyon holds ' + (100 - pct) + '%',
+      head: ch.name,
+      sub: this.kit
+        ? [
+            mins + ' with ' + this.kit.map((id) => TOOL_BY_ID[id].name).join(' and '),
+            Object.keys(this.held)
+              .map((id) => MOD_BY_ID[id].name)
+              .join(' and '),
+          ]
+        : mins + '. Beat the drones to the door.',
+    });
   }
 
   /**
@@ -408,7 +398,7 @@ export class Run {
     m.setHeld(ORDER.filter((q) => q !== id && !isFreed(this.save, q)));
     m.drain(id, p.x, p.z, FIRST_BLOT);
     g.boards?.setHeld(m.held);
-    g.hud.banner('HALCYON AIR', 'Every delivery in New York, now by drone', 'bad');
+    g.hud.banner('Halcyon Air', 'Every delivery in New York, now by drone', 'bad');
     g.audio.play('bigboom', 0.55, 0.7);
     g.haptic(40);
     g.cam.addShake(0.35);
@@ -488,7 +478,8 @@ export class Run {
     this.call = c;
     this.state = 'call';
     c.begin(this);
-    this.game.hud.banner(c.title.toUpperCase(), c.brief);
+    this.game.hud.hush();
+    this.game.hud.banner('', c.brief); // (the sign has its name)
     this.game.audio.play('start');
     return true;
   }

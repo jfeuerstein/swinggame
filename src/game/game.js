@@ -56,38 +56,38 @@ const TUTORIAL = [
   {
     id: 'hold',
     g: 'hold',
-    a: 'HOLD TO SWING',
+    a: 'Hold to swing',
     b: 'Press and hold: you run off the roof and your line grabs a building.',
-    street: { g: 'tap', a: 'TAP TO JUMP, THEN HOLD', b: 'Down on the street, tap to jump and hold to throw a line.' },
+    street: { g: 'tap', a: 'Tap to jump, then hold', b: 'Down on the street, tap to jump and hold to throw a line.' },
     done: (t) => t.attach >= 1 && t.time > 1.2,
   },
-  { id: 'steer', g: 'drag', a: 'DRAG TO STEER', b: 'Keep holding and slide your thumb left or right to follow the street.', done: (t) => t.steer > 1.2 },
+  { id: 'steer', g: 'drag', a: 'Drag to steer', b: 'Keep holding and slide your thumb left or right to follow the street.', done: (t) => t.steer > 1.2 },
   {
     id: 'release',
     g: 'release',
-    a: 'LET GO ON THE UPSWING',
-    b: 'Release as you rise for a PERFECT — more speed, more Flow.',
+    a: 'Let go on the upswing',
+    b: 'Release as you rise: a perfect one gives more speed and more Flow.',
     done: (t) => t.perfect >= 1 || t.release >= 7,
   },
-  { id: 'boost', g: 'up', a: 'FLICK UP TO BOOST', b: 'A quick upward flick fires an air boost (or a jump on the ground).', done: (t) => t.dash >= 1 },
+  { id: 'boost', g: 'up', a: 'Flick up to boost', b: 'A quick upward flick fires an air boost (or a jump on the ground).', done: (t) => t.dash >= 1 },
   {
     id: 'dive',
     g: 'down',
-    a: 'FLICK DOWN TO DIVE',
+    a: 'Flick down to dive',
     b: 'Drop straight down onto the gold marker, or hold to catch a line out of the fall.',
     done: (t) => t.dive >= 1,
   },
   {
     id: 'wall',
     g: 'climb',
-    a: 'RUN UP WALLS',
-    b: 'Swing into a building and keep holding — you sprint straight up it.',
+    a: 'Run up walls',
+    b: 'Swing into a building and keep holding: you sprint straight up it.',
     done: (t) => t.wall >= 1 || t.time > 14,
   },
   {
     id: 'tap',
     g: 'tap',
-    a: 'TAP TO ZIP',
+    a: 'Tap to zip',
     b: 'Look at a ledge and tap: your line zips you straight up to it.',
     done: (t) => t.zip >= 1 || t.time > 12,
   },
@@ -479,7 +479,7 @@ export class Game {
     });
     p.on('tempo', (level, before) => {
       a.tempo(level);
-      if (level > before && level >= 2) this.hud.pop('TEMPO ' + '●'.repeat(level) + '○'.repeat(4 - level), '#7fe8ff');
+      if (level > before && level >= 2) this.hud.pop('Tempo ' + level, '#7fe8ff');
     });
     p.on('trickBank', (b) => {
       this._lastBank = { links: b.links, at: performance.now() };
@@ -505,7 +505,7 @@ export class Game {
     this.audio.play('perfect', 0.35, 0.8);
     this.cam.vista(3.2);
     const fresh = this.find(top.kind === 'crane' ? 'crane' : 'perch', top);
-    const label = top.kind === 'crane' ? 'CRANE CAB' : top.kind === 'pyramid' ? 'PYRAMID TOP' : 'CROWN';
+    const label = top.kind === 'crane' ? 'Crane cab' : top.kind === 'pyramid' ? 'Pyramid top' : 'Crown';
     this.hud.banner(label, ft + ' ft' + (fresh ? ' · new perch' : ''), 'summit');
     if (this.run) this.run.addFlow(fresh ? 12 : 4);
     // a summit cover: golden hour or sunset, and a chain of four or more that ended on the crown
@@ -806,6 +806,7 @@ export class Game {
     }
     if (this.letters) {
       this.letters.on = print;
+      this.letters.all = st.hud === 'full';
       this.letters.still = reduced;
     }
     applyPlate(this);
@@ -918,7 +919,7 @@ export class Game {
     this.input.enabled = false;
     this.input.reset();
     this.hud.show(false);
-    this.hud.showBoss(null);
+    this.hud.hush();
     this.hud.tutorial(null);
     this.player.frozen = true;
     this.applyLoadout();
@@ -1140,8 +1141,8 @@ export class Game {
     this.input.enabled = true;
     this.input.reset();
     this.hud.show(true);
+    this.hud.hush();
     this.hud.cache = {};
-    this.hud.showBoss(null);
     this.entities.level = ch.level;
     this.run.start();
     if (opts.roam) this.audio.setScene('roam');
@@ -1329,10 +1330,10 @@ export class Game {
       const d = Math.hypot(c.x - p.x, c.z - p.z) / ch.radius;
       if (d < 1.35 && d < bd) {
         bd = d;
-        name = ch.name.toUpperCase();
+        name = ch.name;
       }
     }
-    if (!this.open.active) this.districtName = name || (this.world.isLand(p.x, p.z) ? 'MANHATTAN' : 'ON THE WATER');
+    if (!this.open.active) this.districtName = name || (this.world.isLand(p.x, p.z) ? 'Manhattan' : 'On the water');
     for (const l of LANDMARKS) {
       if (found[l.id]) continue;
       const d = Math.hypot(l.x - p.x, l.z - p.z);
@@ -1354,7 +1355,7 @@ export class Game {
       if (this.run) {
         this.run.addFlow(12);
       }
-      this.hud.postcard(l, 'POSTCARD ' + this.save.landmarkCount() + ' OF ' + LANDMARKS.length + ' · +40 TIPS');
+      this.hud.postcard(l, 'Postcard ' + this.save.landmarkCount() + ' of ' + LANDMARKS.length + ' · +40 tips');
       this.audio.play('landmark', 0.8);
       const b = this.lmBeacons.get(l.id);
       if (b) {

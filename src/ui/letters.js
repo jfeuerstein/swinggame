@@ -847,13 +847,15 @@ export const LETTERING = {
 };
 
 // each moment has its own word and colours (all original onomatopoeia).  Words are punctuation, not a running
-// commentary: cd is how long (s) before the same word can be lettered again, and no two words land within GAP.
+// commentary: only the ones marked `key` are lettered (a heavy landing, a drone knocked down, a stain washed out, a
+// flagship beaten) unless the player asks for everything (settings.hud 'full' sets `all`).  cd is how long (s) before the
+// same word can be lettered again, and no two words land within GAP.
 export const SFX = {
   catch: { text: 'TWANG!', fill: '#ffe14a', shade: '#e8452c', cd: 9 },
   release: { text: 'FWOOSH!', fill: '#7fe8ff', shade: '#ff3d7f', cd: 8 },
   dash: { text: 'VWOOM!', fill: '#ff8fc8', shade: '#3fd0c9', cd: 6 },
-  slam: { text: 'THOOM!', fill: '#f6ead0', shade: '#e8452c', cd: 3 },
-  boss: { text: 'KA-BLAM!', fill: '#ffb02e', shade: '#e8452c', cd: 0 },
+  slam: { text: 'THOOM!', fill: '#f6ead0', shade: '#e8452c', cd: 3, key: true },
+  boss: { text: 'KA-BLAM!', fill: '#ffb02e', shade: '#e8452c', cd: 0, key: true },
   bail: { text: 'OOF!', fill: '#f6ead0', shade: '#7a8aa8', cd: 2 },
   chain: { text: 'SNAP!', fill: '#7fdca4', shade: '#2f6be0', cd: 2.5 },
   bounce: { text: 'BWOMP!', fill: '#ffb02e', shade: '#2f6be0', cd: 2.5 },
@@ -862,8 +864,8 @@ export const SFX = {
   flap: { text: 'FLAP-FLAP!', fill: '#f6ead0', shade: '#7a8aa8', cd: 6 },
   stick: { text: 'KTHUNK!', fill: '#f6ead0', shade: '#e8452c', cd: 3 },
   jib: { text: 'CREEAK!', fill: '#ffb02e', shade: '#1b1b2a', cd: 6 },
-  klonk: { text: 'KLONK!', fill: '#f6ead0', shade: '#e8452c', cd: 0.6 },
-  splat: { text: 'SPLASH!', fill: '#ffe14a', shade: '#ff3d7f', cd: 0 },
+  klonk: { text: 'KLONK!', fill: '#f6ead0', shade: '#e8452c', cd: 0.6, key: true },
+  splat: { text: 'SPLASH!', fill: '#ffe14a', shade: '#ff3d7f', cd: 0, key: true },
 };
 const GAP = 2;
 
@@ -874,6 +876,7 @@ export class Letters {
     this.cache = new Map();
     this.live = [];
     this.on = true;
+    this.all = false; // every word, or only the key ones
     this.still = false;
     this.cd = 0;
     this.wordCd = {};
@@ -910,7 +913,7 @@ export class Letters {
   /** A sound-effect word beside a point in the world (usually the hero). */
   sfx(kind, pos, scale = 1) {
     const d = SFX[kind];
-    if (!d || !this.on || this.cd > 0 || (this.wordCd[kind] || 0) > 0) return;
+    if (!d || !this.on || (!this.all && !d.key) || this.cd > 0 || (this.wordCd[kind] || 0) > 0) return;
     if (this.quietAt?.(pos.x, pos.z)) return; // no sound words lettered over a memorial or a burial ground
     this.cd = GAP;
     this.wordCd[kind] = d.cd;

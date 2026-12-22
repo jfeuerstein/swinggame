@@ -473,13 +473,13 @@ export class OpenWorld {
         const count = 'New · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length + ' neighbourhoods';
         if (g.letters.on)
           g.letters.titleCard(hood.name, TITLE_INKS[[...hood.name].reduce((a, c) => a + c.charCodeAt(0), 0) % TITLE_INKS.length], false, { x, z });
-        else g.hud.banner(hood.name.toUpperCase(), 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
+        else g.hud.banner(hood.name, 'Neighbourhood discovered · ' + Object.keys(d.hoods).length + ' of ' + this.hoods.length);
         g.hud.discovered(count);
         this._milestones();
         g.audio.play('landmark', 0.5, 1.2);
       }
     }
-    g.districtName = hood ? hood.name.toUpperCase() : this.world.isLand(x, z) ? 'MANHATTAN' : 'ON THE WATER';
+    g.districtName = hood ? hood.name : this.world.isLand(x, z) ? 'Manhattan' : 'On the water';
 
     if (this.t <= 0) {
       this.t = 0.35;
@@ -768,11 +768,11 @@ export class OpenWorld {
       // a main set assembles into its district's object, readable in the Album, and wins the district's variant cover
       if (main)
         g.hud.banner(
-          set.phrase || OBJECTS[m.id].toUpperCase() + ' IS COMPLETE',
+          set.phrase || OBJECTS[m.id] + ' is complete',
           'Read it in the Album. The ' + set.mediumName + ' cover is yours · +' + tips + ' tips',
           'good',
         );
-      else g.hud.banner(set.name.toUpperCase() + ' COMPLETE', 'Every one found · +' + tips + ' tips', 'good');
+      else g.hud.banner(set.name + ' complete', 'Every one found · +' + tips + ' tips', 'good');
       g.audio.play('levelup', 0.6);
       g.misprint.hit(0.5);
     }
@@ -836,7 +836,7 @@ export class OpenWorld {
     if (call && call.par) rec.par = { gold: Math.round(call.par.gold), silver: Math.round(call.par.silver) }; // remembered so the marker can show the targets next time
     if (!medal) {
       d.jobs[site.id] = rec.runs || rec.par ? rec : d.jobs[site.id];
-      g.hud.banner((label || 'JOB FAILED').toUpperCase(), info.name + ' · the marker is still there', 'bad');
+      g.hud.banner(label || 'Job failed', info.name + ' · the marker is still there', 'bad');
       g.audio.play('fail');
       this.save.commit();
       return;
@@ -855,7 +855,7 @@ export class OpenWorld {
     d.jobs[site.id] = rec;
     this._pay(pay, xp);
     const sub = info.name + ' · ' + fmtSecs(time) + (faster && rec.runs > 1 ? ' · best time' : '');
-    g.hud.banner(MEDALS[medal].toUpperCase() + (better && rec.runs > 1 ? ' · NEW MEDAL' : ''), sub, 'good');
+    g.hud.banner(MEDALS[medal] + (better && rec.runs > 1 ? ' · new medal' : ''), sub, 'good');
     g.audio.play('success');
     g.haptic(30);
     if (medal === 3) g.misprint.hit(0.5);

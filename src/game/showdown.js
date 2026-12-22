@@ -113,10 +113,8 @@ export class Showdown {
     b.shields = Array.from({ length: Math.min(this.K, (spec.shields || 4) + 2) }, () => ({ dead: false }));
     const medium = this.game.save.data.settings.media !== false && MEDIA.find((m) => m.district === r.chapter.id);
     if (medium && DISGUISES[medium.id]) this.disguise = new Disguise(b, medium.id, !!this.game.reducedMotion);
-    this.game.hud.showBoss(b);
     this.game.audio.music('boss');
     this.count = 3.2;
-    this.game.hud.banner(spec.name, (this.rule.name ? this.rule.name + ' · ' : '') + 'first to ' + this.need + ' of ' + this.K, 'warn');
   }
 
   _aim() {
@@ -158,7 +156,7 @@ export class Showdown {
         this.game.audio.play('beep', 0.6);
       }
       if (this.count <= 0) {
-        this.game.hud.countdown('GO!', this.rule.name);
+        this.game.hud.countdown('Go', this.rule.name);
         this.game.audio.play('start');
         this._aim();
       }
@@ -286,7 +284,7 @@ export class Showdown {
   }
 
   progress() {
-    return 'Stop ' + Math.min(this.K, this.live + 1) + ' of ' + this.K + ' · you ' + this.mine + ' – ' + this.theirs;
+    return 'Stop ' + Math.min(this.K, this.live + 1) + ' of ' + this.K;
   }
 
   cleanup() {
@@ -296,6 +294,5 @@ export class Showdown {
     this.disguise = null;
     if (this.pin) this.run.ents.removeBeacon(this.pin);
     this.pin = null;
-    this.game.hud.showBoss(null);
   }
 }

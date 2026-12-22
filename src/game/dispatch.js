@@ -690,11 +690,11 @@ export class Dispatch {
       const o = this._newOrder(true);
       if (!o) return false;
       if (!this.bag.length) this.focusId = o.id;
-      g.hud.banner('PRIORITY', 'Pays triple · ' + o.def.name + ' at ' + o.pick.addr, 'good');
+      g.hud.banner('Priority order', 'Pays triple · ' + o.def.name + ' at ' + o.pick.addr, 'good');
       g.audio.play('call', 0.8);
     } else if (kind === 'blackout') {
       this.dark = DARK;
-      g.hud.banner('SIGNAL LOST', 'Every Halcyon drone is stuck for ' + DARK + ' seconds', 'good');
+      g.hud.banner('Signal lost', 'Every Halcyon drone is stuck for ' + DARK + ' seconds', 'good');
       g.audio.play('zap', 0.8, 0.6);
     } else if (!this._sendPayroll()) return false;
     g.haptic(20);
@@ -732,7 +732,7 @@ export class Dispatch {
       pin: this.ents.spawnBeacon(pos.x, pos.y, pos.z, 0xf5b83d, 5, 30, 3),
       target: { key: 'payroll', pos, r: 3, knock: () => this._robbed(pay) },
     };
-    this.game.hud.banner('PAYROLL DRONE', 'Catch it and knock it down: ' + pay + ' tips', 'good');
+    this.game.hud.banner('Payroll drone', 'Catch it and knock it down: ' + pay + ' tips', 'good');
     this.game.audio.play('ring', 0.8);
     return true;
   }
@@ -772,7 +772,7 @@ export class Dispatch {
     this.payroll = null;
     this.tally.knocks++;
     this.tally.payroll = Math.round(got);
-    this.game.hud.banner('PAYDAY', '+' + Math.round(got) + ' tips off the back of a drone', 'good');
+    this.game.hud.banner('Payday', '+' + Math.round(got) + ' tips off the back of a drone', 'good');
     this.game.audio.play('coin', 1);
     this.game.audio.play('success', 0.6);
     this.game.snap('The payroll drone', 6);
@@ -844,7 +844,8 @@ export class Dispatch {
     r.pop(how, o.def.ink);
     g.audio.play('signal', 0.8);
     g.haptic(12);
-    g.hud.toast(o.def.name + ' to ' + o.drop.addr, Math.round(o.dist) + ' m · Halcyon drone ' + Math.round(this.droneETA(o)) + ' s');
+    // the sign says where to; the first of a kind says what it is like to carry
+    if (o.type !== 'parcel') g.hud.hintOnce(o.def.name + ': ' + o.def.desc[0].toLowerCase() + o.def.desc.slice(1), 3.2, 1e9, 1);
     if (this.board.length < BOARD) this.spawnT = Math.min(this.spawnT, this.deal ? 4.5 : 3 + this.rnd() * 3);
   }
 
@@ -889,26 +890,18 @@ export class Dispatch {
       g.snap('Photo finish · by ' + lead.toFixed(1) + ' s', 5);
     }
     g.hud.banner(
-      photo ? 'PHOTO FINISH' : 'DELIVERED',
-      '+' +
-        Math.round(paid) +
-        (tip >= 1 ? ' with ' + Math.round(tip) + ' tip' : '') +
-        ' · beat the drone by ' +
-        Math.round(lead) +
-        ' s' +
-        (cond ? ' · ' + cond : '') +
-        (o.stacked ? ' · stacked' : ''),
+      (photo ? 'Photo finish' : 'Delivered') + ' · +' + Math.round(paid),
+      (photo ? lead.toFixed(1) : Math.round(lead)) + ' s ahead of the drone' + (cond ? ' · ' + cond : '') + (o.stacked ? ' · stacked' : ''),
       'good',
     );
     g.audio.play('success');
     g.haptic(25);
-    // a regular's story moves on a line, told as a caption once the banner has had its moment
+    // a regular's story moves on a line (it was told on the sign as their package was picked up: src/ui/dispatchhud.js)
     if (o.regular) {
       const got = (r.save.data.regulars ||= {});
       got[o.regular.id] = Math.max(got[o.regular.id] || 0, o.regular.beat + 1);
       if (o.regular.last) this._keepsake(o.regular);
       t.regulars = (t.regulars || 0) + 1;
-      g.hud.toast(o.regular.name + (o.regular.last ? ' · the last word' : ''), '“' + o.regular.line + '”');
     }
     this.focusId = this._urgent()?.id ?? null;
     this.lastEvent = { kind: 'deliver', o, paid };
@@ -981,10 +974,10 @@ export class Dispatch {
     r.hush = 1.3;
     g.letters.sfx('splat', this.player.pos, 1.15);
     g.audio.play('splash', 0.4, 1.35);
-    if (left) return;
+    if (left) return g.hud.toast('Stain washed out', left + ' to go');
     this.tally.held = true;
     const tips = r.addCoins(RAID.bonus * n);
-    this.after = { t: 1.7, a: 'RAID OVER', b: r.chapter.name + ' stays free · ' + Math.round(tips) + ' tips from the block' }; // once the delivery has been read
+    this.after = { t: 1.7, a: 'Raid over', b: r.chapter.name + ' stays free · ' + Math.round(tips) + ' tips from the block' }; // once the delivery has been read
     g.snap('The raid on ' + this.run.chapter.name, 6);
   }
 
@@ -1052,7 +1045,7 @@ export class Dispatch {
     this.tally.strip.push('x');
     if (this.focusId === o.id) this.focusId = this._urgent()?.id ?? null;
     const what = why === 'late' ? 'Halcyon got there first' : o.type === 'coffee' ? 'Spilled' : o.type === 'fragile' ? 'Broken' : 'Ruined';
-    r.strike(what.toUpperCase(), o.def.name + ' for ' + o.drop.addr);
+    r.strike(what, o.def.name);
     this.lastEvent = { kind: why, o };
   }
 
@@ -1071,7 +1064,7 @@ export class Dispatch {
       }
       this.gone.push(o);
     }
-    if (this.bag.length) this.game.hud.banner('OVERTIME', 'Board closed · finish what you are carrying', 'warn');
+    if (this.bag.length) this.game.hud.banner('Overtime', 'Board closed · finish what you are carrying', 'warn');
     else {
       this.done = true;
       this.run.endShift();
