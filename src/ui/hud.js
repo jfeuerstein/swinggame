@@ -746,7 +746,7 @@ export class Hud {
       (!over || c?.id === 'dodge') &&
       !!(c && c.level > 0 && c.items.length) &&
       !BASIC.has(this.lesson) &&
-      !(this.game.run?.hush > 0 && !URGENT.has(c.id));
+      !((this.game.run?.hush > 0 || this.game.run?.sayT > 0.3) && !URGENT.has(c.id)); // (nor over the race's own news)
     if (sign) {
       const key = c.key + c.level;
       if (this.cache.cue !== key) {

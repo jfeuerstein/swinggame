@@ -87,6 +87,7 @@ export class DispatchHud {
     }
     const t = D.last ? 'Last call' : D.overtime ? 'Overtime' : fmtTime(Math.max(0, D.clock) + 0.99);
     this.hud.set('clock', this.hud.clock, t);
+    this.hud.flag('wordy', this.hud.stat, 'wordy', !!D.last || D.overtime); // (words are wider than a time: the rest makes room)
     this.hud.flag('clockLow', this.hud.clock, 'low', D.overtime || D.final);
     // the order being worked
     const o = D.focused,
