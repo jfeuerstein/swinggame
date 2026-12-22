@@ -290,7 +290,7 @@ export class Hud {
   }
   /** Whether something is being said already: a headline, news, a line of coaching or a lesson.  The rest waits its turn. */
   get saying() {
-    return !!this.lesson || this.bannerT > 0 || this.toastT > 0 || this.toastQ.length > 0 || this.hintT > 0 || !!this.openerEl;
+    return !!this.lesson || this.dsp.reading || this.bannerT > 0 || this.toastT > 0 || this.toastQ.length > 0 || this.hintT > 0 || !!this.openerEl;
   }
   /**
    * A one-line coaching hint.  It really is once in a while: the same words wait `gap` seconds before they

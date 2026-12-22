@@ -53,6 +53,11 @@ export class DispatchHud {
     hud.el.append(this.wind);
   }
 
+  /** A customer's note is up. */
+  get reading() {
+    return this.cache.noteT > 0 && !this.el.classList.contains('hide');
+  }
+
   hide() {
     this.el.classList.add('hide');
     this.wind.classList.add('hide');
@@ -92,7 +97,8 @@ export class DispatchHud {
         this.fDist.textContent = this.fCond.textContent = '';
         this.fEta.textContent = '+' + won.pay;
         this.fPay.textContent = 'tips';
-        this.fNote.classList.add('hide');
+        c.noteT = 0;
+        this.hud.flag('noteOff', this.fNote, 'hide', true);
       }
       c.fid = c.what = c.fpay = c.dFDist = c.dFCond = c.dFEta = undefined; // (all of it is written again after)
       for (const k of ['dFDist', 'dFCond', 'dFEta', 'asked', 'openEnd', 'ahead', 'behind']) delete this.hud.cache[k];
@@ -121,11 +127,14 @@ export class DispatchHud {
         const rg = o.regular;
         if (carried && rg) this.fNote.replaceChildren(h('b', {}, rg.name), ' “' + rg.line + '”');
         else this.fNote.textContent = carried && o.note ? '“' + o.note + '”' : '';
+        c.noteT = 0;
         c.noteT = this.fNote.textContent && !this.hud.saying ? (rg ? 6.5 : 4) : 0; // (one thing to read at a time)
-        this.fNote.classList.toggle('hide', !c.noteT);
         c.fpay = c.what = '';
       }
-      if (c.noteT > 0 && g.state === 'play' && (c.noteT -= dt) <= 0) this.fNote.classList.add('hide');
+      // (a headline or news over it: it steps aside for as long as that takes)
+      const aside = this.hud.bannerT > 0 || this.hud.toastT > 0;
+      if (c.noteT > 0 && g.state === 'play' && !aside) c.noteT -= dt;
+      this.hud.flag('noteOff', this.fNote, 'hide', aside || !(c.noteT > 0));
       // before it is taken, what it is; from then on what it asks for, and the bonus that has earned so far
       let what = (o.last ? 'Last call · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace ×2 · ' : '') + o.def.name,
         some = 0;
