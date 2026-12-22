@@ -8,6 +8,8 @@ import { CHAPTERS, xpForLevel } from './chapters.js';
 import { Emitter } from '../core/util.js';
 import { CREW, CREW_START, OLD_SUIT, CREW_PERK } from '../player/crew.js';
 import { unlocked as districtUnlocked, ownedTools } from './campaign.js';
+import { CHARM_BY_ID, LINE_BY_ID, KEEP_OF } from './keepsakes.js';
+import { REGULARS } from './customers.js';
 
 const KEY = 'skyhook.save.v1';
 
@@ -23,6 +25,12 @@ function fresh() {
     suits: { [CREW_START]: 1 },
     suit: CREW_START, // the crew you can play as (src/player/crew.js)
     stats: { shifts: 0, calls: 0, drones: 0, distance: 0, perfects: 0, bestFlow: 0, topSpeed: 0, playTime: 0 },
+    // what the regulars gave, or tips bought (src/game/keepsakes.js): id -> 1, the charm worn and the line in use
+    keeps: {},
+    charm: '',
+    line: '',
+    raid: null, // Halcyon back over a free district: { id, n, stains } (src/game/campaign.js), and shifts since the last one
+    calm: 0,
     daily: {}, // yyyy-mm-dd -> best pay
     rivals: {}, // medium id -> { wins, runs, best }  (src/game/rival.js)
     plates: {},
@@ -155,6 +163,12 @@ export class Save extends Emitter {
     }
     // a save from before the city had anything to lose: Halcyon is already there if any work has been done
     if (d.fell === undefined) out.fell = out.stats.shifts > 0 || Object.keys(out.chapters || {}).length > 0;
+    // a regular's story already heard out has its keepsake waiting; nothing worn that is not owned
+    out.keeps = Object.fromEntries(Object.keys(out.keeps || {}).filter((id) => CHARM_BY_ID[id] || LINE_BY_ID[id]).map((id) => [id, 1])); // prettier-ignore
+    for (const [id, r] of Object.entries(REGULARS)) if (KEEP_OF[id] && (out.regulars?.[id] || 0) >= r.beats.length) out.keeps[KEEP_OF[id].id] = 1;
+    if (!out.keeps[out.charm] || !CHARM_BY_ID[out.charm]) out.charm = '';
+    if (!out.keeps[out.line] || !LINE_BY_ID[out.line]) out.line = '';
+    if (!out.raid || !Array.isArray(out.raid.stains) || !out.chapters[out.raid.id]) out.raid = null;
     out.v = 3;
     return out;
   }
@@ -271,6 +285,7 @@ export class Save extends Emitter {
     for (const t of kit ? kit.map((id) => TOOL_BY_ID[id]) : ownedTools(this)) t.apply(stats, mods); // the kit: always on
     const knack = kit ? null : CREW_PERK[this.data.suit];
     if (knack) knack.apply(stats, mods); // the courier on the line: their knack
+    if (!kit) CHARM_BY_ID[this.data.charm]?.apply(stats, mods); // ...and the charm they wear
     for (const [id, n] of Object.entries(held)) {
       const m = MOD_BY_ID[id];
       if (m && n > 0) m.apply(stats, mods, n);

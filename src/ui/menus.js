@@ -6,9 +6,12 @@ import { icon } from './icons.js';
 import { fmtNum } from '../core/util.js';
 import { CHAPTERS, ROAM_START, xpForLevel } from '../game/chapters.js';
 import { TOOLS, TOOL_BY_ID } from '../game/gear.js';
+import { shareShift } from './sharecard.js';
 import { MODS, RARITY, TAGS, MOD_UNLOCK_LEVEL, MOD_BY_ID, rollDraft } from '../game/mods.js';
 import { LANDMARKS } from '../game/landmarks.js';
 import { CREW, CREW_HINT, CREW_PRICE } from '../player/crew.js';
+import { CHARMS, LINES, isCharm } from '../game/keepsakes.js';
+import { REGULARS } from '../game/customers.js';
 import { TIMES } from '../world/sky.js';
 import { todayStr } from '../game/run.js';
 import { BUILD } from '../version.js';
@@ -16,7 +19,7 @@ import { MEDIA } from '../world/media.js';
 import { wonPlates, applyPlate } from '../game/plates.js';
 import { OBJECTS } from '../game/portfolio.js';
 import { RIVALS, REMATCH_TIERS } from '../game/rival.js';
-import { share, isFreed, showdownReady, district, ownedTools, hasTool, frontline, RECRUIT, SHOWDOWN_SHARE, ORDER } from '../game/campaign.js';
+import { share, isFreed, showdownReady, district, ownedTools, hasTool, frontline, RECRUIT, SHOWDOWN_SHARE, ORDER, RAID, raid } from '../game/campaign.js';
 import { PACKAGES, DISTRICT_PACKAGE, packagePool } from '../game/packages.js';
 import { CREW_PERK } from '../player/crew.js';
 import { SHIFT_TIME } from '../game/dispatch.js';
@@ -147,12 +150,14 @@ export class Menus {
     const unlocked = this.save.chapterUnlocked(this.chapter),
       freed = isFreed(this.save, ch.id),
       ready = showdownReady(this.save, ch.id),
-      pct = Math.round(share(this.save, ch.id) * 100);
+      pct = Math.round(share(this.save, ch.id) * 100),
+      bad = raid(this.save), // Halcyon back over a free district
+      raided = bad && bad.id === ch.id;
     const pkg = PACKAGES[DISTRICT_PACKAGE[ch.id]],
       who = RECRUIT[ch.id],
       reward = TOOL_BY_ID[ch.reward];
     // where the district stands: held, contested (its flagship will race you) or free
-    const status = !unlocked ? 'Locked' : freed ? 'Free' : ready ? 'Contested' : 'Halcyon’s';
+    const status = !unlocked ? 'Locked' : raided ? 'Raided' : freed ? 'Free' : ready ? 'Contested' : 'Halcyon’s';
     // the hub is the cover of this week's comic: the masthead, an issue box (the courier's level) and a blurb
     // the first screen is all of this and no more: the cover, the hero, and what to press
     const fold = h('div', { class: 'fold' + (rookie ? ' all' : '') });
@@ -162,22 +167,38 @@ export class Menus {
         { class: 'title cover' },
         h('div', { class: 'issue', 'aria-hidden': 'true' }, 'No.', h('b', {}, String(d.level)), h('small', {}, 'Courier ed.')),
         h('h1', {}, 'Skyhook', h('small', {}, 'New York')),
-        h(
-          'div',
-          { class: 'blurb' },
-          before
-            ? 'New York, delivered by hand!'
-            : freed && !frontline(this.save)
-              ? 'The city is yours. Keep it that way!'
-              : 'One courier against a sky full of drones!',
-        ),
+        bad && !raided
+          ? // the headline is the way there
+            h(
+              'button',
+              {
+                class: 'blurb news',
+                onclick: this.click(() => {
+                  this.chapter = ORDER.indexOf(bad.id);
+                  this.showHub();
+                }, 'tab'),
+              },
+              'Halcyon is back over ' + DISTRICT_NAME[bad.id] + '!',
+              icon('right'),
+            )
+          : h(
+              'div',
+              { class: 'blurb' },
+              before
+                ? 'New York, delivered by hand!'
+                : raided
+                  ? 'They came back. Wash them out!'
+                  : freed && !frontline(this.save)
+                    ? 'The city is yours. Keep it that way!'
+                    : 'One courier against a sky full of drones!',
+            ),
       ),
       h('div', { style: 'flex:1 0 12vh' }),
       before
         ? ''
         : h(
             'div',
-            { class: 'card sel district strip' + (freed ? ' freed' : ready ? ' ready' : '') },
+            { class: 'card sel district strip' + (raided ? ' raided' : freed ? ' freed' : ready ? ' ready' : '') },
             h(
               'div',
               { class: 'row' },
@@ -190,8 +211,13 @@ export class Menus {
                   'div',
                   { class: 'mkt' },
                   h('span', { class: 'st' }, status),
-                  h('div', { class: 'sb' }, h('i', { style: 'width:' + pct + '%' }), h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' })),
-                  h('span', { class: 'k' }, 'You ' + pct + '%'),
+                  h(
+                    'div',
+                    { class: 'sb' },
+                    h('i', { style: 'width:' + (raided ? (1 - bad.stains.length / bad.n) * 100 : pct) + '%' }),
+                    raided ? '' : h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' }),
+                  ),
+                  h('span', { class: 'k' }, raided ? bad.stains.length + (bad.stains.length === 1 ? ' stain' : ' stains') : 'You ' + pct + '%'),
                 ),
               ),
               h('button', { class: 'ibtn', 'aria-label': 'Next district', onclick: step(1) }, icon('right')),
@@ -210,8 +236,18 @@ export class Menus {
         : h(
             'button',
             { class: 'btn', onclick: pack({}) },
-            rookie ? 'First shift' : 'Start shift',
-            h('small', {}, before ? 'Learn the line over Midtown' : rookie ? 'Take the city back' : mins + ' · beat the drones'),
+            rookie ? 'First shift' : raided ? 'Defend' : 'Start shift',
+            h(
+              'small',
+              {},
+              before
+                ? 'Learn the line over Midtown'
+                : rookie
+                  ? 'Take the city back'
+                  : raided
+                    ? 'Every delivery washes out a stain · pays ' + Math.round((RAID.pay - 1) * 100) + '% more'
+                    : mins + ' · beat the drones',
+            ),
           );
     const more = [
       ready && unlocked ? h('button', { class: 'btn y', onclick: pack({}) }, 'Shift', h('small', {}, mins)) : null,
@@ -254,7 +290,11 @@ export class Menus {
             'div',
             { class: 'note', style: 'margin:6px 0 0;text-align:center' },
             freed
-              ? ['Free since you beat ' + ch.boss.name + '. Best shift ', ...coins(rec.best || 0), '.']
+              ? [
+                  raided ? 'Halcyon is back, but the district stays yours. Best shift ' : 'Free since you beat ' + ch.boss.name + '. Best shift ',
+                  ...coins(rec.best || 0),
+                  '.',
+                ]
               : ready
                 ? ch.boss.name + ' will race you for it: first to most stops frees ' + ch.name + '.'
                 : 'Out-deliver Halcyon here (' + Math.round(SHOWDOWN_SHARE * 100) + '% of the deliveries) and ' + ch.boss.name + ' comes out to race.',
@@ -282,6 +322,32 @@ export class Menus {
 
   // the kit: six route tools, one for each district, always on from the day that district is free
   _gear(body) {
+    const views = [
+      ['kit', 'Tools'],
+      ['charms', 'Charms'],
+      ['lines', 'Lines'],
+    ];
+    this.kit ||= 'kit';
+    body.append(
+      h(
+        'div',
+        { class: 'seg', style: 'margin:2px 0 4px' },
+        ...views.map(([v, label]) =>
+          h(
+            'button',
+            {
+              class: this.kit === v ? 'on' : '',
+              onclick: this.click(() => {
+                this.kit = v;
+                this.showHub();
+              }, 'tab'),
+            },
+            label,
+          ),
+        ),
+      ),
+    );
+    if (this.kit !== 'kit') return this._keeps(body, this.kit === 'charms');
     const owned = new Set(ownedTools(this.save).map((t) => t.id));
     body.append(h('div', { class: 'sec', style: 'margin-top:2px' }, 'Kit · ' + owned.size + ' of ' + TOOLS.length));
     for (const t of TOOLS) {
@@ -306,6 +372,88 @@ export class Menus {
       );
     }
     body.append(h('div', { class: 'note' }, 'Win a district back from Halcyon and its tool goes in the kit for good.'));
+  }
+
+  /** The charms or the lines: owned ones to put on, the rest with who gives them and what they cost (src/game/keepsakes.js). */
+  _keeps(body, charms) {
+    const d = this.save.data,
+      list = charms ? CHARMS : LINES,
+      slot = charms ? 'charm' : 'line';
+    const wear = (id) => {
+      d[slot] = id;
+      this.save.commit();
+      if (!charms) this.game.avatar.setLine(id);
+      this.showHub();
+    };
+    body.append(
+      h('div', { class: 'sec' }, charms ? 'Charms · wear one' : 'Lines · what you swing on'),
+      h(
+        'div',
+        { class: 'note', style: 'margin:0 0 8px' },
+        charms ? 'Each gives something and takes something. ' : 'Only looks: every line goes gold when it is time to let go. ',
+        'A regular who has told you their whole story gives you theirs; tips buy the rest.',
+      ),
+    );
+    if (!charms) {
+      const c = CREW[d.suit];
+      body.append(
+        h(
+          'button',
+          { class: 'card keep' + (d.line ? '' : ' sel'), onclick: this.click(() => wear(''), 'equip') },
+          h('i', { class: 'ln', style: 'background:' + c.rope }),
+          h('div', { class: 'grow' }, h('h3', {}, 'House line'), h('div', { class: 's' }, c.name + '’s own')),
+          d.line ? '' : icon('check'),
+        ),
+      );
+    }
+    for (const k of list) {
+      const own = !!d.keeps[k.id],
+        on = d[slot] === k.id,
+        afford = d.coins >= k.price,
+        r = k.from && REGULARS[k.from],
+        told = r ? Math.min(r.beats.length, d.regulars?.[k.from] || 0) : 0;
+      body.append(
+        h(
+          'button',
+          {
+            class: 'card keep' + (on ? ' sel' : '') + (own ? '' : ' lock'),
+            onclick: () => {
+              if (!own) {
+                if (!afford) {
+                  this.game.audio.play('deny', 0.6);
+                  return;
+                }
+                this.save.addCoins(-k.price);
+                d.keeps[k.id] = 1;
+              }
+              this.game.audio.play(own ? 'equip' : 'upgrade');
+              wear(on && charms ? '' : k.id); // a charm comes off again
+            },
+          },
+          charms ? emblem(k.glyph, 'rare') : h('i', { class: 'ln', style: 'background:' + k.css }),
+          h(
+            'div',
+            { class: 'grow' },
+            h('h3', {}, k.name),
+            charms
+              ? h('div', { class: 's pm' }, h('b', {}, '+ '), k.plus, h('br'), h('b', { class: 'm' }, '− '), k.minus[0].toUpperCase() + k.minus.slice(1))
+              : '',
+            own
+              ? r
+                ? h('div', { class: 's from' }, 'From ' + r.name)
+                : ''
+              : h(
+                  'div',
+                  { class: 's from' },
+                  r
+                    ? r.name + ', ' + DISTRICT[r.district] + ': ' + (told ? told + ' of ' + r.beats.length + ' of their story told' : 'hear their story')
+                    : 'From the shop on Canal St',
+                ),
+          ),
+          own ? (on ? icon('check') : '') : h('span', { class: 'btn sm' + (afford ? ' y' : ' off'), style: 'pointer-events:none' }, ...coins(k.price)),
+        ),
+      );
+    }
   }
 
   _cards(body) {
@@ -1403,6 +1551,23 @@ export class Menus {
     return [h('div', { class: 'sec' }, 'This shift, in panels'), page];
   }
 
+  /** Share: the shift as a picture and a line of text (src/ui/sharecard.js), through the phone's own share sheet. */
+  _shareBtn(r) {
+    let busy = false;
+    const b = h('button', { class: 'btn g' }, 'Share');
+    b.onclick = this.click(async () => {
+      if (busy) return;
+      busy = true;
+      const how = await shareShift(r, this.game.snaps || []).catch(() => '');
+      if (how && how !== 'shared') {
+        b.textContent = how === 'saved' ? 'Saved' : 'Copied';
+        setTimeout(() => (b.textContent = 'Share'), 2200);
+      }
+      busy = false;
+    }, 'tab');
+    return b;
+  }
+
   summary(r, onDone) {
     const body = h('div', { class: 'body' });
     const unl = (u) =>
@@ -1416,15 +1581,20 @@ export class Menus {
               ? ['suits', 'Joined the crew: ', CREW[u.suit].name]
               : u.type === 'tips'
                 ? ['coin', 'Level ' + u.level + ' bonus: ', u.n + ' tips']
-                : u.type === 'district'
-                  ? ['shift', 'District open: ', DISTRICT_NAME[u.id]]
-                  : ['cards', 'Album page complete: ', DISTRICT_NAME[u.district]];
+                : u.type === 'keep'
+                  ? [isCharm(u.keep) ? u.keep.glyph : 'swing', 'A keepsake from ' + u.who + ': ', u.keep.name]
+                  : u.type === 'district'
+                    ? ['shift', 'District open: ', DISTRICT_NAME[u.id]]
+                    : ['cards', 'Album page complete: ', DISTRICT_NAME[u.district]];
     const D = r.dispatch,
       sd = r.showdown,
       m = r.market,
       media = this.game.world.media;
     if (m) this.game.syncHeld(); // what this shift printed, less what slipped
-    const inked = m && !isFreed(this.save, r.chapter.id) && media.inked ? Math.round(media.inked(r.chapter.id) * 100) : -1;
+    const bad = raid(this.save),
+      freed = !!m && isFreed(this.save, r.chapter.id),
+      left = freed && bad?.id === r.chapter.id ? bad.stains.length : 0;
+    const inked = m && (!freed || left) && media.inked ? Math.round(media.inked(r.chapter.id) * 100) : -1;
     const title = sd ? (r.victory ? r.chapter.name + ' is free' : 'Beaten to the door') : r.victory ? 'Shift report' : 'Off shift';
     // the shift report: what you delivered, what Halcyon got, and where the district stands now
     const report = D
@@ -1435,6 +1605,7 @@ export class Menus {
           ['Broken or spilled', D.broken],
           ['Left to Halcyon', D.lost],
           D.knocks ? ['Drones knocked down', D.knocks] : null,
+          D.washed ? ['Stains washed out', D.washed] : null,
           D.left ? ['Still in the bag', D.left] : null,
           ['Pay', coins(D.pay)],
           ['Tips (style, lead)', coins(D.tips)],
@@ -1488,28 +1659,69 @@ export class Menus {
                     'div',
                     {},
                     h('b', {}, inked + '%'),
-                    h('span', {}, 'of ' + r.chapter.name + ' back in colour'),
+                    h('span', {}, 'of ' + r.chapter.name + (freed ? ' in colour' : ' back in colour')),
                     r.ink.length ? h('small', {}, 'Ringed: this shift’s ' + (r.ink.length === 1 ? 'delivery' : r.ink.length + ' deliveries')) : '',
                   ),
                 )
               : '',
-            h('div', { class: 'rar', style: 'text-align:center' }, 'Market share · ' + r.chapter.name),
-            h(
-              'div',
-              { class: 'mkt' },
-              h('span', { class: 'k', style: 'color:var(--ink2)' }, Math.round(m.before * 100) + '%'),
-              h('div', { class: 'sb' }, h('i', { style: 'width:' + Math.round(m.after * 100) + '%' }), h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' })),
-              h('span', { class: 'k' }, Math.round(m.after * 100) + '%'),
-            ),
+            freed
+              ? h('div', { class: 'rar', style: 'text-align:center' }, r.chapter.name + ' · free')
+              : h('div', { class: 'rar', style: 'text-align:center' }, 'Market share · ' + r.chapter.name),
+            freed
+              ? ''
+              : h(
+                  'div',
+                  { class: 'mkt' },
+                  h('span', { class: 'k', style: 'color:var(--ink2)' }, Math.round(m.before * 100) + '%'),
+                  h(
+                    'div',
+                    { class: 'sb' },
+                    h('i', { style: 'width:' + Math.round(m.after * 100) + '%' }),
+                    h('b', { style: 'left:' + SHOWDOWN_SHARE * 100 + '%' }),
+                  ),
+                  h('span', { class: 'k' }, Math.round(m.after * 100) + '%'),
+                ),
             h(
               'div',
               { class: 'note', style: 'margin:6px 0 0;text-align:center' },
-              m.opened
-                ? r.chapter.boss.name + ' will race you now: Showdown is open on the City tab.'
-                : m.after >= SHOWDOWN_SHARE
-                  ? 'The showdown is open on the City tab.'
-                  : 'Showdown at ' + Math.round(SHOWDOWN_SHARE * 100) + '%. Deliver more than Halcyon takes; every late or broken order counts for it.',
+              freed
+                ? D.held
+                  ? 'The raid is over. Every stain is out, and the block paid you for it.'
+                  : left
+                    ? left + (left === 1 ? ' stain' : ' stains') + ' still to wash out here.'
+                    : 'No sign of Halcyon here.'
+                : m.opened
+                  ? r.chapter.boss.name + ' will race you now: Showdown is open on the City tab.'
+                  : m.after >= SHOWDOWN_SHARE
+                    ? 'The showdown is open on the City tab.'
+                    : 'Showdown at ' + Math.round(SHOWDOWN_SHARE * 100) + '%. Deliver more than Halcyon takes; every late or broken order counts for it.',
             ),
+          )
+        : null,
+      // Halcyon's answer to a shift worked somewhere else
+      r.trouble
+        ? h(
+            'div',
+            { class: 'card district raided trouble' },
+            media.sketch
+              ? h(
+                  'div',
+                  { class: 'inkmap' },
+                  media.sketch(r.trouble.id, 2),
+                  h(
+                    'div',
+                    {},
+                    h('b', {}, r.trouble.began ? 'Raid!' : 'It is spreading'),
+                    h(
+                      'span',
+                      {},
+                      r.trouble.began
+                        ? 'Halcyon is back over ' + DISTRICT_NAME[r.trouble.id] + '. Deliver there to wash it out.'
+                        : 'Nobody has answered the raid on ' + DISTRICT_NAME[r.trouble.id] + '.',
+                    ),
+                  ),
+                )
+              : '',
           )
         : null,
       h('div', { class: 'card' }, ...report.filter(Boolean).map(([k, v]) => h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, ...[].concat(v))))),
@@ -1537,7 +1749,8 @@ export class Menus {
       body,
       h(
         'div',
-        { class: 'foot' },
+        { class: 'foot' + (D && D.delivered ? ' two' : '') },
+        D && D.delivered ? this._shareBtn(r) : '',
         h(
           'button',
           {

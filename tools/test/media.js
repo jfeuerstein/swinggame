@@ -714,6 +714,23 @@ const { open } = require('./harness');
         ok('stain: a patch of a free district goes grey and the rest does not', map.isHeld(far.x, far.z) && !map.isHeld(hp.x, hp.z) && map.heldActive, {
           free: map.inked('midtown'),
         });
+        // a delivery near it washes it out, from the delivery's door outward, and leaves nothing behind
+        const red = () => map._hdata.reduce((a, v, i) => a + (i % 2 ? 0 : v), 0);
+        const before = red(),
+          gone = map.wash(far.x + 150, far.z);
+        run(0.04);
+        const yet = map.isHeld(far.x, far.z);
+        run(2);
+        ok(
+          'wash: a stain goes from the delivery outward and is gone from the map',
+          gone && yet && !map.isHeld(far.x, far.z) && before > 0 && red() === 0 && !map.heldActive && !map.wave,
+          {
+            before,
+            after: red(),
+            yet,
+          },
+        );
+        ok('...with none left there is nothing to wash', map.wash(far.x, far.z) === null);
       }
       map.setHeld(['midtown']);
       const again = map.isHeld(hp.x, hp.z);

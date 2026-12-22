@@ -98,7 +98,7 @@ export const CREW_HINT = {
  * on the line).  `apply(stats, mods)` works like a gear item's.
  */
 export const CREW_PERK = {
-  tobi: { name: 'Steady Hands', desc: 'Fragile packages and coffee take 30% less damage', apply: (s, m) => (m.care *= 0.7) },
+  tobi: { name: 'Steady Hands', desc: 'Fragile packages and coffee take 40% less damage', apply: (s, m) => (m.care *= 0.6) },
   rosa: { name: 'On the Beat', desc: 'A wider perfect-release window', apply: (s) => (s.sweet += 0.06) },
   kenji: { name: 'Route Planner', desc: 'Halcyon drones launch 4 s later', apply: (s, m) => (m.droneDelay += 4) },
   sol: {
@@ -110,9 +110,30 @@ export const CREW_PERK = {
     },
   },
   june: { name: 'Quick Line', desc: 'Reels in and out half again as fast', apply: (s) => (s.reel *= 1.5) },
-  nico: { name: 'Big Bag', desc: 'Carries three orders at once', apply: (s) => (s.bag = Math.max(s.bag, 3)) },
-  imani: { name: 'High Bounce', desc: 'Awnings send you 30% higher', apply: (s) => (s.bounce *= 1.3) },
-  ari: { name: 'Shortcut Sense', desc: 'Hidden perches show on the minimap', apply: (s, m) => (m.scout = 1) },
+  nico: {
+    name: 'Big Bag',
+    desc: 'Carries three orders at once, but the drones launch 2 s sooner',
+    apply: (s, m) => {
+      s.bag = Math.max(s.bag, 3);
+      m.droneDelay -= 2;
+    },
+  },
+  imani: {
+    name: 'High Bounce',
+    desc: 'Awnings send you 30% higher and give a boost back',
+    apply: (s, m) => {
+      s.bounce *= 1.3;
+      m.lift = 1;
+    },
+  },
+  ari: {
+    name: 'Shortcut Sense',
+    desc: 'Hidden perches show on the minimap, and a pickup counts from 12 m further off',
+    apply: (s, m) => {
+      m.scout = 1;
+      m.grab += 12;
+    },
+  },
 };
 // or hire them outright with tips
 export const CREW_PRICE = { rosa: 1500, kenji: 3000, june: 5000, nico: 6000, imani: 2500, sol: 4000, ari: 8000 };

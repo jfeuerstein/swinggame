@@ -6,10 +6,10 @@ import * as THREE from 'three';
 import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
 import { CALLS } from './calls.js';
 import { rollDraft, MOD_BY_ID } from './mods.js';
-import { xpForLevel, CHAPTERS } from './chapters.js';
+import { xpForLevel, CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
 import { Dispatch, SHIFT_TIME } from './dispatch.js';
 import { Showdown } from './showdown.js';
-import { recordShift, against, free, share, district, isFreed, ORDER } from './campaign.js';
+import { recordShift, against, free, share, district, isFreed, tickRaid, ORDER } from './campaign.js';
 import { CARRY_NONE } from './packages.js';
 import { Knocker } from './knock.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
@@ -77,6 +77,7 @@ export class Run {
     }
     this.showdown = opts.showdown ? new Showdown(this) : null;
     this.player.carry = CARRY_NONE;
+    this.gifts = []; // what regulars have given the courier this run (dispatch.js _keepsake)
     this.hush = 0; // seconds the HUD's move signs keep quiet for, while something big is on the page
     this.ink = []; // the blots of colour this run's deliveries have printed (src/world/media.js splash)
     // The first shift of a save is when Halcyon comes: the city is in full colour until then.  A courier who has not
@@ -151,6 +152,7 @@ export class Run {
       g.hud.pop('POINT LAUNCH', '#f6ead0', true);
     });
     on(p, 'mantle', () => this.addFlow(1.5));
+    on(p, 'bounce', () => this.mods.lift && (p.dash = Math.min(p.stats.dashCharges, p.dash + 1))); // High Bounce
     // the city's own surfaces: they ride on the trick chain, and each keeps the Flow up
     for (const [ev, f] of [
       ['rail', 3],
@@ -441,11 +443,12 @@ export class Run {
       return;
     }
     this.strikes++;
-    g.hud.banner(title, sub + ' · strike ' + this.strikes + ' of ' + MAX_STRIKES, 'bad');
+    const most = this.mods.strikes;
+    g.hud.banner(title, sub + ' · strike ' + this.strikes + ' of ' + most, 'bad');
     g.audio.play('fail');
     g.haptic(40);
     this.addFlow(-30, true);
-    if (this.strikes >= MAX_STRIKES) this.end(false, 'Three strikes — dispatch pulled you off shift');
+    if (this.strikes >= most) this.end(false, (most === 2 ? 'Two' : 'Three') + ' strikes — dispatch pulled you off shift');
   }
 
   /** The dispatch shift's clock ran out and the bag is empty. */
@@ -760,9 +763,25 @@ export class Run {
       unlocked.push(...free(this.save, ch.id));
       this.game.world.media.liberate?.(ch.id, this.player.pos.x, this.player.pos.z);
     }
+    unlocked.push(...this.gifts);
     const s = d.stats;
     // (a shift left before anything was delivered is not one worked: the first one's coaching and slack still wait)
     if (victory || this.callsDone || this.showdown) s.shifts++;
+    // Halcyon's answer: a raid on ground already won back (src/game/campaign.js)
+    let trouble = null;
+    if (!this.daily && (victory || this.callsDone || this.showdown)) {
+      const w = this.game.world;
+      trouble = tickRaid(
+        this.save,
+        ch.id,
+        (id, taken) => {
+          const c = CHAPTER_BY_ID[id],
+            q = w.project(c.lat, c.lon);
+          return w.media.spotFor(id, { x: q.x, z: q.z, r: c.radius * 1.05 }, taken, this.draftRnd);
+        },
+        this.draftRnd,
+      );
+    }
     s.calls += this.callsDone;
     s.distance += this.stat.distance;
     s.perfects += this.stat.perfects;
@@ -786,6 +805,7 @@ export class Run {
       total: report ? report.delivered + report.late + report.broken : this.showdown ? this.showdown.K : 0,
       dispatch: report,
       market,
+      trouble, // { id, began }: a raid that began or grew after this one
       ink: this.ink,
       showdown: this.showdown ? { mine: this.showdown.mine, theirs: this.showdown.theirs, K: this.showdown.K, need: this.showdown.need } : null,
       stat: this.stat,

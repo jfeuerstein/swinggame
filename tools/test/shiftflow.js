@@ -101,6 +101,7 @@ const ok = (cond, name, info) => {
         victory: r && r.victory,
         stars: r && r.stars,
         delivered: r && r.dispatch && r.dispatch.delivered,
+        settled: r && r.dispatch && r.dispatch.delivered + r.dispatch.late + r.dispatch.broken,
         market: r && r.market,
         text: document.body.textContent,
       };
@@ -110,6 +111,30 @@ const ok = (cond, name, info) => {
       delivered: res.delivered,
       stars: res.stars,
     });
+    // a shift to show someone: a square for each order in the text, and a picture
+    const shared = await page.evaluate(async () => {
+      const m = await import('./src/ui/sharecard.js'),
+        r = game.run.result,
+        c = await m.shareCard(r, game.snaps);
+      const g = c.getContext('2d').getImageData(540, 500, 1, 1).data;
+      return {
+        text: m.shareText(r),
+        size: [c.width, c.height],
+        drawn: g[3] === 255,
+        btn: [...document.querySelectorAll('.foot .btn')].map((b) => b.textContent),
+      };
+    });
+    ok(
+      shared.text.split('\n').length === 3 &&
+        [...shared.text.split('\n')[1]].length === res.settled &&
+        shared.text.includes(opts.daily ? 'daily' : 'Midtown') &&
+        !/http/.test(shared.text) &&
+        shared.size[0] === 1080 &&
+        shared.drawn &&
+        shared.btn.join() === 'Share,Continue',
+      label + ': the report can be shared as a picture and a line of squares',
+      shared,
+    );
     if (opts.daily) ok(!res.market, label + ': a daily does not move any district’s share', res.market);
     else
       ok(
@@ -251,6 +276,41 @@ const ok = (cond, name, info) => {
     ok(r.practice.join() === '1,0,0' && r.leg > 200 && r.leg < 360, '...which cannot be lost for good', { ...r.practice, leg: r.leg });
     ok(r.delivered.join() === '1,true,false,false,true,1,true', '...and whose delivery brings back colour, the board and the clock', r.delivered);
     ok(r.kept >= 1 && r.hub.join() === '6,false', 'the colour a shift brings back stays', { kept: r.kept, hub: r.hub });
+  }
+
+  // ---- the Crew tab shows the courier, whichever district's roof they are on: the camera stays on their side of the
+  // parapet all the way across its sway, and they face it
+  {
+    const r = await page.evaluate(() => {
+      const g = game,
+        city = g.world.city,
+        bad = [];
+      for (let i = 0; i < 6; i++) {
+        g._previewed = -1;
+        g.previewChapter(i);
+        g.previewSuit();
+        const o = g.cam.orbit,
+          p = g.player.pos,
+          roof = city.heightAt(p.x, p.z);
+        if (o.base === undefined) {
+          bad.push([i, 'no clear side']);
+          continue;
+        }
+        for (const k of [-1, -0.5, 0, 0.5, 1]) {
+          const a = o.base + o.sweep * k;
+          for (let d = 0.5; d <= o.radius; d += 0.5)
+            if (Math.abs(city.heightAt(p.x + Math.sin(a) * d, p.z + Math.cos(a) * d) - roof) > 0.4) {
+              bad.push([i, k, d]);
+              break;
+            }
+        }
+        const face = -Math.sin(g.player.heading) * Math.sin(o.base) - Math.cos(g.player.heading) * Math.cos(o.base);
+        if (face < 0.95) bad.push([i, 'turned away', +face.toFixed(2)]);
+      }
+      g.toHub();
+      return bad;
+    });
+    ok(r.length === 0, "the Crew tab has the courier in full view and facing you on every district's roof", r.slice(0, 6));
   }
 
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3));

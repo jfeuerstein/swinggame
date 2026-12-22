@@ -13,7 +13,8 @@
 // dispatch test (tools/test/dispatch.js) measures a bot against it.
 import { TAU, clamp, hashStr, mulberry32 } from '../core/util.js';
 import { PACKAGES, Parcel, packagePool, pickPackage, bagCarry, bagSpeed, applyCombos } from './packages.js';
-import { ORDER, isFreed, hasTool } from './campaign.js';
+import { ORDER, isFreed, hasTool, raid, washStain, RAID } from './campaign.js';
+import { KEEP_OF, isCharm } from './keepsakes.js';
 import { noteFor, pickRegular } from './customers.js';
 
 export const SHIFT_TIME = 300;
@@ -103,6 +104,7 @@ export class Dispatch {
     this.nextId = 1;
     this.spawnT = 0;
     this.pool = packagePool(this.district, ORDER);
+    this.raid = !run.daily && raid(run.save)?.id === this.district ? raid(run.save) : null; // Halcyon is back over free ground here (campaign.js)
     this.rnd = mulberry32(run.seed ^ 0x2c1b3c6d);
     this.crnd = mulberry32(run.seed ^ 0x51a7e5); // customers' notes and regulars: their own stream, so the orders stay as tuned
     this.tally = {
@@ -120,6 +122,7 @@ export class Dispatch {
       knocks: 0,
       best: null,
       byType: {},
+      strip: [], // how each order went, in the order it happened (src/ui/sharecard.js)
     };
     this.combos = []; // what the packages in the bag are doing together (packages.js bagCombos)
     // a courier's first shift is coached: one line the first time each idea comes up (see _coach)
@@ -211,7 +214,7 @@ export class Dispatch {
   }
 
   /** Rolls a package and its two addresses, the pickup a short way from `p`: `rnd` for what, `spot` for where. */
-  _place(p, rnd, spot, most, crowded, set = null) {
+  _place(p, rnd, spot, most, crowded, set = null, priority = false) {
     const r = this.run,
       L = this.L;
     const type = set ? set.type : pickPackage(this.pool, rnd),
@@ -222,8 +225,10 @@ export class Dispatch {
     const street = type === 'hot' || type === 'coffee';
     let pick = null,
       drop = null,
+      stain = null,
       sky = false;
     for (let tries = 0; tries < most && !drop; tries++) {
+      stain = null;
       pick = r.pickSpot(p0, p1, street ? 'street' : where, { x: p.x, z: p.z }, spot);
       if (!pick || crowded(pick)) {
         pick = null;
@@ -234,6 +239,15 @@ export class Dispatch {
         drop = this._skyRoof(pick, rnd);
         sky = !!drop;
       }
+      // in a raid most orders go to a door in the grey: that is what delivering there washes out
+      if (!drop && this.raid && !priority) {
+        const q = this._stain(pick);
+        if (q) {
+          drop = r.pickSpot(0, q[2] * 0.55, where, { x: q[0], z: q[1] }, spot);
+          if (drop && Math.hypot(drop.x - pick.x, drop.z - pick.z) < 180) drop = null;
+          stain = drop ? q : null;
+        }
+      }
       if (!drop) drop = r.pickSpot(d0, d1, where, pick, spot);
       if (set && drop && !this.game.world.media.isHeld(drop.x, drop.z)) drop = null; // somewhere it will make a difference
       // not over a supertall: a drone that has to climb three hundred metres and come back down for a short hop
@@ -243,7 +257,21 @@ export class Dispatch {
         if (lp.len > 1.9 * courierDist(pick, drop) + 120) drop = null;
       }
     }
-    return pick && drop ? { type, pick, drop, sky } : null;
+    return pick && drop ? { type, pick, drop, sky, stain } : null;
+  }
+  /** The nearest stain to a pickup that no order out now is going to, within a delivery's reach. */
+  _stain(pick) {
+    const going = [...this.board, ...this.bag].map((o) => o.stain).filter(Boolean);
+    let best = null,
+      bd = 1150;
+    for (const q of this.raid.stains) {
+      const d = Math.hypot(q[0] - pick.x, q[1] - pick.z);
+      if (d < bd && !going.includes(q)) {
+        bd = d;
+        best = q;
+      }
+    }
+    return best;
   }
 
   /** Takes seconds off the clock (Rush Hour). */
@@ -253,9 +281,9 @@ export class Dispatch {
 
   _newOrder(priority = false) {
     const L = this.L,
-      roll = priority ? this._place(this.player.pos, this.rnd, this.run.rnd, 12, (q) => this._crowded(q)) : this._roll();
+      roll = priority ? this._place(this.player.pos, this.rnd, this.run.rnd, 12, (q) => this._crowded(q), null, true) : this._roll();
     if (!roll) return null;
-    const { type, pick, drop, sky } = roll,
+    const { type, pick, drop, sky, stain } = roll,
       def = PACKAGES[type],
       streets = this.world.streets;
     const o = {
@@ -270,6 +298,7 @@ export class Dispatch {
       parcel: null,
       stacked: false,
       priority,
+      stain, // the patch of a raid it goes to, if any
     };
     o.dist = Math.hypot(drop.x - pick.x, drop.z - pick.z);
     // who it is for: a note from the customer, and now and then one of the district's regulars with the next line of
@@ -278,9 +307,22 @@ export class Dispatch {
     o.note = noteFor(type, this.crnd);
     if (!this.run.daily) {
       const busy = [...this.board, ...this.bag].map((q) => q.regular && q.regular.id).filter(Boolean);
-      o.regular = pickRegular(this.district, (save.regulars ||= {}), isFreed(this.run.save, this.district), this.crnd, busy);
+      o.regular = pickRegular(
+        this.district,
+        (save.regulars ||= {}),
+        isFreed(this.run.save, this.district),
+        this.crnd,
+        busy,
+        isFreed(this.run.save, this.district) ? 0.4 : 0.25,
+      );
     }
-    o.pay = (def.pay + 0.06 * o.dist) * (1 + 0.08 * (L - 1)) * (sky ? 1.6 : 1) * (this.rain ? 1.5 : 1) * (priority ? PRIORITY : 1);
+    o.pay =
+      (def.pay + 0.06 * o.dist) *
+      (1 + 0.08 * (L - 1)) *
+      (sky ? 1.6 : 1) *
+      (this.rain ? 1.5 : 1) *
+      (priority ? PRIORITY : 1) *
+      (this.raid?.stains.length ? RAID.pay : 1);
     this._fly(o);
     o.pin = this.ents.spawnBeacon(pick.x, pick.y, pick.z, hex(PICK_COLOR), 7, 120, 0);
     this.board.push(o);
@@ -408,6 +450,11 @@ export class Dispatch {
       this.clock -= dt;
       if (this.clock <= 0) this._closeBoard();
     }
+    if (this.after && (this.after.t -= dt) <= 0) {
+      this.game.hud.banner(this.after.a, this.after.b, 'good');
+      this.game.audio.play('success', 0.8, 0.8);
+      this.after = null;
+    }
     // coaching lines wait their turn (the hint line holds one; each gets ~4 s)
     if (this.lines.length && (this.coachT = (this.coachT || 0) - dt) <= 0 && this.clock <= this.lines[0].at) {
       this.game.hud.hintOnce(this.lines.shift().text, 4, 0, 1);
@@ -438,7 +485,8 @@ export class Dispatch {
       const dx = pp.x - o.pick.x,
         dz = pp.z - o.pick.z,
         dy = pp.y - 0.55 - o.pick.y;
-      if (dx * dx + dz * dz < REACH * REACH && dy > -4 && dy < PICK_H) this._collect(o);
+      const grab = r.mods.grab || 0; // Ari
+      if (dx * dx + dz * dz < (REACH + grab) * (REACH + grab) && dy > -4 - grab && dy < PICK_H + grab) this._collect(o);
     }
     for (const o of [...this.bag]) {
       const dx = pp.x - o.drop.x,
@@ -832,6 +880,7 @@ export class Dispatch {
     if (!t.best || paid > t.best.paid) t.best = { type: o.type, paid: Math.round(paid), addr: o.drop.addr };
     r.addFlow(12);
     r.callsDone++;
+    t.strip.push(photo ? 'p' : 'd');
     this._print(o, photo);
     const cond = o.type === 'hot' ? Math.round(o.parcel.temp * 100) + '% hot' : o.parcel.cond < 1 ? Math.round(o.parcel.cond * 100) + '% intact' : '';
     if (photo) {
@@ -857,6 +906,7 @@ export class Dispatch {
     if (o.regular) {
       const got = (r.save.data.regulars ||= {});
       got[o.regular.id] = Math.max(got[o.regular.id] || 0, o.regular.beat + 1);
+      if (o.regular.last) this._keepsake(o.regular);
       t.regulars = (t.regulars || 0) + 1;
       g.hud.toast(o.regular.name + (o.regular.last ? ' · the last word' : ''), '“' + o.regular.line + '”');
     }
@@ -885,6 +935,16 @@ export class Dispatch {
     if (DRAFTS.has(t.delivered) && !this.overtime) r.offerDraft();
   }
 
+  /** A story heard out: its teller gives the courier something to remember them by (src/game/keepsakes.js). */
+  _keepsake(who) {
+    const k = KEEP_OF[who.id],
+      keeps = (this.run.save.data.keeps ||= {});
+    if (!k || keeps[k.id]) return;
+    keeps[k.id] = 1;
+    this.run.gifts.push({ type: 'keep', keep: k, who: who.name });
+    this.game.hud.toast('From ' + who.name + ': ' + k.name, isCharm(k) ? k.plus : 'A line of your own, to fly on');
+  }
+
   /** What carrying two at a time is worth to an order: the stack bonus, and a little more for two of a kind (Pair). */
   _stackK(o) {
     const dbl = this.run.mods.double; // Double Up
@@ -900,13 +960,32 @@ export class Dispatch {
   _print(o, photo) {
     const r = this.run,
       g = this.game,
-      R = (215 + 22 * (r.tier - 1) + (o.stacked ? 35 : 0) + (photo ? 40 : 0)) * (1 + 0.33 * r.mods.ink),
+      p0 = this.raid?.stains.length ? g.world.media.wash(o.drop.x, o.drop.z) : null;
+    if (p0) return this._washed(p0);
+    const R = (215 + 22 * (r.tier - 1) + (o.stacked ? 35 : 0) + (photo ? 40 : 0)) * (1 + 0.33 * r.mods.ink),
       q = g.world.media.splash(o.drop.x, o.drop.z, R);
     if (!q) return;
     r.ink.push(q);
     r.hush = 1.3;
     g.letters.sfx('splat', this.player.pos, 1.15);
     g.audio.play('splash', 0.4, 1.35);
+  }
+
+  /** A stain of a raid washed out; the last of them ends it. */
+  _washed(q) {
+    const r = this.run,
+      g = this.game,
+      n = this.raid.n,
+      left = washStain(r.save, q[0], q[1]);
+    this.tally.washed = (this.tally.washed || 0) + 1;
+    r.hush = 1.3;
+    g.letters.sfx('splat', this.player.pos, 1.15);
+    g.audio.play('splash', 0.4, 1.35);
+    if (left) return;
+    this.tally.held = true;
+    const tips = r.addCoins(RAID.bonus * n);
+    this.after = { t: 1.7, a: 'RAID OVER', b: r.chapter.name + ' stays free · ' + Math.round(tips) + ' tips from the block' }; // once the delivery has been read
+    g.snap('The raid on ' + this.run.chapter.name, 6);
   }
 
   /**
@@ -970,6 +1049,7 @@ export class Dispatch {
       return;
     }
     this.tally[why]++;
+    this.tally.strip.push('x');
     if (this.focusId === o.id) this.focusId = this._urgent()?.id ?? null;
     const what = why === 'late' ? 'Halcyon got there first' : o.type === 'coffee' ? 'Spilled' : o.type === 'fragile' ? 'Broken' : 'Ruined';
     r.strike(what.toUpperCase(), o.def.name + ' for ' + o.drop.addr);
@@ -1119,6 +1199,9 @@ export class Dispatch {
       combos: t.combos,
       knocks: t.knocks,
       payroll: t.payroll || 0,
+      washed: t.washed || 0,
+      held: !!t.held,
+      strip: [...t.strip],
       regulars: t.regulars || 0,
       best: t.best,
       byType: { ...t.byType },

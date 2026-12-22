@@ -14,6 +14,7 @@ import { MeshoptDecoder } from '../../vendor/meshopt/meshopt_decoder.module.js';
 import { damp, clamp, angDiff } from '../core/util.js';
 import { trickCurve } from './player.js';
 import { toonMaterial, addOutline, keepComic, keepHero, INK } from '../core/toon.js';
+import { LINE_BY_ID, BANDS } from '../game/keepsakes.js';
 import { CREW, CREW_START } from './crew.js';
 import { applyCrewLook, restScale } from './crewlook.js';
 import { BodyMotion, logQ, turnWorld } from './motion.js';
@@ -25,7 +26,7 @@ const HERO_SCALE = 0.91; // the crew are fitted with the pelvis 0.917 m up; this
 const ONCE = ['Jump_Start', 'Jump_Land', 'Roll', 'ClimbUp_1m', 'Hit_Chest', 'Hit_Knockback', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch'];
 
 /** Camera-facing ribbon material: vS runs across the ribbon (-1..1), vT along it (0..1). */
-function ribbonMaterial(body) {
+function ribbonMaterial(body, extra = {}, decl = '') {
   return keepComic(
     new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
@@ -34,9 +35,18 @@ function ribbonMaterial(body) {
         uInk: { value: new THREE.Color(INK.ink) },
         uHot: { value: new THREE.Color(INK.gold) },
         uPulse: { value: -1 },
+        // the line's own pattern (src/game/keepsakes.js LINES): which, its other colour, metres of line, seconds, and how
+        // far into the release window it is (gold over everything)
+        uPat: { value: 0 },
+        uAlt: { value: new THREE.Color(INK.paper) },
+        uLen: { value: 1 },
+        uT: { value: 0 },
+        uSweet: { value: 0 },
+        uGold: { value: new THREE.Color(INK.gold) },
+        ...extra,
       },
       vertexShader: `attribute float aSide; attribute float aT; varying float vS; varying float vT; void main(){ vS = aSide; vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform vec3 uCore, uInk, uHot; uniform float uPulse; varying float vS; varying float vT; void main(){ ${body} gl_FragColor = vec4(c, 1.0);
+      fragmentShader: `${decl} uniform vec3 uCore, uInk, uHot, uAlt, uGold; uniform float uPulse, uPat, uLen, uT, uSweet; varying float vS; varying float vT; void main(){ ${body} gl_FragColor = vec4(c, 1.0);
       #include <colorspace_fragment>
     }`,
     }),
@@ -149,15 +159,30 @@ export class Avatar {
     rg.setAttribute('aT', new THREE.Float32BufferAttribute(rt, 1));
     // an inked line: paper (gold in the release window) between two ink edges, with a bright pulse that runs
     // down from the anchor when the line takes the weight
-    this.ropeMat = ribbonMaterial(`float pulse = (1.0 - smoothstep(0.0, .09, abs(vT - uPulse))) * step(0.0, uPulse);
-      vec3 c = abs(vS) > .52 ? uInk : mix(uCore, uHot, pulse);`);
+    this.ropeMat = ribbonMaterial(
+      `float pulse = (1.0 - smoothstep(0.0, .09, abs(vT - uPulse))) * step(0.0, uPulse);
+      vec3 body = uCore; float m = vT * uLen, px = max(fwidth(m), 1e-4); // m: metres along the line
+      if (uPat > .5) {
+        // a pattern finer than the pixels it is drawn with opens out by doubling, so it never shimmers
+        float k = exp2(ceil(log2(max(1., px * 3.)))), q = m / k;
+        if (uPat < 1.5) body = mix(uCore, uAlt, step(.5, fract(q * .62 + vS * .3)));
+        else if (uPat < 2.5) body = mix(uCore, uAlt, step(length(vec2((fract(q * .8) - .5) * 1.7, vS * .9)), .4));
+        else if (uPat < 3.5) { float b = floor(mod(q * .7, 6.)); body = b < 1. ? uBand[0] : b < 2. ? uBand[1] : b < 3. ? uBand[2] : b < 4. ? uBand[3] : b < 5. ? uBand[4] : uBand[5]; }
+        else if (uPat < 4.5) { float r = fract(m * .09 - uT * 1.1); body = mix(uCore, uAlt, smoothstep(.55, .95, r) * step(r, .97)); }
+        else if (uPat < 5.5) body = mix(uCore, uAlt, step(abs(vS), .17));
+        else { float h = m * .14 + uT * .35 + vS * .25; body = mix(mix(uCore, uAlt, .5 + .5 * sin(h * 6.283)), vec3(.85, 1., .6), .35 + .35 * sin(h * 11. + 2.)); }
+      }
+      body = mix(body, uGold, uSweet);
+      vec3 c = abs(vS) > (uPat > .5 ? .68 : .52) ? uInk : mix(body, uHot, pulse);`,
+      { uBand: { value: BANDS.map((c) => new THREE.Color(c)) } },
+      'uniform vec3 uBand[6];',
+    );
     this.ropeCore = this.ropeMat.uniforms.uCore.value;
     this.rope = new THREE.Mesh(rg, this.ropeMat);
     this.rope.visible = false;
     this.rope.frustumCulled = false;
     scene.add(this.rope);
     this.ropeColor = new THREE.Color(0xf6ead0);
-    this.ropeGold = new THREE.Color(INK.gold);
     this.pulse = -1;
     this.flowTier = 1;
     this.ring = 0;
@@ -438,10 +463,21 @@ export class Avatar {
     if (!CREW[id]) id = CREW_START;
     this.suit = CREW[id];
     this.suitId = id;
-    this.ropeColor.set(this.suit.rope);
-    this.ropeCore.copy(this.ropeColor);
+    this.setLine(this.line);
     this.player.signature = this.suit.sig || null; // the fourth trick of a chain becomes theirs
     return this.clips ? this._wear(id) : Promise.resolve();
+  }
+
+  /** The line in use (src/game/keepsakes.js LINES), or the crew member's own for ''. */
+  setLine(id) {
+    this.line = id || '';
+    const l = LINE_BY_ID[id],
+      u = this.ropeMat.uniforms;
+    this.ropeColor.set(l ? l.ink[0] : this.suit.rope);
+    this.ropeCore.copy(this.ropeColor);
+    u.uAlt.value.set(l ? l.ink[1] : this.suit.rope);
+    u.uPat.value = l ? l.pat : 0;
+    this.ropeWide = l ? 2.1 : 1;
   }
 
   has(name) {
@@ -780,7 +816,8 @@ export class Avatar {
         wy = dz * tx - dx * tz,
         wz = dx * ty - dy * tx;
       const wl = Math.hypot(wx, wy, wz) || 1;
-      const w = Math.max(0.045, td * 0.0029) * (show ? 1 : this.ropeFade);
+      // (a line with a pattern to show is a heavier one)
+      const w = Math.max(0.045, td * 0.0029) * (this.ropeWide || 1) * (show ? 1 : this.ropeFade);
       wx *= w / wl;
       wy *= w / wl;
       wz *= w / wl;
@@ -793,7 +830,10 @@ export class Avatar {
       P[o + 5] = z - wz;
     }
     this.rope.geometry.attributes.position.needsUpdate = true;
-    this.ropeCore.lerp(p.sweet ? this.ropeGold : this.ropeColor, 1 - Math.exp(-18 * dt));
+    const u = this.ropeMat.uniforms;
+    u.uSweet.value += ((p.sweet ? 1 : 0) - u.uSweet.value) * (1 - Math.exp(-18 * dt));
+    u.uLen.value = len;
+    u.uT.value = (u.uT.value + dt) % 1000;
     if (this.pulse >= 0) {
       this.pulse += dt / 0.2;
       if (this.pulse > 1.1) this.pulse = -1;

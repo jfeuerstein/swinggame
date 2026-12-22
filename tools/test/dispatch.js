@@ -488,6 +488,86 @@ const ok = (cond, name, info) => {
   ok(md.insured[0] === 0 && md.insured[1] === 1, 'Insurance forgives one strike', md.insured);
   ok(md.flow === 1.5, 'top Flow is worth half as much again, and the card shows it', md.flow);
 
+  // ---------------------------------------------------------------- a raid on a free district, and what the regulars give
+  const rd = await page.evaluate(() => {
+    const g = game,
+      p = g.player,
+      d = g.save.data,
+      out = {},
+      keep = JSON.stringify(d);
+    const to = (q) => {
+      p.reset(q.x, q.y + 3, q.z, 0);
+      p.mode = 'air';
+      for (let i = 0; i < 4; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+    };
+    for (const id of ['midtown', 'chelsea']) d.chapters[id] = { stars: 0, best: 0, clears: 1, H: 9, A: 1, shifts: 2, freed: true };
+    const c = g.world.project(40.757, -73.981),
+      at = { x: c.x, z: c.z, r: 900 },
+      stains = [];
+    for (let i = 0; i < 3; i++) stains.push(g.world.media.spotFor('midtown', at, stains));
+    out.spots = stains.every((q) => q && g.world.media.districtAt(q[0], q[1]) === 'midtown');
+    d.raid = { id: 'midtown', n: 3, stains };
+    g.toHub();
+    out.hub = [document.querySelector('.strip .st').textContent, [...document.querySelectorAll('.fold .btn')][0].textContent];
+    g.startShift(0, { seed: 3 });
+    const D = g.run.dispatch;
+    D.events = [];
+    D.begin();
+    g.run.state = 'shift';
+    const o1 = D.board.find((o) => o.stain);
+    out.aimed = !!o1 && g.world.media.isHeld(o1.drop.x, o1.drop.z);
+    out.rate = o1 ? +(o1.pay / (o1.def.pay + 0.06 * o1.dist)).toFixed(2) : 0;
+    const coins = g.run.coins;
+    for (let i = 0; i < 3; i++) {
+      const o = D.board[0] || D._newOrder();
+      to(o.pick);
+      if (g.state === 'draft') g.run.state = 'shift';
+      to(o.drop);
+      for (let k = 0; k < 90; k++) g.world.media.tick(1 / 60);
+      g.state = 'play';
+      g.run.state = 'shift';
+      out['left' + i] = d.raid ? d.raid.stains.length : 0;
+    }
+    out.done = [D.tally.held === true, D.tally.washed, g.world.media.stain.length, g.world.media.isHeld(stains[0][0], stains[0][1]), d.stats.raids];
+    out.tips = g.run.coins - coins > 180;
+    // the last line of a regular's story comes with a keepsake
+    d.regulars = { dolores: 3 };
+    d.keeps = {};
+    D._keepsake({ id: 'dolores', name: 'Dolores Vance' });
+    out.keep = [d.keeps.cue === 1, g.run.gifts.length];
+    g.closeDraft?.();
+    // two strikes with the Red Ledger on, and none of it in a daily
+    d.keeps.ledger = 1;
+    d.charm = 'ledger';
+    g.startShift(0, { seed: 3 });
+    out.ledger = [g.run.mods.strikes, g.run.mods.coinMult];
+    g.run.strike('LATE', 'x');
+    g.run.strike('LATE', 'x');
+    out.off = g.run.over;
+    g.startShift(null, { daily: '2026-12-18' });
+    out.daily = [g.run.mods.strikes, !g.run.dispatch.raid];
+    g.toHub();
+    Object.assign(d, JSON.parse(keep));
+    delete d.regulars;
+    d.charm = '';
+    d.raid = null;
+    g.syncHeld();
+    return out;
+  });
+  ok(rd.spots && rd.hub[0] === 'Raided' && /Defend/.test(rd.hub[1]), 'a raided district says so on the hub, and its shift is a defence', rd.hub);
+  ok(rd.aimed && rd.rate >= 1.2, 'in a raid orders go to the stains and pay a quarter more', { aimed: rd.aimed, rate: rd.rate });
+  ok(
+    rd.left0 === 2 && rd.left1 === 1 && rd.left2 === 0 && rd.done[0] && rd.done[1] === 3 && rd.done[2] === 0 && !rd.done[3] && rd.done[4] === 1 && rd.tips,
+    'each delivery washes out a stain; the last ends the raid and pays',
+    rd,
+  );
+  ok(rd.keep[0] && rd.keep[1] === 1, 'a story heard out leaves a keepsake', rd.keep);
+  ok(
+    rd.ledger[0] === 2 && Math.abs(rd.ledger[1] - 1.3) < 1e-6 && rd.off && rd.daily[0] === 3 && rd.daily[1],
+    'the Red Ledger: 30% more pay, two strikes, and not in a daily',
+    rd,
+  );
+
   // ---------------------------------------------------------------- the showdown
   const sd = await page.evaluate(() => {
     const g = game,

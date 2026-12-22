@@ -16,7 +16,7 @@ import { LANDMARKS, placeLandmarks } from './landmarks.js';
 import { Hud } from '../ui/hud.js';
 import { Menus } from '../ui/menus.js';
 import { AudioEngine } from '../audio/audio.js';
-import { clamp, smooth } from '../core/util.js';
+import { clamp, smooth, TAU } from '../core/util.js';
 import { view } from '../core/viewport.js';
 import { setOutlineViewport, outlineUniforms } from '../core/toon.js';
 import { setLineViewport, lineUniforms } from '../world/inklines.js';
@@ -36,7 +36,7 @@ import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
 import { CityMap } from '../ui/map.js';
 import { MEDIA } from '../world/media.js';
-import { heldIds, inkMarks } from './campaign.js';
+import { heldIds, inkMarks, raid } from './campaign.js';
 import { applyPlate } from './plates.js';
 import { Playtest } from '../ui/playtest.js';
 
@@ -140,6 +140,7 @@ export class Game {
     this.entities = new Entities(scene, world, this.player);
     this.traffic = new Traffic(scene, world);
     onProgress(0.92, 'Suiting up');
+    this.avatar.setLine(save.data.line);
     this.avatar.setSuit(save.data.suit); // before load, so the right crew member is the one fetched
     await Promise.all([this.avatar.load(), this.entities.load(), this.traffic.load()]);
     this.cam = new ChaseCamera(this.camera, this.player, world);
@@ -194,10 +195,19 @@ export class Game {
 
   /** The districts Halcyon still holds wear its grade (src/world/media.js); a `?held=` in the address overrides it. */
   syncHeld() {
-    if (!(typeof location !== 'undefined' && /[?&]held=/.test(location.search))) this.world.media.setHeld?.(heldIds(this.save), { paint: inkMarks(this.save) });
+    if (!(typeof location !== 'undefined' && /[?&]held=/.test(location.search)))
+      this.world.media.setHeld?.(heldIds(this.save), { paint: inkMarks(this.save), stain: raid(this.save)?.stains });
     this.boards?.setHeld(this.world.media.held || []);
   }
 
+  /** The programs for drawing the city straight to the screen, which only the clean look (no print pass) does. */
+  async _warmScreen() {
+    if (this._screenWarm) return;
+    this._screenWarm = true;
+    const r = this.renderer;
+    if (r.compileAsync) await r.compileAsync(this.scene, this.camera);
+    else r.compile(this.scene, this.camera);
+  }
   /**
    * Compile every shader program up front (hidden things too: far tiles, markers, drones, the boss), so the first
    * ring, drone or impact never stalls a frame while the GPU driver compiles.
@@ -215,9 +225,9 @@ export class Game {
       }
     });
     try {
-      if (r.compileAsync) await r.compileAsync(this.scene, this.camera);
-      else r.compile(this.scene, this.camera);
-      // the misprint flash draws the scene into an offscreen target, which needs its own variant of every program
+      // the print pass draws the scene into an offscreen target, which needs its own variant of every program; the one
+      // for the screen itself is only ever used by the clean look, so only a player on that waits for both
+      if (this.save.data.settings.print === false) await this._warmScreen();
       this.misprint.warm();
       r.setRenderTarget(this.misprint.rt);
       if (r.compileAsync) await r.compileAsync(this.scene, this.camera);
@@ -226,6 +236,7 @@ export class Game {
     } catch (e) {
       console.warn('shader warm-up skipped', e);
     }
+    this._warmed = true;
     for (const o of hidden) o.visible = false;
     this.scene.remove(extra);
     // the boss arrives later: compile it as soon as it lands
@@ -238,7 +249,7 @@ export class Game {
         });
         this.scene.add(b);
         try {
-          r.compile(this.scene, this.camera);
+          if (this._screenWarm) r.compile(this.scene, this.camera);
           r.setRenderTarget(this.misprint.rt);
           r.compile(this.scene, this.camera);
         } catch (e) {
@@ -369,7 +380,14 @@ export class Game {
       a.play('land', 0.5, 0.8);
       this.cam.addShake(0.2);
     });
-    p.on('denied', () => a.play('deny', 0.3));
+    // a boost with none left, or a tap with nothing in reach: said, not just ignored (a phone is often on silent)
+    p.on('denied', (what) => {
+      a.play('deny', what === 'reach' ? 0.15 : 0.3, what === 'reach' ? 1.4 : 1);
+      this.haptic(6);
+      if (what === 'reach') return this.hud.hintOnce('No ledge in reach · hold to swing', 1.4, 30);
+      this.hud.noBoost();
+      this.hud.hintOnce('No boost left: it comes back on its own', 1.6);
+    });
     p.on('dashReady', () => a.play('tab', 0.3, 1.5));
     this._wireSurfaces();
     // each move done counts toward knowing it: its cue drops the words, then the sign (src/player/cues.js)
@@ -624,31 +642,45 @@ export class Game {
       cx = a.x + ux * 17 - uz * 6,
       cz = a.z + uz * 17 + ux * 6,
       cy = Math.max(a.y + 7, city.maxHeightNear(cx, cz, 6) + 5, city.maxHeightNear((cx + a.x) / 2, (cz + a.z) / 2, 4) + 4);
-    cam.aspect = main.aspect;
-    cam.fov = 48;
+    // Only as many pixels as the inset has, no further than the blocks behind the door, and into a target of the kind
+    // the print pass draws the city in, so every shader it needs is one that is already in use: a second look at the
+    // whole city at full size, straight to the screen, was a dropped frame in the middle of a swing (and the first
+    // of them a long one).
+    const w = 240,
+      h = 200,
+      R = this.renderer;
+    cam.aspect = w / h;
+    cam.far = 700;
+    cam.fov = 44;
     cam.position.set(cx, cy, cz);
     const q = r.drone || { x: a.x, y: a.y + 8, z: a.z };
     cam.lookAt(q.x, q.y - 2, q.z);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    const R = this.renderer,
-      src = R.domElement;
     try {
-      R.setRenderTarget(null);
+      if (!this._doorRT) {
+        this._doorRT = new THREE.WebGLRenderTarget(w, h, { samples: 4, depthTexture: new THREE.DepthTexture(w, h) });
+        this._doorRT.texture.colorSpace = THREE.SRGBColorSpace;
+      }
+      R.setRenderTarget(this._doorRT);
+      R.clear();
       R.render(this.scene, cam);
-      // the middle of the frame, square-ish, into a small canvas
-      const sw = Math.min(src.width, src.height * 1.2),
-        sh = sw / 1.2,
-        c = document.createElement('canvas');
-      c.width = 240;
-      c.height = 200;
-      c.getContext('2d').drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, 240, 200);
+      const c = document.createElement('canvas'),
+        px = (this._doorPx ||= new Uint8Array(w * h * 4));
+      c.width = w;
+      c.height = h;
+      R.readRenderTargetPixels(this._doorRT, 0, 0, w, h, px);
+      const g = c.getContext('2d'),
+        im = g.createImageData(w, h);
+      for (let y = 0; y < h; y++) im.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); // the GPU's rows run up
+      g.putImageData(im, 0, 0);
       const pics = (this._doorPics ||= new Map());
       pics.set(r.key, c);
       if (pics.size > 6) pics.delete(pics.keys().next().value);
     } catch (e) {
       /* no inset: the frame could not be drawn */
     }
+    R.setRenderTarget(null);
   }
   /** Ask for a highlight frame for the end-of-shift comic page; it is taken a beat later, once the moment has
    *  its lettering on it.  The best few (by weight) are kept, a couple of seconds apart at least. */
@@ -666,8 +698,8 @@ export class Game {
     this._snapReq = null;
     this._lastSnap = performance.now();
     const src = this.renderer.domElement,
-      w = 360,
-      h = Math.round((360 * src.height) / Math.max(1, src.width));
+      w = 540, // (sharp enough for the picture a player shares: src/ui/sharecard.js)
+      h = Math.round((540 * src.height) / Math.max(1, src.width));
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
@@ -762,6 +794,7 @@ export class Game {
     // the comic print: misregistered plates by depth, Ben-Day dots, hatching, drawn lines
     const print = st.print !== false;
     this.misprint.print = print;
+    if (!print && this._warmed) this._warmScreen().catch(() => {}); // switched to the clean look: its shaders, before it is seen
     // a medium per district (src/world/media.js): the city is reprinted in the medium of the place; grain stays still with reduced motion
     const media = st.media !== false;
     this.world.env.uniforms.uMedia.value = media ? 1 : 0;
@@ -1046,7 +1079,45 @@ export class Game {
   previewSuit() {
     this.avatar.perch = false;
     this.cam.postcard = null;
-    this.cam.orbit = { t: this.player.heading + 2.6, speed: 0.5, radius: 4.6, height: 0.6, lookUp: -1.3 };
+    // turn round the courier where there is a clear view of all of them, head to shoes: at the edge of a roof that is
+    // from the roof's side, not all the way round (from out past the parapet they are a hood above a wall; and a parapet
+    // is only drawn, the collision city has the bare roof, so it is the roof that is asked about)
+    const p = this.player.pos,
+      city = this.world.city,
+      roof = city.heightAt(p.x, p.z),
+      N = 32,
+      R = 4.6,
+      hit = {},
+      clear = [];
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * TAU,
+        dx = Math.sin(a),
+        dz = Math.cos(a);
+      clear.push(
+        [1.5, 3, 4.6, 5.2].every((d) => Math.abs(city.heightAt(p.x + dx * d, p.z + dz * d) - roof) < 0.4) &&
+          !city.raycast(p.x, p.y + 0.6, p.z, dx, 0, dz, R + 0.8, hit, true),
+      );
+    }
+    let run = 0,
+      best = 0,
+      end = 0;
+    for (let i = 0; i < N * 2; i++) {
+      run = clear[i % N] ? run + 1 : 0;
+      if (run > best && run <= N) {
+        best = run;
+        end = i;
+      }
+    }
+    const shot = { speed: 0.5, radius: R, height: 0.6, lookUp: -1.3 };
+    if (best === N || best < 2) {
+      this.cam.orbit = { ...shot, t: this.player.heading + 2.6 };
+      return;
+    }
+    // ...swaying across the middle of that side, with the courier turned round to face it
+    const base = ((end - (best - 1) / 2) / N) * TAU;
+    this.cam.orbit = { ...shot, base, sweep: Math.max(0.05, Math.min(1.1, ((best - 1) / N) * Math.PI - 0.1)) };
+    this.player.heading = base + Math.PI;
+    this.avatar.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.player.heading);
   }
 
   // ------------------------------------------------------------------ runs

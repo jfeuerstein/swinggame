@@ -115,7 +115,7 @@ export class HalcyonBoards {
     this.held = new Set(ids);
     for (const b of this.boards) {
       // (none on ground a delivery has printed back, nor before Halcyon has come: src/world/media.js isHeld)
-      b.shown = this.held.has(b.id) && this.world.media.isHeld(b.x, b.z);
+      b.shown = this.world.media.isHeld(b.x, b.z);
       b.peel = -1;
     }
     this.dirty = true;
@@ -130,7 +130,7 @@ export class HalcyonBoards {
       const up = w && w.kind === 'drain';
       for (const b of this.boards) {
         if (w && b.id !== w.id) continue;
-        const held = this.held.has(b.id) && media.isHeld(b.x, b.z);
+        const held = media.isHeld(b.x, b.z);
         if (b.shown && b.peel < 0 && !held && !up) {
           b.peel = 0;
           this.dirty = true;

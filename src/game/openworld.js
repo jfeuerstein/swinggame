@@ -4,7 +4,7 @@
 // the hero reaches it.
 //
 //   neighbourhoods  38 real ones (NYC Planning tabulation areas): discover by entering
-//   stations        121 real subway stations: discover to unlock fast travel
+//   stations        119 real subway stations: discover to unlock fast travel
 //   jobs            repeatable street jobs and courses with bronze / silver / gold medals
 //   summits         the roofs of the tallest towers, chained into the Summit Run courses (src/game/courses.js)
 //   portfolio       each district's own sets of things to find, drawn in its medium (src/game/portfolio.js)

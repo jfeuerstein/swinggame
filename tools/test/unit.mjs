@@ -384,6 +384,62 @@ const camp = await import('../../src/game/campaign.js');
   ok(!cu.pickRegular('midtown', {}, false, () => 0.9), 'most orders are one-offs');
 }
 
+// ------------------------------------------------------------------ keepsakes (src/game/keepsakes.js) and raids (campaign.js)
+{
+  const cu = await import('../../src/game/customers.js'),
+    kp = await import('../../src/game/keepsakes.js');
+  const all = [...kp.CHARMS, ...kp.LINES];
+  ok(
+    Object.keys(cu.REGULARS).every((id) => kp.KEEP_OF[id]) && new Set(all.map((k) => k.id)).size === all.length && all.every((k) => k.price > 0),
+    'every regular has a keepsake to give, and tips buy any of them',
+    all.length,
+  );
+  ok(new Set(kp.CHARMS.map((c) => cu.REGULARS[c.from].district)).size === 6 && kp.CHARMS.length === 6, 'one charm a district');
+  // a charm gives and takes: each changes at least two things, in opposite directions for the courier
+  const base = () => ({ sweet: 0, releaseBoost: 3, bag: 2, tether: 98.4, dashCooldown: 3.2 });
+  const both = kp.CHARMS.filter((c) => {
+    const s = base(),
+      m = mods.baseRunMods();
+    c.apply(s, m);
+    const s0 = base(),
+      m0 = mods.baseRunMods();
+    return Object.keys(s).filter((k) => s[k] !== s0[k]).length + Object.keys(m).filter((k) => m[k] !== m0[k]).length >= 2 && c.plus && c.minus;
+  });
+  ok(both.length === 6, 'every charm gives something and takes something', both.length);
+
+  const sv = { data: { chapters: {}, suits: {}, stats: {} } },
+    [a, b, c] = camp.ORDER;
+  let k = 0;
+  const place = (id, taken) => [k++ * 500, taken.length, 250];
+  const tick = (id) => camp.tickRaid(sv, id, place, () => 0);
+  camp.free(sv, a);
+  ok([1, 2, 3, 4, 5].every(() => !tick(b)) && !camp.raid(sv), 'no raids while only one district is free');
+  camp.free(sv, b);
+  sv.data.calm = 0;
+  const seen = [tick(c), tick(c), tick(c)];
+  ok(
+    !seen[0] && !seen[1] && seen[2]?.began && camp.raid(sv).stains.length === camp.RAID.stains,
+    'after three quiet shifts Halcyon comes back for a free district',
+    seen,
+  );
+  const id = camp.raid(sv).id;
+  ok(!tick(id) && camp.raid(sv).stains.length === 3, 'a raid does not grow while it is being answered');
+  for (let i = 0; i < 9; i++) tick(c);
+  ok(
+    camp.raid(sv).stains.length === camp.RAID.most && camp.isFreed(sv, id) && camp.share(sv, id) === 1,
+    'left alone it spreads, to a limit, and takes nothing for good',
+    camp.raid(sv).stains.length,
+  );
+  const left = [];
+  while (camp.raid(sv)) left.push(camp.washStain(sv, camp.raid(sv).stains[0][0], camp.raid(sv).stains[0][1]));
+  ok(
+    left.length === camp.RAID.most && left[left.length - 1] === 0 && !camp.raid(sv) && sv.data.stats.raids === 1,
+    'a delivery washes out a stain, and the last ends the raid',
+    left,
+  );
+  ok(!tick(c), 'and then there is peace for a while');
+}
+
 // ------------------------------------------------------------------ the campaign: share, showdown, freeing (src/game/campaign.js)
 {
   const fake = () => {

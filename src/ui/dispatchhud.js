@@ -30,7 +30,7 @@ export class DispatchHud {
         h(
           'div',
           { class: 'share', title: 'Share of deliveries in this district' },
-          h('span', { class: 'k' }, 'Halcyon'),
+          (this.barWho = h('span', { class: 'k' }, 'Halcyon')),
           (this.bar = h('div', { class: 'sb' }, (this.barYou = h('i')))),
           (this.pct = h('span', { class: 'k you' }, 'You 10%')),
         ),
@@ -109,8 +109,10 @@ export class DispatchHud {
         q = D.tally,
         s2 = tallied(r, q.delivered, against(q)),
         k = run.daily || r.freed ? share(run.save, run.chapter.id) : clamp(s2.H / (s2.H + s2.A), 0, 1);
-      this.barYou.style.width = (k * 100).toFixed(0) + '%';
-      this.pct.textContent = 'You ' + Math.round(k * 100) + '%';
+      const bad = D.raid; // a raid shows how much of it is washed out instead
+      this.barWho.textContent = bad ? 'Raid' : 'Halcyon';
+      this.barYou.style.width = ((bad ? 1 - bad.stains.length / bad.n : k) * 100).toFixed(0) + '%';
+      this.pct.textContent = bad ? bad.n - bad.stains.length + ' of ' + bad.n + ' clean' : 'You ' + Math.round(k * 100) + '%';
     }
     // the order being worked
     const o = D.focused;

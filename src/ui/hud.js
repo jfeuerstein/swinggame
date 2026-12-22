@@ -309,6 +309,12 @@ export class Hud {
     this.hintT = secs;
     return true;
   }
+  /** A boost asked for with none left: the meter it is waiting on jumps out. */
+  noBoost() {
+    this.pips.classList.remove('nope');
+    void this.pips.offsetWidth; // start again from the top
+    this.pips.classList.add('nope');
+  }
   pulseFlow() {
     this.mult.classList.add('pulse');
     setTimeout(() => this.mult.classList.remove('pulse'), 180);
@@ -519,10 +525,10 @@ export class Hud {
       this.mult.className = 't' + run.tier;
     }
     this.flow.firstChild.style.width = (run.tier >= 5 ? 100 : ((run.flow % 20) / 20) * 100).toFixed(0) + '%';
-    if (this.cache.strikes !== run.strikes + (run.roam ? 'r' : '')) {
-      this.cache.strikes = run.strikes + (run.roam ? 'r' : '');
+    if (this.cache.strikes !== run.strikes + (run.roam ? 'r' : '/' + run.mods.strikes)) {
+      this.cache.strikes = run.strikes + (run.roam ? 'r' : '/' + run.mods.strikes);
       this.strikes.style.display = run.roam ? 'none' : '';
-      for (let i = 0; i < MAX_STRIKES; i++) this.strikes.children[i].className = i < run.strikes ? 'on' : '';
+      for (let i = 0; i < MAX_STRIKES; i++) this.strikes.children[i].className = i < run.strikes ? 'on' : i < run.mods.strikes ? '' : 'none';
     }
 
     // --- the dispatch card

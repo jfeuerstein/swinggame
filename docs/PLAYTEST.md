@@ -7,13 +7,14 @@ a 25-minute session script, what to watch for, and how the notes come back.
 
 ## Getting it onto the phone
 
-The repository is private, so there is no public address. Any of these work:
+If the repository is published to GitHub Pages (README, *GitHub Pages*), its address with `?playtest` on the end is all a
+tester needs. To try something that has not been deployed, any of these work:
 
 - **Same Wi-Fi.** On a laptop in the repository root, run `python3 -m http.server 8080`. Then, on the phone,
   open `http://<laptop's LAN address>:8080/?playtest`. Plain HTTP on a LAN address works for playing. It will not
   install to the home screen or work offline, which needs HTTPS.
-- **A private static host.** Any HTTPS static host that can stay private (password protection or an access list)
-  serves the repository root as it is. Then open the address with `?playtest` and, on an iPhone, use Share →
+- **Another static host.** Any HTTPS static host serves the repository root as it is, including one behind a password
+  or an access list. Then open the address with `?playtest` and, on an iPhone, use Share →
   **Add to Home Screen** to test it fullscreen, the way it is meant to be played.
 - **A tunnel.** A tunnel from the laptop (for example `cloudflared` or `ngrok`) gives a temporary HTTPS address
   without hosting anything. Close it after the session.

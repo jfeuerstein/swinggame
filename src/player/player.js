@@ -250,7 +250,7 @@ export class Player extends Emitter {
         this.jumpsLeft--;
         this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump;
         this.emit('jump', 'double');
-      }
+      } else if (this.mode === 'air') this.emit('denied', 'reach');
     }
   }
 

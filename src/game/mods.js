@@ -50,6 +50,9 @@ export function baseRunMods() {
     ink: 0, // bigger splashes, and faster over ground that is back in colour
     bumper: 0, // knocked drones stay down longer and drop more
     scout: 0, // hidden perches on the minimap (Ari)
+    grab: 0, // extra metres round a pickup that count as there (Ari)
+    lift: 0, // an awning gives a boost back (Imani)
+    strikes: 3, // late or broken orders before dispatch pulls the courier off
   };
 }
 

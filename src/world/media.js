@@ -438,7 +438,7 @@ export class MediaMap {
   }
   /** Anything held, or a wave playing: the print pass then runs in every look. */
   get heldActive() {
-    return this.heldSet.size > 0 || this.stain.length > 0;
+    return this.heldSet.size > 0 || this.stain.length > 0 || !!this.wave;
   }
   /**
    * Replace the held districts at once, with no animation (a wave in progress is dropped).  ids: district ids.
@@ -461,6 +461,23 @@ export class MediaMap {
     let k = 0;
     for (const q of list) if (k < 1) k = Math.max(k, blotAt(q, x, z));
     return k;
+  }
+  /** How deep a point is in stained free ground, 0 to 1 (less what a wave is washing out of it). */
+  _stained(x, z) {
+    if (!this.stain.length) return 0;
+    const w = this.wave,
+      q = w && w.kind === 'wash' ? w.q : null;
+    let k = this._in(q ? this.stain.filter((s) => s !== q) : this.stain, x, z);
+    if (q && k < 1) k = Math.max(k, blotAt(q, x, z) * (1 - this._passed(x, z)));
+    return k;
+  }
+  /** How far the wave under way has come past a point, 0 to 1. */
+  _passed(x, z) {
+    const w = this.wave,
+      t = Math.min(1, w.t / w.T);
+    if (w.reduced) return w.kind === 'drain' ? 1 - t : t;
+    const r = this.waveRadius();
+    return clamp01((r - Math.hypot(x - w.x, z - w.z)) / waveBand(r) + 0.5);
   }
   _reduced() {
     return typeof document !== 'undefined' && !!document.body && document.body.classList.contains('reduced');
@@ -498,6 +515,38 @@ export class MediaMap {
     this._startWave({ kind: 'splash', id, x, z, far: r * 1.25 + 40, T: SPLASH_T, q });
     return q;
   }
+  /**
+   * A delivery in a raided district: the stain at (x, z), or the nearest to it, is washed out from there.
+   * Returns that stain, or null when there is none.
+   */
+  wash(x, z) {
+    if (this.liberating || !this.stain.length) return null;
+    if (this.wave) this._endWave(true);
+    let q = null,
+      best = Infinity;
+    for (const s of this.stain) {
+      const d = Math.hypot(s[0] - x, s[1] - z) - s[2] * 0.7;
+      if (d < best) {
+        best = d;
+        q = s;
+      }
+    }
+    if (!q) return null;
+    this._startWave({ kind: 'wash', id: this.districtAt(q[0], q[1]), x, z, far: Math.hypot(q[0] - x, q[1] - z) + q[2] * 1.25 + 40, T: SPLASH_T, q });
+    return q;
+  }
+  /** Somewhere in a district for a stain: [x, z, radius] within `c.r` of (c.x, c.z), clear of the ones it has, or null. */
+  spotFor(id, c, taken = [], rnd = Math.random) {
+    for (let i = 0; i < 80; i++) {
+      const a = rnd() * Math.PI * 2,
+        d = Math.sqrt(rnd()) * c.r,
+        x = Math.round(c.x + Math.cos(a) * d),
+        z = Math.round(c.z + Math.sin(a) * d),
+        clear = 420 - i * 3;
+      if (this.districtAt(x, z) === id && taken.every((q) => Math.hypot(q[0] - x, q[1] - z) > clear)) return [x, z, Math.round(230 + rnd() * 60)];
+    }
+    return null;
+  }
   /** How far colour has to travel to cover a district from (x, z): its farthest cell, plus the front and the soft border. */
   _reach(id, x, z) {
     const mi = DISTRICTS.indexOf(id),
@@ -518,14 +567,14 @@ export class MediaMap {
     let done;
     const p = new Promise((r) => (done = r));
     this.wave = { ...w, t: 0, reduced, T: reduced ? FADE_T : w.T, done, promise: p };
-    this._compose(w.kind === 'splash');
+    this._compose(w.kind === 'splash' || w.kind === 'wash');
     return p;
   }
   /** Is this point in a held district?  Ground printed back is free, and during a wave so is what the colour has reached. */
   isHeld(x, z) {
     const id = this.districtAt(x, z);
     if (!id) return false;
-    if (!this.heldSet.has(id)) return this.stain.length > 0 && this._in(this.stain, x, z) > 0.5;
+    if (!this.heldSet.has(id)) return this._stained(x, z) > 0.5;
     if (this.paint.length && this._in(this.paint, x, z) > 0.5) return false;
     const w = this.wave;
     if (w && w.id === id && !(w.kind === 'splash' && blotAt(w.q, x, z) <= 0.5)) {
@@ -540,7 +589,7 @@ export class MediaMap {
     const w = this.wave;
     if (!w || w.reduced) return 0;
     // a splash bursts and settles; the wave across a district gathers as it goes (and a drain is that run backwards)
-    if (w.kind === 'splash') {
+    if (w.kind === 'splash' || w.kind === 'wash') {
       const u = 1 - Math.min(1, w.t / w.T);
       return w.far * (1 - u * u * u);
     }
@@ -563,7 +612,7 @@ export class MediaMap {
     if (!this.heldActive) return out;
     const w = this.wave,
       paint = this.paint.length ? this._in(this.paint, x, z) : 0,
-      stain = this.stain.length ? this._in(this.stain, x, z) : 0;
+      stain = this._stained(x, z);
     for (let m = 0; m < out.length; m++) {
       const id = DISTRICTS[m];
       if (!this.heldSet.has(id)) {
@@ -573,13 +622,7 @@ export class MediaMap {
       let free = paint;
       if (w && w.id === id) {
         // the medium comes back with the colour: once the wave has passed this point
-        let k;
-        if (w.reduced) k = w.kind === 'drain' ? 1 - Math.min(1, w.t / w.T) : Math.min(1, w.t / w.T);
-        else {
-          const r = this.waveRadius(),
-            b = waveBand(r);
-          k = clamp01((r - Math.hypot(x - w.x, z - w.z)) / b + 0.5);
-        }
+        let k = this._passed(x, z);
         if (w.kind === 'splash') k *= blotAt(w.q, x, z);
         free = Math.max(free, k);
       }
@@ -591,7 +634,7 @@ export class MediaMap {
   liveScale(w, out = []) {
     for (let m = 0; m < w.length; m++) {
       const id = DISTRICTS[m],
-        wv = this.wave && this.wave.kind !== 'splash' ? this.wave : null,
+        wv = this.wave && this.wave.kind !== 'splash' && this.wave.kind !== 'wash' ? this.wave : null,
         k = wv ? Math.min(1, wv.t / wv.T) : 0;
       out[m] = !this.heldSet.has(id) ? w[m] : wv && wv.id === id ? w[m] * (wv.kind === 'drain' ? 1 - k : k) : 0;
     }
@@ -604,8 +647,9 @@ export class MediaMap {
     this.wave = null;
     if (w.kind === 'free') {
       if (done) this.heldSet.delete(w.id);
-    } else this.paint.push(w.q); // a splash (or what a drain leaves) stays, however its wave ended
-    if (compose) this._compose(w.kind === 'splash');
+    } else if (w.kind === 'wash') this.stain = this.stain.filter((q) => q !== w.q);
+    else this.paint.push(w.q); // a splash (or what a drain leaves) stays, however its wave ended
+    if (compose) this._compose(w.kind === 'splash', w.kind === 'wash' ? w.q : null);
     w.done(done);
   }
   _waveUniform() {
@@ -702,15 +746,25 @@ export class MediaMap {
   }
   // the held map: red is the held ground, green the part of it a wave is freeing.  `dab`: only a splash has come or
   // gone, so only its own cells change (a delivery lands in the middle of a swing: no time to rebuild the island)
-  _compose(dab = false) {
+  _compose(dab = false, washed = null) {
     const u = this.heldUniforms;
     u.uHeldOn.value = this.heldActive ? 1 : 0;
     this._waveUniform();
-    if (!this.heldActive) return;
+    if (!this.heldActive && !washed) return;
     const N = this.HW * this.HH,
       data = (this._hdata ||= new Uint8Array(N * 2)),
       w = this.wave,
-      wi = w && w.kind !== 'splash' ? DISTRICTS.indexOf(w.id) : -1;
+      wi = w && w.kind !== 'splash' && w.kind !== 'wash' ? DISTRICTS.indexOf(w.id) : -1;
+    if (washed && this.heldTex) {
+      // a stain gone: its cells keep only what another stain has of them
+      this._blot(washed, (i) => {
+        if (this.dlabel[i] < 0 || this.heldSet.has(DISTRICTS[this.dlabel[i]])) return;
+        data[i * 2] = 255 * this._in(this.stain, this.hx0 + ((i % this.HW) + 0.5) * HCELL, this.hz0 + (((i / this.HW) | 0) + 0.5) * HCELL);
+        data[i * 2 + 1] = 0;
+      });
+      this.heldTex.needsUpdate = true;
+      return;
+    }
     if (dab && this.heldTex) {
       if (w) this._blot(w.q, (i, k) => (data[i * 2 + 1] = data[i * 2] * k));
       else

@@ -76,6 +76,61 @@ export function inkMarks(save) {
   return out;
 }
 
+// ------------------------------------------------------------------ raids
+// Halcyon does not take no for an answer.  Once two districts are free it comes back, now and then, for one of them:
+// grey stains spread over it, one more for every shift worked somewhere else.  A raid takes nothing for good (the
+// district, its tool and its courier are the crew's); it is a reason to go back, at the crew's strength by then, for a
+// quarter more pay.  Every delivery there washes out a stain, and with the last of them the raid is over.
+export const RAID = { stains: 3, most: 6, pay: 1.25, bonus: 60 };
+/** Shifts of peace between two raids: while there are districts still to free, and once there are not. */
+const CALM = [3, 2];
+
+/** The raid under way: { id, n (stains it has had), stains: [[x, z, radius], ...] }, or null. */
+export function raid(save) {
+  const r = save.data.raid;
+  return r && r.stains.length && isFreed(save, r.id) ? r : null;
+}
+/**
+ * After a shift worked in `worked`: a raid grows while nobody answers it, and with none on, one may begin.  `place(id,
+ * taken)` finds a spot in a district for the next stain.  Returns { id, began } when something changed, or null.
+ */
+export function tickRaid(save, worked, place, rnd = Math.random) {
+  const d = save.data,
+    r = raid(save);
+  if (r) {
+    const q = r.id !== worked && r.stains.length < RAID.most && place(r.id, r.stains);
+    if (!q) return null;
+    r.stains.push(q);
+    r.n++;
+    return { id: r.id, began: false };
+  }
+  d.calm = (d.calm || 0) + 1;
+  const free = ORDER.filter((id) => isFreed(save, id)),
+    open = free.filter((id) => id !== worked);
+  if (free.length < 2 || !open.length || d.calm < CALM[frontline(save) ? 0 : 1]) return null;
+  const id = open[Math.floor(rnd() * open.length) % open.length],
+    stains = [];
+  for (let i = 0; i < RAID.stains; i++) {
+    const q = place(id, stains);
+    if (q) stains.push(q);
+  }
+  if (!stains.length) return null;
+  d.raid = { id, n: stains.length, stains };
+  d.calm = 0;
+  return { id, began: true };
+}
+/** A delivery washed out a stain (the one centred at x, z).  Returns how many are left, 0 when that was the raid over. */
+export function washStain(save, x, z) {
+  const r = raid(save);
+  if (!r) return 0;
+  r.stains = r.stains.filter((q) => q[0] !== x || q[1] !== z);
+  if (r.stains.length) return r.stains.length;
+  delete save.data.raid;
+  save.data.calm = 0;
+  save.data.stats.raids = (save.data.stats.raids || 0) + 1;
+  return 0;
+}
+
 /** The district being fought for now: the first one not yet free (null once the whole city is). */
 export function frontline(save) {
   return ORDER.find((id) => !isFreed(save, id)) || null;
