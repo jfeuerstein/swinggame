@@ -7,9 +7,11 @@
 //
 // It does not end there.  A free district goes on counting, and after AGAIN more its flagship comes back for it.  Beat
 // it again and the district is the crew's by one more rank (RANK), for good: quicker drones, better pay, and another
-// district's rule on top of its own.  Losing a rematch costs nothing.
+// district's rule on top of its own, which the courier picks (rulesOffered).  The first time, it brings a mod or two for
+// every shift from then on (src/game/mods.js MOD_FROM).  Losing a rematch costs nothing.
 import { CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
+import { MOD_FROM } from './mods.js';
 
 /** The order the districts are won back in (CHAPTERS is kept in the same order). */
 export const ORDER = CHAPTERS.map((c) => c.id);
@@ -19,6 +21,9 @@ export const NEED = [10, 14, 17, 20, 22, 24];
 export const AGAIN = 12;
 /** What every rank makes of a free district's drones and pay, what beating the flagship again pays, and the most ranks. */
 export const RANK = { speed: 0.04, pay: 0.15, prize: 150, max: 9 };
+/** The districts whose rule can be had in another (src/game/dispatch.js STREETS), and the rank from which two are. */
+export const RULE_KEYS = ['chelsea', 'downtown', 'fidi', 'uptown'];
+const TWO_RULES = 4;
 export const need = (id, free = false) => (free ? AGAIN : NEED[Math.max(0, ORDER.indexOf(id))]);
 /** A district's name with its rank: Midtown, Midtown II... */
 export const ranked = (name, rank) => (rank ? name + ' ' + ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][rank - 1] : name);
@@ -162,10 +167,42 @@ export function recordShift(save, id, got, ink = []) {
   return { before, after: r.got, need: need(id, r.freed), opened: !wasReady && showdownReady(save, id) };
 }
 
+/** The rules a district has picked up on top of its own, newest first: one, and from TWO_RULES on the one before it too. */
+export function rulesOf(save, id) {
+  const r = district(save, id),
+    n = r.rank || 0,
+    all = RULE_KEYS.filter((k) => k !== id),
+    at = (k) => (r.rules && r.rules[k - 1]) || all[(k - 1) % all.length], // (a rank from before there was a choice)
+    out = [];
+  for (let k = n; k > 0 && out.length < (n >= TWO_RULES ? 2 : 1); k--) if (!out.includes(at(k))) out.push(at(k));
+  return out;
+}
+/** The two rules to pick from for the rank a district has just come to: never the one it had last. */
+export function rulesOffered(save, id) {
+  const r = district(save, id),
+    n = r.rank || 0,
+    had = n > 1 ? (r.rules && r.rules[n - 2]) || '' : '',
+    rest = RULE_KEYS.filter((k) => k !== id && k !== had),
+    i = Math.max(0, n - 1) % rest.length;
+  return [rest[i], rest[(i + 1) % rest.length]];
+}
+export function chooseRule(save, id, key) {
+  const r = district(save, id);
+  if (r.rank && rulesOffered(save, id).includes(key)) (r.rules ||= [])[r.rank - 1] = key;
+}
+
+/** The mods won in rematches (and those a save had by its level, from before they were won there). */
+export function wonMods(save) {
+  const got = new Set(save.data.modsHad || []);
+  for (const [m, id] of Object.entries(MOD_FROM)) if ((district(save, id).rank || 0) > 0) got.add(m);
+  return got;
+}
+
 /** The flagship of a free district beaten again: one more rank, and the count toward its next return starts over. */
 export function raise(save, id) {
   const r = district(save, id);
   r.rank = Math.min(RANK.max, (r.rank || 0) + 1);
+  chooseRule(save, id, rulesOffered(save, id)[0]); // (until they have picked: src/ui/report.js)
   r.got = 0;
   r.tries = 0;
   return r.rank;
@@ -200,10 +237,12 @@ export function free(save, id) {
  */
 export function bankPending(save) {
   const p = save.data.pending,
-    left = save.data.left; // closed in the middle of a race that was being lost: 1, or 2 to an ace (dispatch.js park)
+    { left, owe = 0 } = save.data; // closed in the middle of a race that was being lost, and what was bet on it (dispatch.js park)
   delete save.data.pending;
   delete save.data.left;
-  if (left) save.data.streak = left > 1 ? 0 : Math.floor((save.data.streak || 0) / 2);
+  delete save.data.owe;
+  if (left) save.data.streak = Math.floor((save.data.streak || 0) / 2);
+  if (p && left) p.pay = Math.max(0, (p.pay || 0) - owe);
   if (!p || !p.got || !ORDER.includes(p.id)) return left ? { got: 0, pay: 0, left } : null;
   recordShift(save, p.id, p.got, p.ink || []);
   save.addCoins(p.pay || 0);

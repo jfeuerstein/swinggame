@@ -18,15 +18,15 @@ import { shiftReport } from './report.js';
 import { fmtTime } from '../core/util.js';
 import { CHAPTERS } from '../game/chapters.js';
 import { TOOL_BY_ID } from '../game/gear.js';
-import { RARITY, MOD_BY_ID, rollDraft, NOT_IN_A_RACE } from '../game/mods.js';
+import { RARITY, MOD_BY_ID, MOD_FROM, rollDraft, NOT_IN_A_RACE } from '../game/mods.js';
 import { CREW, CREW_PERK } from '../player/crew.js';
 import { todayStr } from '../game/run.js';
-import { share, isFreed, showdownReady, district, need, ranked, hasTool, RECRUIT, ORDER, RAID, RANK, raid } from '../game/campaign.js';
+import { share, isFreed, showdownReady, district, need, ranked, hasTool, rulesOf, wonMods, RECRUIT, ORDER, RAID, RANK, raid } from '../game/campaign.js';
 import { PACKAGES, DISTRICT_PACKAGE, packagePool } from '../game/packages.js';
-import { STREETS, streetRule } from '../game/dispatch.js';
+import { STREETS, HEAT } from '../game/dispatch.js';
 
 /** The mark on each district's own rule (src/game/dispatch.js STREETS). */
-const RULE_ICON = { chelsea: 'flag', downtown: 'street', fidi: 'flame', uptown: 'rain', harlem: 'map' };
+export const RULE_ICON = { chelsea: 'flag', downtown: 'street', fidi: 'flame', uptown: 'rain', harlem: 'map' };
 
 /** Where each tab lives.  'gear' is the Courier tab opened on the tools, and 'more' is Settings, which has no tab. */
 const TABS = [
@@ -226,7 +226,13 @@ export class Menus {
             'button',
             { class: 'btn', onclick: go.shift },
             rookie ? 'First shift' : raided ? 'Defend' : 'Start shift',
-            row > 1 ? h('small', {}, 'Streak ' + row + ': ' + row * 10 + '% more pay, drones ' + row * 5 + '% quicker') : null,
+            row > 1
+              ? h(
+                  'small',
+                  {},
+                  'Streak ' + row + ': ' + Math.round(row * HEAT.pay * 100) + '% more pay, drones ' + Math.round(row * HEAT.speed * 100) + '% quicker',
+                )
+              : null,
           );
     const best = d.daily[todayStr()];
     body.append(
@@ -271,7 +277,8 @@ export class Menus {
       grip = hasTool(this.save, 'b_gecko'),
       rank = rec.rank || 0,
       back = showdownReady(this.save, ch.id),
-      rule = !STREETS[ch.id].two ? streetRule(ch.id, 0, 0, rank) : { ...STREETS[ch.id], text: (rank ? 'Three' : 'Two') + ' districts’ rules at once' }, // (Harlem draws them afresh each shift)
+      rules = [ch.id, ...rulesOf(this.save, ch.id)], // its own, and what it has picked up
+      prize = rank || !freed ? [] : Object.keys(MOD_FROM).filter((id) => MOD_FROM[id] === ch.id && !wonMods(this.save).has(id)), // (the first rematch brings a mod)
       close = this.click(() => this.closeOverlay(), 'back');
     this.sheet(
       ranked(ch.name, rank),
@@ -286,7 +293,11 @@ export class Menus {
           ),
       list(
         row({ mark: bullet(DISTRICT_PACKAGE[ch.id], 'acc'), n: pkg.name, d: pkg.desc }),
-        rule.name ? row({ mark: bullet(RULE_ICON[ch.id], 'acc'), n: rule.name, d: rule.text }) : null,
+        ...rules
+          .filter((id) => STREETS[id].name)
+          .map((id) =>
+            row({ mark: bullet(RULE_ICON[id], 'acc'), n: STREETS[id].name, d: STREETS[id].two && rank ? 'Three districts’ rules at once' : STREETS[id].text }),
+          ),
         raided
           ? row({ mark: bullet('drone', 'bad'), n: 'Raided', d: 'Every delivery washes out a stain, and pays ' + Math.round((RAID.pay - 1) * 100) + '% more.' })
           : row({
@@ -298,9 +309,13 @@ export class Menus {
                   : (back ? 'Back for a rematch' : 'Comes back for a rematch after ' + need(ch.id, true) + ' deliveries') +
                     '. Beat it for ' +
                     ranked(ch.name, rank + 1) +
-                    ': another rule, quicker drones and ' +
+                    ': ' +
                     Math.round(RANK.pay * 100) +
-                    '% more pay, for good.'
+                    '% more pay for good' +
+                    (prize.length ? ', ' : ' and ') +
+                    'another rule of your choosing' +
+                    (prize.length ? ', and ' + prize.map((id) => MOD_BY_ID[id].name).join(' and ') + ' to draft' : '') +
+                    '.'
                 : 'Races you for the district after ' + need(ch.id) + ' deliveries.',
             }),
         freed
@@ -393,8 +408,8 @@ export class Menus {
     const worn = this.save.build({}).mods?.bumper ? ['bumper'] : []; // (the Cat Bell does it already)
     const packed = (this._packed ||= {}), // (each district's own, or a look at another would deal again)
       deal = (packed[key] ||= race
-        ? rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, {}, [...NOT_IN_A_RACE, ...worn])
-        : rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, packagePool(ch.id, ORDER), worn));
+        ? rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, {}, [...NOT_IN_A_RACE, ...worn], wonMods(this.save))
+        : rollDraft(Math.random, d.level, {}, 3, 0, this.save.build({}).stats, packagePool(ch.id, ORDER), worn, wonMods(this.save)));
     if (!deal.length) return onPick(null);
     const sub = race ? 'One mod, for the race with ' + ch.boss.name + '.' : 'A mod to start the shift with. Deliveries bring more.';
     this._draft(deal, {}, 'Pack one', sub, onPick, () => (onBack ? onBack() : this.closeOverlay()));
@@ -497,7 +512,8 @@ export class Menus {
             { class: 'note', style: 'margin-top:12px' },
             D.bag.some((o) => !o.last) && D.streak > 0
               ? 'What you have delivered counts. The race you are in is lost, and ' +
-                  (D.streak < 2 ? 'your streak' : (D.bag.some((o) => o.ace && !o.last) ? 'the whole of' : 'half') + ' your streak of ' + D.streak) +
+                  (D.streak < 2 ? 'your streak' : 'half your streak of ' + D.streak) +
+                  (D.bag.some((o) => o.stake) ? ' and what you bet on it' : '') +
                   ' with it.'
               : 'What you have delivered counts, and your streak stands.',
           )

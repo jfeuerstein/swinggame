@@ -54,10 +54,10 @@ export const CHARMS = [
     glyph: 'bid',
     price: 1600,
     plus: 'Everything pays 30% more',
-    minus: 'two strikes and you are off the shift',
+    minus: 'a race you lose is charged to you, at half its pay',
     apply: (s, m) => {
       m.coinMult += 0.3;
-      m.strikes = 2;
+      m.owe = 0.5;
     },
   },
   {

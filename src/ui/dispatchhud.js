@@ -14,6 +14,8 @@ import { CONDITION } from '../game/packages.js';
 
 /** A lead, in whole seconds, as the sign has it. */
 const secs = (s) => (Math.round(s) ? (s > 0 ? '+' : '−') + Math.abs(Math.round(s)) + ' s' : 'level');
+/** What an order pays, and what is bet on it: "258", "±258" while they are the same, "+291 −258" when they are not. */
+const bet = (pay, owe) => (!owe ? String(pay) : String(pay) === String(owe) ? '±' + pay : '+' + pay + ' −' + owe);
 
 export class DispatchHud {
   constructor(hud) {
@@ -131,12 +133,13 @@ export class DispatchHud {
         c.noteT = this.fNote.textContent && !this.hud.saying ? (rg ? 6.5 : 4) : 0; // (one thing to read at a time)
         c.fpay = c.what = '';
       }
-      // (a headline or news over it: it steps aside for as long as that takes)
-      const aside = this.hud.bannerT > 0 || this.hud.toastT > 0;
+      // (news over it: it steps aside for as long as that takes)
+      if (this.hud.bannerT > 0) c.noteT = 0; // (a headline ends it: read once, not in instalments)
+      const aside = this.hud.toastT > 0;
       if (c.noteT > 0 && g.state === 'play' && !aside) c.noteT -= dt;
       this.hud.flag('noteOff', this.fNote, 'hide', aside || !(c.noteT > 0));
       // before it is taken, what it is; from then on what it asks for, and the bonus that has earned so far
-      let what = (o.last ? 'Last call · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace ×2 · ' : '') + o.def.name,
+      let what = (o.last ? 'Last call · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace · ' : '') + o.def.name,
         some = 0;
       if (carried && o.parcel) {
         const pc = o.parcel;
@@ -159,7 +162,7 @@ export class DispatchHud {
       this.hud.flag('asked', this.fWhat, 'got', carried && some >= 0.01);
       // what it pays as it stands, and what taking it on top of the one in the bag adds
       const q = D.quote(o),
-        pk = Math.round(q.pay) + (q.extra >= 1 ? ' +' + Math.round(q.extra) : '');
+        pk = bet(Math.round(q.pay) + (q.extra >= 1 ? ' +' + Math.round(q.extra) : ''), D.stakeOf(o));
       if (c.fpay !== pk) {
         c.fpay = pk;
         this.fPay.replaceChildren(icon('coin'), ' ' + pk);
@@ -248,7 +251,7 @@ export class DispatchHud {
         rank = (q) => (D.onTheWay(q) ? 0 : q.priority || q.last ? 1e4 : 2e4) + near(q),
         open = racing ? D.board.filter((q) => q !== o) : null,
         best = open && open.length ? open.reduce((a, q) => (rank(q) < rank(a) ? q : a)) : null;
-      let bet = null;
+      let gamble = null;
       for (const b of this.chips.children) {
         if (b._gone) continue;
         const q = b._o;
@@ -264,14 +267,16 @@ export class DispatchHud {
           way = both && D.onTheWay(q), // close by, and going much the same way: what it would do to the race is said, not how far
           then = mine ? q.drone.margin : way ? D.detour(q) : 0,
           to = b.children[2];
-        b.children[1].firstChild.textContent = (both ? '+' : '') + Math.round(both ? pay.pay + pay.extra : pay.pay);
+        const sum = String(Math.round(both ? pay.pay + pay.extra : pay.pay)),
+          owe = D.stakeOf(q);
+        b.children[1].firstChild.textContent = owe ? bet(sum, owe) : (both ? '+' : '') + sum;
         b.children[1].lastChild.textContent = mine || way ? (way ? 'then ' : '') + secs(then) : far + ' m';
         to.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + g.cam.yaw).toFixed(2) + 'rad)';
         b.classList.toggle('soon', (mine || way) && then < 0);
         b.classList.toggle('way', way);
-        if (way && q === best) bet = { q, b, up: '+' + Math.round(pay.pay + pay.extra), then };
+        if (way && q === best) gamble = { q, b, up: 'Both ' + (owe ? bet(sum, owe) : '+' + sum), then };
       }
-      c.bet = bet;
+      c.bet = gamble;
     }
     this._bet(o && !won && c.bet && c.bet.q.state === 'open' ? c.bet : null, D);
   }

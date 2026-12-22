@@ -18,8 +18,6 @@ export const ZIP = {
   lift: 1.8, // how far above the lip, and
   off: 0.9, // how far out from the wall, the haul aims (clear of the parapet)
 };
-/** How far off the door being raced for a line can be thrown at it (m): the race ends on a throw, not on a landing. */
-const DOOR_LINE = 58;
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** Turns velocity `v` a share `k` of the way round toward the unit direction (ux,uy,uz), and gives it speed `spd`. */
@@ -121,7 +119,8 @@ export class ReachMoves {
       dy = D.y + 2.2 - p.y,
       dz = D.z - p.z,
       d = Math.hypot(dx, dy, dz);
-    this.doorAt = d < DOOR_LINE && d > 6 && !(this.city.raycast(p.x, p.y + 0.4, p.z, dx / d, dy / d, dz / d, d, _hit, false) && _hit.t < d - 2.5) ? D : null;
+    this.doorAt =
+      d < this.stats.doorLine && d > 6 && !(this.city.raycast(p.x, p.y + 0.4, p.z, dx / d, dy / d, dz / d, d, _hit, false) && _hit.t < d - 2.5) ? D : null;
   }
   /** The line goes to the door itself, and hauls the hero in to it. */
   _doorLine() {

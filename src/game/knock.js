@@ -1,11 +1,11 @@
 // Knocking Halcyon's machines about.  They fly straight, they are light, and they look where they are going rather
-// than at you: hit one at speed and it tumbles, loses a few seconds, and gives you a bounce and a boost back.  A
-// boost fired at one in front of you goes for it.  A shift's couriers (dispatch.js), its payroll drone and the
+// than at you: a boost fired at one in front of you goes for it, and it tumbles and loses a few seconds.  It takes the
+// boost: brushing past one does nothing, so a drone is only ever down because somebody meant it to be.  A shift's couriers (dispatch.js), its payroll drone and the
 // showdown's flagships (showdown.js) all come down the same way: each hands over its targets every frame.
 
 const LOCK = 34, // metres: how far off a boost can pick one out
-  SPEED = 9, // m/s it takes to do any harm
-  HOME = 1.4, // seconds a boost keeps after its drone
+  HOME = 1.4, // seconds a boost keeps after its drone,
+  BOOST = 0.6, // and that one with no drone picked out can still run into one
   CHASE = 50; // m/s it does it at: a drone cruises at twenty or so
 
 export class Knocker {
@@ -14,6 +14,7 @@ export class Knocker {
     this.lock = null; // the target a boost would go for now
     this.home = null; // ...and the one it is going for
     this.homeT = 0;
+    this.boostT = 0;
     this.scanT = 0;
     this.hit = {};
   }
@@ -35,8 +36,9 @@ export class Knocker {
       if (!t || (this.homeT -= dt) <= 0 || p.mode !== 'air') this.home = null;
       else this._bend(t);
     }
-    if (p.mode === 'ground' || p.speed < SPEED) return;
+    if ((this.boostT -= dt) <= 0 && !this.home) return;
     for (const t of targets) {
+      if (this.home && t.key !== this.home) continue;
       const dx = p.pos.x - t.pos.x,
         dy = p.pos.y - t.pos.y,
         dz = p.pos.z - t.pos.z,
@@ -69,6 +71,7 @@ export class Knocker {
 
   /** The hero has just boosted (a player 'dash' event). */
   dashed() {
+    this.boostT = BOOST;
     if (!this.lock) return;
     this.home = this.lock.key;
     this.homeT = HOME;

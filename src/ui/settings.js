@@ -1,7 +1,8 @@
 // Settings: a list of pages, each short enough to take in at once.
 import { h } from './hud.js';
-import { bullet, copyBox, facts, head, list, row, section } from './bits.js';
-import { MODS, RARITY, MOD_UNLOCK_LEVEL } from '../game/mods.js';
+import { bullet, copyBox, facts, head, list, row, section, DISTRICT_NAME } from './bits.js';
+import { MODS, RARITY, MOD_UNLOCK_LEVEL, MOD_FROM } from '../game/mods.js';
+import { ORDER, wonMods } from '../game/campaign.js';
 import { LANDMARKS } from '../game/landmarks.js';
 import { BUILD } from '../version.js';
 
@@ -45,7 +46,7 @@ const JOB = [
   ],
   ['pack', 'Do what it asks', 'Every package wants something: tricks, perfect releases, a dive. Do it on the way and it pays up to half as much again.'],
   ['double', 'Carry two', 'An order framed in teal is on your way. With both in the bag, each pays half as much again.'],
-  ['flow', 'Build Flow', 'Swings, tricks and perfects fill it. The fuller it is, the more every delivery pays.'],
+  ['flow', 'Build Flow', 'Swings, tricks and perfects fill it. The fuller it is, the more every delivery pays. Out of boosts, a step of it buys one more.'],
   [
     'flame',
     'Keep winning',
@@ -53,13 +54,13 @@ const JOB = [
   ],
   [
     'cross',
-    'Three strikes',
-    'A race lost or a package broken pays nothing, halves the streak and is a strike. The third closes the board. Three wins in a row wipe one out.',
+    'Lose one',
+    'A race lost or a package broken pays nothing and halves the streak. That is all it costs: the shift goes on until the clock runs out.',
   ],
   [
     'star',
     'Take on an ace',
-    'A red drone is an ace: quicker, for double pay, and the win counts twice for the district. Lose to one and the whole streak goes.',
+    'A red drone is a bet, for the sum on its sign. Beat it and you are paid double, and the win counts twice for the district. Lose, and the same comes out of your pay.',
   ],
   [
     'clock',
@@ -69,7 +70,7 @@ const JOB = [
   [
     'boss',
     'Free the district',
-    'Every delivery counts for good. Make enough and the district’s flagship races you for it. Win, and a new courier joins. Later it comes back for a rematch: better pay, and a new rule.',
+    'Every delivery counts for good. Make enough and the district’s flagship races you for it. Win, and a new courier joins. Later it comes back for a rematch: better pay, a new mod, and a rule you pick.',
   ],
 ];
 const howRows = (rows) => list(...rows.map(([glyph, n, d]) => row({ mark: bullet(glyph), n, d })));
@@ -237,14 +238,20 @@ export function settingsTab(m, scr, body) {
 
 /** Every mod, by how rare it is; the ones still to come say when. */
 function codex(m) {
-  const lv = (q) => MOD_UNLOCK_LEVEL[q.id] || 1,
-    have = MODS.filter((q) => lv(q) <= m.save.data.level),
-    rest = MODS.filter((q) => lv(q) > m.save.data.level).sort((a, b) => lv(a) - lv(b));
+  const got = wonMods(m.save),
+    lv = (q) => (MOD_FROM[q.id] ? 100 + ORDER.indexOf(MOD_FROM[q.id]) : MOD_UNLOCK_LEVEL[q.id] || 1), // (the ones to be won come last)
+    own = (q) => (MOD_FROM[q.id] ? got.has(q.id) : lv(q) <= m.save.data.level),
+    have = MODS.filter(own),
+    rest = MODS.filter((q) => !own(q)).sort((a, b) => lv(a) - lv(b));
   const line = (q, own) => {
     const el = row({
       mark: bullet(own ? q.tag : 'lock'),
       n: q.name,
-      d: own ? q.desc.replace(/\.$/, '') + '.' + (q.max > 1 ? ' Stacks ' + q.max + ' times.' : '') : 'Level ' + lv(q),
+      d: own
+        ? q.desc.replace(/\.$/, '') + '.' + (q.max > 1 ? ' Stacks ' + q.max + ' times.' : '')
+        : MOD_FROM[q.id]
+          ? 'Won in ' + DISTRICT_NAME[MOD_FROM[q.id]] + ', from its first rematch'
+          : 'Level ' + lv(q),
     });
     el.classList.add('r-' + (own ? q.rarity : 'common'));
     return el;

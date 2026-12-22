@@ -190,15 +190,20 @@ const { xpForLevel } = await import('../../src/game/chapters.js');
     bare.includes('wingsuit') && bare.includes('springheels') && !pool.includes('wingsuit') && !pool.includes('springheels'),
     'the wingsuit and springheels mods drop out of the draft once the kit grants them',
   );
-  ok(mods.MODS.length === 24 && mods.MODS.every((m) => m.desc && m.max >= 1), 'there are twenty-four run mods', mods.MODS.length);
+  ok(mods.MODS.length === 23 && mods.MODS.every((m) => m.desc && m.max >= 1), 'there are twenty-three run mods', mods.MODS.length);
 }
 {
   const ids = new Set(mods.MODS.map((m) => m.id)),
     unlock = Object.keys(mods.MOD_UNLOCK_LEVEL);
-  ok(unlock.every((id) => ids.has(id)) && [...ids].every((id) => mods.MOD_UNLOCK_LEVEL[id]), 'every mod has an unlock level and every unlock names a mod', {
-    mods: ids.size,
-    unlocks: unlock.length,
-  });
+  const won = Object.keys(mods.MOD_FROM);
+  ok(
+    [...unlock, ...won].every((id) => ids.has(id)) && [...ids].every((id) => !mods.MOD_UNLOCK_LEVEL[id] !== !mods.MOD_FROM[id]),
+    'every mod comes with a level or is won in a district, and never both',
+    { mods: ids.size, levels: unlock.length, won: won.length },
+  );
+  ok(new Set(Object.values(mods.MOD_FROM)).size === 6, 'every district has a mod to be won in it', mods.MOD_FROM);
+  const has = mods.modPool(20, null, null, new Set(['meteor'])).map((m) => m.id);
+  ok(has.includes('meteor') && !has.includes('pocket') && has.includes('wingsuit'), 'the ones won are the ones dealt', has);
   const lv1 = mods.modPool(1);
   ok(
     lv1.length >= 6,

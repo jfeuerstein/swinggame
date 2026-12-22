@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { fmtNum, fmtTime, clamp } from '../core/util.js';
 import { view } from '../core/viewport.js';
-import { MAX_STRIKES } from '../game/run.js';
 import { LANDMARKS } from '../game/landmarks.js';
 import { icon } from './icons.js';
 import { DispatchHud } from './dispatchhud.js';
@@ -35,7 +34,7 @@ const bullet = (glyph, cls = '') => h('span', { class: 'bul ' + cls }, icon(glyp
 /**
  * What is on screen in play, by how often it is needed and how urgently:
  *   always        the sign (where to, how far, who is ahead), the clock and the pay, the pause button
- *   when it is so a boost coming back, Flow once there is some, strikes once there is one, a lesson, a hint, one line of
+ *   when it is so a boost coming back, Flow once there is some, a lesson, a hint, one line of
  *                 news at a time, the open city's street name and minimap
  *   if you ask    speed, height, wind, the street and the minimap on a shift (settings.hud 'full')
  */
@@ -56,7 +55,6 @@ export class Hud {
           h('span', {}, icon('coin'), (this.pay = h('span', {}, '0'))),
           (this.mult = h('span', { id: 'mult' }, (this.multN = h('span', {}, '×1')), (this.flow = h('i')))),
           (this.streak = h('span', { class: 'streak hide', role: 'img' }, icon('flame'), (this.streakN = h('span', {}, '0')))),
-          (this.strikes = h('span', { class: 'strikes', role: 'img' }, h('i'), h('i'), h('i'))),
         )),
         h('button', { class: 'ibtn', 'data-ui': true, 'aria-label': 'Pause', onclick: () => game.pause() }, icon('pause')),
       ),
@@ -477,21 +475,19 @@ export class Hud {
       this.cache.flowfx = run.tier;
       this.flowfx.className = 't' + run.tier;
     }
-    // wins in a row, once there are two
-    const row = run.dispatch ? run.dispatch.streak : 0;
-    if (this.cache.row !== row) {
+    // wins in a row, once there are two.  Losing some of them is what a lost race costs, so it is seen to happen
+    const row = run.dispatch ? run.dispatch.streak : 0,
+      was = this.cache.row;
+    if (was !== row) {
       this.cache.row = row;
-      this.streak.classList.toggle('hide', row < 2);
       this.streakN.textContent = row;
       this.streak.setAttribute('aria-label', row + ' in a row');
+      const fell = row < was && was > 1;
+      this.streakT = fell ? 2.4 : 0;
+      this.streak.classList.toggle('fell', fell);
     }
-    const sk = run.roam ? 0 : run.strikes;
-    if (this.cache.strikes !== sk + '/' + run.mods.strikes) {
-      this.cache.strikes = sk + '/' + run.mods.strikes;
-      this.strikes.classList.toggle('hide', !sk);
-      this.strikes.setAttribute('aria-label', sk + ' of ' + run.mods.strikes + ' strikes');
-      for (let i = 0; i < MAX_STRIKES; i++) this.strikes.children[i].className = i < sk ? 'on' : i < run.mods.strikes ? '' : 'none';
-    }
+    if (this.streakT > 0 && (this.streakT -= dt) <= 0) this.streak.classList.remove('fell');
+    this.flag('noStreak', this.streak, 'hide', row < 2 && !(this.streakT > 0));
 
     // --- the sign
     if (run.dispatch) this.dsp.update(dt, run);
@@ -659,7 +655,7 @@ export class Hud {
     if (this.toastT > 0) {
       this.toastT -= dt;
       if (this.toastT <= 0) this.toastEl.classList.remove('on');
-    } else if (this.toastQ.length && this.bannerT <= 0 && !this.openerEl && !(this.hintT > 0)) {
+    } else if (this.toastQ.length && this.bannerT <= 0 && !this.openerEl && !(this.hintT > 0) && !this.dsp.reading) {
       const [a, b, c] = (this.toastNow = this.toastQ.shift());
       this.toastA.textContent = a;
       this.toastB.replaceChildren(b || '', c ? h('div', { class: 'c' }, c) : '');

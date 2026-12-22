@@ -1,16 +1,16 @@
 // A run: a dispatch shift in a district (src/game/dispatch.js), a showdown with its flagship (src/game/showdown.js),
-// or the open city.  Keeps the Flow meter, the pay and strikes, hands out mod drafts, applies the bag's handling and
+// or the open city.  Keeps the Flow meter and the pay, hands out mod drafts, applies the bag's handling and
 // the street's gridlock to the hero, and resolves into a summary (and the district's deliveries: src/game/campaign.js).
 // There is no points score: a shift is measured in what it paid.  The moves feed Flow, which is a tank with a leak: it
 // raises the tips and the swing speed while it is full, and a boost with no charge left burns some of it.
 import * as THREE from 'three';
 import { mulberry32, clamp, TAU, hashStr } from '../core/util.js';
 import { CALLS } from './calls.js';
-import { rollDraft, MOD_BY_ID, RUSH } from './mods.js';
+import { rollDraft, MOD_BY_ID, MOD_FROM, RUSH } from './mods.js';
 import { xpForLevel, CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
 import { Dispatch, SHIFT_TIME } from './dispatch.js';
 import { Showdown } from './showdown.js';
-import { recordShift, bankPending, free, raise, need, ranked, RANK, district, isFreed, tickRaid, ORDER } from './campaign.js';
+import { recordShift, bankPending, free, raise, need, ranked, wonMods, RANK, district, isFreed, tickRaid, ORDER } from './campaign.js';
 import { CARRY_NONE } from './packages.js';
 import { Knocker } from './knock.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
@@ -18,10 +18,9 @@ import { TOOLS, TOOL_BY_ID } from './gear.js';
 const _UP = new THREE.Vector3(0, 1, 0);
 
 export const FLOW_TIERS = [0, 20, 40, 60, 80];
-export const MAX_STRIKES = 3;
 /** What Flow leaks a second, at each tier: the fuller it is, the more it takes to keep it there. */
 const LEAK = [0.8, 1.6, 2.6, 3.7, 5];
-/** What three other mods cost at a draft (tips), the first time in a shift. */
+/** What three other mods cost at a draft, the first time in a shift: a tenth of what it has made, and at least this many tips. */
 const REDRAW = 40;
 const FIRST_BLOT = 150; // metres of colour left round the courier when Halcyon takes the rest
 /** XP per tip of a shift's pay.  Calibrated with tools/test/shift.js against the points a shift used to score: over
@@ -54,7 +53,6 @@ export class Run {
     this.coins = 0; // what this run has paid so far (in the open city tips go straight to the wallet instead)
     this.flow = 0;
     this.tier = 1;
-    this.strikes = 0;
     this.callIndex = 0;
     this.callsDone = 0;
     this.call = null;
@@ -459,14 +457,15 @@ export class Run {
     g.cam.addShake(0.35);
   }
 
-  /** What three other mods would cost at a draft: tips off the shift's own pay, twice as many every time. */
+  /** What three other mods would cost at a draft: a tenth of the shift's own pay, twice as much every time. */
   get redrawCost() {
-    return REDRAW * 2 ** (this.redraws || 0);
+    return Math.max(REDRAW, Math.round(this.coins * 0.1)) * 2 ** (this.redraws || 0);
   }
   /** Pays for three others and draws them: none of the ones just turned down, while there are enough. */
   redraw(had) {
-    this.coins -= this.redrawCost;
-    this.redrawn = (this.redrawn || 0) + this.redrawCost;
+    const n = this.redrawCost;
+    this.coins -= n;
+    this.redrawn = (this.redrawn || 0) + n;
     this.redraws = (this.redraws || 0) + 1;
     const more = this._draw(had.map((m) => m.id));
     return more.length === 3 ? more : this._draw();
@@ -480,35 +479,43 @@ export class Run {
     return true;
   }
   _draw(not = []) {
-    return rollDraft(this.draftRnd, this.daily ? 99 : this.save.data.level, this.held, 3, this.callsDone * 0.04, this.player.stats, this.dispatch?.pool, [
-      ...(this.dispatch && this.dispatch.clock < 110 ? ['rush'] : []), // (an hour's rush needs an hour to cut)
-      ...(this.mods.bumper ? ['bumper'] : []), // (the Cat Bell does it already)
-      ...not,
-    ]);
+    return rollDraft(
+      this.draftRnd,
+      this.daily ? 99 : this.save.data.level,
+      this.held,
+      3,
+      this.callsDone * 0.04,
+      this.player.stats,
+      this.dispatch?.pool,
+      [
+        ...(this.dispatch && this.dispatch.clock < 110 ? ['rush'] : []), // (an hour's rush needs an hour to cut)
+        ...(this.mods.bumper ? ['bumper'] : []), // (the Cat Bell does it already)
+        ...not,
+      ],
+      this.daily ? null : wonMods(this.save),
+    );
   }
 
-  /** A strike: a late or broken order.  Three and the board closes, with the last call to save the shift.  True when it was insured against. */
-  strike(title, sub) {
+  /** Insurance: a race lost that costs nothing.  True when there was some left. */
+  insured(title) {
+    if (this.mods.insure <= (this.claims || 0)) return false;
+    this.claims = (this.claims || 0) + 1;
+    this.game.hud.banner(title, 'Insured: it costs you nothing', 'warn');
+    this.game.audio.play('deny');
+    return true;
+  }
+  /** A race lost, or a package broken: said, with what it cost, and it takes some of the Flow with it. */
+  setback(title, sub) {
     const g = this.game;
-    if (this.mods.insure > (this.insured || 0)) {
-      this.insured = (this.insured || 0) + 1;
-      g.hud.banner(title, sub + ' · insured: no strike', 'warn');
-      g.audio.play('deny');
-      return true;
-    }
-    this.strikes++;
-    const most = this.mods.strikes;
-    g.hud.banner(title, sub + ' · strike ' + this.strikes + ' of ' + most + (this.strikes >= most ? ': the board is closed' : ''), 'bad');
+    g.hud.banner(title, sub, 'bad');
     g.audio.play('fail');
     g.haptic(40);
     this.addFlow(-30, true);
-    if (this.strikes >= most) this.dispatch.strikeOut();
-    return false;
   }
 
-  /** The last call is over, and the shift with it: seen through to the end, or (`saved` false) struck out of. */
-  endShift(saved = true) {
-    if (!this.over) this.end(saved, saved ? '' : (this.mods.strikes === 2 ? 'Two' : 'Three') + ' strikes: dispatch pulled you off shift');
+  /** The last call is over, and the shift with it. */
+  endShift() {
+    if (!this.over) this.end(true);
   }
   /** Relay: a door reached gives the boosts back and throws the hero on, the way they were going. */
   relay() {
@@ -785,9 +792,10 @@ export class Run {
       this.call.cleanup(this);
       this.call = null;
     }
-    if (this.dispatch && !victory && this.strikes < this.mods.strikes) this.dispatch.walkOut();
+    if (this.dispatch && !victory) this.dispatch.walkOut();
     delete this.save.data.pending; // (banked here, in full)
     delete this.save.data.left;
+    delete this.save.data.owe;
     const report = this.dispatch ? this.dispatch.report() : null;
     this.dispatch?.dispose();
     this.showdown?.cleanup();
@@ -800,13 +808,13 @@ export class Run {
     const pay = Math.round(this.coins);
     const coins = Math.round(this.coins + (victory ? (60 + this.level * 30) * this.mods.coinMult : 0));
     const xp = Math.round(pay * XP_PER_TIP + this.callsDone * 40 + (victory ? 200 + this.level * 60 : 0));
-    // stars: a shift seen through to the end, a good one (five delivered), a clean great one (eight, no strikes);
+    // stars: a shift seen through to the end, a good one (five delivered), a clean great one (eight, and no more than two lost);
     // a showdown won is three
     let stars = 0;
     if (victory) {
       stars = 1;
       if (this.showdown) stars = 3;
-      else if (report && report.delivered >= QUOTA[0]) stars = report.delivered >= QUOTA[1] && this.strikes === 0 ? 3 : 2;
+      else if (report && report.delivered >= QUOTA[0]) stars = report.delivered >= QUOTA[1] && report.late + report.broken <= QUOTA[2] ? 3 : 2;
     }
     // work on a copy: the daily shift must never change a district's record.  Best pay is a shift's; a showdown
     // only adds its stars
@@ -827,6 +835,9 @@ export class Run {
     if (!this.daily && this.showdown && victory && isFreed(this.save, ch.id)) {
       raised = raise(this.save, ch.id);
       this.save.addCoins(RANK.prize * raised);
+      const had = d.modsHad || [];
+      if (raised === 1)
+        for (const id of Object.keys(MOD_FROM)) if (MOD_FROM[id] === ch.id && !had.includes(id)) unlocked.push({ type: 'mod', mod: MOD_BY_ID[id] });
     } else if (!this.daily && this.showdown && victory) {
       freed = true;
       unlocked.push(...free(this.save, ch.id));
@@ -901,8 +912,8 @@ export class Run {
   }
 }
 
-/** Deliveries in a shift for two stars, and (with no strikes) for three. */
-export const QUOTA = [5, 8];
+/** Deliveries in a shift for two stars, and for three, with how many lost on the way at most. */
+export const QUOTA = [5, 8, 2];
 
 /** The daily's tools: two of the six, by the day.  The same for everyone, so it is a fair board to compare. */
 export function dailyKit(seed) {

@@ -350,6 +350,7 @@ export class Racer {
   knock(secs) {
     this.held = 0;
     this.hit = true;
+    this.push = false; // (what that cost it is not made up again on the quiet)
     this.down = this.downT = secs;
     this.y0 = this.pos.y;
   }

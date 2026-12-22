@@ -35,6 +35,7 @@ export const BASE_STATS = {
   diveKeep: 0.86,
   catchCap: 46, // a line caught out of a dive keeps at least this share of its speed, up to this cap (m/s)
   reel: 1, // how fast a held line reels in and out
+  doorLine: 58, // how far off the door being raced for a line can be thrown at it (m): the race ends on a throw, not on a landing
   sweet: 0, // how much wider the release window is (a crew member's knack)
   bounce: 1, // how high an awning sends you
   bag: 2, // how many orders the courier can carry at once
@@ -294,7 +295,7 @@ export class Player extends Emitter {
     let more = 9; // what it adds to a hero already going fast (m/s)
     if (this.dash > 0) this.dash--;
     else if (this.fuel && this.fuel())
-      more = 17; // paid for, so worth it
+      more = 28; // paid for, so worth it
     else {
       this.emit('denied', 'dash');
       return;

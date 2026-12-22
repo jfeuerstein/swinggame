@@ -77,10 +77,8 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 #mult.quiet{display:none}
 /* wins in a row */
 .streak{color:var(--fg)}.streak .ic{color:var(--bad)}
-/* strikes: none, and there is nothing to see */
-.strikes{display:flex;gap:4px}
-.strikes i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.28)}
-.strikes i.on{background:var(--fg)}.strikes i.none{display:none}
+.streak.fell{color:var(--bad);animation:fell .5s cubic-bezier(.3,1.6,.5,1)}
+@keyframes fell{0%{transform:translateY(-7px) scale(1.35)}60%{transform:translateY(2px)}100%{transform:none}}
 .ibtn{position:relative;width:44px;height:44px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:20px;color:var(--fg);background:var(--sign);pointer-events:auto}
 .ibtn:active,.btn:active,.row:active{filter:brightness(1.35)}
 /* the minimap: the open city's, a shift's only when asked for (Settings) or when a scout is on the line */
@@ -457,6 +455,10 @@ textarea.code{width:100%;border:0;border-radius:12px;background:var(--raise);col
 .mod .r{margin-top:5px;font-weight:600;font-size:var(--t1);color:var(--fg3)}
 .r-rare .bul{--c:var(--go);color:var(--on-acc)}.r-rare .r{color:var(--go)}
 .r-epic .bul{--c:var(--acc);color:var(--on-acc)}.r-epic .r{color:var(--acc)}
+
+/* a rule for a district to be flown by, picked in the report */
+.rules{margin-top:24px}.rules h3{font-size:var(--t3)}.rules .note{margin:4px 0 12px}
+.mod[aria-pressed=true]{box-shadow:0 0 0 2px var(--acc)}.mod[aria-pressed=true] .bul{--c:var(--acc);color:var(--on-acc)}
 
 /* ---------- the shift report */
 .res{padding-top:calc(var(--sat) + 28px)}

@@ -10,8 +10,7 @@
 import { Vector3 } from 'three';
 import { clamp } from '../core/util.js';
 import { Boards } from './boards.js';
-import { ORDER, district, isFreed, RANK } from './campaign.js';
-import { ruleFrom } from './dispatch.js';
+import { ORDER, district, isFreed, rulesOf, RANK } from './campaign.js';
 import { Racer, asFlown } from './racer.js';
 import { Approach, wallOn } from './approach.js';
 
@@ -20,13 +19,13 @@ const STOPS = [5, 5, 5, 7, 7, 7];
 const STOP_PAY = 15,
   WIN_PAY = 50;
 /** Seconds a flagship that has been hit is out of it for. */
-const DOWN = 3.2;
+const DOWN = 2.5;
 const REACH = 13,
   REACH_H = 34;
 /** What each flagship is good for, as the crow flies (m/s: a courier never stops between stops, so more than a drone);
  * how much more for every stop it is behind (and less for every one it is ahead), and how much it eases off for each
  * time it has already won this race. */
-const PACE = [21.2, 17.6, 20.8, 20.6, 22, 22.9],
+const PACE = [22, 18.1, 22, 20.7, 23.6, 23.6],
   PRESS = 0.12,
   LEAD = 30, // the most a stop won or lost is worth on the way to the next (metres): each is a race of its own
   AGAIN = 0.04;
@@ -134,7 +133,7 @@ export class Showdown {
     this.rule = RULES[run.chapter.id] || {};
     if (this.rank) {
       const a = this.rule,
-        b = RULES[run.chapter.id === 'harlem' ? 'chelsea' : ruleFrom(run.chapter.id, this.rank)];
+        b = RULES[run.chapter.id === 'harlem' ? 'chelsea' : rulesOf(run.save, run.chapter.id)[0]];
       this.rule = run.chapter.id === 'midtown' ? b : { ...a, ...b, name: a.name + ' and ' + b.name.toLowerCase(), text: a.text + '. ' + b.text };
     }
     // what it is good for, as the crow flies (m/s)
@@ -266,11 +265,10 @@ export class Showdown {
     const dx = p.x - st.x,
       dz = p.z - st.z,
       dy = p.y - 0.55 - st.y;
-    const arm = this.run.mods.throw || 0; // Good Arm
-    if (dx * dx + dz * dz < (REACH + arm) * (REACH + arm) && dy > -4 - arm && dy < REACH_H + arm) this._claim('me');
+    if (dx * dx + dz * dz < REACH * REACH && dy > -4 && dy < REACH_H) this._claim('me');
   }
 
-  /** Hit at speed, a flagship loses a few seconds: once for every stop. */
+  /** Hit with a boost, a flagship loses a few seconds: once for every stop. */
   _knock() {
     const r = this.run;
     this.knocked = this.live;

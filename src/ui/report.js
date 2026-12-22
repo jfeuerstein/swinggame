@@ -6,7 +6,9 @@ import { bullet, face, facts, list, row, stars, tips, DISTRICT_NAME } from './bi
 import { shareShift } from './sharecard.js';
 import { CREW } from '../player/crew.js';
 import { isCharm } from '../game/keepsakes.js';
-import { ORDER, isFreed, raid, ranked, showdownReady, RANK } from '../game/campaign.js';
+import { ORDER, isFreed, raid, ranked, showdownReady, rulesOf, rulesOffered, chooseRule, RANK } from '../game/campaign.js';
+import { STREETS } from '../game/dispatch.js';
+import { RULE_ICON } from './menus.js';
 import { PACKAGES } from '../game/packages.js';
 import { fmtNum } from '../core/util.js';
 
@@ -209,11 +211,13 @@ export function shiftReport(m, r, onDone) {
       : null;
 
   // the details
-  const redrawn = r.redrawn || 0; // what mods dealt again cost
+  const redrawn = r.redrawn || 0, // what mods dealt again cost,
+    staked = (D && D.staked) || 0; // and the bets lost
   const more = [
     D && ['Pay', tips(D.pay)],
     D && ['Tips on top', tips(D.tips)],
-    D && r.pay + redrawn - D.pay - D.tips > 1 && ['Knocks, tricks and the rest', tips(r.pay + redrawn - D.pay - D.tips)],
+    D && r.pay + redrawn + staked - D.pay - D.tips > 1 && ['Knocks, tricks and the rest', tips(r.pay + redrawn + staked - D.pay - D.tips)],
+    staked > 0 && ['Bets lost', ['−', ...tips(staked)]],
     redrawn > 0 && ['Three others', ['−', ...tips(redrawn)]],
     D && D.delivered && ['Average lead on the drone', Math.round(D.lead) + ' s'],
     D && D.best && ['Best delivery', [...tips(D.best.paid), ' · ' + PACKAGES[D.best.type].name]],
@@ -235,11 +239,56 @@ export function shiftReport(m, r, onDone) {
   const held = m.heldRow(r.held);
   if (held) held.style.margin = '14px 0 0';
 
+  // a flagship beaten again: how the district is flown from now on is up to them.  One of two rules, and nowhere to go
+  // until it is picked
+  const on = h('button', { class: 'btn', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Continue');
+  let pick = null;
+  if (r.raised) {
+    const id = r.chapter.id,
+      was = rulesOf(m.save, id)
+        .slice(1)
+        .filter((k) => STREETS[k]); // (from rank four the last one stays)
+    on.disabled = true;
+    on.textContent = 'Pick a rule';
+    pick = h(
+      'div',
+      { class: 'rules', role: 'group', 'aria-label': 'Pick a rule' },
+      h('h3', {}, 'Pick a rule for ' + ranked(r.chapter.name, r.raised)),
+      h(
+        'div',
+        { class: 'note' },
+        was.length
+          ? 'It joins ' + was.map((k) => STREETS[k].name.toLowerCase()).join(' and ') + ', until its next rank.'
+          : 'Every shift there is flown by it, until its next rank.',
+      ),
+      ...rulesOffered(m.save, id).map((k) =>
+        h(
+          'button',
+          {
+            class: 'mod',
+            'aria-pressed': 'false',
+            onclick: (e) => {
+              chooseRule(m.save, id, k);
+              m.save.commit();
+              g.audio.play('mod', 0.7);
+              for (const b of pick.querySelectorAll('.mod')) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+              on.disabled = false;
+              on.textContent = 'Continue';
+            },
+          },
+          bullet(RULE_ICON[k]),
+          h('span', { class: 'grow' }, h('div', { class: 'n' }, STREETS[k].name), h('div', { class: 'd' }, STREETS[k].text)),
+        ),
+      ),
+    );
+  }
+
   const body = h(
     'div',
     { class: 'body' },
     top,
     ...line,
+    pick,
     got.length ? h('div', { style: 'margin-top:24px' }, list(...got)) : null,
     ...district,
     frames,
@@ -276,7 +325,7 @@ export function shiftReport(m, r, onDone) {
                 h('button', { class: 'btn g', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Hub'),
                 h('button', { class: 'btn', onclick: m._start(at, () => shiftReport(m, r, onDone)).shift }, 'Next shift'),
               ]
-            : [h('button', { class: 'btn', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Continue')]),
+            : [on]),
     ),
   );
   if (r.unlocked.length) g.audio.play('levelup', 0.7);

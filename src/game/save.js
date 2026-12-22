@@ -1,7 +1,7 @@
 // Player profile, persisted in localStorage.  Also derives the stat block
 // from the route tools + the crew member's knack + in-run mods.
 import { BASE_STATS } from '../player/player.js';
-import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL } from './mods.js';
+import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL, MOD_ONCE } from './mods.js';
 import { TOOL_BY_ID } from './gear.js';
 import { LANDMARKS } from './landmarks.js';
 import { CHAPTERS, xpForLevel } from './chapters.js';
@@ -21,6 +21,7 @@ function fresh() {
     level: 1,
     // (the route tools are not stored: a freed district's tool is in the kit, src/game/campaign.js ownedTools)
     chapters: {}, // id -> { stars, best (pay), clears }
+    modsHad: [], // mods this save had before they had to be won (src/game/mods.js MOD_FROM)
     landmarks: {}, // id -> 1
     suits: { [CREW_START]: 1 },
     suit: CREW_START, // the crew you can play as (src/player/crew.js)
@@ -155,6 +156,7 @@ export class Save extends Emitter {
       out.chapters = Object.fromEntries(Object.entries(out.chapters || {}).map(([id, r]) => [id, { ...r, best: 0 }]));
       out.daily = {};
     }
+    if (!Array.isArray(d.modsHad)) out.modsHad = Object.keys(MOD_ONCE).filter((id) => MOD_ONCE[id] <= (out.level || 1));
     // a save from before the city had anything to lose: Halcyon is already there if any work has been done
     if (d.fell === undefined) out.fell = out.stats.shifts > 0 || Object.keys(out.chapters || {}).length > 0;
     // a regular's story already heard out has its keepsake waiting; nothing worn that is not owned

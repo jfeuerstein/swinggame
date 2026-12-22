@@ -257,7 +257,7 @@ const ok = (cond, name, info) => {
       g.skipLesson();
       step(5);
       out.fell = [R.state, m.held.length, D.board.length, D.lead, d.fell, D.clock];
-      // the first order cannot be lost: another comes up, and it is no strike
+      // the first order cannot be lost: another comes up, and it costs nothing
       const p = g.player,
         put = (q) => {
           p.reset(q.x, q.y + 4, q.z, 0);
@@ -267,7 +267,7 @@ const ok = (cond, name, info) => {
       step(0.2);
       D._fail(D.bag[0], 'late');
       step(0.5);
-      out.practice = [D.board.length, D.bag.length, R.strikes];
+      out.practice = [D.board.length, D.bag.length, D.tally.late];
       const o = D.board[0];
       out.leg = Math.round(Math.hypot(o.drop.x - o.pick.x, o.drop.z - o.pick.z));
       put(o.pick);
