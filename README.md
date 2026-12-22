@@ -17,7 +17,7 @@ The city, the people in it and the interface are drawn by one hand, by a few rul
 - **The hour sets the palette.** Morning, midday, a low gold sun, sunset, cloud and night, each about sixteen inks; each district leans them its own way. Buildings keep their real materials, graded into the light.
 - **Depth is air.** Every step back loses contrast, detail and line, until the skyline is part of the sky. All 45,000 buildings are there, however far off.
 - **The courier reads first.** The brightest thing in the frame and the only one with a heavy line, at 3:1 or better against the city at every hour.
-- **Coral is Halcyon.** Its drones, its flagships and its markers, and nothing else in the city.
+- **Coral is Halcyon.** Its drones, its flagships, its markers and the banners it hangs over the districts it holds, and nothing else in the city.
 - **Held and free.** A district Halcyon holds is the same picture with the colour drained out of it. Every delivery brings it back round one door; beating the flagship brings it all back in a wave from where you stand.
 - **Timing.** The hero flows at the full frame rate and holds a pose dead on the accents (a trick landing, the line biting, a hard landing, a hit). Tricks wind up, whip round and fling open into a held shape, trailed by after-images. A perfect release eases the world into a beat of slow motion. The camera and the body ride springs, so nothing lurches.
 - **The city is loud, the interface is quiet.** Near-black signs, white type and one yellow, in the same lettering as the words in the world. In play there is a clock, the pay and one sign saying where to go; everything else appears only while it matters. The hub is three tabs (Play, Courier, City) with one main button, and everything else is in Settings. A shift ends on a report with frames from its best moments.
@@ -143,6 +143,7 @@ src/world/                  the city
   cityfx.js                 the reactive city: avenue wind with paper and streaks, steam lifts from the vents, passing rain
   ticker.js                 things drifting down: ticker tape in the Financial District's canyons, leaves uptown
   wallart.js                the wall-art atlas painted at load: ads for invented brands, graffiti pieces, wheat-pasted bills
+  adverts.js                the eight adverts on the screens round Times Square
   inklines.js               the ink linework: roof edges, building corners, shoreline and park edges
   fixtures.js               the street furniture from street.bin: every kind, both levels of detail, in two batched draw calls
   archparts.js              the modelled facade and roof parts (arch.glb): fire escapes and what stands on them, window units, awnings, canopies, stoops, areaways, bays, balconies, brackets, rooftop plant, washing lines, scaffolds, tower tops and cranes, laid out from each building, and the landmarks' own pieces (landmarks.glb) where world.json places them, all drawn in two batched draw calls
@@ -151,7 +152,7 @@ src/world/                  the city
   sky.js                    district palettes (the art direction), sky dome, shared ink shader code
   media.js                  the six districts: how each leans the light, its wardrobe, sets and rival, the district map built from the neighbourhood outlines, quiet ground; the districts Halcyon holds and the wave that frees them
   signs.js                  Chinatown's shop signs: the bilingual signboard atlas and the facade shader's lookup
-  billboards.js             Halcyon's grey billboards on a held district's towers, peeled off by the liberation wave
+  billboards.js             Halcyon's coral boards and banners over a held district, peeled off by the liberation wave
 src/player/                 player.js (the movement state machine), physics.js (its constants), move_swing / move_ground / move_wall / move_tricks / move_reach / move_surface.js (each mode's update, mixed into Player; move_surface is the city's surfaces: rails, awnings, climbs, perches, jibs, whips, skims), avatar.js (the crew member being played, clip choice, inked line), motion.js (dead blending, springs and IK on top of the clips), crew.js (the roster), crewlook.js (their paint), camera.js, input.js
   motionfx.js               speed lines, landing rings and cracks, the line-bite star, and the final pass every frame is drawn through
   heldpass.js               held ground: each pixel put back in the world, and the colour drained where Halcyon holds it

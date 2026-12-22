@@ -296,7 +296,7 @@ export class Fixtures {
     this._dist = new Float32Array(8192);
   }
 
-  /** After dark each street lamp lays a pool of light on the road under it: two flat steps, like everything else. */
+  /** After dark each street lamp lays a pool of warm light on the road under it, brightest at the post and gone by its edge. */
   _makePools() {
     const g = new THREE.CircleGeometry(POOL * 1.75, 28).rotateX(-Math.PI / 2);
     this.poolMat = new THREE.ShaderMaterial({
@@ -312,8 +312,7 @@ export class Fixtures {
       fragmentShader: `precision highp float; varying vec2 vP; varying float vDepth;
         ${INK_GLSL}
         void main(){
-          float r = length(vP), aa = fwidth(r) + .02;
-          float a = .13 * (1.0 - smoothstep(${(POOL * 1.7).toFixed(2)} - aa, ${(POOL * 1.7).toFixed(2)}, r)) + .2 * (1.0 - smoothstep(${POOL.toFixed(2)} - aa, ${POOL.toFixed(2)} + aa, r));
+          float k = max(0.0, 1.0 - length(vP) / ${(POOL * 1.75).toFixed(2)}), a = .3 * k * k * (3.0 - 2.0 * k);
           gl_FragColor = vec4(uAccent * vec3(1.0, .72, .42), a * smoothstep(.6, 1.0, uNight) * (1.0 - hazeAmount(vDepth)) * (1.0 - smoothstep(220.0, 300.0, vDepth)));
           #include <colorspace_fragment>
         }`,

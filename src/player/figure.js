@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { toonMaterial, addOutline, INK } from '../core/toon.js';
 import { applyCrewLook } from './crewlook.js';
+import { HERO_LAYER } from '../world/shadows.js';
 
 const SCALE = 0.91; // the hero's (src/player/avatar.js)
 const TRAIL = 32,
@@ -79,6 +80,21 @@ export class Figure {
     this.line.matrixAutoUpdate = false;
     this.group.add(this.line);
     if (trail) this._trail(ink);
+    // the dark under the feet of somebody standing (they throw a real shadow too, close to the courier)
+    this.foot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.46, 20).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: 0x161c36,
+        blending: THREE.CustomBlending,
+        opacity: 0.3,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -6,
+        polygonOffsetUnits: -6,
+      }),
+    );
+    this.foot.renderOrder = 5; // before the body, so the shoes stay clear of it
+    this.group.add(this.foot);
     game.scene.add(this.group);
     const av = game.avatar;
     this.ready = av.body(body).then(
@@ -96,6 +112,7 @@ export class Figure {
             this.mats.push(m);
             o.material = m;
             o.frustumCulled = false;
+            o.layers.enable(HERO_LAYER);
           }
           if (o.name === 'hand_r') this.hand = o;
         });
@@ -191,6 +208,8 @@ export class Figure {
       this.hand.getWorldPosition(_h);
     } else _h.set(pos.x, pos.y + 1.5, pos.z);
     this.line.visible = !!anchor;
+    this.foot.visible = !anchor;
+    this.foot.position.set(pos.x, pos.y + 0.05, pos.z);
     if (anchor) {
       const ay = _z.copy(anchor).sub(_h),
         L = ay.length() || 1;
@@ -212,6 +231,8 @@ export class Figure {
       this.mixer.uncacheRoot(this.model);
     }
     for (const m of this.mats || []) m.dispose();
+    this.foot.geometry.dispose();
+    this.foot.material.dispose();
     this.outline?.dispose();
     this.line.geometry.dispose();
     this.lineMat.dispose();

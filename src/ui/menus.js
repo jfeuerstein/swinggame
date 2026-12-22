@@ -348,7 +348,7 @@ export class Menus {
   heldRow(held) {
     const ids = Object.keys(held);
     return ids.length
-      ? h('div', { class: 'held' }, ...ids.map((id) => h('span', {}, icon(MOD_BY_ID[id].tag), MOD_BY_ID[id].name + (held[id] > 1 ? ' ×' + held[id] : ''))))
+      ? h('div', { class: 'held' }, ...ids.map((id) => h('span', {}, icon(MOD_BY_ID[id].glyph), MOD_BY_ID[id].name + (held[id] > 1 ? ' ×' + held[id] : ''))))
       : null;
   }
 
@@ -392,7 +392,7 @@ export class Menus {
                 onPick(m);
               },
             },
-            bullet(m.tag),
+            bullet(m.glyph),
             h(
               'span',
               { class: 'grow' },

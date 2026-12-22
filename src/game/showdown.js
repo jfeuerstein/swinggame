@@ -276,7 +276,7 @@ export class Showdown {
   }
 
   waypoint() {
-    if (this.done || !this.stops.length || this.live >= this.K) return null;
+    if (this.done || this.count > 0 || !this.stops.length || this.live >= this.K) return null;
     const s = this.stops[this.live];
     return { x: s.x, y: s.y + 1.5, z: s.z, color: '#ff705c', addr: s.addr, hidden: !!this.rule.dark };
   }

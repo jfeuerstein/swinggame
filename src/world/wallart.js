@@ -14,7 +14,7 @@ const ADS = [
   ['ORCHARD ST.', 'HATS & CAPS', '#efe0bd', '#7a2a22'],
   ['BLUE LANTERN', 'PIANOS · ORGANS', '#2a5a8a', '#f5ead0'],
   ['MERIDIAN', 'BISCUITS', '#c9862f', '#2b1f1a'],
-  ['HALCYON', 'THREAD CO.', '#3d6b4a', '#f3e6c4'],
+  ['HOLLOWAY', 'THREAD CO.', '#3d6b4a', '#f3e6c4'],
   ['NORTH STAR', 'STORAGE · FIREPROOF', '#f2ebd6', '#1d2a4a'],
   ['KESTREL', 'CAMERAS & FILM', '#e0b23a', '#1a1a1a'],
   ['PEARL', 'BUTTON WORKS', '#7a2f4f', '#f5e6d0'],

@@ -41,12 +41,24 @@ void main(){
   if (kind < .5) {                                     // yard: back gardens behind the low-rise rows (sub 1: a verge)
     c = sub > .5 ? mix(uPark, uParkLit, .28) : mix(uPark, uWalk, .3);
     float bed = step(.62, noise(vW.xz * .09)); c = mix(c, mix(uPark, uDeep, .18), bed * .45 * lod);
+    if (sub < .5) {                                    // each house has its own strip of it: grass, slabs, bare earth or a bed
+      vec2 g = vW.xz; float lot = floor(g.x / 6.4), u = fract(g.x / 6.4) * 6.4, h = hash(vec2(lot, floor(g.y / 61.0)) + 2.0);
+      vec3 slab = mix(uWalk, uLow, .2);
+      vec3 plot = h < .3 ? mix(uPark, uParkLit, .34) : h < .55 ? slab : h < .75 ? mix(uHalf, uPark, .5) : mix(uPark, uWalk, .42);
+      c = mix(c, plot, lod * .8);
+      vec2 f = abs(fract(g / 1.6) - .5); c = mix(c, uShade, smoothstep(.45, .5, max(f.x, f.y)) * step(.3, h) * step(h, .55) * .2 * lodN);
+      c = mix(c, mix(uPark, uDeep, .42), step(.9, hash(floor(vW.xz / .8))) * step(length(fract(vW.xz / .8) - .5), .27) * (1.0 - step(.3, h) * step(h, .55)) * lodN * .5);
+      c = mix(c, mix(uHalf, uDeep, .45), (1.0 - smoothstep(.07, .07 + fwidth(g.x) * 1.5, min(u, 6.4 - u))) * lod * .75);   // the fence between
+    }
   } else if (kind < 1.5) {                             // courtyard: light paving between taller buildings
     c = mix(uWalk, uLow, .22);
     vec2 f = abs(fract(vW.xz / 3.0) - .5); c = mix(c, uShade, smoothstep(.46, .5, max(f.x, f.y)) * .12 * lodN);
   } else if (kind < 2.5) {                             // lawn: mown stripes along the lawn's length (a meadow is left long)
     float s = step(.5, fract(q.y / 5.0));
     c = sub > .5 ? mix(uPark, uParkLit, .22) : mix(lawn, mix(uPark, uParkLit, .48), s * .55 * lod);
+    // bare where people cut across it, and longer in clumps
+    c = mix(c, mix(uHalf, uPark, .5), step(.76, noise(vW.xz * .1 + 5.0)) * .5 * lod);
+    c = mix(c, mix(uPark, uDeep, .3), step(.95, hash(floor(vW.xz / .8))) * step(length(fract(vW.xz / .8) - .5), .26) * lodN * .5);
     ec = mix(uPark, uDeep, .32);
   } else if (kind < 3.5) {                             // wood: the shaded woodland floor, a drift of leaf litter
     c = mix(uPark, uDeep, .2);

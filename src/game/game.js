@@ -956,6 +956,12 @@ export class Game {
     this._postcard(CHAPTERS[i]);
   }
 
+  /** The shade behind the hub's heading is the top of the sky over it, darkened: never a grey band across the picture. */
+  _skyShade() {
+    const c = (this._ss ||= new THREE.Color()).copy(this.world.env.uniforms.uZen.value).multiplyScalar(0.2).getStyle();
+    if (c !== this._ssNow) document.documentElement.style.setProperty('--sky', (this._ssNow = c).replace(')', ' / .62)').replace(/,/g, ' '));
+  }
+
   /** Perches the hero on the edge of a roof looking out at the district's landmark, and frames it like a postcard. */
   _postcard(ch) {
     const v = HUB_VIEWS[ch.id];
@@ -1459,7 +1465,10 @@ export class Game {
     } else if (this.state === 'summary') {
       // let the world coast behind the result banner
       this.entities.update(dt * 0.3);
-    } else if (this.state === 'hub') this.entities.fx.update(dt);
+    } else if (this.state === 'hub') {
+      this.entities.fx.update(dt);
+      this._skyShade();
+    }
     const p = this.player;
     this.avatar.update(live || this.state === 'hub' ? dt : 0);
     this.cam.update(rawDt);

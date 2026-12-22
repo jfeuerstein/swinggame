@@ -22,7 +22,7 @@ const TYPES = [
   ['delivery', 0.8],
   ['bus', 0.5, true],
 ];
-const PLAIN = 80; // past this many metres a moving car is drawn as the plain one (src/world/parked.js)
+const PLAIN = 54; // past this many metres a moving car is drawn as the plain one (src/world/parked.js)
 const PER_TYPE = 34; // moving, and parked close by
 // body inks: cabs are always yellow (a cab's, not the courier's), police cars and buses pale, everything else from a small muted set
 const BODY = {

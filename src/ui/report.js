@@ -14,7 +14,7 @@ import { fmtNum } from '../core/util.js';
 const won = (u) =>
   ({
     level: () => [bullet('level', 'acc'), 'Courier level ' + u.level, 'New mods come with it'],
-    mod: () => [bullet(u.mod.tag), u.mod.name, 'New mod in the pool'],
+    mod: () => [bullet(u.mod.glyph), u.mod.name, 'New mod in the pool'],
     gear: () => [bullet(u.gear.glyph, 'go'), u.gear.name, u.gear.desc],
     suit: () => [face(u.suit), CREW[u.suit].name, 'Joins the crew'],
     tips: () => [bullet('coin'), u.n + ' tips', 'For reaching level ' + u.level],

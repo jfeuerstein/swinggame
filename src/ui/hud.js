@@ -184,6 +184,7 @@ export class Hud {
     this.banB.textContent = b;
     this.bannerEl.className = 'say sign on ' + kind;
     this.bannerT = 2.6;
+    this._stackAt = -9;
     // one thing at a time: news being read steps aside and comes back once the headline has gone
     if (this.toastT > 0) {
       if (this.toastT > 1) this.toastQ.unshift(this.toastNow);
@@ -632,6 +633,7 @@ export class Hud {
       this.toastA.textContent = a;
       this.toastB.replaceChildren(b || '', c ? h('div', { class: 'c' }, c) : '');
       this.toastEl.classList.add('on');
+      this._stackAt = -9; // what keeps clear of the column measures it again at once
       this.toastT = 2.4 + Math.min(2.4, (b || '').length * 0.03); // long enough to read what it says
     }
 

@@ -2,8 +2,8 @@
 // down the walls, the one colour left in it, so a held district looks occupied and not just grey.  When the district is
 // freed the colour wave tears them down as it passes: each sheet peels from the bottom up, flaps and drops away.
 //
-// Placed once at load and drawn as one instanced frame mesh, one instanced sheet mesh per slogan and one for the banners,
-// so all of it is six draw calls whatever is held.  world.media drives it: setHeld (src/game/game.js syncHeld) shows the
+// Placed once at load and drawn as one instanced mesh for the frames and one for every sheet (their pictures share an
+// atlas), so all of it is two draw calls whatever is held.  world.media drives it: setHeld (src/game/game.js syncHeld) shows the
 // held districts' sheets, and update() watches the liberation wave (src/world/media.js liberate).
 import * as THREE from 'three';
 import { mulberry32, hashStr } from '../core/util.js';
@@ -23,26 +23,49 @@ const SLOGANS = [
 ];
 const PEEL_T = 1.4;
 
-/** A coral sheet with the network's mark (a diamond in a diamond, as on its markers) and its words, in the game's own lettering. */
-function sheetTexture(w, h, draw) {
+/** Every sheet's picture on one canvas: coral, the network's mark (a diamond in a diamond, as on its markers) and its words
+ *  in the game's own lettering.  The boards are stacked down the left, the banner stands at the right. */
+const AW = 640,
+  AH = 704,
+  rect = (x, y, w, h) => [(x + 1) / AW, 1 - (y + h - 1) / AH, (w - 2) / AW, (h - 2) / AH],
+  RECTS = [...SLOGANS.map((_, i) => rect(0, i * 176, 512, 176)), rect(512, 0, 128, 486)];
+function sheetAtlas() {
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = AW;
+  c.height = AH;
   const g = c.getContext('2d'),
     t = new THREE.CanvasTexture(c);
+  const mark = (x, y, r) => {
+    const gem = (k) => (g.beginPath(), g.moveTo(x, y - k), g.lineTo(x + k, y), g.lineTo(x, y + k), g.lineTo(x - k, y), g.closePath());
+    g.lineWidth = r * 0.22;
+    gem(r);
+    g.stroke();
+    gem(r * 0.42);
+    g.fill();
+  };
   const paint = () => {
     g.fillStyle = INK.coral;
-    g.fillRect(0, 0, w, h);
+    g.fillRect(0, 0, AW, AH);
     g.fillStyle = g.strokeStyle = INK.ink;
     g.textBaseline = 'middle';
-    draw(g, (x, y, r) => {
-      const gem = (k) => (g.beginPath(), g.moveTo(x, y - k), g.lineTo(x + k, y), g.lineTo(x, y + k), g.lineTo(x - k, y), g.closePath());
-      g.lineWidth = r * 0.22;
-      gem(r);
-      g.stroke();
-      gem(r * 0.42);
-      g.fill();
+    SLOGANS.forEach(([name, line], i) => {
+      const y = i * 176;
+      mark(74, y + 88, 40);
+      g.font = '800 66px Archivo, Arial, sans-serif';
+      g.fillText(name, 136, y + 72);
+      let s = 25;
+      do g.font = `700 ${s}px Archivo, Arial, sans-serif`;
+      while (g.measureText(line).width > 356 && --s > 12);
+      g.fillText(line, 138, y + 126);
     });
+    mark(576, 70, 38);
+    g.save();
+    g.translate(576, 288);
+    g.rotate(-Math.PI / 2);
+    g.textAlign = 'center';
+    g.font = '800 62px Archivo, Arial, sans-serif';
+    g.fillText('HALCYON', 0, 4);
+    g.restore();
     t.needsUpdate = true;
   };
   paint();
@@ -51,24 +74,6 @@ function sheetTexture(w, h, draw) {
   t.anisotropy = 4;
   return t;
 }
-const boardTexture = ([a, b]) =>
-  sheetTexture(512, 176, (g, mark) => {
-    mark(74, 88, 40);
-    g.font = '800 66px Archivo, Arial, sans-serif';
-    g.fillText(a, 136, 72);
-    g.font = '700 25px Archivo, Arial, sans-serif';
-    g.fillText(b, 138, 126);
-  });
-const bannerTexture = () =>
-  sheetTexture(128, 486, (g, mark) => {
-    mark(64, 70, 38);
-    g.translate(64, 288);
-    g.rotate(-Math.PI / 2);
-    g.textAlign = 'center';
-    g.font = '800 62px Archivo, Arial, sans-serif';
-    g.fillText('HALCYON', 0, 4);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-  });
 
 export class HalcyonBoards {
   /** areas: [{ id, x, z, r }] — each district's centre and radius (the campaign's chapters). */
@@ -126,16 +131,22 @@ export class HalcyonBoards {
     const frameMat = new THREE.MeshLambertMaterial({ color: 0x3a4256 });
     this.frames = new THREE.InstancedMesh(frameGeo, frameMat, nb * 2);
     this.frames.frustumCulled = false;
-    // hinged at the top edge: a sheet peels from the bottom up
-    const board = new THREE.PlaneGeometry(W, H, 1, 4).translate(0, -H / 2, 0),
-      banner = new THREE.PlaneGeometry(BW, BH, 1, 4).translate(0, -BH / 2, 0);
-    this.sheets = [...SLOGANS.map((sl) => [board, boardTexture(sl), nb]), [banner, bannerTexture(), this.boards.length - nb]].map(([geo, map, n]) => {
-      const m = new THREE.InstancedMesh(geo, keepColour(new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide })), n);
-      m.frustumCulled = false;
-      m.count = 0;
-      scene.add(m);
-      return m;
-    });
+    // hinged at the top edge
+    const sheet = new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0),
+      mat = new THREE.MeshBasicMaterial({ map: sheetAtlas(), side: THREE.DoubleSide });
+    this.rects = new THREE.InstancedBufferAttribute(new Float32Array(this.boards.length * 4), 4);
+    sheet.setAttribute('aRect', this.rects);
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec4 aRect;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = aRect.xy + uv * aRect.zw;');
+    };
+    mat.customProgramCacheKey = () => 'halcyon-sheet';
+    this.sheets = new THREE.InstancedMesh(sheet, keepColour(mat), this.boards.length);
+    this.sheets.name = 'halcyon';
+    this.sheets.frustumCulled = false;
+    this.sheets.count = 0;
+    scene.add(this.sheets);
     this.frames.count = 0;
     scene.add(this.frames);
     this._m = new THREE.Matrix4();
@@ -238,8 +249,8 @@ export class HalcyonBoards {
       e = this._e,
       p = this._p,
       s = this._s;
-    let nf = 0;
-    const ns = this.sheets.map(() => 0);
+    let nf = 0,
+      ns = 0;
     for (const b of this.boards) {
       if (!b.shown) continue;
       const cos = Math.cos(b.yaw),
@@ -259,16 +270,15 @@ export class HalcyonBoards {
         fall = Math.max(0, k - 0.45) / 0.55;
       e.set(-roll * 1.25 - fall * 1.2, b.yaw, Math.sin(k * 19) * 0.12 * roll, 'YXZ');
       q.setFromEuler(e);
-      s.set(1 - fall * 0.3, Math.max(0.05, 1 - roll * 0.75), 1).multiplyScalar(b.k || 1);
+      s.set((1 - fall * 0.3) * (hung ? BW : W), Math.max(0.05, 1 - roll * 0.75) * (hung ? BH : H), 1).multiplyScalar(b.k || 1);
       p.set(b.x + sin * fall * 6, b.y + (hung ? 0 : H + 2.2) - fall * fall * 14, b.z + cos * fall * 6);
-      this.sheets[b.s].setMatrixAt(ns[b.s]++, m.compose(p, q, s));
+      this.rects.array.set(RECTS[b.s], ns * 4);
+      this.sheets.setMatrixAt(ns++, m.compose(p, q, s));
     }
     this.frames.count = nf;
     this.frames.instanceMatrix.needsUpdate = true;
-    this.sheets.forEach((sh, i) => {
-      sh.count = ns[i];
-      sh.instanceMatrix.needsUpdate = true;
-    });
+    this.sheets.count = ns;
+    this.sheets.instanceMatrix.needsUpdate = this.rects.needsUpdate = true;
   }
 }
 const _up = new THREE.Vector3(0, 1, 0);

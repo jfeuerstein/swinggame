@@ -297,20 +297,22 @@ void main(){
       float fw = fwidth(r.x / per);
       float near = 1.0 - smoothstep(.04, .3, fw);
       float seam = 1.0 - smoothstep(.0, fw * 1.5 + .004, abs(fract(r.x / per) - .5) - .484);
-      float cross_ = 1.0 - smoothstep(.0, fw * 1.5 + .004, abs(fract(r.y / (per * 1.7)) - .5) - .49);
-      col = mix(col, mix(col, uDeep, .3), max(seam, cross_ * step(.5, fract(floor(r.x / per) * .5))) * near * .8);
-      // rolled roofing: every other strip a step darker, and here and there a sheet that was patched since
-      float wide = 1.0 - smoothstep(.2, .7, fw);
+      col = mix(col, mix(col, uDeep, .3), seam * near * .8);
+      // the covering is one of three: felt in rolls, a pale coat brushed over it, or loose gravel
+      float wide = 1.0 - smoothstep(.2, .7, fw), felt = step(rt, .34) + step(.92, rt), stone = step(.62, rt) * step(rt, .92);
       vec2 sheet = floor(vec2(r.x / per + .5, r.y / (per * 1.7) + .5));
-      col *= 1.0 - (.055 * mod(sheet.x, 2.0) + .11 * step(.84, hash(sheet + seed * 7.0))) * wide;
-      // underfoot it is felt in metre-wide rolls, each lapped over the last and no two weathered alike
-      vec2 roll = vec2(r.x / 1.05, r.y / 9.0 + hash(vec2(floor(r.x / 1.05), seed)) * 7.0);
-      float rf = fwidth(roll.x), close = (1.0 - smoothstep(.06, .35, rf)) * detail;
-      col *= 1.0 + (hash(floor(roll) + seed * 3.0) - .5) * .1 * close;
-      col = mix(col, mix(col, uDeep, .34), max(1.0 - smoothstep(.02, .02 + rf * 1.5, fract(roll.x)), 1.0 - smoothstep(.004, .004 + fwidth(roll.y) * 1.5, fract(roll.y))) * close * .5);
-      // where the last rain is still standing: shallow pools with the sky in them
-      float pool = noise(vW.xz * .16 + seed * 31.0) * .7 + noise(vW.xz * .47) * .3, pa = fwidth(pool) + .004;
-      col = mix(col, mix(col, mix(uMid, uZen, .35) * mix(1.0, .55, castSh), .42), smoothstep(.735 - pa, .735 + pa, pool) * wide * step(.4, s2));
+      col *= 1.0 - (.05 * mod(sheet.x, 2.0) * felt + .1 * step(.86, hash(sheet + seed * 7.0)) * (1.0 - stone)) * wide;
+      // underfoot, felt is long metre-wide rolls, each lapped over the last
+      float roll = r.x / 1.05, rf = fwidth(roll), close = (1.0 - smoothstep(.06, .35, rf)) * detail;
+      col *= 1.0 + (hash(vec2(floor(roll), seed * 3.0)) - .5) * .07 * close * felt;
+      col = mix(col, mix(col, uDeep, .3), (1.0 - smoothstep(.02, .02 + rf * 1.5, fract(roll))) * close * felt * .5);
+      // gravel is a scatter of darker and paler stones, in drifts
+      vec2 gc = vUv / .34, gi = floor(gc); float gh = hash(gi + seed), gd = length(fract(gc) - .3 - .4 * vec2(hash(gi + 4.1), hash(gi + 8.7)));
+      float gn = (1.0 - smoothstep(.05, .22, fwidth(gc.x))) * detail * stone;
+      col = mix(col, gh > .5 ? mix(col, uLit, .4) : mix(col, uDeep, .24), (1.0 - smoothstep(.13, .2, gd)) * step(.35, abs(gh - .5) * 2.0) * gn * .7);
+      // where the last rain is still standing on the odd roof: one shallow pool or two with the sky in them
+      float pool = noise(vW.xz * .11 + seed * 31.0), pa = fwidth(pool) + .002;
+      col = mix(col, mix(col, mix(uMid, uZen, .35) * mix(1.0, .55, castSh), .34), smoothstep(.8 - pa, .8 + pa, pool) * wide * step(.62, s2) * (1.0 - stone));
     }
   } else {
     vec3 tone = grade(vCol, band);

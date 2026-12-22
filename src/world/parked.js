@@ -5,8 +5,8 @@
 import * as THREE from 'three';
 import { INK } from '../core/toon.js';
 
-const REACH = 260, // how far out cars are parked
-  MODEL = 46, // and how far the fleet's own models go
+const REACH = 230, // how far out cars are parked
+  MODEL = 34, // and how far the fleet's own models go
   CAP = 420,
   MOVING = 120,
   SLOT = 6.4; // metres of kerb to a car

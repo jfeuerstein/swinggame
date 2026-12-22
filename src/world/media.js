@@ -644,7 +644,7 @@ export class MediaMap {
         const k = this._in(list, this.hx0 + (x + 0.5) * HCELL, this.hz0 + (y + 0.5) * HCELL) > 0.5 === held;
         // the grid of streets shows through, so the shape reads as city and not as a blob
         const block = (x + y * 0.55) % 5 < 1 || (y - x * 0.55 + 500) % 9 < 1;
-        g.fillStyle = k ? (block ? '#7fe3d8' : '#45d0c1') : block ? '#4a5364' : '#394150';
+        g.fillStyle = k ? (block ? '#7fe3d8' : '#45d0c1') : block ? '#93a0b5' : '#6f7c91';
         g.fillRect((x - x0 + 1) * px, (y - y0 + 1) * px, px, px);
       }
     g.lineWidth = Math.max(1.5, px * 0.9);

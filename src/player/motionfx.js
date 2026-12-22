@@ -152,7 +152,7 @@ export class Decals {
       return { m, t: 0, dur: 1 };
     };
     // expanding ring that thins to nothing
-    const RING = `float r = length(vP), w = mix(.22, .02, uK), aa = fwidth(r) * 1.2;
+    const RING = `float r = length(vP), w = mix(.1, .012, uK), aa = fwidth(r) * 1.2;
       float a = smoothstep(1.0 - w - aa, 1.0 - w, r) - smoothstep(1.0 - aa, 1.0, r); if (a < .5) discard; gl_FragColor = vec4(mix(uDeep, uInk, .5), 1.0);`;
     // starburst crack that dissolves through a dither
     const CRACK = `float r = length(vP), a = atan(vP.y, vP.x);
@@ -280,16 +280,20 @@ export class FinalPass {
             if (d < .99999) {
               vec4 q = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); q /= q.w;
               held = heldAt((uCamMat * q).xyz, fresh);
+              // out past the island the ground is mostly air, and goes the way the sky does
+              held = mix(held, uHeldSky, smoothstep(1500.0, 2800.0, length(q.xyz)));
             }
             // the courier, the markers and Halcyon's own things (alpha 0) always keep their colour
             float city = smoothstep(.6, .95, px.a);
             // just behind a liberation wave the colour comes back a little richer than it will stay
-            c = mix(vec3(luma(c)), c, 1.0 + fresh * city * .55);
+            c = mix(vec3(luma(c)), c, 1.0 + fresh * city * .4);
             c = mix(c, heldGrade(c), held * city);
             free = 1.0 - held * city;
           }
           // where the city is free its colours are laid on a little fuller, by day most of all: the lights do it after dark
-          c = max(mix(vec3(luma(c)), c, 1.0 + .42 * free * smoothstep(.6, .95, px.a) * (1.0 - .8 * uHeldNight)), 0.0);
+          // (what is already strong is left alone)
+          float hi = max(c.r, max(c.g, c.b)), s = (hi - min(c.r, min(c.g, c.b))) / max(hi, .001);
+          c = max(mix(vec3(luma(c)), c, 1.0 + .5 * free * smoothstep(.6, .95, px.a) * (1.0 - .8 * uHeldNight) * (1.0 - smoothstep(.3, .75, s))), 0.0);
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
@@ -298,7 +302,7 @@ export class FinalPass {
   }
   /** Share the hour's air colour and its darkness, which the held grade follows. */
   attachEnv(env) {
-    this.mat.uniforms.uAir = env.uAir;
+    for (const k of ['uAir', 'uShade', 'uHalf']) this.mat.uniforms[k] = env[k];
     this.mat.uniforms.uHeldNight = env.uNight;
   }
   /** The held districts' map and wave. */

@@ -118,7 +118,7 @@ Each district plays its own take on the shift music (`DISTRICT_MUSIC` in `src/au
 
 ### The campaign
 
-Each district keeps a tally of who delivered there (`src/game/campaign.js`): the crew's deliveries against Halcyon's (orders left at a quarter, late and broken in full), halved before each shift is added so it follows recent form rather than time played. A district starts at 10%. Three typical shifts (five delivered, fifteen left) or one great one (eight delivered) bring it past half, and then its flagship comes out for a **showdown**: a run of five to seven stops, one live at a time, each claimed by whoever gets there first; the flagship flies like the couriers' drones and loses a layer of its disguise for every stop the courier takes. Each flagship races by a rule of its own (`RULES` in `src/game/showdown.js`), so the six showdowns play differently:
+Each district keeps a tally of who delivered there (`src/game/campaign.js`): the crew's deliveries against Halcyon's (orders left at a quarter, late and broken in full), halved before each shift is added so it follows recent form rather than time played. A district starts at 10%. Three typical shifts (five delivered, fifteen left) or one great one (eight delivered) bring it past half, and then its flagship comes out for a **showdown**: a run of five to seven stops, one live at a time, each claimed by whoever gets there first; the flagship flies like the couriers' drones and loses one of its boards for every stop the courier takes. Each flagship races by a rule of its own (`RULES` in `src/game/showdown.js`), so the six showdowns play differently:
 
 | District | Rule | What changes |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ Each district keeps a tally of who delivered there (`src/game/campaign.js`): the
 
 Win, and:
 
-- the district is **free**: its colour comes back in a wave from where you stand (Halcyon's districts are drained and cold until then), its six grey Halcyon billboards peel off their towers as the wave reaches them (`src/world/billboards.js`), and the people in the street turn and cheer;
+- the district is **free**: its colour comes back in a wave from where you stand (Halcyon's districts are drained and cold until then), Halcyon's coral boards and banners peel off its walls as the wave reaches them (`src/world/billboards.js`), and the people in the street turn and cheer;
 - the next district opens;
 - a **recruit** joins, and in the open city waits on a roof near the district's heart, a cut-out in their own hoodie under a pin of the same colour, until the hero drops in to meet them: a line about the flagship you beat and a cover for the City tab (`src/game/recruits.js`). Each has one movement perk (Rosa a wider perfect window, Kenji drones a beat later, Sol a stronger tailwind and weaker headwind, June a faster reel, Nico a bag of three, though the drones launch two seconds sooner for them, Imani higher bounces that give a boost back; Tobi, the first, has steady hands for glass and coffee, and Ari, who joins when every landmark is found, sees hidden perches and picks up from further off);
 - its **route tool** goes in the kit for good (`src/game/gear.js`): Coil Springs (a mid-air jump) for Midtown, the Long Line (a 98 m tether becomes 108: sky drops on supertall roofs, which pay 60% more) for Chelsea, Gecko Soles (grip on wet walls: rain shifts) for Downtown, Rocket Heels (a second air boost) for the Financial District, the Fold-out Wingsuit (a glide) for Uptown and the Winch Reel (a faster reel, longer zips) for Harlem.
@@ -352,8 +352,8 @@ The city, the people in it and the interface are drawn by one hand. The game had
 1. **One technique.** Flat colour in two values to a plane, sun and shade; soft air between; a thin tinted line on near edges. No dots, hatching, grain, paper, bloom or motion blur.
 2. **The hour picks the palette, the district leans it.** Six hours (`TIMES` in `src/world/sky.js`), each about sixteen inks with fixed roles. A district moves the light a little warmer or cooler and gives the shade its hue (`lean`, `tone` in `src/world/media.js`). Neither changes how anything is drawn.
 3. **Depth is air.** Each step back loses contrast, detail and line: first towards the hour's air colour, then into the sky that is really behind it (`air`, `layered` in `INK_GLSL`). Streets hold mist and towers rise out of it. Past the streets that are built in full, the 43,000 low buildings stand as plain boxes of their real footprint, height and colour (`src/world/farcity.js`), so there is a city under every skyline.
-4. **The courier is first.** The most saturated thing in the frame, and the only one with a heavy line (white after dark). Nothing in the city uses the hoodie's yellow-orange at that strength: cabs are a paler, greener yellow, and awnings, brick and painted signs are held back. The figure keeps 3:1 against what is behind it at every hour (tested).
-5. **Coral is Halcyon.** Its drones, its flagships' edges and its markers, and `--bad` in the interface (`INK.coral`). Nothing else is.
+4. **The courier is first.** The most saturated thing in the frame, and the only one with a heavy line: dark by day, pale after dark, and with the sun low whichever stands off what is behind them at that moment (`_backdrop` in `src/player/avatar.js`). A dark bag with one pale band gives the back view, which is the one you play, a shape of its own. Nothing in the city uses the hoodie's yellow-orange at that strength: cabs are a paler, greener yellow, and awnings, brick and painted signs are held back. The figure keeps 3:1 against what is behind it at every hour (tested).
+5. **Coral is Halcyon.** Its drones, its flagships, its markers, the boards and banners it hangs over the districts it holds, and `--bad` in the interface (`INK.coral`). Nothing else is.
 6. **Quiet planes.** Roads, roofs, walls and skies are allowed to be empty. Detail sits at edges and at street level: kerbs, patches and gutters in the road, laps in the roofing felt, fire escapes, parked cars, shop windows.
 7. **Held is the same picture with its colour drained**, sky included; free is the hour's colour come back.
 8. **One voice.** Archivo, near-black, taxi yellow, in the interface and on the lettering in the world.
@@ -361,13 +361,19 @@ The city, the people in it and the interface are drawn by one hand. The game had
 **Light**
 
 - A wall is lit or it is not. Its material (brick, limestone, cast iron, glass) gives the colour and `grade` in `src/world/cityrender.js` takes it into the hour. Shade is never the same colour made darker: it moves towards the hour's shade ink.
-- Shadows are cast by the sun from two maps (`src/world/shadows.js`), a wide one for the blocks around and a near one, drawn every frame, for street furniture and the courier. On the ground the courier throws a real shadow; in the air a disc on what is straight below says where they would land.
-- After dark, unlit walls are held down to one dark value, a fifth to a quarter of the windows are lit, in runs, and each street lamp lays a pool on the road in two flat steps (`src/world/fixtures.js`).
+- Shadows are cast by the sun from two maps (`src/world/shadows.js`), a wide one for the blocks around and a near one, drawn every frame, for street furniture and the courier. On the ground the courier throws a real shadow; in the air a thin ring on what is straight below says where they would land.
+- After dark, unlit walls are held down to one dark value, a fifth to a quarter of the windows are lit, in runs, and each street lamp lays a warm pool on the road that is gone by its edge (`src/world/fixtures.js`).
 
 **The street**
 
-- Kerbs are about half full of parked cars, the same ones in the same places every time (`src/world/parked.js`). Within 46 m they are the fleet's own models; out to 260 m one simple car stands in for all of them in a single draw call, and it stands in for moving cars past 80 m as well. On foot the courier is turned aside by them.
+- Kerbs are about half full of parked cars, the same ones in the same places every time (`src/world/parked.js`). Within 34 m they are the fleet's own models; out to 230 m one simple car stands in for all of them in a single draw call, and it stands in for moving cars past 54 m as well. On foot the courier is turned aside by them, and moving cars stop behind somebody standing in the lane. No car is drawn between the camera and the courier.
+- The wider one-way streets have what the city's have: lane arrows, a parking line, manholes, patches, and on two in five of them a green bicycle lane.
 - On foot the camera comes down and levels out, so a street is a place and not a floor.
+
+**Roofs, yards and screens**
+
+- A roof is felt in long rolls, a pale coat or loose gravel, whichever the building drew; a back garden is split into its houses' own strips, each with a surface of its own. Neither is a pattern you can count.
+- The screens round Times Square carry eight adverts for things that do not exist (`src/world/adverts.js`), each one picture, a word or two and three flat colours. They are hung in order, so no two alike are side by side.
 
 **Motion**
 
@@ -389,8 +395,8 @@ The city, the people in it and the interface are drawn by one hand. The game had
 
 **Figures and markers**
 
-- **People are models, not cut-outs.** The six rivals and the recruits on the roofs are the crew's own bodies: a recruit in their own clothes, a rival in one ink from head to foot (`src/player/figure.js`), so at any distance you know who is racing you.
-- **Halcyon's machines** are dark, flat and edged in coral. The drone you are racing never shrinks past a readable size and draws a coral streak behind it. The six flagships are one machine told apart by what stands on its back (`CROWNS` in `src/game/boards.js`: a theatre arch, swept wings, signal heads, a stepped tower, a parasol, a crown) and by the notices hung round it, one for every stop of the race.
+- **People are models, not cut-outs.** The six rivals and the recruits on the roofs are the crew's own bodies: a recruit in their own clothes, a rival with theirs dyed two values of one ink (`src/player/figure.js`; skin, hair and shoes are left alone), so at any distance you know who is racing you.
+- **Halcyon's machines** are dark, flat and edged in coral, with one eye. The drone you are racing never shrinks past a readable size and draws a coral streak behind it. The six flagships are one machine told apart by the coral crown that stands on its back (`CROWNS` in `src/game/boards.js`: a theatre arch, swept wings, signal heads, a stepped tower, a parasol, a crown) and by the notices hung round it, one for every stop of the race.
 - **Markers are pins, not towers.** Jobs, stations and postcards each get a small emblem that always faces the camera; its shape carries the meaning (diamond job, ring station, square postcard), and the minimap and map use the same shapes. From afar it is a pip of fixed size over the rooftops; at mid range a thread runs down to its spot; close in it settles and a thin ring shows on the ground. Reduced motion holds them still.
 - **People and props never pop.** Pedestrians arrive out of view or dissolve in; far props go with the haze.
 
@@ -415,7 +421,7 @@ Adding an hour means adding one palette; adding a district, one `tone`; adding a
 
 ### Held and freed districts
 
-Halcyon holds districts and the player frees them one by one, so the picture says which is which. **Held** ground is the same drawing with about four fifths of its colour gone and the rest cast in cool grey, its sky with it; at night the lit windows go to a pale office light. The courier, the markers, Halcyon's coral and anything else that must read keep their colour: they leave alpha 0 in the frame (`keepColour` in `src/core/toon.js`) and the grade leaves them alone. **Freeing** a district floods the hour's colour back from where you stand over about three seconds, a little richer just behind the front; with reduced motion it is a quick fade. Each delivery does the same for the blocks round its door. It is one step of the final pass (`heldGrade` in `src/player/heldpass.js`, one texture read, no draw calls). `world.media.setHeld`, `liberate` and `isHeld` are in `src/world/media.js`, and `?held=all`, `?held=none` or `?held=midtown,fidi` sets it from the address.
+Halcyon holds districts and the player frees them one by one, so the picture says which is which. **Held** ground is the same drawing with about seven eighths of its colour gone and the rest cast in cool grey, its sky with it. What was told apart by hue has to be told apart by light, so the grade works like a black-and-white film with a yellow filter: warm things go up, cool ones down, and the middle greys are opened out; at night the lit windows go to a pale office light. Down the walls of its streets hang Halcyon's coral banners, over a hundred to a district, and boards stand on its roofs (`src/world/billboards.js`), so it looks occupied and not just grey. The courier, the markers, Halcyon's coral and anything else that must read keep their colour: they leave alpha 0 in the frame (`keepColour` in `src/core/toon.js`) and the grade leaves them alone. **Freeing** a district floods the hour's colour back from where you stand over about three seconds, a little richer just behind the front, and tears the banners down as it passes; with reduced motion it is a quick fade. Each delivery does the same for the blocks round its door. It is one step of the final pass (`heldGrade` in `src/player/heldpass.js`, one texture read, no draw calls). `world.media.setHeld`, `liberate` and `isHeld` are in `src/world/media.js`, and `?held=all`, `?held=none` or `?held=midtown,fidi` sets it from the address.
 
 ![The same Midtown view held, mid-way through being freed, and free, by day and by night](img/held-districts.jpg)
 

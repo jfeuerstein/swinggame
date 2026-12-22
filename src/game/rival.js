@@ -164,6 +164,7 @@ export class RivalCall extends Call {
       if (!this.gated) {
         // through the gate side by side: from here it is a race
         this.gated = true;
+        run.game.hud.hush(); // the words were for the start line
         this.wait = 0;
         if (this.rings[this.i]) gateFling(run, this.rings[this.i]);
       }

@@ -11,6 +11,7 @@ import { INK_GLSL } from './sky.js';
 import { mulberry32 } from '../core/util.js';
 import { lookFor, F, MAT } from './buildinglook.js';
 import { parapetOf } from './cityrender.js';
+import { makeAdverts, ADVERT_UV } from './adverts.js';
 import { makeWallArtTexture, ART } from './wallart.js';
 
 const quad = () => {
@@ -149,8 +150,10 @@ export class StreetLife {
           const w = Math.min(len * (0.55 + rnd() * 0.3), 24);
           let stack = 0;
           while (y < Math.min(p.y1 - 3, 60) && stack++ < 3 && rnd() < 0.8) {
-            const h = 5 + rnd() * 8;
-            boards.push(mx + nx * 0.4, mz + nz * 0.4, y, yaw, w * (0.75 + rnd() * 0.25), h, rnd() * 1000);
+            const bw = w * (0.75 + rnd() * 0.25),
+              h = bw / 2;
+            // each next one along shows the next advert, so no two alike hang side by side
+            boards.push(mx + nx * 0.4, mz + nz * 0.4, y, yaw, bw, h, (boards.length / 7) * 3);
             y += h + 1.5 + rnd() * 3;
           }
         }
@@ -162,17 +165,20 @@ export class StreetLife {
       }
     }
     this.boardCount = boards.length / 7;
+    world.screens = boards; // (the courier's outline asks what is on them: src/player/avatar.js)
     this.bladeCount = blades.length / 7;
     const signMat = (blade) =>
       new THREE.ShaderMaterial({
-        uniforms: { ...world.env.uniforms },
+        uniforms: { ...world.env.uniforms, tAds: { value: blade ? null : makeAdverts() } },
         side: blade ? THREE.DoubleSide : THREE.FrontSide,
         vertexShader: /* glsl */ `attribute float aSeed; varying vec2 vUv; varying float vSeed; varying float vDepth; varying vec2 vSize;
         void main(){ vUv = uv; vSeed = aSeed; vSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
           vec4 mv = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
         fragmentShader: /* glsl */ `precision highp float; varying vec2 vUv; varying float vSeed; varying float vDepth; varying vec2 vSize;
+        uniform sampler2D tAds;
         ${INK_GLSL}
-        // the screens and tubes share the hour's palette: its lamp, its paper, a teal, a violet and a dusty rose
+        ${ADVERT_UV}
+        // the tubes share the hour's palette: its lamp, its paper, a teal, a violet and a dusty rose
         vec3 pick(float h){ vec3 c = h < .24 ? uAccent : h < .46 ? mix(uDisc, vec3(1.0), .2) : h < .66 ? vec3(.1, .4, .47) : h < .84 ? vec3(.24, .19, .46) : vec3(.72, .32, .36);
           return mix(c, uHalf, .22 * (1.0 - uNight)); }
         void main(){
@@ -190,16 +196,14 @@ export class StreetLife {
           col = mix(col, c, rim);
           col *= .75 + .4 * uNight;`
               : `
-          // a screen: one of a few flat layouts, slowly cycling
-          float lay = floor(fract(vSeed * .91 + floor(t / 7.0 + h * 5.0) * .37) * 4.0);
-          if (lay < .5) { col = a; float disc = step(length((vUv - vec2(.3 + .05 * sin(t), .5)) * vec2(vSize.x / vSize.y, 1.0)), .32); col = mix(col, b, disc);
-            col = mix(col, c, step(.58, vUv.x) * step(vUv.x, .92) * step(.5, fract(vUv.y * 2.5)) * step(.15, vUv.y) * step(vUv.y, .85)); }
-          else if (lay < 1.5) { col = mix(a, b, step(.5, fract(vUv.x * 1.1 - t * .08 + vUv.y * .5))); col = mix(col, c, step(vUv.y, .22)); }
-          else if (lay < 2.5) { col = mix(b, c, smoothstep(.0, 1.0, vUv.y + .2 * sin(t * .7 + vSeed))); col = mix(col, a, step(abs(vUv.x - .5) + abs(vUv.y - .5) * vSize.y / vSize.x, .32)); }
-          else { col = vec3(.06, .07, .12); col = mix(col, a, step(.5, fract(p.y * .28 - t * .2)) * step(.08, vUv.x) * step(vUv.x, .92)); col = mix(col, c, step(.85, vUv.y)); }
+          // a screen: an advert (src/world/adverts.js), and every so often another wipes across it
+          float beat = t / 14.0 + h * 9.0, turn = floor(beat), wipe = smoothstep(.0, .07, fract(beat));
+          float cell = floor(vSeed + .5) + 4.0 * mod(turn + step(vUv.x, wipe), 2.0);
+          col = texture2D(tAds, advertUv(cell, vUv)).rgb;
+          col = mix(col, uHalf, .2 * (1.0 - uNight));
           float rim = 1.0 - step(.015, vUv.x) * step(vUv.x, .985) * step(.03, vUv.y) * step(vUv.y, .97);
           col = mix(col, vec3(.04, .05, .09), rim);
-          col *= .85 + .3 * uNight;`
+          col *= .9 - .06 * uNight;`
           }
           gl_FragColor = vec4(air(col, hazeAmount(vDepth) * .9), 1.0);
           #include <colorspace_fragment>

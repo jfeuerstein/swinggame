@@ -61,6 +61,7 @@ export const MODS = [
   {
     id: 'whiplash',
     name: 'Whiplash',
+    glyph: 'release',
     tag: 'swing',
     rarity: 'common',
     max: 1,
@@ -72,6 +73,7 @@ export const MODS = [
   {
     id: 'pump',
     name: 'Pump Action',
+    glyph: 'pump',
     tag: 'swing',
     rarity: 'common',
     max: 2,
@@ -83,6 +85,7 @@ export const MODS = [
   {
     id: 'afterburner',
     name: 'Afterburner',
+    glyph: 'flame',
     tag: 'swing',
     rarity: 'rare',
     max: 2,
@@ -94,6 +97,7 @@ export const MODS = [
   {
     id: 'springheels',
     name: 'Spring Heels',
+    glyph: 'boots',
     tag: 'swing',
     rarity: 'rare',
     max: 2,
@@ -105,6 +109,7 @@ export const MODS = [
   {
     id: 'wingsuit',
     name: 'Wingsuit',
+    glyph: 'wing',
     tag: 'swing',
     rarity: 'epic',
     max: 1,
@@ -116,6 +121,7 @@ export const MODS = [
   {
     id: 'meteor',
     name: 'Meteor',
+    glyph: 'meteor',
     tag: 'swing',
     rarity: 'rare',
     max: 2,
@@ -129,6 +135,7 @@ export const MODS = [
   {
     id: 'highroller',
     name: 'High Roller',
+    glyph: 'dice',
     tag: 'flow',
     rarity: 'rare',
     max: 1,
@@ -140,6 +147,7 @@ export const MODS = [
   {
     id: 'tailwind',
     name: 'In the Zone',
+    glyph: 'flow',
     tag: 'flow',
     rarity: 'common',
     max: 2,
@@ -151,6 +159,7 @@ export const MODS = [
   {
     id: 'tipjar',
     name: 'Tip Jar',
+    glyph: 'jar',
     tag: 'flow',
     rarity: 'common',
     max: 2,
@@ -162,6 +171,7 @@ export const MODS = [
   {
     id: 'double',
     name: 'Double Up',
+    glyph: 'double',
     tag: 'flow',
     rarity: 'rare',
     max: 1,
@@ -173,6 +183,7 @@ export const MODS = [
   {
     id: 'rush',
     name: 'Rush Hour',
+    glyph: 'clock',
     tag: 'flow',
     rarity: 'rare',
     max: 1,
@@ -186,6 +197,7 @@ export const MODS = [
   {
     id: 'freshink',
     name: 'Fresh Ink',
+    glyph: 'drop',
     tag: 'flow',
     rarity: 'common',
     max: 2,
@@ -198,6 +210,7 @@ export const MODS = [
   {
     id: 'insurance',
     name: 'Insurance',
+    glyph: 'shield',
     tag: 'pack',
     rarity: 'common',
     max: 2,
@@ -209,6 +222,7 @@ export const MODS = [
   {
     id: 'insulated',
     name: 'Insulated Liner',
+    glyph: 'hot',
     tag: 'pack',
     rarity: 'common',
     max: 2,
@@ -221,6 +235,7 @@ export const MODS = [
   {
     id: 'foam',
     name: 'Foam Wrap',
+    glyph: 'fragile',
     tag: 'pack',
     rarity: 'common',
     max: 2,
@@ -233,6 +248,7 @@ export const MODS = [
   {
     id: 'lids',
     name: 'Snap Lids',
+    glyph: 'coffee',
     tag: 'pack',
     rarity: 'common',
     max: 2,
@@ -245,6 +261,7 @@ export const MODS = [
   {
     id: 'ballast',
     name: 'Trim Weights',
+    glyph: 'balloons',
     tag: 'pack',
     rarity: 'rare',
     max: 1,
@@ -257,6 +274,7 @@ export const MODS = [
   {
     id: 'pocket',
     name: 'Side Pocket',
+    glyph: 'pocket',
     tag: 'pack',
     rarity: 'epic',
     max: 1,
@@ -269,6 +287,7 @@ export const MODS = [
   {
     id: 'goodarm',
     name: 'Good Arm',
+    glyph: 'throw',
     tag: 'route',
     rarity: 'rare',
     max: 1,
@@ -280,6 +299,7 @@ export const MODS = [
   {
     id: 'relay',
     name: 'Relay',
+    glyph: 'signals',
     tag: 'route',
     rarity: 'common',
     max: 1,
@@ -291,6 +311,7 @@ export const MODS = [
   {
     id: 'extratime',
     name: 'Time and a Half',
+    glyph: 'moretime',
     tag: 'route',
     rarity: 'common',
     max: 2,
@@ -302,6 +323,7 @@ export const MODS = [
   {
     id: 'bumper',
     name: 'Bumper',
+    glyph: 'burst',
     tag: 'route',
     rarity: 'common',
     max: 1,
@@ -313,6 +335,7 @@ export const MODS = [
   {
     id: 'headstart',
     name: 'Head Start',
+    glyph: 'flag',
     tag: 'route',
     rarity: 'rare',
     max: 2,
@@ -324,6 +347,7 @@ export const MODS = [
   {
     id: 'slipstream',
     name: 'Slipstream',
+    glyph: 'wind',
     tag: 'route',
     rarity: 'common',
     max: 2,
@@ -336,6 +360,7 @@ export const MODS = [
   {
     id: 'streetwise',
     name: 'Streetwise',
+    glyph: 'street',
     tag: 'route',
     rarity: 'common',
     max: 1,
@@ -347,6 +372,7 @@ export const MODS = [
   {
     id: 'drafting',
     name: 'Drafting',
+    glyph: 'drone',
     tag: 'route',
     rarity: 'rare',
     max: 1,

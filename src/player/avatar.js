@@ -13,6 +13,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from '../../vendor/meshopt/meshopt_decoder.module.js';
 import { damp, clamp, angDiff } from '../core/util.js';
 import { HERO_LAYER } from '../world/shadows.js';
+import { screenLight } from '../world/adverts.js';
 import { trickCurve } from './player.js';
 import { toonMaterial, addOutline, keepColour, INK } from '../core/toon.js';
 import { LINE_BY_ID, BANDS } from '../game/keepsakes.js';
@@ -362,7 +363,15 @@ export class Avatar {
    * roof, or one in shade), and goes by the middle one of the last five, with a margin so it never flickers.
    */
   _backdrop(dt) {
-    if (this.ink || !this.lowSun || !this.camera) return;
+    if (this.ink || !this.camera) return;
+    // (the hour's colours also shift as a district leans them, which no change of hour announces)
+    if (this.low !== this.lowSun) {
+      this.low = this.lowSun;
+      this.seen = null;
+      this.dim = false;
+      this.inkOutline();
+    }
+    if (!this.low) return;
     this.lookT = (this.lookT || 0) - dt;
     if (this.lookT > 0) return;
     this.lookT = 0.05;
@@ -386,6 +395,10 @@ export class Avatar {
         alb = wall ? lum({ r: (wall[0] / 255) ** 2.2, g: (wall[1] / 255) ** 2.2, b: (wall[2] / 255) ** 2.2 }) : 0,
         [ink, lv, mix] = !lit ? [t.shade, 0.58, 0.6] : face > 0.5 || up ? [t.lit, 1.06, 0.33] : [t.half, 0.8, 0.46];
       L = wall ? (alb * lv * (1 - mix) + lum(ink) * mix) * (up ? 1 : 0.8) : lum(t.street) * (lit ? 1.25 : 0.65); // (a wall is part dark window)
+      if (wall && !up && this.world.screens) {
+        const lit = screenLight(this.world.screens, _hit.x, _hit.y, _hit.z, this.world.env.uniforms.uTime.value);
+        if (lit >= 0) L = lit;
+      }
       L += (lum(t.haze) - L) * air;
     }
     const seen = (this.seen ||= []);
@@ -1483,7 +1496,8 @@ export class Avatar {
     const up = clamp(hgt / 1.6, 0, 1);
     this.shadow.scale.setScalar(0.36 + 0.2 * up);
     this.shadow.material.opacity = 0.3 * (1 - up);
-    this.below.visible = this.shadow.visible && up > 0 && !(p.diving && hgt > 1.5);
+    this.shadow.visible = hgt < 1.6; // (nothing of it is left above that)
+    this.below.visible = hgt < 120 && up > 0 && !(p.diving && hgt > 1.5);
     this.below.position.copy(this.shadow.position);
     this.below.scale.setScalar(0.5 + 0.25 * up + Math.min(hgt, 60) * 0.022);
     this.below.material.opacity = 0.45 * up * clamp(1 - hgt / 120, 0, 1);

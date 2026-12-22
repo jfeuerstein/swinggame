@@ -66,7 +66,7 @@ export const SFX = {
   stick: { text: 'KTHUNK!', cd: 3 },
   jib: { text: 'CREEAK!', cd: 6 },
   klonk: { text: 'KLONK!', cd: 0.6, key: true },
-  splat: { text: 'SPLASH!', fill: INK.gold, cd: 0, key: true },
+  splat: { text: 'SPLASH!', cd: 0, key: true },
 };
 const GAP = 2;
 
@@ -104,7 +104,7 @@ export class Letters {
   _sprite(tex, depthTest) {
     const m = keepColour(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest, depthWrite: false, fog: false })); // held ground does not drain it
     const s = new THREE.Sprite(m);
-    s.renderOrder = 9;
+    s.renderOrder = 21; // over the paper bursts (src/game/entities.js)
     s.frustumCulled = false;
     this.scene.add(s);
     return s;
@@ -166,7 +166,10 @@ export class Letters {
     _v.copy(l.at).add(_r).project(cam);
     const perM = Math.max(Math.abs(_v.x - x0), 1e-4); // screen widths (NDC, 2 = the whole width) per metre
     const w = (l.size / perM) * pop;
-    l.sp.position.copy(l.at).addScaledVector(_r, (l.side * 0.36) / perM);
+    // beside the hero, and all of it on the screen
+    const room = Math.max(0, 0.96 - l.size / 2),
+      x = Math.max(-room, Math.min(room, x0 + l.side * 0.36));
+    l.sp.position.copy(l.at).addScaledVector(_r, (x - x0) / perM);
     l.sp.position.y += (0.5 + 0.12 * Math.min(1, l.t / l.life)) / perM;
     l.sp.scale.set(w, w / l.aspect, 1);
   }

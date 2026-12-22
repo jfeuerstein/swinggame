@@ -96,8 +96,20 @@ function crown(boss, district) {
   });
   const g = mergeGeometries(parts);
   g.computeVertexNormals();
+  // each facet keeps one value of the coral by the way it faces: lit on top, full in front, in shade down the sides
+  const N = g.attributes.normal,
+    val = new Float32Array(N.count * 3),
+    ink = new THREE.Color();
+  for (let i = 0; i < N.count; i++) {
+    const y = N.getY(i),
+      z = N.getZ(i),
+      x = N.getX(i);
+    ink.set(y > 0.6 ? '#ffd9cc' : y < -0.35 ? '#cfa3a4' : z > 0.6 && Math.abs(x) < 0.6 ? '#ffffff' : x < 0 ? '#ece0e2' : '#cdbfc6');
+    val.set([ink.r, ink.g, ink.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(val, 3));
   const top = new THREE.Group();
-  top.add(new THREE.Mesh(g, toonMaterial({ color: CORAL, side: THREE.DoubleSide })));
+  top.add(new THREE.Mesh(g, toonMaterial({ color: CORAL, side: THREE.DoubleSide, vertexColors: true })));
   addOutline(top, INK.ink, 1.5).uniforms.uPush.value = 1.5;
   top.position.y = boss.top - 1.15;
   // and one eye, slung under the deck, on whoever it is racing
@@ -120,10 +132,13 @@ export class Boards {
     this.boss = boss;
     crown(boss, district);
     this.flying = [];
-    // the words on the front, and a plain back (every corner of it reads one pale point of the board)
-    const back = new THREE.PlaneGeometry(W, H).rotateY(Math.PI);
-    back.attributes.uv.array.fill(0.5).forEach((_, i, uv) => (uv[i] = i % 2 ? 0.08 : 0.15));
-    this.geo = mergeGeometries([new THREE.PlaneGeometry(W, H), back]);
+    // the words on the front, and a dark back with a brace across it (each reads one point of the board's picture)
+    const plain = (w, h, z, u, v) => {
+      const g = new THREE.PlaneGeometry(w, h).rotateY(Math.PI).translate(0, 0, z);
+      for (let i = 0; i < g.attributes.uv.count; i++) g.attributes.uv.setXY(i, u, v);
+      return g;
+    };
+    this.geo = mergeGeometries([new THREE.PlaneGeometry(W, H), plain(W, H, 0, 0.008, 0.5), plain(0.34, H * 0.94, -0.06, 0.07, 0.5)]);
     this.mats = says.map((t) => new THREE.MeshBasicMaterial({ map: board(t), fog: false }));
     // as many layers as there are stops to take.  They start off and go on as the count comes up, so the flagship is
     // dressed in front of you
