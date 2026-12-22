@@ -34,7 +34,7 @@ vec3 heldGrade(vec3 c){
   float day = 1.0 - uHeldNight, mid = sqrt(luma(mix(uShade, uHalf, .5)));
   P += clamp((c.r - c.b) / max(L, .02), -.8, .8) * .07 * day * smoothstep(.04, .2, P);
   float off = P - mid;
-  P = clamp(P + off * day * .4 * exp(-off * off * 14.0), .02, .96);
+  P = clamp(P + off * day * (off > 0.0 ? .52 : .4) * exp(-off * off * 14.0), .02, .96);
   P = mix(P, .1 + .88 * P, .6);
   vec3 tint = mix(vec3(.9, .99, 1.14), vec3(.98, 1.0, 1.035), smoothstep(.2, .85, P));   // slate in the shade, mist in the light
   vec3 hour = uAir / max(luma(uAir), .03);

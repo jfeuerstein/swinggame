@@ -307,9 +307,9 @@ void main(){
       col *= 1.0 + (hash(vec2(floor(roll), seed * 3.0)) - .5) * .07 * close * felt;
       col = mix(col, mix(col, uDeep, .3), (1.0 - smoothstep(.02, .02 + rf * 1.5, fract(roll))) * close * felt * .5);
       // gravel is a scatter of darker and paler stones, in drifts
-      vec2 gc = vUv / .34, gi = floor(gc); float gh = hash(gi + seed), gd = length(fract(gc) - .3 - .4 * vec2(hash(gi + 4.1), hash(gi + 8.7)));
+      vec2 gc = vUv / .19, gi = floor(gc); float gh = hash(gi + seed), gd = length(fract(gc) - .3 - .4 * vec2(hash(gi + 4.1), hash(gi + 8.7)));
       float gn = (1.0 - smoothstep(.05, .22, fwidth(gc.x))) * detail * stone;
-      col = mix(col, gh > .5 ? mix(col, uLit, .4) : mix(col, uDeep, .24), (1.0 - smoothstep(.13, .2, gd)) * step(.35, abs(gh - .5) * 2.0) * gn * .7);
+      col = mix(col, gh > .5 ? mix(col, uLit, .4) : mix(col, uDeep, .24), (1.0 - smoothstep(.13, .2, gd)) * step(.5, abs(gh - .5) * 2.0) * gn * .62);
       // where the last rain is still standing on the odd roof: one shallow pool or two with the sky in them
       float pool = noise(vW.xz * .11 + seed * 31.0), pa = fwidth(pool) + .002;
       col = mix(col, mix(col, mix(uMid, uZen, .35) * mix(1.0, .55, castSh), .34), smoothstep(.8 - pa, .8 + pa, pool) * wide * step(.62, s2) * (1.0 - stone));
@@ -553,7 +553,7 @@ void main(){
       // further off the windows are gone but the floors are not: broad courses, a few to a tower, until the haze has them
       float cy = y / (floorH * 4.0), ca = fwidth(cy);
       float course = smoothstep(.62 - ca, .62 + ca, fract(cy)) * (1.0 - smoothstep(.3, .8, ca));
-      col = mix(col, mix(col, under, .5), course * (1.0 - detail) * (1.0 - smoothstep(.5, .9, vHaze)) * .4 * above);
+      col = mix(col, mix(col, under, .5), course * max(1.0 - detail, lod * .85) * (1.0 - smoothstep(.5, .9, vHaze)) * .42 * above);
       // ---- lived in: the meeting rail of a sash window, old six-over-six panes on some buildings, a lower sash
       // pushed up on a warm day, child guards across the lower floors, and boxes of flowers
       if (near > 0.0 && (ws < 1.5 || (ws > 4.5 && ws < 6.5))) {

@@ -127,6 +127,5 @@ async function enemy(name, outName, size) {
   );
 }
 await enemy('Enemy_EyeDrone', 'drone.glb', 512);
-await enemy('Enemy_Trilobite', 'boss.glb', 1024);
 
 // traffic is modelled for the game: tools/blender/vehicles_kit.py writes assets/models/vehicles.glb

@@ -46,7 +46,7 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 | --- | --- | --- | --- | --- |
 | Hero rig + animations | Universal Animation Library (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/universal-animation-library> |
 | Extra hero animations | Universal Animation Library 2 (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/universal-animation-library-2> |
-| Drones and boss | Sci-Fi Essentials Kit (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/sci-fi-essentials-kit> |
+| Drones | Sci-Fi Essentials Kit (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/sci-fi-essentials-kit> |
 | Music | Music Loop Bundle | Abstraction / Tallbeard Studios | CC0 | <https://tallbeard.itch.io/music-loop-bundle> |
 | Sound effects | 400 Sounds Pack | Chequered Ink | CC0 | <https://ci.itch.io/400-sounds-pack> |
 | Sound effects | 200 Free SFX | Kronbits | CC0 | <https://kronbits.itch.io/freesfx> |

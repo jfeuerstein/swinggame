@@ -1264,7 +1264,7 @@ export class Avatar {
       switch (p.mode) {
         case 'ground':
           // settle into a crouch on the ledge after standing still on a roof for a moment
-          this.stillT = hs < 0.6 ? this.stillT + dt : 0;
+          this.stillT = hs < 0.6 && !this.ready ? this.stillT + dt : 0;
           if (p.sliding && this.has('Slide_Loop')) this.play('Slide_Loop', 0.1, 1);
           else if (hs < 1.2 && (this.perch || (p.onRoof && this.stillT > 2.2)) && this.has('Perch_Idle_Loop')) this.play('Perch_Idle_Loop', 0.4);
           else if (hs < (this.currentName === 'Idle_Loop' ? 1.5 : 0.9))

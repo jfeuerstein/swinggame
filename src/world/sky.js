@@ -167,7 +167,7 @@ uniform highp sampler2DShadow uShadowMap, uShadowNear; uniform mat4 uShadowMat, 
 // five soft look-ups cut at the half: a shadow's edge runs clean and a little rounded, like a cut-out, instead of
 // following the steps of the map
 float sunTaps(highp sampler2DShadow m, vec2 p, float z){
-  float t = uShadowTexel * 1.35;
+  float t = uShadowTexel * 1.5;
   float k = (texture(m, vec3(p, z)) + texture(m, vec3(p + vec2(-t, -.4 * t), z)) + texture(m, vec3(p + vec2(.4 * t, -t), z))
            + texture(m, vec3(p + vec2(t, .4 * t), z)) + texture(m, vec3(p + vec2(-.4 * t, t), z))) * .2;
   return smoothstep(.36, .64, k);
@@ -261,6 +261,7 @@ export class Environment {
       uTime: { value: 0 },
       uPx: { value: 1 },
       uFlow: { value: 0 },
+      uWet: { value: 0 }, // how hard it is raining: the sky closes over
       uEyeX: { value: new THREE.Vector3(1, 0, 0) },
       uEyeY: { value: new THREE.Vector3(0, 1, 0) },
       uEyeZ: { value: new THREE.Vector3(0, 0, -1) },
@@ -304,7 +305,7 @@ export class Environment {
         uniforms: u,
         vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position * 100.0, 1.0); gl_Position = p.xyww; }`,
         fragmentShader: `precision highp float;
-        varying vec3 vDir;
+        varying vec3 vDir; uniform float uWet;
         ${INK_GLSL}
         // one row of cumulus around the horizon: q = (azimuth in turns, elevation in radians); returns the signed
         // distance to the nearest cloud's outline (negative inside) and how high up that cloud the point is (0 at its
@@ -351,13 +352,16 @@ export class Environment {
               col = mix(col, cc, fill * smoothstep(.0, .3, a.y) * smoothstep(.0, .04, h) * near * (.92 - .35 * uNight));
             }
           }
+          // rain comes out of a closed sky: one flat deck of cloud over the hour's own colours, and nothing shining through it
+          vec3 deck = mix(mix(uMid, uLow, .3), uHaze, .25) * (.9 - .12 * smoothstep(.2, .8, h));
+          col = mix(col, deck, uWet * smoothstep(.1, .3, h));
           // the sun or the moon: one clean disc
-          col = mix(col, uDisc, 1.0 - smoothstep(.042, .044, sd));
+          col = mix(col, uDisc, (1.0 - smoothstep(.042, .044, sd)) * (1.0 - uWet));
           // stars, only once it is night: a scatter of small points
           vec2 sc = vec2(atan(d.z, d.x) * 42.0, asin(clamp(h, -1.0, 1.0)) * 42.0), sid = floor(sc), sf = fract(sc) - .5 - (vec2(hash(sid + 3.0), hash(sid + 9.0)) - .5) * .7;
           float sr = .035 + .05 * hash(sid + 5.0), sw = fwidth(sc.y);
           float st = step(.92, hash(sid)) * (1.0 - smoothstep(sr, sr + sw, length(sf))) * smoothstep(.85, 1.0, uNight) * smoothstep(.12, .45, h) * step(.2, sd);
-          col = mix(col, uDisc, st * (.35 + .6 * hash(sid + 7.0)));
+          col = mix(col, uDisc, st * (.35 + .6 * hash(sid + 7.0)) * (1.0 - uWet));
           // below the horizon everything is haze
           col = mix(col, uHaze, smoothstep(.03, -.03, h));
           gl_FragColor = vec4(col + (fine() - .5) / 255.0, 1.0);

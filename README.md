@@ -164,7 +164,7 @@ src/game/
   customers.js              customers' notes and the regulars' stories   ← data table
   recruits.js               the recruit waiting on a roof after a district is freed
   campaign.js               market share per district, the showdown, freeing, recruits, the colour deliveries leave, raids
-  showdown.js               a district's flagship, head to head over a run of stops
+  showdown.js               a district's flagship: the face-off, then head to head over a run of stops
   openworld.js              the open city: what exists, what is nearby, discovery, jobs, the summits, clock   ← add activities here
   calls.js                  the open city's job types   ← add new ones here
   portfolio.js              each district's sets of things to find (Downtown: zine, flyers; FiDi: bonds, parade plaques; Chelsea: artist's proofs, opening invitations; Midtown: a sign's letters, show cards; Uptown: pressed leaves, bird sketches; Harlem: linocut blocks, record labels, bird plates), placed by neighbourhood; the object each main set makes
@@ -173,8 +173,9 @@ src/game/
   courses.js                the timed courses (Laundry Day, Crown Tour, Awning Alley, the no-ground Sky Routes, the Summit Runs): routes from the surfaces, ghost tapes and the ghost figure
   broadway.js               the Broadway Line: the route traced up the real Broadway, its beacons, legs and splits
   inks.js                   the inks won from rivals: the colour of the courier's line and trail, by choice
-  boards.js                 what a flagship wears: a crown of its own and a notice for every stop of the race
-  entities.js               drones, boss, pickups, rings, waypoint pins, particles
+  flagships.js              Halcyon's six flagships, a body each, built in code
+  boards.js                 the notices a flagship is hung with, one for every stop of the race
+  entities.js               drones, flagships, pickups, rings, waypoint pins, particles
   knock.js                  hitting Halcyon's drones: the lock, the boost that homes on it, what a hit does
   mods.js gear.js           in-run mods / the kit's route tools   ← data tables
   keepsakes.js              charms and lines: what the regulars give and tips buy   ← data table
@@ -195,7 +196,7 @@ Everything content-like is a data table, so most expansions are one entry:
 - **New tool / crew member:** append to `TOOLS` in `gear.js` (and name it as a district's `reward` in `chapters.js`) / `CREW` in `src/player/crew.js` (its knack in `CREW_PERK`).
 - **New charm or line:** a row in `CHARMS` or `LINES` in `src/game/keepsakes.js` (a line's pattern is a branch of the rope shader in `src/player/avatar.js`).
 - **New package, note or regular:** a package is a row in `PACKAGES` in `packages.js` (a district's own one goes in `DISTRICT_SPECIAL`); customer notes and the regulars' lines are in `src/game/customers.js`.
-- **New district:** append to `CHAPTERS` in `chapters.js` (real lat/lon centre, radius, time of day, call pool, boss spec).
+- **New district:** append to `CHAPTERS` in `chapters.js` (real lat/lon centre, radius, time of day, call pool, boss spec; the flagship's body goes in `CRAFT` in `flagships.js`, its notices in `boards.js`).
 - **New landmark:** append to `LANDMARKS` in `landmarks.js` with a real lat/lon; it is placed on the nearest roof automatically.
 - **New call type:** add a class in `calls.js` with `prepare / begin / update / cleanup / progress`, register it in `CALLS`, add its key to a district's `pool`. To make it a street job too, add it to `JOB_INFO` and the type list in `_generate()` in `openworld.js`.
 - **New collectible or thing to find:** generate its spots in `OpenWorld._generate()`, show and hide it in `_nearby()`, pay it out in `update()` or `onPickup()`, and add a row to `progress()`; the map and the City tab read from there.

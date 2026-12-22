@@ -634,24 +634,56 @@ export class MediaMap {
       y0 = Math.min(y0, y);
       y1 = Math.max(y1, y);
     }
-    const c = document.createElement('canvas');
-    c.width = (x1 - x0 + 3) * px;
-    c.height = (y1 - y0 + 3) * px;
-    const g = c.getContext('2d');
+    // the land and what is yours of it, softened over a few cells and cut again at the half: clean shapes in two
+    // flat colours with one line round the whole, whatever steps the grid underneath has
+    const w = x1 - x0 + 11,
+      h = y1 - y0 + 11,
+      Z = px * 1.5;
+    let land = new Float32Array(w * h),
+      mine = new Float32Array(w * h);
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {
         if (lab[y * W + x] !== mi) continue;
-        const k = this._in(list, this.hx0 + (x + 0.5) * HCELL, this.hz0 + (y + 0.5) * HCELL) > 0.5 === held;
-        // the grid of streets shows through, so the shape reads as city and not as a blob
-        const block = (x + y * 0.55) % 5 < 1 || (y - x * 0.55 + 500) % 9 < 1;
-        g.fillStyle = k ? (block ? '#7fe3d8' : '#45d0c1') : block ? '#93a0b5' : '#6f7c91';
-        g.fillRect((x - x0 + 1) * px, (y - y0 + 1) * px, px, px);
+        const i = (y - y0 + 5) * w + x - x0 + 5;
+        land[i] = 1;
+        mine[i] = this._in(list, this.hx0 + (x + 0.5) * HCELL, this.hz0 + (y + 0.5) * HCELL) > 0.5 === held ? 1 : 0;
       }
-    g.lineWidth = Math.max(1.5, px * 0.9);
+    for (let k = 0; k < 2; k++) (land = blur(land, w, h, 4)), (mine = blur(mine, w, h, 4));
+    const c = document.createElement('canvas');
+    c.width = w * Z;
+    c.height = h * Z;
+    const g = c.getContext('2d'),
+      img = g.createImageData(c.width, c.height),
+      at = (m, x, y) => {
+        const i = Math.min(w - 2, Math.max(0, Math.floor(x))),
+          j = Math.min(h - 2, Math.max(0, Math.floor(y))),
+          u = x - i,
+          v = y - j,
+          o = j * w + i;
+        return (m[o] * (1 - u) + m[o + 1] * u) * (1 - v) + (m[o + w] * (1 - u) + m[o + w + 1] * u) * v;
+      },
+      cut = (f, k, soft) => Math.min(1, Math.max(0, (f - k) / soft + 0.5));
+    for (let y = 0; y < c.height; y++)
+      for (let x = 0; x < c.width; x++) {
+        const fx = (x + 0.5) / Z - 0.5,
+          fy = (y + 0.5) / Z - 0.5,
+          f = at(land, fx, fy),
+          a = cut(f, 0.36, 0.05),
+          edge = 1 - cut(f, 0.58, 0.05),
+          m = cut(at(mine, fx, fy) / Math.max(f, 0.01), 0.5, 0.1),
+          o = (y * c.width + x) * 4;
+        for (let k = 0; k < 3; k++) {
+          const fill = [104, 118, 143][k] * (1 - m) + [69, 208, 193][k] * m;
+          img.data[o + k] = fill * (1 - edge) + [233, 237, 242][k] * edge;
+        }
+        img.data[o + 3] = a * 255;
+      }
+    g.putImageData(img, 0, 0);
+    g.lineWidth = Z * 0.5;
     g.strokeStyle = '#ffffff';
     for (const q of fresh) {
       g.beginPath();
-      g.arc(((q[0] - this.hx0) / HCELL - x0 + 1) * px, ((q[1] - this.hz0) / HCELL - y0 + 1) * px, (q[2] / HCELL) * px, 0, 7);
+      g.arc(((q[0] - this.hx0) / HCELL - x0 + 5) * Z, ((q[1] - this.hz0) / HCELL - y0 + 5) * Z, (q[2] / HCELL) * Z, 0, 7);
       g.stroke();
     }
     return c;

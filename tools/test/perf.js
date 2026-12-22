@@ -10,7 +10,6 @@ const { open } = require('./harness');
       ok = (check, pass, info = {}) => out.push({ check, pass: !!pass, ...info });
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const r = game.renderer;
-    await game.entities.bossReady;
     await sleep(300);
     // the final pass draws through this target every frame: it carries its own MSAA, and a depth texture to find the held ground by
     const mrt = game.pass.rt;

@@ -8,13 +8,14 @@ import { Emitter, TAU, damp, angDiff } from '../core/util.js';
 import { toonMaterial, addOutline, outlineMaterial, keepColour, keepColourTree, INK } from '../core/toon.js';
 import { INK_GLSL } from '../world/sky.js';
 import { lineUniforms } from '../world/inklines.js';
+import { flagship } from './flagships.js';
 
 const _v = new THREE.Vector3(),
   _c = new THREE.Color();
 const MAX_P = 600;
 
 class Particles {
-  constructor(scene) {
+  constructor(scene, world) {
     this.n = 0;
     this.pos = new Float32Array(MAX_P * 3);
     this.vel = new Float32Array(MAX_P * 3);
@@ -34,7 +35,12 @@ class Particles {
           transparent: true,
           depthWrite: false,
           vertexColors: true,
-          vertexShader: `attribute float aSize; varying vec3 vC; void main(){ vC = color; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = aSize * 420.0 / max(1.0, -mv.z); gl_Position = projectionMatrix * mv; }`,
+          uniforms: { uRes: lineUniforms.uRes, uHero: world.env.uniforms.uHero },
+          vertexShader: `attribute float aSize; varying vec3 vC; uniform vec2 uRes; uniform vec4 uHero; void main(){ vC = color; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mv;
+            // no speck is wider than a twentieth of the picture, and none sits over the courier once it has left them
+            gl_PointSize = min(aSize * .5 * projectionMatrix[1][1] * uRes.y * .5 / max(1.0, -mv.z), uRes.x * .05);
+            vec2 off = (gl_Position.xy / gl_Position.w - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
+            if (uHero.w > 0.0 && -mv.z < uHero.z + 1.0 && length(off) < .11) gl_PointSize = 0.0; }`,
           fragmentShader: `varying vec3 vC; void main(){ vec2 q = abs(gl_PointCoord - .5); float a = step(q.x + q.y, .5); if (a < .5) discard; gl_FragColor = vec4(vC, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -121,7 +127,7 @@ export class Entities extends Emitter {
     this.pickups = [];
     this.rings = [];
     this.beacons = [];
-    this.fx = new Particles(scene);
+    this.fx = new Particles(scene, world);
     this.models = {};
     this.time = 0;
     this.level = 1;
@@ -144,6 +150,16 @@ export class Entities extends Emitter {
     this.crateMat = toonMaterial({ color: 0xd9a25a });
     this._late();
     this.pickupOutline = outlineMaterial(INK.ink, 0, true);
+    this.underGeo = new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2);
+    this.underMat = new THREE.MeshBasicMaterial({
+      color: 0x161c36,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6,
+    });
     // waypoint pins: one mesh holds the hairline thread (part 0, a strip from the spot up to the head) and the
     // camera-facing head (part 1, a card the emblem is drawn on), so a marker is one draw call; a flat quad on
     // the ground carries the ring, drawn only close by
@@ -316,14 +332,6 @@ export class Entities extends Emitter {
   async load() {
     const loader = new GLTFLoader();
     this.models.drone = this._prep(await loader.loadAsync('assets/models/drone.glb'), 2.6);
-    // the boss is only needed at the end of a shift: fetch it in the background instead of holding up the start
-    this.bossReady = loader
-      .loadAsync('assets/models/boss.glb')
-      .then((g) => {
-        this.models.boss = this._prep(g, 11);
-        return true;
-      })
-      .catch(() => false);
   }
 
   /** One of everything this module will ever draw, so its shader programs can be compiled at load time. */
@@ -340,7 +348,7 @@ export class Entities extends Emitter {
     const streak = this._streak();
     streak.visible = true;
     g.add(this._instance('drone').holder, streak);
-    if (this.models.boss) g.add(this._instance('boss').holder);
+    g.add(flagship('midtown').holder); // (the six are one set of materials)
     g.traverse((o) => {
       o.frustumCulled = false;
     });
@@ -392,7 +400,7 @@ export class Entities extends Emitter {
     holder.add(inst);
     // Halcyon's things are always ringed in coral, and nothing else is.  The ring is set well back in depth, so it goes
     // round the whole machine and not round every panel of it
-    addOutline(inst, INK.coral, kind === 'boss' ? 1.7 : 1.35).uniforms.uPush.value = kind === 'boss' ? 5 : 1.4;
+    addOutline(inst, INK.coral, 1.35).uniforms.uPush.value = 1.4;
     const mixer = new THREE.AnimationMixer(inst);
     const actions = {};
     for (const clip of m.clips) actions[clip.name] = mixer.clipAction(clip);
@@ -483,7 +491,7 @@ export class Entities extends Emitter {
    * behind a ring of shield drones (its notice boards count them: src/game/boards.js).
    */
   spawnBoss(spec, x, y, z, level, opts = {}) {
-    const vis = this._instance('boss');
+    const vis = flagship(spec.at);
     const e = {
       type: 'boss',
       kind: 'boss',
@@ -507,7 +515,10 @@ export class Entities extends Emitter {
       target: new THREE.Vector3(x, y, z),
       ...vis,
     };
-    (e.actions.Idle || e.actions.Walk) && (e.actions.Idle || e.actions.Walk).play();
+    // the dark under it, on whatever it is hovering over
+    e.under = new THREE.Mesh(this.underGeo, this.underMat);
+    e.under.visible = false;
+    this.group.add(e.under);
     // shield bubble
     e.bubble = new THREE.Mesh(
       new THREE.IcosahedronGeometry(8.2, 2),
@@ -623,6 +634,7 @@ export class Entities extends Emitter {
     e.dead = true;
     this.group.remove(e.holder);
     if (e.streak) this.group.remove(e.streak), e.streak.material.dispose();
+    if (e.under) this.group.remove(e.under);
     if (e.cargo) e.cargo.geometry.dispose(), e.cargo.material.dispose();
     e.inst.traverse((o) => {
       if (o.isMesh) o.material.dispose();
@@ -667,7 +679,7 @@ export class Entities extends Emitter {
     // --- enemies
     for (const e of this.enemies) {
       if (e.dead) continue;
-      e.mixer.update(dt);
+      e.mixer?.update(dt);
       const dx = pp.x - e.pos.x,
         dy = pp.y - e.pos.y,
         dz = pp.z - e.pos.z,
@@ -802,6 +814,11 @@ export class Entities extends Emitter {
   }
 
   _boss(b, dt) {
+    b.turn(this.time);
+    const y = this.city.heightAt(b.pos.x, b.pos.z),
+      up = b.pos.y - y;
+    b.under.visible = up < 45;
+    if (b.under.visible) b.under.position.set(b.pos.x, y + 0.08, b.pos.z), b.under.scale.setScalar(5.5 + up * 0.06);
     if (b.track) {
       // a racer: it goes where its route says
       const t = b.track;

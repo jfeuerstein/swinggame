@@ -156,9 +156,11 @@ export class ChaseCamera {
     this.vistaT = Math.max(0, (this.vistaT || 0) - dt);
     const vis = this.vistaT > 0 && p.mode === 'ground' ? 1 : 0;
     this.vistaK = damp(this.vistaK || 0, vis, vis ? 1.6 : 3, dt);
+    this.closeK = damp(this.closeK || 0, this.closer && onFoot ? 1 : 0, 2.6, dt); // two of them squaring up (src/game/showdown.js)
     const td =
       (portrait ? 8.6 : 7.3) -
-      1.2 * this.footK +
+      1.2 * this.footK -
+      2.5 * this.closeK +
       clamp(sp * 0.06, 0, 3) +
       (p.mode === 'wall' ? 2 : 0) +
       clamp((g - 1) * 0.6, -0.5, 1.5) +

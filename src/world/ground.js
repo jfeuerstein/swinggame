@@ -716,11 +716,11 @@ export class Ground {
             c = mix(c, mix(uPark, uDeep, .4), step(edge - rimW * .6, r) * (vShape > 2.5 ? step(.9, q) : 1.0) * .6);
           } else c = uDeep;
           // close to the camera a tree dissolves through a dither instead of filling the screen
-          float near = 1.0 - smoothstep(4.0, 9.0, vDepth);
+          float near = 1.0 - smoothstep(4.5, 5.5, vDepth);
           if (near > 0.0 && fade(1.0 - near) < .5) discard;
           // trees between the camera and the hero open up into a dither so the hero is never lost
           vec2 dv = (vNdc - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
-          float clear = (1.0 - smoothstep(uHero.w * .7, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
+          float clear = (1.0 - smoothstep(uHero.w * .93, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
           if (clear > 0.0 && fade(1.0 - clear) < .5) discard;
           gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
           #include <colorspace_fragment>

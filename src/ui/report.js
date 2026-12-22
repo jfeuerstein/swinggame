@@ -152,7 +152,17 @@ export function shiftReport(m, r, onDone) {
     ? h(
         'div',
         { class: 'frames' },
-        ...snaps.map((sn) => h('figure', {}, h('img', { alt: '', src: sn.img.toDataURL('image/jpeg', 0.82) }), h('figcaption', {}, sn.caption))),
+        ...snaps.map((sn) => {
+          // a square out of a tall picture, with the whole courier in the middle of it
+          const k = sn.img.width / sn.img.height,
+            y = k < 1 && sn.at ? Math.round(100 * Math.min(1, Math.max(0, (sn.at - k / 2) / (1 - k)))) : 66;
+          return h(
+            'figure',
+            {},
+            h('img', { alt: '', style: `object-position:50% ${y}%`, src: sn.img.toDataURL('image/jpeg', 0.82) }),
+            h('figcaption', {}, sn.caption),
+          );
+        }),
       )
     : null;
 

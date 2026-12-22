@@ -72,7 +72,7 @@ export class CityFX {
             ${
               light
                 ? `// a streak: a pale stroke, broken where the pen lifts near its ends
-              if (abs(vX) > .38 && fract(vX * 7.0) > .55) discard;
+              if (vDepth < 9.0 || (abs(vX) > .38 && fract(vX * 7.0) > .55)) discard;   // (none across the lens)
               vec3 c = mix(uHaze, vec3(.97, .95, .9), .75);`
                 : `// newsprint: off-white, a darker side, a few grey lines of type
               float lit = abs(dot(normalize(vN), uSunDir)) * .35 + .65;
@@ -122,7 +122,9 @@ export class CityFX {
           w.y = uCam.y + mod(aSeed.y * 30.0 - fall - uCam.y, 30.0) - 15.0;
           vec3 dir = normalize(vec3(uTilt.x, -1.0, uTilt.y));
           vec3 side = normalize(cross(dir, w - cameraPosition) + vec3(1e-4));
-          vec3 p = w + dir * position.y * .8 + side * position.x * .035;
+          // a hair on the glass, near or far: never wider than two pixels of a phone's screen or longer than forty
+          float away = distance(w, cameraPosition);
+          vec3 p = w + dir * position.y * min(.8, away * .05) + side * position.x * min(.035, away * .0026);
           vec4 mv = viewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv;
           if (fract(aSeed.x * 7.13 + aSeed.z * 3.7) > uRainK) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // a light shower has fewer drops
         }`,
@@ -189,6 +191,7 @@ export class CityFX {
       ru.uTilt.value.set(this.wind.x * this.wind.k * 0.25, this.wind.z * this.wind.k * 0.25);
     }
     const fog = this.env.uniforms.uFogDensity;
+    this.env.uniforms.uWet.value = Math.min(1, k * 1.7); // the cloud is there before the worst of it
     if (this._fog0 === undefined) this._fog0 = fog.value;
     fog.value = this._fog0 * (1 + k * 0.9);
     this._blow(dt, cam, p, vis);

@@ -83,7 +83,7 @@ export class Menus {
                 icon('more'),
               ),
             );
-    const scr = h('div', { class: 'screen' + (overScene ? ' scene' : ''), 'data-ui': true }, top, body);
+    const scr = h('div', { class: 'screen' + (overScene ? ' scene ' + tab : ''), 'data-ui': true }, top, body);
     if (tab !== 'more')
       scr.append(
         h(

@@ -6,6 +6,7 @@
 // most of them and the district is free.  The flagship flies like Halcyon's couriers, straight and steady above the
 // roofs; every stop the courier claims pays, and knocks a layer of boards off it (src/game/boards.js) and a bar off
 // its board. Each flagship has a rule of its own (RULES below) that changes how its race plays.
+import { Vector3 } from 'three';
 import { clamp } from '../core/util.js';
 import { Boards } from './boards.js';
 import { V_REF } from './dispatch.js';
@@ -35,6 +36,65 @@ export const RULES = {
   uptown: { name: 'Storm front', text: 'Rain, and no marker. Follow the searchlight', rain: true, dark: true },
   harlem: { name: 'The whole board', text: 'Jammed streets, rain, and it gets quicker', jam: true, rain: true, interest: true },
 };
+
+const AHEAD = 25, // how far in front of the courier the flagship waits for the start, and how high over them
+  OVER = 6,
+  DROP = 34;
+/**
+ * Puts the courier, before the camera settles, where the flagship can come down in front of them in plain view: a spot on
+ * the roof they stand on and a way to face, with open air ahead, room for the camera behind, and no tank or plant between.
+ */
+export function faceOff(game) {
+  const p = game.player,
+    { city, render } = game.world,
+    roof = city.heightAt(p.pos.x, p.pos.z),
+    things = [], // what stands on the roofs round about: x, z, half its width, its top
+    hit = {};
+  for (const m of render.live.values()) {
+    const { tanks = [], roof: parts = [] } = m.userData || {};
+    for (let i = 0; i < tanks.length; i += 4) things.push([tanks[i], tanks[i + 1], 2, tanks[i + 2] + 7]);
+    for (let i = 0; i < parts.length; i += 10) things.push([parts[i + 1], parts[i + 2], Math.max(parts[i + 5], parts[i + 7]) / 2, parts[i + 3] + parts[i + 6]]);
+  }
+  city.forNear(p.pos.x, p.pos.z, 30, (b) => {
+    if (city.roofPlant && !b.clutter) for (const f of city.roofPlant.on(b)) things.push([f.x, f.z, Math.max(f.L, f.W) / 2 + 0.4, f.y + 5]);
+  });
+  const near = things.filter((t) => Math.hypot(t[0] - p.pos.x, t[1] - p.pos.z) < 60 && t[3] > roof);
+  let best = -1e9,
+    to = null;
+  for (let s = 0; s < 17; s++) {
+    const r = s ? (s < 9 ? 7 : 14) : 0,
+      x = p.pos.x + Math.cos(s * 0.785) * r,
+      z = p.pos.z + Math.sin(s * 0.785) * r;
+    if (r && city.heightAt(x, z) !== roof) continue;
+    for (let i = 0; i < 24; i++) {
+      const a = p.heading + (i / 24) * Math.PI * 2,
+        dx = -Math.sin(a),
+        dz = -Math.cos(a),
+        y = p.pos.y + 1.5;
+      let score = city.maxHeightNear(x + dx * AHEAD, z + dz * AHEAD, 9) < p.pos.y + OVER - 7 ? 400 : 0;
+      score += city.raycast(x, y, z, dx, 0.12, dz, 300, hit, false) ? Math.min(200, hit.t) : 200;
+      score += 14 * (city.raycast(x, y, z, -dx, 0.3, -dz, 10, hit, false) ? hit.t : 10);
+      // nothing standing between them and any part of it
+      for (const side of [-6, -3, 3, 6]) {
+        const lx = dx * AHEAD - dz * side,
+          lz = dz * AHEAD + dx * side,
+          l = Math.hypot(lx, lz);
+        if (city.raycast(x, y, z, lx / l, 0.07, lz / l, l + 4, hit, false)) score -= 120;
+      }
+      if (Math.abs(city.heightAt(x - dx * 8, z - dz * 8) - roof) > 0.5) score -= 260; // the camera over this same roof, not out past its edge
+      for (const [tx, tz, half, top] of near) {
+        const on = (tx - x) * dx + (tz - z) * dz, // along the line of sight from nine metres back to the flagship, and off it
+          off = Math.abs((tx - x) * dz - (tz - z) * dx) - half;
+        if (on > -10 && on < AHEAD + 6 && off < (on < 1 ? 1.6 : 1.5 + (on / AHEAD) * 8) && top > roof + (on < 1 ? 1 : 0.4 + on * 0.12))
+          score -= on < 4 ? 500 : 160;
+      }
+      if (score > best) (best = score), (to = [x, z, a]);
+    }
+  }
+  p.reset(to[0], p.pos.y, to[1], to[2]);
+  game.avatar.quat.setFromAxisAngle(new Vector3(0, 1, 0), to[2]);
+  game.cam.snap();
+}
 
 export class Showdown {
   constructor(run) {
@@ -100,12 +160,12 @@ export class Showdown {
       p = r.player.pos,
       spec = r.chapter.boss;
     this.plan();
-    // the flagship pulls up alongside, a little above
-    const a = r.player.heading + Math.PI / 2;
-    this.track.x = p.x + Math.cos(a) * 14;
-    this.track.y = p.y + 10;
-    this.track.z = p.z + Math.sin(a) * 14;
+    // the flagship comes down out of the sky in front of the courier and looks them over
+    const a = this.game.cam.yaw;
+    this.at = { x: p.x - Math.sin(a) * AHEAD, y: p.y + OVER, z: p.z - Math.cos(a) * AHEAD };
+    Object.assign(this.track, this.at, { y: this.at.y + DROP });
     const b = (this.boss = r.ents.spawnBoss(spec, this.track.x, this.track.y, this.track.z, r.level, { race: true, track: this.track }));
+    b.yaw = a; // facing them
     b.maxHp = this.K;
     b.hp = this.K;
     // it wears a layer of boards for every stop: these stand-in shields are what the layers count
@@ -142,13 +202,16 @@ export class Showdown {
   }
 
   update(dt) {
+    this.game.cam.closer = this.game.avatar.ready = this.count > 0; // the face-off is held close, with the courier on their feet
     if (this.done || !this.boss) return;
     this.boards?.update(dt);
     if (this.boss && !this.target) this.target = { key: 'boss', pos: this.boss.pos, r: 5, knock: () => this._knock() };
     if (this.count > 0) {
       const before = Math.ceil(this.count);
       this.count -= dt;
-      const now = Math.ceil(this.count);
+      const now = Math.ceil(this.count),
+        in_ = clamp((3.2 - this.count) / 1.1, 0, 1);
+      this.track.y = this.at.y + DROP * (1 - in_) ** 3 + Math.sin(this.count * 2.4) * 0.35 * in_;
       if (now !== before && now > 0) {
         this.game.hud.countdown(String(now));
         this.game.audio.play('beep', 0.6);
@@ -286,6 +349,7 @@ export class Showdown {
   }
 
   cleanup() {
+    this.game.cam.closer = this.game.avatar.ready = false;
     this.run.player.knockAt = null;
     this.game.audio.drone(0);
     this.boards?.dispose();

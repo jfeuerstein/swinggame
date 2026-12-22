@@ -11,6 +11,7 @@ import { Input } from '../player/input.js';
 import { Entities } from './entities.js';
 import { Traffic } from '../world/traffic.js';
 import { Run, dailySeed } from './run.js';
+import { faceOff } from './showdown.js';
 import { CHAPTERS, ROAM_START } from './chapters.js';
 import { LANDMARKS, placeLandmarks } from './landmarks.js';
 import { Hud } from '../ui/hud.js';
@@ -226,25 +227,6 @@ export class Game {
     }
     for (const o of hidden) o.visible = false;
     this.scene.remove(extra);
-    // the boss arrives later: compile it as soon as it lands
-    if (this.entities.bossReady)
-      this.entities.bossReady.then((ok) => {
-        if (!ok) return;
-        const b = this.entities._instance('boss').holder;
-        b.traverse((o) => {
-          o.frustumCulled = false;
-        });
-        this.scene.add(b);
-        try {
-          r.compile(this.scene, this.camera);
-          r.setRenderTarget(this.pass.rt);
-          r.compile(this.scene, this.camera);
-        } catch (e) {
-          /* not fatal */
-        }
-        r.setRenderTarget(null);
-        this.scene.remove(b);
-      });
   }
 
   _wireAudio() {
@@ -696,7 +678,9 @@ export class Game {
       return;
     }
     const list = (this.snaps ||= []);
-    list.push({ img: c, caption: r.caption, weight: r.weight, t: this.run ? this.run.stat.time : 0 });
+    // (and how far down the picture the courier is, so a page that crops it keeps them in the middle)
+    const at = 0.5 - this.world.env.uniforms.uHero.value.y / 2;
+    list.push({ img: c, at, caption: r.caption, weight: r.weight, t: this.run ? this.run.stat.time : 0 });
     // keep the six best, in the order they happened
     if (list.length > 6) {
       const worst = list.reduce((a, b) => (b.weight < a.weight ? b : a));
@@ -726,6 +710,11 @@ export class Game {
     this.world.env.lean(this.world.media.liveWeights(at.x, at.z, (this._mw ||= [])), dt);
     // the door a drone just beat you to: drawn first, copied out, then the frame proper draws over it
     if (this._doorReqs && this._doorReqs.length) this._takeDoorShot(this._doorReqs.shift());
+    // (running a wall the sun only grazes, the courier's shadow would be smeared across half the front: they throw none)
+    const pl = this.player,
+      wn = pl.wallN,
+      sd = this.world.env.uniforms.uSunDir.value;
+    this.sunShadow.hero = pl.mode !== 'wall' || wn.x * sd.x + wn.z * sd.z > 0.62;
     this.sunShadow.render(this.renderer, this.scene, this.camera);
     this.pass.render(this.scene, this.camera, dt);
     // a highlight frame is copied straight after it is drawn (the canvas is not kept between frames)
@@ -1086,6 +1075,7 @@ export class Game {
     this.cam.postcard = null;
     this.avatar.perch = false;
     this._place(ch, Math.PI * 0.1);
+    if (opts.showdown) faceOff(this); // turned to where the flagship will come down in front of them
     this.cam.intro = { t: 0, dur: 1.3 };
     this.player.frozen = false;
     this.run = new Run(this, ch, opts);

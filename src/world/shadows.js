@@ -12,7 +12,7 @@ import * as THREE from 'three';
 export const CASTER_LAYER = 2;
 export const HERO_LAYER = 3; // the courier: in the near map only, which is drawn every frame
 
-const NEAR = 150; // metres across the near map
+const NEAR = 84; // metres across the near map
 const STEP = 24; // how far the wide map's centre moves before it is drawn again
 
 export class SunShadow {
@@ -41,6 +41,7 @@ export class SunShadow {
     u.uShadowNearMat.value = this.near.mat;
     u.uShadowTexel.value = 1 / size;
     this.enabled = true;
+    this.hero = true; // whether the courier throws one
     this._c = new THREE.Vector3();
     this._f = new THREE.Vector3();
     this._li = new THREE.Matrix4();
@@ -104,6 +105,7 @@ export class SunShadow {
     scene.overrideMaterial = this.depthMat;
     scene.background = null;
     scene.fog = null;
+    this.near.cam.layers[this.hero ? 'enable' : 'disable'](HERO_LAYER);
     for (const m of [this.wide, this.near]) {
       const c = this._c.copy(camera.position).addScaledVector(f, m.span * 0.3);
       c.y = m === this.near ? Math.max(0, camera.position.y - 12) : 0;

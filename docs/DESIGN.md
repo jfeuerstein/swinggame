@@ -361,8 +361,12 @@ The city, the people in it and the interface are drawn by one hand. The game had
 **Light**
 
 - A wall is lit or it is not. Its material (brick, limestone, cast iron, glass) gives the colour and `grade` in `src/world/cityrender.js` takes it into the hour. Shade is never the same colour made darker: it moves towards the hour's shade ink.
-- Shadows are cast by the sun from two maps (`src/world/shadows.js`), a wide one for the blocks around and a near one, drawn every frame, for street furniture and the courier. On the ground the courier throws a real shadow; in the air a thin ring on what is straight below says where they would land.
+- Shadows are cast by the sun from two maps (`src/world/shadows.js`), a wide one for the blocks around and a near one, 84 m across and drawn every frame, for street furniture and the courier. On the ground the courier throws a real shadow (none on a wall the sun only grazes, where it would smear); in the air a thin ring on what is straight below says where they would land.
 - After dark, unlit walls are held down to one dark value, a fifth to a quarter of the windows are lit, in runs, and each street lamp lays a warm pool on the road that is gone by its edge (`src/world/fixtures.js`).
+
+**Weather**
+
+- Rain comes out of a closed sky: one flat deck of cloud slides over the hour's colours, and the sun, moon and stars go behind it (`uWet` in `src/world/sky.js`). A drop is never wider than two pixels of a phone's screen or longer than forty.
 
 **The street**
 
@@ -396,7 +400,8 @@ The city, the people in it and the interface are drawn by one hand. The game had
 **Figures and markers**
 
 - **People are models, not cut-outs.** The six rivals and the recruits on the roofs are the crew's own bodies: a recruit in their own clothes, a rival with theirs dyed two values of one ink (`src/player/figure.js`; skin, hair and shoes are left alone), so at any distance you know who is racing you.
-- **Halcyon's machines** are dark, flat and edged in coral, with one eye. The drone you are racing never shrinks past a readable size and draws a coral streak behind it. The six flagships are one machine told apart by the coral crown that stands on its back (`CROWNS` in `src/game/boards.js`: a theatre arch, swept wings, signal heads, a stepped tower, a parasol, a crown) and by the notices hung round it, one for every stop of the race.
+- **Halcyon's machines** are dark, flat and edged in coral, with one eye. The drone you are racing never shrinks past a readable size and draws a coral streak behind it. The six flagships (`src/game/flagships.js`) are one family with six bodies, each made of what it runs: a theatre marquee under its arch (Marquee), a glider that is all wing (Skylark), a gantry of signal heads (Gridlock), a bank with columns and a stepped tower (Ledger), a striped parasol with a cabin under it (Canopy) and an orb inside a crown (Halcyon Prime). They share a slate hull, one eye, ducted rotors and a rail round the belly, and the notices hang from that rail, one for every stop of the race (`src/game/boards.js`). They are built in code from flat facets, each one value of its colour by the way it faces.
+- **A showdown opens face to face.** The courier is put where the roof has open air in front, room for the camera behind and no tank or plant between (`faceOff` in `src/game/showdown.js`). The flagship comes down out of the sky, stops in front of them and looks them over while the count runs, and the camera holds close with the courier on their feet.
 - **Markers are pins, not towers.** Jobs, stations and postcards each get a small emblem that always faces the camera; its shape carries the meaning (diamond job, ring station, square postcard), and the minimap and map use the same shapes. From afar it is a pip of fixed size over the rooftops; at mid range a thread runs down to its spot; close in it settles and a thin ring shows on the ground. Reduced motion holds them still.
 - **People and props never pop.** Pedestrians arrive out of view or dissolve in; far props go with the haze.
 

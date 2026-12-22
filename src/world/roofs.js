@@ -54,7 +54,7 @@ export class RoofTanks {
           if (vDepth < 3.0 || (near > 0.0 && fade(1.0 - near) < .5)) discard;
           // towers between the camera and the hero open up so the hero is never lost
           vec2 dv = (vNdc - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
-          float clear = (1.0 - smoothstep(uHero.w * .7, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
+          float clear = (1.0 - smoothstep(uHero.w * .93, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
           if (clear > 0.0 && fade(1.0 - clear) < .5) discard;
           vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
           float l = dot(n, uSunDir), sun = l > .05 ? sunLight(vW, n) : 0.0;
