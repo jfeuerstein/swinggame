@@ -105,6 +105,8 @@ export class Player extends Emitter {
     this.wallDir = 1;
     this.zipTarget = new THREE.Vector3();
     this.zipLaunch = false;
+    this.sprung = 0; // point launches since they last swung, landed or took hold of anything
+    this.offer = null; // the ledge a tap would zip to, as it was last looked for (src/player/move_reach.js)
     this.zipS = null; // the zip under way (src/player/move_reach.js)
     this.homing = false; // a boost is on its way into a drone (src/game/knock.js): no line, no whip until it is there
     this.doorFor = null; // the door being raced for (src/game/dispatch.js, src/game/showdown.js),
@@ -154,6 +156,7 @@ export class Player extends Emitter {
     this.ride = null; // the free-standing anchor the line is on: { kind: 'jib' | 'spire', ... }
     this.maxRope = 0;
     this.reeling = 0;
+    this.reelV = 0; // how fast the line is being taken in to its length (m/s)
     this.whip = null;
     this.whipCd = 0;
     this.whipLook = 0;
@@ -270,7 +273,7 @@ export class Player extends Emitter {
       if (this._queueRoll()) return;
       if (this.mode === 'ground') return this._jump(1);
       if (this.doorAt) return this._doorLine();
-      const perch = this.findPerch();
+      const perch = this._tapPerch();
       if (perch) return this._startZip(perch, inp.hold);
       if (this.mode === 'wall') return this._wallJump();
       if (this.mode === 'air' && this.jumpsLeft > 0) {
@@ -482,6 +485,7 @@ export class Player extends Emitter {
     }
 
     this.holdNow = hold;
+    if (this.mode !== 'air' && this.mode !== 'zip' && (this.mode !== 'swing' || this.swingTime > 0.4)) this.sprung = 0;
     // a press as you come down onto an awning sinks you into it (it fires no line)
     const press = inp.hold && !this._held;
     this._held = inp.hold;

@@ -111,7 +111,7 @@ export class MoveCues {
   _cue(id, key, extra) {
     const level = this.level(id);
     if (level < 0) return null;
-    return { id, key, items: CUE[key], level, at: null, mark: null, side: 0, lock: false, ...extra };
+    return { id, key, items: CUE[key], level, at: null, mark: null, side: 0, lock: false, quiet: false, ...extra };
   }
 
   _pick(dt, hold) {
@@ -125,7 +125,7 @@ export class MoveCues {
     if (m === 'zip' && p.zipS) {
       const z = p.zipS;
       if (z.door) return null;
-      return z.bit ? this._cue('launch', 'launch', { at: ledgeAt(z.lip || p.zipTarget), mark: 'ledge', lock: true }) : null;
+      return z.bit ? this._cue('launch', 'launch', { at: ledgeAt(z.lip || p.zipTarget), mark: 'ledge', lock: true, quiet: !this.level('launch') }) : null;
     }
     if (m === 'rail') return this._cue('rail', 'rail');
     // the door being raced for, within a line's throw: nothing else matters
@@ -156,17 +156,21 @@ export class MoveCues {
     if (air && Math.hypot(p.vel.x, p.vel.z) > 9 && p.rollSoon()) return this._cue('roll', 'roll');
     if (air && p._padSoon()) return this._cue('bounce', 'bounce');
     if (m === 'swing' && p.ride) return this._cue(p.ride.kind === 'jib' ? 'jib' : 'spire', p.ride.kind === 'jib' ? 'jib' : 'spire');
-    // a ledge to zip to, while falling free with the thumb up (a few times a second: it casts a fan of rays)
-    if (air && !hold && p.airTime > 0.2 && this.level('zip') > 0) {
+    // a ledge to zip to, while falling free with the thumb up (a few times a second: it casts a fan of rays).  Its mark stays
+    // for good, quieter: which ledge a tap goes to is not a thing anybody can know by heart.  The sign is for what is still new
+    let ledge = null;
+    if (air && !hold && p.airTime > 0.2 && this.level('zip') >= 0) {
       if ((this.zipT -= dt) <= 0) {
         this.zipT = 0.16;
         this.zip = p.findPerch();
       }
-      if (this.zip) return this._cue('zip', 'zip', { at: ledgeAt(this.zip.lip || this.zip), mark: 'ledge' });
+      if (this.zip) ledge = { at: ledgeAt(this.zip.lip || this.zip), mark: 'ledge', quiet: !this.level('zip') };
+      if (ledge && !ledge.quiet) return this._cue('zip', 'zip', ledge);
     } else this.zip = null;
     // up in the open after letting go: room for a trick
     if (air && !hold && !p.moves.length && p.airTime > 0.12 && p.airTime < 1.3 && p.vel.y > -12 && p.pos.y - p.city.heightAt(p.pos.x, p.pos.z) > 7)
-      return this._cue('trick', 'trick');
+      return this._cue('trick', 'trick', ledge);
+    if (ledge) return this._cue('zip', 'zip', ledge);
     if (m === 'swing' && p.swingTime > 0.9 && !this._new()) return this._cue('reel', 'reel');
     return null;
   }

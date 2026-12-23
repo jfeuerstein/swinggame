@@ -18,6 +18,11 @@ export const MAX_SUBSTEP = 1 / 240; // physics never integrates a longer step th
 // The tether is slightly elastic: it gives when it takes the hero's weight, then settles.
 export const ROPE_K = 150,
   ROPE_C = 17; // spring and damping per unit mass (1/s^2, 1/s)
+// Taking the line in: the most it comes in at (m/s), and how fast it gets to that and slows again (m/s^2).  A line only pulls:
+// brought in at full speed and stopped dead it left the hero flying up at the anchor, the line loose, to be caught a second time.
+export const REEL = { most: 30, start: 60, stop: 20 };
+export const FLOOR = 4.6, // how far over what is under them the bottom of an arc is kept (m)...
+  OVERHEAD = 0.22; // ...and the nearest to straight overhead the pivot comes for it, as a share of its height
 export const R = 0.55;
 // Ground feel
 export const WALK = 3.6,

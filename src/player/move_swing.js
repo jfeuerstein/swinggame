@@ -1,7 +1,7 @@
 // Swinging: finding an anchor on a real building, catching the line, riding the arc and letting go.
 // Mixed into Player (src/player/player.js): `this` is the hero.
 import { clamp } from '../core/util.js';
-import { G, CATCH_CAP, SNATCH, SWEET_LO, SWEET_HI, SWEET_MID, ROPE_K, ROPE_C, _hit, D2R, FAN } from './physics.js';
+import { G, CATCH_CAP, SNATCH, SWEET_LO, SWEET_HI, SWEET_MID, ROPE_K, ROPE_C, REEL, FLOOR, OVERHEAD, _hit, D2R, FAN } from './physics.js';
 
 export class SwingMoves {
   // ------------------------------------------------------------------ tether
@@ -56,12 +56,9 @@ export class SwingMoves {
       oz = bz - p.z;
     // (over low-rise blocks the pivot floats a little above the roofline so short buildings stay swingable)
     const H = clamp(by - p.y, 10, 62);
-    const Fd = clamp(ox * fx + oz * fz, 0.38 * H, 0.95 * H);
-    const lat = clamp((ox * rx + oz * rz) * 0.08, -0.1 * H, 0.1 * H);
-    const px = p.x + fx * Fd + rx * lat,
-      pz = p.z + fz * Fd + rz * lat,
+    let Fd = clamp(ox * fx + oz * fz, 0.38 * H, 0.95 * H);
+    const lat = clamp((ox * rx + oz * rz) * 0.08, -0.1 * H, 0.1 * H),
       py = p.y + H;
-    let L = Math.hypot(Fd, lat, H);
     // keep the bottom of the arc clear of whatever is underneath
     // (anything taller than the hero is a wall to run up, not a floor to clear)
     let clear = 0;
@@ -69,10 +66,15 @@ export class SwingMoves {
       const hh = city.heightAt(p.x + fx * Fd * k, p.z + fz * Fd * k);
       if (hh > clear && hh < p.y + 1.5) clear = hh;
     }
-    const maxL = py - (clear + 4.6); // (leaves room for the line to stretch at the bottom)
+    const maxL = py - (clear + FLOOR); // (leaves room for the line to stretch at the bottom)
     if (maxL < 8) return false;
+    // Low down there is not the room under them for so deep an arc.  The pivot comes nearer overhead, for a shallower one that
+    // clears the floor as it is, and the line has next to never to be taken in as it takes their weight (REEL)
+    const room = Math.max(0, p.y - clear - FLOOR);
+    Fd = Math.max(OVERHEAD * H, Math.min(Fd, Math.sqrt(room * (2 * H + room))));
+    const L = Math.hypot(Fd, lat, H);
     this.anchor.set(bx, by, bz);
-    this.pivot.set(px, py, pz);
+    this.pivot.set(p.x + fx * Fd + rx * lat, py, p.z + fz * Fd + rz * lat);
     this.ropeLen = L;
     this.ropeTarget = Math.min(L, maxL);
     // letting the line out (drag down) may take the dip lower, down to cab-roof height
@@ -126,7 +128,7 @@ export class SwingMoves {
       const hh = this.city.heightAt(p.x + (sp.x - p.x) * k, p.z + (sp.z - p.z) * k);
       if (hh > clear && hh < p.y + 1.5) clear = hh;
     }
-    const maxL = sp.y - (clear + 4.6);
+    const maxL = sp.y - (clear + FLOOR);
     if (maxL < 8) return false;
     this.anchor.set(sp.x, sp.y, sp.z);
     this.pivot.set(sp.x, sp.y, sp.z);
@@ -160,7 +162,7 @@ export class SwingMoves {
     this.diving = false;
     this.catchDive = wasDive && this.diveTime > 0.3; // the catch that follows keeps more of a dive's speed (stats.diveKeep)
     this._bank('line');
-    this.reeling = 0;
+    this.reeling = this.reelV = 0;
     if (this.ride && this.ride.kind === 'jib' && this.surfaces) this.surfaces.ride = this.ride;
     if (this.ride) this.ride.a0 = Math.atan2(this.pos.x - this.pivot.x, this.pos.z - this.pivot.z);
     this.emit('attach', wasDive ? this.diveTime : 0, this.ride ? this.ride.kind : null);
@@ -242,9 +244,12 @@ export class SwingMoves {
     } else this.reeling = 0;
     // a spire: the line winds round it as you go, shorter and faster
     if (ride && ride.kind === 'spire' && this.taut) this.ropeTarget = Math.max(ride.len0 * 0.5, this.ropeTarget - 4.5 * h);
-    // reel the line in to its working length (or pay it out)
-    if (this.ropeLen > this.ropeTarget) this.ropeLen = Math.max(this.ropeTarget, this.ropeLen - 30 * h);
-    else if (this.ropeLen < this.ropeTarget) this.ropeLen = Math.min(this.ropeTarget, this.ropeLen + 14 * h);
+    // reel the line in to its working length, no faster than it can slow again before it gets there (or pay it out)
+    if (this.ropeLen > this.ropeTarget) {
+      this.reelV = Math.min(this.reelV + REEL.start * h, REEL.most, Math.sqrt(2 * REEL.stop * (this.ropeLen - this.ropeTarget)) + 0.4);
+      this.ropeLen = Math.max(this.ropeTarget, this.ropeLen - this.reelV * h);
+    } else this.reelV = 0;
+    if (this.ropeLen < this.ropeTarget) this.ropeLen = Math.min(this.ropeTarget, this.ropeLen + 14 * h);
     if (ride && ride.kind === 'jib') this._rideJib(h);
     let dx = p.x - a.x,
       dy = p.y - a.y,
@@ -309,6 +314,7 @@ export class SwingMoves {
         // being thrown away (this is what makes a dive pay off); the rest goes
         // into the line, which is what you feel as it takes your weight.
         this.taut = true;
+        this.reelV = 0; // (it has their weight on it now, and starts again from there)
         const s0 = v.length();
         let tx = v.x - vr * dx,
           ty = v.y - vr * dy,
@@ -334,7 +340,7 @@ export class SwingMoves {
         vr = give;
         this.emit('taut', Math.max(0, s0 - 10) / 40, this.ropeLen);
       }
-      const pull = Math.max(0, ROPE_K * ext + ROPE_C * vr);
+      const pull = Math.max(0, ROPE_K * ext + ROPE_C * (vr + this.reelV)); // (it is against the line that they are slowed, and it may be coming in)
       v.x -= dx * pull * h;
       v.y -= dy * pull * h;
       v.z -= dz * pull * h;

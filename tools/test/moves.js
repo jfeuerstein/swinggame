@@ -504,6 +504,50 @@ const { open } = require('./harness');
         low: +Math.min(...hs).toFixed(2),
       });
     }
+
+    // a line caught low down takes their weight once: it had to be taken in to clear the street, at full speed and then
+    // stopped dead, and the hero flew on up at the anchor with it loose and was caught a second time
+    const catches = [],
+      swing0 = p._swing;
+    let loose = 0,
+      most = 0,
+      pull = 0,
+      low = 99;
+    p._swing = function (h, i) {
+      swing0.call(this, h, i);
+      if (this.mode !== 'swing' || !this.taut) return;
+      const far = this.pos.distanceTo(this.pivot) - this.ropeLen;
+      loose = far < -0.02 ? loose + h : 0;
+      most = Math.max(most, loose);
+      pull = Math.max(pull, this.load);
+      low = Math.min(low, this.feetY - city.heightAt(this.pos.x, this.pos.z));
+    };
+    for (let i = 0; i < 48; i++) {
+      const q = world.project(40.708 + 0.0018 * ((i * 7) % 48), -74.0 + 0.0009 * ((i * 11) % 31)),
+        s = world.streets.nearest(q.x, q.z, 150);
+      if (!s || city.heightAt(s.x, s.z) > 3) continue;
+      const h = Math.atan2(-s.dx, -s.dz);
+      p.reset(s.x, [5, 9, 14, 22][i % 4], s.z, h);
+      p.mode = 'air';
+      p.airTime = 0.3;
+      p.vel.set(-Math.sin(h) * 30, -8, -Math.cos(h) * 30);
+      loose = most = pull = 0;
+      low = 99;
+      let swung = 0;
+      for (let t = 0; t < 2.6 && !(swung && p.mode !== 'swing'); t += 1 / 60) {
+        p.step(1 / 60, I({ hold: true }));
+        if (p.mode === 'swing') swung += 1 / 60;
+      }
+      if (swung > 0.4) catches.push({ loose: most, pull, low });
+    }
+    delete p._swing;
+    const pulls = catches.map((k) => k.pull).sort((a, b) => a - b),
+      again = catches.filter((k) => k.loose > 0.06).length;
+    ok(
+      'a line caught low down takes their weight once, gently, and keeps them off the street',
+      catches.length > 20 && again <= catches.length * 0.04 && pulls[pulls.length >> 1] < 5.5 && catches.every((k) => k.low > 0.8),
+      { catches: catches.length, twice: again, pull: +pulls[pulls.length >> 1]?.toFixed(1), lowest: +Math.min(...catches.map((k) => k.low)).toFixed(1) },
+    );
     return out;
   });
   let ok = errors.length === 0;

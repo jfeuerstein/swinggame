@@ -797,12 +797,13 @@ export class Hud {
       this.cueEl.classList.toggle('on', sign);
       if (this.game.letters) this.game.letters.dimTitle = sign;
     }
-    // the mark: a whip corner always (unless cues are off), a ledge while zipping is still being learned
-    const mk = c && c.at && c.level >= 0 && (c.mark === 'corner' || c.mark === 'drone' || c.mark === 'door' || c.level > 0) ? c : null;
+    // the mark: wherever the move goes, always (unless cues are off), and quieter for a ledge once zipping is known
+    const mk = c && c.at && c.level >= 0 && (c.mark || c.level > 0) ? c : null;
     const o = (this._cm ||= { x: 0, y: 0 });
     const shown = !!mk && this.project(mk.at.x, mk.at.y, mk.at.z, o) && o.x > -20 && o.x < view.w + 20 && o.y > this._stackBottom() + 8 && o.y < view.h + 20;
     if (shown) {
-      const cls = mk.mark + (mk.side < 0 ? ' left' : '') + (mk.lock || mk.full ? ' lock' : '') + (mk.near !== undefined ? ' aim' : '');
+      const cls =
+        mk.mark + (mk.side < 0 ? ' left' : '') + (mk.lock || mk.full ? ' lock' : '') + (mk.quiet ? ' quiet' : '') + (mk.near !== undefined ? ' aim' : '');
       // (on a drone to be hit, the seconds it would cost it: a number to watch, and to decide by)
       const says = mk.worth ? '+' + mk.worth : '';
       if (this.cache.cueM !== cls + says) {

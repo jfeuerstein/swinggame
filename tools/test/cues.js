@@ -308,6 +308,126 @@ const { open } = require('./harness');
     ok('holding as you come up to the lip springs you up and off it (a point launch)', zl.launch > 10, zl);
     for (let i = 0; i < 90; i++) frame();
 
+    // ---- a point launch: only ever at the ledge, on the way they were flying and as fast, with no jolt; and never a way to
+    // get about faster than swinging
+    const throwAt = (x, y, z, hd, v, vy = 0) => {
+      p.reset(x, y, z, hd);
+      p.mode = 'air';
+      p.vel.set(-Math.sin(hd) * v, vy, -Math.cos(hd) * v);
+      p.airTime = 0.3;
+    };
+    const launchRun = (x, y, z, hd, v, vy) => {
+      throwAt(x, y, z, hd, v, vy);
+      const q = p.findPerch();
+      if (!q || !q.lip) return null;
+      const L = q.lip,
+        r = { below: +(y - L.y).toFixed(1), jolt: 0, short: null };
+      ev.length = 0;
+      p.step(1 / 60, I({ events: ['tap'] }));
+      for (let t = 0; t < 3 && !has('launch') && p.mode === 'zip'; t += 1 / 60) {
+        const v0 = p.vel.clone(),
+          at = p.pos.distanceTo(L);
+        p.step(1 / 60, I({ hold: t > 0.05 }));
+        r.jolt = Math.max(r.jolt, p.vel.distanceTo(v0));
+        if (r.short === null && (p.mode !== 'zip' || p.zipS.off >= 0)) r.short = +at.toFixed(1); // (how far off it they were when it sprang them)
+      }
+      if (!has('launch')) return { ...r, none: p.mode };
+      r.jolt = +r.jolt.toFixed(1);
+      r.fast = +Math.hypot(p.vel.x, p.vel.z).toFixed(1);
+      r.up = +p.vel.y.toFixed(1);
+      r.turned = Math.round(
+        (Math.abs(Math.atan2(p.vel.x * -Math.cos(hd) - p.vel.z * -Math.sin(hd), p.vel.x * -Math.sin(hd) + p.vel.z * -Math.cos(hd))) * 180) / Math.PI,
+      );
+      return r;
+    };
+    const runs = [];
+    for (let i = 0; i < 60; i++) {
+      const s = world.streets.nearest(mid.x + ((i * 137) % 900) - 450, mid.z + ((i * 211) % 900) - 450, 150);
+      if (!s) continue;
+      const r = launchRun(s.x, [30, 55, 90, 130][i % 4], s.z, (i * 0.7) % 6.28, 30, [-12, 0, 6][i % 3]);
+      if (r) runs.push(r);
+    }
+    const flew = runs.filter((r) => !r.none),
+      lows = flew.filter((r) => r.below > 6);
+    ok(
+      'a point launch is only ever sprung at the ledge, one far below as much as one above',
+      flew.length > 15 && lows.length > 3 && flew.every((r) => r.short < 7),
+      {
+        launches: flew.length,
+        below: lows.length,
+        worst: Math.max(...flew.map((r) => r.short)),
+      },
+    );
+    ok(
+      'it goes the way they were flying (within 45 degrees, nine times in ten), no slower than they came, and with no jolt',
+      flew.filter((r) => r.turned < 45).length >= flew.length * 0.9 &&
+        flew.every((r) => r.fast > 29 && r.up > 13) &&
+        flew.filter((r) => r.jolt < 10).length >= flew.length * 0.9,
+      {
+        turned: flew
+          .map((r) => r.turned)
+          .sort((a, b) => b - a)
+          .slice(0, 5),
+        slowest: Math.min(...flew.map((r) => r.fast)),
+        jolts: flew
+          .map((r) => r.jolt)
+          .sort((a, b) => b - a)
+          .slice(0, 5),
+      },
+    );
+    const spring = (sprung) => {
+      throwAt(mid.x, 60, mid.z, 0, 30);
+      p.sprung = sprung;
+      const q = p.findPerch();
+      if (!q) return 0;
+      p.step(1 / 60, I({ events: ['tap'] }));
+      for (let t = 0; t < 3 && p.mode === 'zip'; t += 1 / 60) p.step(1 / 60, I({ hold: true }));
+      return +Math.hypot(p.vel.x, p.vel.z).toFixed(1);
+    };
+    const one = spring(0),
+      two = spring(1);
+    ok('sprung from ledge to ledge with no swing between, each launch has less in it than the last', one > 29 && two < one * 0.85 && two > 15, { one, two });
+
+    // ---- the ledge a tap goes to is marked for good: quieter once zipping is known, and with the sign left free for what is not
+    const open = [];
+    for (let i = 0; i < 40; i++) {
+      const s = world.streets.nearest(mid.x + ((i * 137) % 900) - 450, mid.z + ((i * 211) % 900) - 450, 150);
+      if (s) open.push([s.x, s.z, Math.atan2(-s.dx, -s.dz)]);
+    }
+    const fall = (at) => {
+      throwAt(at[0], 60, at[1], at[2], 16, 4);
+      cues.cur = null;
+      const seen = [];
+      for (let t = 0; t < 1.2; t += 1 / 60) {
+        frame();
+        const k = cues.cur;
+        if (k && k.mark === 'ledge') seen.push({ id: k.id, level: k.level, quiet: k.quiet, x: k.at.x, y: k.at.y, z: k.at.z });
+      }
+      return seen;
+    };
+    game.save.data.cues = { zip: 99, trick: 99 };
+    // (down an open street with a ledge in sight all the way)
+    const at = open.find((q) => fall(q).length > 55) || open[0],
+      known = fall(at),
+      hops = known.filter((k, i) => i && Math.hypot(k.x - known[i - 1].x, k.y - known[i - 1].y, k.z - known[i - 1].z) > 8).length;
+    game.save.data.cues = { zip: 99 };
+    const learning = fall(at);
+    game.save.data.settings.cues = 'off';
+    const none = fall(at);
+    game.save.data.settings.cues = 'learn';
+    ok(
+      'somebody who knows how to zip still has the ledge marked, with no sign, and the mark does not hop about; with cues off there is none',
+      known.length > 55 && known.every((k) => k.quiet && k.level === 0) && hops <= 1 && none.length === 0,
+      { frames: known.length, hops, off: none.length },
+    );
+    ok(
+      '...and the sign over them is then for a move still being learned',
+      learning.some((k) => k.id === 'trick' && k.level === 2 && k.quiet),
+      {
+        ids: [...new Set(learning.map((k) => k.id))],
+      },
+    );
+
     // ---- learning: the words go after a few goes, the sign once it is second nature; a whip corner keeps its mark
     const { KNOW } = await import('./src/player/cues.js');
     game.save.data.cues = {};

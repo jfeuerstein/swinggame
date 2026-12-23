@@ -145,7 +145,7 @@ const { open } = require('./harness');
       if (av.reachW > 0.4) reach = Math.max(reach, fh.y - fsh.y);
     });
     step(40, {}, 'release');
-    // down onto the lawn at a run
+    // down onto the lawn at a run, the thumb up until they are on it (with it down a line takes their weight before they touch)
     p.reset(lawn.x, 0.56, lawn.z, -0.5);
     step(10, {}, 'stand');
     const gy = p.pos.y - 0.56;
@@ -154,8 +154,10 @@ const { open } = require('./harness');
     p.vel.set(Math.sin(0.5) * 8, -10, -Math.cos(0.5) * 8);
     let sink = 0,
       feet = 9;
-    step(40, { hold: true }, 'land', () => {
+    const thumb = { hold: false };
+    step(40, thumb, 'land', () => {
       if (p.mode !== 'ground') return;
+      thumb.hold = true;
       sink = Math.min(sink, av.dropY);
       feet = Math.min(feet, wp('foot_l').y - gy, wp('foot_r').y - gy);
     });
