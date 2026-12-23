@@ -44,8 +44,9 @@ export function baseRunMods() {
     pump: 0, // speed for swings in a row
     // the Flow
     highRoller: 0, // all or nothing: what a full Flow adds, with nothing below it
-    showboat: 0, // tips for every trick landed with a package in the bag
-    burn: 20, // what a boost costs in Flow when there is no charge for it: a whole tier
+    showboat: 0, // what every trick landed with a package in the bag adds to its pay
+    burn: 20, // what a boost at a drone costs in Flow when there is no charge for it: a whole tier
+    hotwire: 0, // ...and whether one can be had for anything else
     // the bag (src/game/packages.js)
     care: 1, // how much damage fragile packages and coffee take
     asks: 0, // how much more a package's bonus is worth
@@ -58,8 +59,9 @@ export function baseRunMods() {
     lead: 0, // more pay for every second won by
     drafting: 0, // a push in a Halcyon drone's wake
     matador: 0, // dodging a drone that cuts across costs it twice as much, and gives a boost back
-    bumper: 0, // knocked drones stay down longer, and beating one pays more
-    knock: 5, // tips for knocking one down
+    bumper: 0, // knocked drones stay down longer
+    knock: 5, // tips for knocking one down,
+    loot: 0, // and how much of what its order pays (the Cat Bell)
     bounty: 0, // the quick drones' orders pay far more
     rush: 0, // a shorter shift that pays half as much again
     extra: 0, // seconds each delivery puts back on the clock
@@ -96,11 +98,12 @@ export const MODS = [
     s.glide = 1;
   }),
   // ---- the Flow
-  mod('hotwire', 'Hot Wire', 'flow', 'flow', 'common', 1, 'Burning Flow for a boost costs half as much.', (s, m) => {
+  mod('hotwire', 'Hot Wire', 'flow', 'flow', 'common', 1, 'Out of boosts, flick up anyway: any boost can burn Flow, and for half as much.', (s, m) => {
     m.burn = 10;
+    m.hotwire = 1;
   }),
-  mod('showboat', 'Showboat', 'swipe', 'flow', 'common', 1, 'Every trick you land with a package in the bag pays 6 tips.', (s, m) => {
-    m.showboat = 6;
+  mod('showboat', 'Showboat', 'swipe', 'flow', 'common', 1, 'Every trick you land with a package adds 3% to what it pays, up to ten of them.', (s, m) => {
+    m.showboat = 0.03;
   }),
   mod('highroller', 'High Roller', 'dice', 'flow', 'rare', 1, 'At full Flow a delivery pays double. Below it, Flow adds nothing.', (s, m) => {
     m.highRoller = 1;
@@ -117,7 +120,7 @@ export const MODS = [
     'pack',
     'rare',
     1,
-    'Two orders in the bag at once both pay more than double. One on its own pays a quarter less.',
+    'Two orders in the bag at once both pay more than double. One on its own pays a tenth less.',
     (s, m) => {
       m.double = 1;
     },
@@ -142,18 +145,9 @@ export const MODS = [
       m.lead += 0.03 * n;
     },
   ),
-  mod(
-    'bumper',
-    'Wrecking Ball',
-    'burst',
-    'route',
-    'common',
-    1,
-    'A drone you knock down stays down twice as long, and beating it pays a quarter more.',
-    (s, m) => {
-      m.bumper = 1;
-    },
-  ),
+  mod('bumper', 'Wrecking Ball', 'burst', 'route', 'common', 1, 'A drone you knock down stays down twice as long.', (s, m) => {
+    m.bumper = 1;
+  }),
   mod(
     'matador',
     'Matador',

@@ -72,6 +72,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .stat .clock.low{color:var(--acc)}
 .stat .ic{color:var(--acc);margin-right:2px}
 .stat.quiet{opacity:0}
+.stat.racing .tips,.stat.racing .streak small{display:none}
 /* Flow: what every tip is being multiplied by.  Here only once there is some */
 #mult{position:relative;color:var(--acc);padding-bottom:5px;margin-bottom:-5px;transition:opacity .3s}
 #mult i{position:absolute;left:0;bottom:0;height:3px;border-radius:2px;background:var(--acc);width:0;transition:width .15s}
@@ -115,6 +116,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .wayto .pay{color:var(--fg2);line-height:1.3;white-space:nowrap}
 .end.open .eta{display:none}.end.open .pay{color:var(--fg);font-weight:var(--b);font-size:20px}
 .end.open .pay .ic{color:var(--acc)}
+.end.flat .pay{display:none}.end.flat .eta{font-size:32px}
 #hud.shift .say{max-width:calc(100% - var(--chips,96px) - 8px)} /* (beside the small signs, however wide a bet makes them: src/ui/dispatchhud.js) */
 #dispatch.won{animation:won .35s}
 @keyframes won{0%{transform:scale(.97)}60%{transform:scale(1.02)}}

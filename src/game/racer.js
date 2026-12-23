@@ -437,6 +437,10 @@ export class Racer {
     return this.left <= 0;
   }
 
+  /** Seconds the courier needs to its door, by way of any before it. */
+  get whole() {
+    return this.mine + (this.via ? this.via.whole : 0);
+  }
   /**
    * Seconds the courier is ahead by: what the drone still needs, less what the courier would at the drone's own pace.
    * With another race to finish on the way (`via`: that one's drone), it is by that door, and this drone is only held up
@@ -449,9 +453,10 @@ export class Racer {
       up = D.y - at.y,
       way = Math.hypot(D.x - at.x, D.z - at.z) + (up > 0 ? climb(up) : -up * FALL + Math.max(0, -up - HIGH_UP) * DEEP);
     this.mine = way / this.par + this.round; // seconds the courier needs
+    const first = q ? q.whole : 0; // (and what the doors before this one take)
     let eta = this.left / this.load;
-    if (q && eta > q.mine) eta = q.mine + this.left - q.mine * this.load;
-    return (this.margin = this.down + this.wait + eta - this.mine - (q ? q.mine : 0));
+    if (q && eta > first) eta = first + this.left - first * this.load;
+    return (this.margin = this.down + this.wait + eta - this.mine - first);
   }
 
   /**

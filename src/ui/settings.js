@@ -42,19 +42,19 @@ const JOB = [
   [
     'drone',
     'Beat the drone',
-    'A Halcyon drone waits at every pickup. Take the package and it goes too. The sign counts the seconds you are ahead or behind. A boost aimed at it knocks it back three.',
+    'A Halcyon drone waits at every pickup. Take the package and it goes too. The sign counts the seconds you are ahead or behind. A boost aimed at it knocks it back three. When it cuts across you, any flick gets clear, and the later the better.',
   ],
   ['pack', 'Do what it asks', 'Every package wants something: tricks, perfect releases, a dive. Do it on the way and it pays up to half as much again.'],
   ['double', 'Carry two', 'An order framed in teal is on your way. With both in the bag, each pays half as much again.'],
   [
     'flow',
     'Build Flow',
-    'Swings, tricks and perfects fill it. The fuller it is, the more every delivery pays. Out of boosts, a step of it buys one more, and a drone already knocked down can be knocked again with that.',
+    'Swings, tricks and perfects fill it. The fuller it is, the more every delivery pays, and the faster it drains, so fill it for the door. Out of boosts, a step of it buys one at a drone, even one already knocked down.',
   ],
   [
     'flame',
     'Keep winning',
-    'Every win in a row pays more than the last, up to nearly four times over at twelve, and brings quicker drones. Win by eight seconds and it counts twice. Your streak carries over to the next shift.',
+    'Every win in a row pays more than the last, up to more than five times over at sixteen, and brings quicker drones. Win by eight seconds and it counts twice. Your streak carries over to the next shift.',
   ],
   [
     'cross',
@@ -64,17 +64,17 @@ const JOB = [
   [
     'star',
     'Take on an ace',
-    'A red drone is a bet, for the sum on its sign, and the sign says how many of your last five races would have beaten it. Beat it and you are paid double, and the win counts twice for the district. Lose, and what is on the sign comes out of your pay: never more than a third of it.',
+    'A red drone is a bet, for the sum on its sign, and the sign gives your chances, by how your last races went. Nobody takes one by flying past: go straight at it. Seven in ten is worth taking, and less than that while your streak is short: the longer it is, the more a loss costs. Beat it and you are paid double, and the win counts twice for the district. Lose, and what is on the sign comes out of your pay: never more than a third of it.',
   ],
   [
     'clock',
     'Finish strong',
-    'The last minute pays half as much again. Then comes the last call: one order against their quickest drone, for five times the pay.',
+    'The last minute pays half as much again. Then comes the last call, and you pick it: an ordinary drone for three times the pay, or their quickest for five.',
   ],
   [
     'boss',
     'Free the district',
-    'Every delivery counts for good. Make enough and the district’s flagship races you for it. Win, and a new courier joins. Later it comes back for a rematch: better pay, a new mod, and a rule you pick.',
+    'Every delivery counts for good. Make enough and the district’s flagship races you for it. Win, and a new courier joins. Later it comes back for a rematch: better pay, a new mod, and a rule you pick. From the sixth on, what you pick is something harder.',
   ],
 ];
 const howRows = (rows) => list(...rows.map(([glyph, n, d]) => row({ mark: bullet(glyph), n, d })));

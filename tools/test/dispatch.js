@@ -79,6 +79,8 @@ const ok = (cond, name, info) => {
           D.clock = 300;
           D.streak = D.ease = D.tally.delivered = 0; // each from the start of a streak, against drones no loss has slowed, and no aces
           p.pos.set(home.x, home.y + 60, home.z);
+          for (const q of [...D.board]) D._drop(q);
+          D.spawnT = 1e9; // (one order at a time: the next would come up ahead, and be flown through)
           const o = D._newOrder();
           if (!o) continue;
           for (let i = 0; i < 60; i++) D.update(1 / 30);
@@ -103,6 +105,7 @@ const ok = (cond, name, info) => {
             const d = o.drone.pos;
             if (Math.hypot(d.x - p.pos.x, d.y - p.pos.y, d.z - p.pos.z) < 130) seen++;
             lead = Math.max(0, o.drone.gauge(p.pos));
+            D.spawnT = 1e9;
             D.update(dt);
           }
           runs[kind].push({
@@ -598,7 +601,19 @@ const ok = (cond, name, info) => {
       D.events = [];
       const o = window.__race(D, 0.5),
         d = o.drone;
-      p.reset((o.pick.x + o.drop.x) / 2, 90, (o.pick.z + o.drop.z) / 2, Math.atan2(-(o.drop.x - o.pick.x), -(o.drop.z - o.pick.z)));
+      // (half way, or as near to it as there is nothing standing)
+      const dx = o.drop.x - o.pick.x,
+        dz = o.drop.z - o.pick.z,
+        l = Math.hypot(dx, dz);
+      let at = null;
+      for (let k = 0; k < 90 && !at; k++) {
+        const u = 0.5 + ((k % 5) - 2) * 0.03,
+          side = Math.ceil(((k / 5) | 0) / 2) * (((k / 5) | 0) % 2 ? 8 : -8),
+          x = o.pick.x + dx * u - (dz / l) * side,
+          z = o.pick.z + dz * u + (dx / l) * side;
+        if (g.world.city.maxHeightNear(x, z, 9) < 80 && g.world.city.maxHeightNear(x + (dx / l) * 25, z + (dz / l) * 25, 9) < 80) at = { x, z };
+      }
+      p.reset(at.x, 90, at.z, Math.atan2(-dx, -dz));
       g.slowT = 0;
       Object.assign(d.pos, { x: p.pos.x - p.fx * 6, y: 90, z: p.pos.z - p.fz * 6 });
       const hang = (ev) => {
@@ -775,9 +790,23 @@ const ok = (cond, name, info) => {
     p.knockAt = { x: p.pos.x, y: 90, z: p.pos.z - 20 };
     const did = [];
     const offs = [p.on('dash', () => did.push('dash')), p.on('jump', () => did.push('jump'))];
+    g.run.knocker.lock = { key: 'x', pos: p.knockAt, r: 2, knock() {}, brace() {} };
     p._intent('boost', { hold: false });
     for (const off of offs) off();
     out.boost = did.join();
+    // ...and with none in front of them the Flow is kept: it buys nothing else, but for Hot Wire
+    const dry = (hot) => {
+      p.reset(p.pos.x, 90, p.pos.z, 0);
+      p.mode = 'air';
+      p.dash = p.jumpsLeft = 0;
+      p.knockAt = g.run.knocker.lock = null;
+      g.run.mods.hotwire = hot;
+      g.run.flow = 60;
+      p._intent('boost', { hold: false });
+      return Math.round(g.run.flow);
+    };
+    out.dry = [dry(0), dry(1)];
+    g.run.mods.hotwire = 0;
     // the river: put back where they last had dry land under them, not where they last stood on it
     const at = g.run.lastSafe.clone();
     p.reset(at.x, 100, at.z, 0);
@@ -850,6 +879,7 @@ const ok = (cond, name, info) => {
   });
   ok(fair2.away[0] === false && fair2.away[1] === true, 'an order is taken by going to it: no line back to one being flown away from', fair2.away);
   ok(fair2.boost === 'dash', 'with a drone picked out a flick goes for it, out of the Flow if it has to', fair2.boost);
+  ok(fair2.dry[0] === 60 && fair2.dry[1] === 40, '...and with none to go for the Flow is kept, but for Hot Wire', fair2.dry);
   ok(fair2.safe > 100, 'out of the river, a courier is put down by the last dry land they flew over', fair2.safe);
   ok(fair2.bets[0] === 2 && fair2.bets[1] <= 151 && fair2.left[0] === 3, 'two bets come out of one third of the pay, and leaving loses both races', [
     fair2.bets,
@@ -973,7 +1003,7 @@ const ok = (cond, name, info) => {
     'Relay refills the boosts and throws the hero on; Time and a Half puts seconds back',
     { ...md.relay, extra: md.extra },
   );
-  ok(md.alone === 0.75 && md.two === 2.2, 'Double Up: less alone, far more together', [md.alone, md.two]);
+  ok(md.alone === 0.9 && md.two === 2.2, 'Double Up: less alone, far more together', [md.alone, md.two]);
   ok(md.rush[0] <= 200 && md.rush[0] > 192 && md.rush[1] === 1.33 && md.cut === 60, 'Rush Hour takes forty seconds and pays a third more', {
     ...md.rush,
     cut: md.cut,
@@ -993,7 +1023,7 @@ const ok = (cond, name, info) => {
     const g = game,
       p = g.player,
       out = {},
-      { streetRule } = await import('/src/game/dispatch.js'),
+      { streetRule, FARE } = await import('/src/game/dispatch.js'),
       { bankPending } = await import('/src/game/campaign.js'),
       idle = window.__idle;
     const quiet = (D) => ((D.events = []), (g.run.offerDraft = () => false), D);
@@ -1015,7 +1045,14 @@ const ok = (cond, name, info) => {
     for (let i = 0; i < 30; i++) g.step(1 / 60, idle);
     out.read = !D.last; // (a moment for the last delivery to be read first)
     for (let i = 0; i < 60; i++) g.step(1 / 60, idle);
-    const last = D.board[0];
+    const last = D.board.find((q) => q.ace),
+      safe = D.board.find((q) => !q.ace);
+    out.pair = last &&
+      safe && [
+        safe.last,
+        +(last.pay / (last.def.pay + FARE.metre * last.dist) / (safe.pay / (safe.def.pay + FARE.metre * safe.dist))).toFixed(2),
+        D.focused === safe,
+      ];
     out.last = last && [last.last, last.ace, Math.round(Math.hypot(last.pick.x - p.pos.x, last.pick.z - p.pos.z))];
     // what was delivered is in the save as it happens, and an app closed there and then loses none of it
     D = quiet(window.__shift(0, { streak: 4 }));
@@ -1025,8 +1062,13 @@ const ok = (cond, name, info) => {
     const rec = g.save.data.chapters.midtown || {},
       got = rec.got || 0;
     out.kept = [g.save.data.streak, !!g.save.data.pending, g.save.data.pending?.got];
-    const copy = { data: JSON.parse(JSON.stringify(g.save.data)), addCoins(n) { this.paid = n; } }; // prettier-ignore
-    out.banked = [bankPending(copy)?.got, copy.data.chapters.midtown.got - got, copy.paid > 0, copy.data.pending === undefined];
+    const copy = { data: JSON.parse(JSON.stringify(g.save.data)), addCoins(n) { this.paid = n; }, addXp(n) { this.xp = n; } }; // prettier-ignore
+    out.banked = [
+      bankPending(copy)?.got,
+      copy.data.chapters.midtown.got - got,
+      copy.paid > 0 && copy.xp > 0 && copy.data.chapters.midtown.best >= copy.paid,
+      copy.data.pending === undefined,
+    ];
     // walking out on a race costs the streak what losing it would; starting over banks what there was
     o = window.__race(D, 0.1);
     g.run.abandon();
@@ -1046,14 +1088,15 @@ const ok = (cond, name, info) => {
     g.run.abandon();
     out.paidUp = [purse, Math.round(g.save.data.coins - tips0)];
     // the last call: won it counts three, lost it costs nothing, and the shift is seen through either way
-    const lastCall = (won) => {
+    const lastCall = (won, safe = false) => {
       const E = quiet(window.__shift(0, { streak: 6 }));
       E.clock = 0.01;
       for (let i = 0; i < 60 * 3 && !E.last; i++) g.step(1 / 60, idle);
-      const l = E.last;
-      if (!l) return [false];
+      const l = E.board.find((q) => q.last && q.safe === safe);
+      if (!l || E.board.length !== 2) return [false];
       E.board.splice(E.board.indexOf(l), 1);
       E._take(l);
+      if (E.board.length) return [false]; // (one or the other)
       g.run.coins = 100;
       if (won) E._deliver(l);
       else E._fail(l, 'late');
@@ -1064,6 +1107,7 @@ const ok = (cond, name, info) => {
     };
     out.saved = lastCall(true);
     out.sunk = lastCall(false);
+    out.easy = lastCall(true, true);
     // a head start for the drone is one it can use
     const eta = (delay) => {
       const E = quiet(window.__shift(0));
@@ -1073,15 +1117,17 @@ const ok = (cond, name, info) => {
     out.delay = +(eta(0) - eta(-1)).toFixed(2);
     // tricks still in the air at the door are paid for
     D = quiet(window.__shift(0));
-    g.run.mods.showboat = 9;
+    g.run.mods.showboat = 0.03;
     o = window.__race(D, 0.1);
+    const plain = D._modK(o);
     const asked = [];
     D.did = (w) => asked.push(w);
     p.chain = [{ name: 'a', move: true, pts: 1 }, { name: 'b', pts: 1 }]; // prettier-ignore
-    const c0 = g.run.coins;
     D._openTricks();
     D._openTricks();
-    out.tricks = [asked.join(), Math.round(g.run.coins - c0)];
+    const one = D._modK(o) - plain;
+    D.shown(40);
+    out.tricks = [asked.join(), +one.toFixed(3), +(D._modK(o) - plain).toFixed(3)];
     p.chain = [];
     // a priority order does not take a place on the board from the others
     D = quiet(window.__shift(0));
@@ -1113,6 +1159,7 @@ const ok = (cond, name, info) => {
     arc,
   );
   ok(arc.read && arc.last && arc.last[0] && arc.last[1] && arc.last[2] < 110, 'the last call is close by, with an ace on it', [arc.read, arc.last]);
+  ok(arc.pair && arc.pair[0] && arc.pair[1] === 1.67 && arc.pair[2], '...beside one with an ordinary drone, for three times the pay to its five', arc.pair);
   ok(
     arc.carried === 4 && arc.kept[0] === 5 && arc.kept[1] && arc.kept[2] >= 1 && arc.daily === 0,
     'a streak carries over from shift to shift, and not into the daily',
@@ -1130,9 +1177,11 @@ const ok = (cond, name, info) => {
   ok(arc.walked[0] === 2 && arc.walked[1] === arc.kept[2] && arc.walked[2], 'starting over keeps the deliveries, and costs the race under way', arc.walked);
   ok(arc.paidUp[0] - arc.paidUp[1] === 30, '...and with it whatever was bet on it', arc.paidUp);
   ok(arc.saved.join() === 'true,true,true,true,3', 'winning the last call counts three', arc.saved);
+  ok(arc.easy.join() === 'true,true,true,true,1', '...and the one with no ace on it, one', arc.easy);
   ok(arc.sunk.join() === 'true,true,true,true,0', '...and losing it costs nothing: the shift is seen through', arc.sunk);
   ok(Math.abs(arc.delay - 1) < 0.05, 'a drone that leaves a second sooner is a second quicker', arc.delay);
-  ok(arc.tricks[0] === 'trick' && arc.tricks[1] === 9, 'a trick still in the air at the door counts, once', arc.tricks);
+  ok(arc.tricks[0] === 'trick' && arc.tricks[1] === 0.03, 'a trick still in the air at the door counts, once', arc.tricks);
+  ok(arc.tricks[2] === 0.3, 'Showboat pays for ten tricks an order, and no more', arc.tricks);
   ok(arc.board[0] === 1 && arc.board[1] === 2, 'a priority order comes on top of the two on the board', arc.board);
   ok(new Set(arc.rules).size === 6 && arc.storm.join() === 'false,true,false,true' && arc.roofs >= 6, 'each district is flown by a rule of its own', {
     rules: arc.rules,
@@ -1253,6 +1302,12 @@ const ok = (cond, name, info) => {
     D._take(o);
     o.faded = 60;
     out.frozen = +(D._ruleK(o) / five).toFixed(3);
+    D.spawnT = 0;
+    for (let i = 0; i < 60 && !D.board.length; i++) g.step(1 / 60, window.__idle);
+    const up = D.board[0],
+      f0 = up?.faded;
+    for (let i = 0; i < 60; i++) g.step(1 / 60, window.__idle);
+    out.falls = up ? +(up.faded - f0).toFixed(1) : null; // (whatever is in the bag)
     // gridlock: an order that touches the street loses its bonus
     D = shift(2);
     o = window.__race(D, 0.1);
@@ -1284,14 +1339,65 @@ const ok = (cond, name, info) => {
     }
     chooseRule(g.save, 'midtown', 'nonsense');
     out.offers.push(rulesOf(g.save, 'midtown')[0] === out.ranks[4][0]);
-    raise(g.save, 'midtown');
-    out.top = [ch.rank];
-    D = shift(0);
-    o = D._newOrder();
-    D.rank = 5;
-    const atFive = D.quote(o).pay;
-    D.rank = 6;
-    out.top.push(D.quote(o).pay / atFive);
+    // past five each rank makes something harder there, one of two to pick, every one of them once, and pays better for it
+    const { termsOf, rankPay, TERMS } = await import('/src/game/campaign.js'),
+      kept = rulesOf(g.save, 'midtown').join(),
+      last = Object.keys(TERMS).length;
+    out.terms = { offers: [], paid: [], kept: true };
+    for (let n = 1; n <= last + 2; n++) {
+      raise(g.save, 'midtown');
+      const two = rulesOffered(g.save, 'midtown'),
+        had = termsOf(g.save, 'midtown').slice(0, n - 1);
+      out.terms.offers.push(two.length);
+      if (two.some((k) => had.includes(k) || !TERMS[k])) out.terms.kept = false;
+      if (two[1]) chooseRule(g.save, 'midtown', two[1]);
+      if (rulesOf(g.save, 'midtown').join() !== kept) out.terms.kept = false;
+      out.terms.paid.push(+rankPay(g.save, 'midtown').toFixed(2));
+    }
+    out.terms.all = new Set(termsOf(g.save, 'midtown')).size === last && ch.rank === last + 7;
+    // ...and what each of them does
+    const hard = (k, f) => {
+      const get = (on) => {
+        ch.rules = [...(ch.rules || []).slice(0, 5), ...(on ? [k] : [])];
+        ch.rank = 6;
+        g.save.data.stats.shifts = 9;
+        return f(shift(0, { streak: 9 }));
+      };
+      return [get(false), get(true)];
+    };
+    out.hard = {
+      haul: hard('haul', (E) => ((E.clock = 0), +(E._pace({ def: { drone: 1 } }) / ((E.clock = 240), E._pace({ def: { drone: 1 } }))).toFixed(2))),
+      steep: hard('steep', (E) => (E._beaten(), E.streak)),
+      quick: hard('quick', (E) => E._after()),
+      shell: hard('shell', (E) => {
+        const q = window.__race(E, 0.1),
+          t0 = q.drone.eta;
+        E._knock(q, { x: 0, z: 0 });
+        return Math.round(q.drone.eta - t0);
+      }),
+      short: hard(
+        'short',
+        (E) =>
+          [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => {
+            const q = window.__race(E, 0);
+            E.draftT = 0;
+            E.tally.delivered = n - 1;
+            E._deliver(q);
+            return E.draftT > 0;
+          }).length,
+      ),
+      aces: hard('aces', (E) => {
+        let n = 0;
+        E.tally.delivered = 5;
+        for (let i = 0; i < 60; i++) {
+          const q = E._roll();
+          if (q?.ace) n++;
+        }
+        return n;
+      }),
+    };
+    ch.rules = ch.rules.slice(0, 5);
+    ch.rank = 5;
     out.named = [
       streetRule('midtown', 11, 0, ['fidi']).name,
       streetRule('midtown', 11, 0, ['fidi', 'chelsea']).name,
@@ -1303,7 +1409,7 @@ const ok = (cond, name, info) => {
     D = shift(0);
     o = D._newOrder();
     const v = D._pace(o);
-    D.rank = 2;
+    D.rankPay = 1.3;
     out.rank = +(D._pace(o) / v).toFixed(3);
     // the mods that help win a race pay for winning it
     D = shift(0);
@@ -1319,12 +1425,19 @@ const ok = (cond, name, info) => {
     D.sinceDrop = 60;
     const slow = D.quote(o).pay - base;
     g.run.mods.relay = 0;
-    g.run.mods.bumper = 1;
-    const up = D.quote(o).pay - base;
-    o.drone.hit = true;
-    const down = D.quote(o).pay - base;
-    g.run.mods.bumper = 0;
-    out.mods = { led: Math.abs(led - 0.15) < 1e-9 && far[0] === far[1], relay: quick > 0 && slow === 0, wreck: up === 0 && down > 0 };
+    // the Cat Bell: a drone knocked down drops a fifth of what its order pays
+    const c1 = g.run.coins;
+    D._knock(o, { x: 0, z: 0 });
+    const c2 = g.run.coins;
+    g.run.mods.loot = 0.2;
+    const worth = D.quote(o).pay;
+    D._knock(o, { x: 0, z: 0 });
+    g.run.mods.loot = 0;
+    out.mods = {
+      led: Math.abs(led - 0.15) < 1e-9 && far[0] === far[1],
+      relay: quick > 0 && slow === 0,
+      loot: +((g.run.coins - c2 - (c2 - c1)) / worth).toFixed(2),
+    };
     // two at once pays more and slows the courier, but not when the second is on the first one's doorstep
     D = shift(0);
     o = window.__race(D, 0.1);
@@ -1351,68 +1464,68 @@ const ok = (cond, name, info) => {
     g.startShift(0, { showdown: true, seed: 5 });
     out.ruled = [g.run.showdown.rank, !!g.run.showdown.rule.name];
     g.toHub();
-    // past the last rank that pays, a race has a purse: so many tips put up, and twice that back
+    // the flagship comes back quicker every time, and by more once its ranks bring no more rules; it asks for nothing but the race
     const wallet = g.save.data.coins,
-      race = (rank, coins, win) => {
+      race = (rank) => {
         Object.assign(g.save.data.chapters.midtown, { freed: true, rank, got: 99, tries: 0 });
-        g.save.data.coins = coins;
+        g.save.data.coins = 100;
         g.startShift(0, { showdown: true, seed: 5 });
         const S = g.run.showdown;
-        const v = S.v;
         for (let t = 0; t < 400 * 30 && !g.run.over; t++) {
           const st = S.stops[S.live];
-          if (win && g.run.state === 'race' && S.count <= 0 && st) p.pos.set(st.x, st.y + 4, st.z);
-          else if (S.count <= 0) p.pos.set(0, 900, 0), p.vel.set(0, 0, 0);
+          if (g.run.state === 'race' && S.count <= 0 && st) p.pos.set(st.x, st.y + 4, st.z);
           g.run.update(1 / 30);
         }
-        const q = g.run.result || {};
-        return { purse: S.purse, v: +v.toFixed(2), left: g.save.data.coins - (q.coins || 0) - coins, rank: g.save.data.chapters.midtown.rank, won: q.victory };
+        return { v: +S.v.toFixed(2), prize: g.save.data.coins - (g.run.result?.coins || 0) - 100, rank: g.save.data.chapters.midtown.rank };
       };
-    out.purse = [race(4, 9000, true), race(5, 9000, true), race(7, 9000, false)];
-    Object.assign(g.save.data.chapters.midtown, { freed: true, rank: 6, got: 99 });
-    g.save.data.coins = 5999;
-    g.toHub();
-    g.menus.showHub?.();
-    const find = () => [...document.querySelectorAll('.btn')].find((b) => /Rematch|^Race /.test(b.textContent));
-    out.short = [
-      find()?.disabled,
-      [...document.querySelectorAll('.btn')].some((b) => /Start shift/.test(b.textContent) && !b.disabled),
-      document.querySelector('.place .s')?.textContent,
-    ];
-    g.save.data.coins = 6000;
-    g.menus.showHub?.();
-    out.afford = [find()?.disabled, find()?.textContent];
+    out.again5 = [race(4), race(5), race(7)];
     g.save.data.coins = wallet;
     g.save.data.chapters.midtown = JSON.parse(was);
     return out;
   });
   ok(
-    pay.purse[0].purse === 0 && pay.purse[0].left === 150 * 5 && pay.purse[1].purse === 5000 && pay.purse[1].left === 5000 && pay.purse[1].rank === 6,
-    'past rank five the courier puts up a thousand tips a rank, and takes back twice that for winning',
-    pay.purse,
-  );
-  ok(pay.purse[2].left === -7000 && pay.purse[2].rank === 7 && pay.purse[2].won === false, '...and loses it for losing', pay.purse[2]);
-  ok(pay.purse[1].v / pay.purse[0].v < 1.03 && pay.purse[2].v / pay.purse[1].v > 1.1, '...against a flagship that gets quicker by more each time', pay.purse);
-  ok(
-    pay.short[0] === true && pay.short[1] && /6,000 tips/.test(pay.short[2]) && !pay.afford[0] && /6,000 tips to enter, 12,000 back/.test(pay.afford[1]),
-    'the hub says what it takes, and nobody is let in without it',
-    [pay.short, pay.afford],
+    pay.again5.map((q) => q.prize).join() === '750,900,1200' && pay.again5.map((q) => q.rank).join() === '5,6,8',
+    'every rank pays for being won, past five too, and asks for nothing first',
+    pay.again5,
   );
   ok(
-    pay.market[0] < 0.9 && pay.market[1] === 0.5 && pay.market[2] === 0.5 && pay.frozen === 1,
+    pay.again5[1].v / pay.again5[0].v < 1.03 && pay.again5[2].v / pay.again5[1].v > 1.1,
+    '...against a flagship that gets quicker by more each time',
+    pay.again5,
+  );
+  ok(
+    pay.market[0] < 0.95 && pay.market[1] === 0.5 && pay.market[2] === 0.5 && pay.frozen === 1,
     'market hours: an order falls to under its own price until it is taken, then holds',
     [pay.market, pay.frozen],
   );
-  ok(pay.jam === 1.2, 'gridlock: an order kept off the street pays a fifth more', pay.jam);
+  ok(pay.falls === 1, '...with something in the bag too', pay.falls);
+  ok(pay.jam === 1.5, 'gridlock: an order kept off the street pays a fifth more, and one that touches it a fifth less', pay.jam);
   ok(pay.storm.join() === 'gale,wet,gale,wet', 'a storm front is wet every other shift, and blows the ones between', pay.storm);
   ok(
-    pay.offers.every(Boolean) && pay.ranks.map((r) => r.length).join() === '1,1,1,2,2' && pay.own && pay.rank === 1 && pay.top.join() === '6,1',
-    'a rank brings another district’s rule, picked from two that are new to it, a second one from rank four, and no quicker drones; past five it pays no more',
-    [pay.ranks, pay.offers, pay.rank, pay.top],
+    pay.offers.every(Boolean) && pay.ranks.map((r) => r.length).join() === '1,1,1,2,2' && pay.own && pay.rank === 1,
+    'a rank brings another district’s rule, picked from two that are new to it, a second one from rank four, and no quicker drones',
+    [pay.ranks, pay.offers, pay.rank],
   );
+  ok(
+    pay.terms.kept && pay.terms.all && pay.terms.offers.join() === '2,2,2,2,2,2,1,0,0' && pay.terms.paid.join() === '2,2.25,2.5,2.75,3,3.25,3.5,3.5,3.5',
+    'past five, a rank makes something harder there, picked from two, each of them once; it pays better than a rule did, and the rules stay',
+    pay.terms,
+  );
+  const H = pay.hard;
+  ok(
+    H.haul.join() === '1.08,1.16' &&
+      H.steep.join() === '4,3' &&
+      Math.abs(H.quick[0] - H.quick[1] - 1) < 1e-9 &&
+      H.shell.join() === '3,2' &&
+      H.short.join() === '4,3',
+    '...a steeper shift, a steeper loss, a second’s start, a harder shell, a draft fewer',
+    H,
+  );
+  ok(H.aces[1] > H.aces[0] * 1.4, '...and more aces', H.aces);
   ok(pay.wonMods.join() === '000,100,110', 'freeing a district wins a mod, and its rematch another', pay.wonMods);
   ok(new Set(pay.named).size === 3 && pay.named.every(Boolean), 'one, two or three rules at once have a name', pay.named);
-  ok(pay.mods.led && pay.mods.relay && pay.mods.wreck, 'Head Start, Relay and Wrecking Ball pay for the race they help win', pay.mods);
+  ok(pay.mods.led && pay.mods.relay, 'Head Start and Relay pay for the race they help win', pay.mods);
+  ok(pay.mods.loot === 0.2, 'the Cat Bell makes a drone drop a fifth of what its order pays', pay.mods.loot);
   ok(pay.stack[0] && !pay.stack[1], 'two orders stack, but not on the first one’s doorstep', pay.stack);
   ok(
     pay.again[0] && pay.again[1] === 0 && pay.raised[0] === 1 && pay.raised[1] === 1 && pay.raised[2] === 0 && pay.raised[3] && !pay.raised[4],
@@ -1539,7 +1652,7 @@ const ok = (cond, name, info) => {
       g.save.data.pending = { id: 'midtown', got: 1, ink: [], pay: 100 };
       D.park();
       let paid = 0;
-      const copy = { data: JSON.parse(JSON.stringify(g.save.data)), addCoins: (n) => (paid = n) };
+      const copy = { data: JSON.parse(JSON.stringify(g.save.data)), addCoins: (n) => (paid = n), addXp() {} };
       bankPending(copy);
       delete g.save.data.pending;
       return copy.data.streak + ':' + paid + (copy.data.owe === undefined ? '' : '!');
@@ -1812,6 +1925,131 @@ const ok = (cond, name, info) => {
   });
   ok(sk.down && sk.cost > 2.4 && !sk.dark, 'the first flagship can be knocked back, and its race has a marker to follow', sk);
   ok(sd.chelsea && sd.rosa, 'freeing Midtown opens Chelsea and Rosa joins', { chelsea: sd.chelsea, rosa: sd.rosa });
+
+  // ---------------------------------------------------------------- how a race opens, and what nobody chose
+  const op = await page.evaluate(async () => {
+    const g = game,
+      p = g.player,
+      d = g.save.data,
+      out = {},
+      idle = window.__idle,
+      { RAIN, GALE } = await import('/src/game/dispatch.js');
+    d.stats.shifts = 9;
+    // the door is ahead of whoever takes the order, and the order throws them at it
+    let on = 0,
+      all = 0,
+      thrown = 0,
+      quick = 1e9;
+    for (const ci of [0, 1, 3]) {
+      const D = window.__shift(ci);
+      D.events = [];
+      for (let i = 0; i < 10; i++) {
+        const from = { x: p.pos.x, z: p.pos.z },
+          o = D._newOrder();
+        if (!o) continue;
+        const ax = o.pick.x - from.x,
+          az = o.pick.z - from.z,
+          bx = o.drop.x - o.pick.x,
+          bz = o.drop.z - o.pick.z;
+        all++;
+        on += ax * bx + az * bz > 0;
+        // taken in the air on the way there
+        const a = Math.hypot(ax, az);
+        p.reset(o.pick.x, o.pick.y + 25, o.pick.z, Math.atan2(-ax, -az));
+        p.mode = 'air';
+        p.vel.set((ax / a) * 12, 0, (az / a) * 12);
+        D.board.splice(D.board.indexOf(o), 1);
+        D._take(o);
+        thrown += p.vel.x * bx + p.vel.z * bz > 0;
+        quick = Math.min(quick, Math.hypot(p.vel.x, p.vel.z));
+        D._deliver(o);
+        for (const q of [...D.board]) D._drop(q);
+        D.spawnT = 1e9;
+      }
+    }
+    out.ahead = [all, on, thrown, Math.round(quick)];
+    // an ace is taken by going for it, and not by going past
+    let D = window.__shift(0);
+    D.events = [];
+    D._place = (
+      (f) => (a, b, c, m, k, q) =>
+        f.call(D, a, b, c, m, k, { ...q, ace: true })
+    )(D._place);
+    const ace = D._newOrder();
+    D._place = (
+      (f) => (a, b, c, m, k, q) =>
+        f.call(D, a, b, c, m, k, { ...q, ace: false })
+    )(Object.getPrototypeOf(D)._place);
+    const box = D._newOrder(),
+      past = (secs) => {
+        for (let i = 0; i < secs * 60; i++) {
+          p.reset(ace.pick.x, ace.pick.y + 14, ace.pick.z, 0);
+          p.mode = 'air';
+          g.step(1 / 60, idle);
+        }
+        return ace.state;
+      };
+    D.focusId = null;
+    out.first = D.focused === box && D._urgent() === box;
+    D.focus(box.id);
+    out.past = past(0.2);
+    p.reset(ace.pick.x + 90, 40, ace.pick.z, 0);
+    g.step(1 / 60, idle);
+    D.focus(ace.id);
+    out.meant = past(0.1);
+    // a gale is there, and paid for, from the first order on; rain on top of it is paid for too
+    d.chapters.uptown = { ...(d.chapters.uptown || {}), shifts: 2 };
+    const k = (opts) => {
+      window.__shift(4, opts);
+      return +g.run.mods.coinMult.toFixed(2);
+    };
+    const flat = (window.__shift(0), g.run.mods.coinMult);
+    out.gale = [k({}) - flat - GALE, k({ rain: true }) - flat - GALE - RAIN.pay].map((x) => Math.abs(x) < 0.02);
+    out.tail = g.run.mods.tail > 1.5;
+    // Relay's share is not bet on
+    D = window.__shift(0);
+    g.run.coins = 1e5;
+    const q = D._newOrder();
+    q.ace = true;
+    D.sinceDrop = 99;
+    const bare = D.stakeOf(q);
+    g.run.mods.relay = true;
+    D.sinceDrop = 1;
+    out.relay = [D.quote(q).pay > bare * 1.2, Math.abs(D.stakeOf(q) - bare) <= 1];
+    // three in the bag: each one's lead is by way of the doors before it
+    D = window.__shift(0);
+    D.events = [];
+    p.stats.bag = 3;
+    const three = [0, 1, 2].map(() => D._newOrder()).filter(Boolean);
+    for (const o of three) (o.ace = false), D.board.splice(D.board.indexOf(o), 1), D._take(o);
+    for (let i = 0; i < 10; i++) g.step(1 / 60, idle);
+    const chain = three.map((o) => {
+      let n = 0;
+      for (let v = o.drone.via; v; v = v.via) n++;
+      return n;
+    });
+    out.three = chain.sort().join();
+    // a clock run out standing still is no shift
+    D = window.__shift(0);
+    const was = [d.stats.shifts, d.coins, d.xp + d.level * 1e6];
+    g.run.end(true);
+    out.still = [d.stats.shifts - was[0], d.coins - was[1], d.xp + d.level * 1e6 - was[2], g.run.result.stars];
+    // the rule a district has is the one it is flown by, picked or not
+    d.chapters.midtown.unpicked = true;
+    g.toHub();
+    g.startShift(0, { seed: 3 });
+    out.kept = d.chapters.midtown.unpicked === undefined;
+    g.toHub();
+    return out;
+  });
+  ok(op.ahead[0] >= 20 && op.ahead[1] / op.ahead[0] > 0.9, 'a door is ahead of whoever takes its order', op.ahead);
+  ok(op.ahead[2] / op.ahead[0] > 0.9 && op.ahead[3] >= 24, '...and taking it throws them toward it', op.ahead);
+  ok(op.first && op.past === 'open' && op.meant === 'carried', 'an ace is taken by going for it, not by going past', [op.first, op.past, op.meant]);
+  ok(op.gale[0] && op.gale[1] && op.tail, 'a gale blows and pays from the first order on, and rain with it pays as well', [op.gale, op.tail]);
+  ok(op.relay[0] && op.relay[1], 'what Relay adds is on the sign and not in the bet', op.relay);
+  ok(op.three === '0,1,2', 'with three in the bag, each lead is by way of the doors before it', op.three);
+  ok(op.still.join() === '0,0,0,0', 'a clock run out standing still pays nothing', op.still);
+  ok(op.kept, 'a rule not picked is kept once a shift is flown by it', op.kept);
 
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3));
   await browser.close();

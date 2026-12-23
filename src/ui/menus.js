@@ -34,15 +34,30 @@ import {
   ORDER,
   RAID,
   RANK,
-  purse,
+  TERMS,
+  termsOf,
+  beaten,
   raid,
   rainOver,
 } from '../game/campaign.js';
 import { PACKAGES, DISTRICT_PACKAGE } from '../game/packages.js';
 import { STREETS, HEAT, RAIN, times } from '../game/dispatch.js';
 
-/** The mark on each district's own rule (src/game/dispatch.js STREETS). */
-export const RULE_ICON = { chelsea: 'flag', downtown: 'street', fidi: 'flame', uptown: 'rain', harlem: 'map' };
+/** The mark on each district's own rule (src/game/dispatch.js STREETS), and on what has been made harder in one (campaign.js TERMS). */
+export const RULE_ICON = {
+  chelsea: 'flag',
+  downtown: 'street',
+  fidi: 'flame',
+  uptown: 'rain',
+  harlem: 'map',
+  short: 'cards',
+  haul: 'chase',
+  aces: 'star',
+  steep: 'flame',
+  quick: 'clock',
+  shell: 'shield',
+  elbows: 'drone',
+};
 
 /** Where each tab lives.  'gear' is the Courier tab opened on the tools, and 'more' is Settings, which has no tab. */
 const TABS = [
@@ -56,7 +71,7 @@ function leaving(D) {
     lost = races.slice(D.run.insuredLeft()),
     bets = Math.round(lost.reduce((n, o) => n + (o.stake || 0), 0)),
     streak = D.run.daily ? 0 : D.streak,
-    left = lost.reduce((n) => Math.floor(n / 2), streak), // (halved for each of them)
+    left = lost.reduce((n) => beaten(n, D.terms.has('steep')), streak), // (once for each of them)
     goes = [streak ? 'your streak goes ' + (left ? 'from ' + streak + ' to ' + left : 'with it') : '', bets ? bets + ' tips are lost on the bet' : ''].filter(
       Boolean,
     );
@@ -195,8 +210,6 @@ export class Menus {
       unlocked = this.save.chapterUnlocked(this.chapter),
       freed = isFreed(this.save, ch.id),
       ready = showdownReady(this.save, ch.id),
-      stake = ready ? purse(this.save, ch.id) : 0, // (past the ranks that pay, a rematch has a purse)
-      can = d.coins >= stake,
       { got, rank = 0 } = district(this.save, ch.id),
       bad = raid(this.save), // Halcyon back over a free district
       raided = bad && bad.id === ch.id,
@@ -247,9 +260,7 @@ export class Menus {
           ? ['Raided: ', h('b', {}, bad.stains.length + ' of ' + bad.n), ' stains to wash out']
           : freed
             ? ready
-              ? can
-                ? [h('b', {}, ch.boss.name), ' is back for a rematch']
-                : [h('b', {}, fmtFull(stake) + ' tips'), ' to race ' + ch.boss.name + ' again']
+              ? [h('b', {}, ch.boss.name), ' is back for a rematch']
               : [h('b', {}, got + ' of ' + need(ch.id, true)), ' deliveries to a rematch']
             : ready
               ? [h('b', {}, ch.boss.name), ' will race you for it']
@@ -273,20 +284,17 @@ export class Menus {
       again = freed && ready;
     const main = !unlocked
       ? h('button', { class: 'btn', disabled: true }, 'Locked')
-      : ready && !raided && can
-        ? h(
-            'button',
-            { class: 'btn', onclick: go.showdown },
-            'Race ' + ch.boss.name,
-            again
-              ? h('small', {}, stake ? fmtFull(stake) + ' tips to enter, ' + fmtFull(stake * RANK.back) + ' back' : 'For ' + ranked(ch.name, rank + 1))
-              : null,
-          )
+      : ready && !raided
+        ? h('button', { class: 'btn', onclick: go.showdown }, 'Race ' + ch.boss.name, again ? h('small', {}, 'For ' + ranked(ch.name, rank + 1)) : null)
         : h(
             'button',
             { class: 'btn', onclick: go.shift },
             rookie ? 'First shift' : raided ? 'Defend' : 'Start shift',
-            row > 1 ? h('small', {}, 'Streak ' + row + ': pay ' + times(row) + ', drones ' + Math.round(row * HEAT.speed * 100) + '% quicker') : null,
+            row > 1
+              ? h('small', {}, 'Streak ' + row + ': pay ' + times(row) + ', drones ' + Math.round(row * HEAT.speed * 100) + '% quicker')
+              : d.bestStreak > 3
+                ? h('small', {}, 'Your longest streak is ' + d.bestStreak)
+                : null,
           );
     const best = d.daily[todayStr()];
     body.append(
@@ -296,8 +304,8 @@ export class Menus {
         { class: 'btns' },
         // (whichever of the two the big button is not)
         ready && unlocked
-          ? raided || !can
-            ? h('button', { class: 'btn g', disabled: !can, onclick: go.showdown }, 'Rematch')
+          ? raided
+            ? h('button', { class: 'btn g', onclick: go.showdown }, 'Rematch')
             : h('button', { class: 'btn g', onclick: go.shift }, 'Shift')
           : null,
         h('button', { class: 'btn g', onclick: this.click(() => g.transition(() => g.startRoam()), 'start') }, 'Explore'),
@@ -336,6 +344,8 @@ export class Menus {
       rank = rec.rank || 0,
       back = showdownReady(this.save, ch.id),
       rules = [ch.id, ...rulesOf(this.save, ch.id)], // its own, and what it has picked up
+      hard = termsOf(this.save, ch.id), // what has been made harder there
+      harder = hard.length < Object.keys(TERMS).length, // (and whether there is anything left to)
       won = wonMods(this.save),
       deal = (at) => modsOf(ch.id, at).filter((id) => !won.has(id)),
       name = (ids) => ids.map((id) => MOD_BY_ID[id].name).join(' and '),
@@ -358,6 +368,7 @@ export class Menus {
           .map((id) =>
             row({ mark: bullet(RULE_ICON[id], 'acc'), n: STREETS[id].name, d: STREETS[id].two && rank ? 'Three districts’ rules at once' : STREETS[id].text }),
           ),
+        ...hard.map((id) => row({ mark: bullet(RULE_ICON[id], 'bad'), n: TERMS[id].name, d: TERMS[id].text })),
         rainOver(this.save) === ch.id
           ? row({
               mark: bullet('rain', 'acc'),
@@ -376,22 +387,18 @@ export class Menus {
               mark: bullet('boss', freed ? '' : 'bad'),
               n: ch.boss.name,
               d: freed
-                ? rank >= RANK.max
-                  ? (back ? 'Back for a rematch' : 'Comes back for a rematch after ' + need(ch.id, true) + ' deliveries') +
-                    ', and quicker every time. ' +
-                    fmtFull(purse(this.save, ch.id)) +
-                    ' tips to enter, ' +
-                    fmtFull(purse(this.save, ch.id) * RANK.back) +
-                    ' if you beat it, and another rule, your choice.'
-                  : (back ? 'Back for a rematch' : 'Comes back for a rematch after ' + need(ch.id, true) + ' deliveries') +
-                    '. Beat it for ' +
-                    ranked(ch.name, rank + 1) +
-                    ': ' +
-                    RANK.prize * (rank + 1) +
-                    ' tips, then ' +
-                    Math.round(RANK.pay * 100) +
-                    '% more pay and another rule, your choice. ' +
-                    (prize.length ? 'It brings ' + name(prize) + ' to draft.' : later.length ? 'The one after brings ' + name(later) + ' to draft.' : '')
+                ? (back ? 'Back for a rematch' : 'Comes back for a rematch after ' + need(ch.id, true) + ' deliveries') +
+                  '. Beat it for ' +
+                  ranked(ch.name, rank + 1) +
+                  ': ' +
+                  fmtFull(RANK.prize * (rank + 1)) +
+                  ' tips' +
+                  (rank < RANK.max
+                    ? ', then ' + Math.round(RANK.pay * 100) + '% more pay and another rule, your choice. '
+                    : harder
+                      ? ', then ' + Math.round(RANK.hard * 100) + '% more pay for something made harder there, your choice. '
+                      : '. ') +
+                  (prize.length ? 'It brings ' + name(prize) + ' to draft.' : later.length ? 'The one after brings ' + name(later) + ' to draft.' : '')
                 : 'Races you for the district after ' + need(ch.id) + ' deliveries.',
             }),
         freed
@@ -564,7 +571,6 @@ export class Menus {
       ),
       // leaving early is allowed, and costs what it says
       D && D.started ? h('div', { class: 'note', style: 'margin-top:12px' }, leaving(D)) : null,
-      run.showdown?.purse ? h('div', { class: 'note', style: 'margin-top:12px' }, 'The ' + fmtFull(run.showdown.purse) + ' tips you put up stay lost.') : null,
     );
   }
 

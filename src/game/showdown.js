@@ -10,7 +10,7 @@
 import { Vector3 } from 'three';
 import { clamp } from '../core/util.js';
 import { Boards } from './boards.js';
-import { ORDER, RANK, district, isFreed, purse, rulesOf } from './campaign.js';
+import { ORDER, RANK, district, isFreed, rulesOf } from './campaign.js';
 import { Racer, asFlown } from './racer.js';
 import { Approach, wallOn } from './approach.js';
 
@@ -29,7 +29,7 @@ const PACE = [23.6, 26.5, 25.1, 24.6, 25.3, 23.6],
   PRESS = 0.12,
   LEAD = 30, // the most a stop won or lost is worth on the way to the next (metres): each is a race of its own
   AGAIN = 0.04,
-  STIFFER = [0.024, 0.07]; // ...and how much quicker one comes back for every time it has been beaten: while a rank pays, and past that (campaign.js RANK)
+  STIFFER = [0.024, 0.07]; // ...and how much quicker one comes back for every time it has been beaten: while a rank brings a rule, and past that (campaign.js RANK)
 
 /**
  * Each flagship races by a rule of its own, so the six showdowns play differently:
@@ -137,7 +137,6 @@ export class Showdown {
         b = RULES[run.chapter.id === 'harlem' ? 'chelsea' : rulesOf(run.save, run.chapter.id)[0]];
       this.rule = run.chapter.id === 'midtown' ? b : { ...a, ...b, name: a.name + ' and ' + b.name.toLowerCase(), text: a.text + '. ' + b.text };
     }
-    this.purse = purse(run.save, run.chapter.id); // what the courier puts up for it, paid as it starts
     // what it is good for, as the crow flies (m/s)
     this.v =
       PACE[this.L - 1] *
@@ -189,8 +188,6 @@ export class Showdown {
       p = r.player.pos,
       spec = r.chapter.boss;
     this.plan();
-    this.purse = Math.min(this.purse, r.save.data.coins);
-    if (this.purse) r.save.addCoins(-this.purse), r.save.commit();
     // the flagship comes down out of the sky in front of the courier and looks them over
     const a = this.game.cam.yaw;
     this.at = { x: p.x - Math.sin(a) * AHEAD, y: p.y + OVER, z: p.z - Math.cos(a) * AHEAD };
@@ -225,7 +222,7 @@ export class Showdown {
       wall,
       theirs: crow,
     });
-    this.racer.go(Math.max(0, this.run.mods.droneDelay || 0)); // Head Start, Kenji
+    this.racer.go(this.log.length ? 0 : Math.max(0, this.run.mods.droneDelay || 0)); // Head Start, Kenji: off the first stop, and no other
     this.far = Math.max(60, Math.hypot(st.x - from.x, st.z - from.z), Math.hypot(st.x - p.x, st.z - p.z)); // the strip's scale (src/ui/hud.js)
     if (this.pin) this.run.ents.removeBeacon(this.pin);
     // Lights out: the stop is a searchlight on the skyline, tall enough to steer by from anywhere in the district
@@ -287,7 +284,7 @@ export class Showdown {
     this.racer.knock(down, by && { x: by.x * 0.4, z: by.z * 0.4 }); // (it is a big thing to send anywhere)
     this.boss.flash = 0.3;
     r.addCoins(8);
-    this.game.hud.toast(r.chapter.boss.name + ' knocked back', '+' + Math.round(down) + ' s: go');
+    this.game.hud.toast(r.chapter.boss.name + ' knocked back', '+' + down + ' s: go');
   }
 
   _claim(who) {

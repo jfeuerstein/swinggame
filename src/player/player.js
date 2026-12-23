@@ -336,6 +336,11 @@ export class Player extends Emitter {
     return true;
   }
 
+  /** Turns the hero to look along (x, z), the short way round. */
+  face(x, z) {
+    this.heading += angDiff(this.heading, Math.atan2(-x, -z));
+  }
+
   /** Put the hero down on a surface at centre-height y (used for things the city data does not know about). */
   land(y, roof = true) {
     const impact = -this.vel.y;

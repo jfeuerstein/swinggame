@@ -8,9 +8,10 @@
 // It does not end there.  A free district goes on counting, and after AGAIN more its flagship comes back for it.  Beat
 // it again and the district is the crew's by one more rank (RANK), for good: better pay, and another district's rule on
 // top of its own, which the courier picks (rulesOffered).  (Not quicker drones: the streak finds how good a courier is, and
-// a rank that took back what it gave would be no prize.)  Freeing a district and beating its flagship again each bring a
+// a rank that took back what it gave would be no prize.)  Past the fifth rank there are no more rules to be had, and each
+// one brings a handicap instead (TERMS), which the courier picks too, and pays better than the ones before it.  Freeing a district and beating its flagship again each bring a
 // mod for every shift from then on (src/game/mods.js MOD_FROM).  Losing a rematch costs nothing.
-import { CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
+import { CHAPTERS, CHAPTER_BY_ID, xpFor } from './chapters.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
 import { MOD_FROM } from './mods.js';
 
@@ -20,13 +21,22 @@ export const ORDER = CHAPTERS.map((c) => c.id);
 export const NEED = [10, 14, 17, 20, 22, 24];
 /** ...and the ones that bring it back once the district is free. */
 export const AGAIN = 12;
+/** What every rank adds to a free district's pay, and one that makes it harder (TERMS); what beating the flagship again pays for each one; and the last rank that brings a rule. */
+export const RANK = { pay: 0.15, hard: 0.25, prize: 150, max: 5 };
 /**
- * What every rank adds to a free district's pay, what beating the flagship again pays, and the last rank that does either.
- * There is always another: from there on it is a purse.  The courier puts up so many tips for each rank they hold, double
- * or nothing, and the flagship gets quicker by more each time (src/game/showdown.js), so how far a district can be taken
- * is how good its courier is.
+ * Past that, what each rank makes harder there for good, one of two to be picked: something about how Halcyon races, or
+ * what there is to lose.  Each is had once, and pays more than a rule does.  When there are none left the flagship still comes
+ * back, quicker by more each time (src/game/showdown.js), so how far a district can be taken is how good its courier is.
  */
-export const RANK = { pay: 0.15, prize: 150, max: 5, purse: 1000, back: 2 };
+export const TERMS = {
+  short: { name: 'Short staffed', text: 'One draft fewer in every shift' },
+  haul: { name: 'Long haul', text: 'The drones find twice as much pace by the end of a shift' },
+  aces: { name: 'Red sky', text: 'Aces come up twice as often' },
+  steep: { name: 'Steep drop', text: 'A race lost takes two thirds of your streak, not half' },
+  quick: { name: 'Quick off the mark', text: 'Every drone is away a second before you' },
+  shell: { name: 'Thick shell', text: 'A drone you knock back loses two seconds, not three' },
+  elbows: { name: 'Sharp elbows', text: 'Every drone cuts across you twice in a race' },
+};
 /** The districts whose rule can be had in another (src/game/dispatch.js STREETS), and the rank from which two are. */
 export const RULE_KEYS = ['chelsea', 'downtown', 'fidi', 'uptown'];
 const TWO_RULES = 4;
@@ -99,12 +109,6 @@ export function showdownReady(save, id) {
   const r = district(save, id);
   return r.got >= need(id, r.freed);
 }
-/** What it takes to race the flagship of a district that has been taken as far as its ranks pay (RANK): 0 before that. */
-export function purse(save, id) {
-  const r = district(save, id);
-  return r.freed && (r.rank || 0) >= RANK.max ? RANK.purse * r.rank : 0;
-}
-
 /** The route tools in the kit: one for each freed district (so an old save that freed a district has its tool). */
 export function ownedTools(save) {
   return TOOLS.filter((t) => isFreed(save, t.district));
@@ -205,18 +209,33 @@ export function recordShift(save, id, got, ink = [], worked = got > 0) {
 /** The rules a district has picked up on top of its own, newest first: one, and from TWO_RULES on the one before it too. */
 export function rulesOf(save, id) {
   const r = district(save, id),
-    n = r.rank || 0,
+    n = Math.min(RANK.max, r.rank || 0),
     all = RULE_KEYS.filter((k) => k !== id),
     at = (k) => (r.rules && r.rules[k - 1]) || all[(k - 1) % all.length], // (a rank from before there was a choice)
     out = [];
   for (let k = n; k > 0 && out.length < (n >= TWO_RULES ? 2 : 1); k--) if (!out.includes(at(k))) out.push(at(k));
   return out;
 }
-/** The two rules to pick from for the rank a district has just come to: never the one it had last, while there are two others. */
+/** What has been made harder there, past the last rank with a rule: TERMS, in the order they were picked. */
+export function termsOf(save, id) {
+  return (district(save, id).rules || []).slice(RANK.max).filter((k) => TERMS[k]);
+}
+/** What its ranks have brought its pay to: so much for every one with a rule, and more for every one with a handicap. */
+export const rankPay = (save, id) => 1 + RANK.pay * Math.min(RANK.max, district(save, id).rank || 0) + RANK.hard * termsOf(save, id).length;
+/** What a streak of `n` is after a race lost there. */
+export const beaten = (n, steep) => Math.floor(n / (steep ? 3 : 2));
+/** The two rules to pick from for the rank a district has just come to: never the one it had last, while there are two others.  Past
+ * the last of those ranks, two handicaps it does not have yet (one, or none, once it has had nearly all of them). */
 export function rulesOffered(save, id) {
   const r = district(save, id),
-    n = r.rank || 0,
-    had = n > 1 ? (r.rules && r.rules[n - 2]) || '' : '',
+    n = r.rank || 0;
+  if (n > RANK.max) {
+    const has = termsOf({ data: { chapters: { [id]: { ...r, rules: (r.rules || []).slice(0, n - 1) } } } }, id), // (whatever has been picked for this rank so far)
+      left = Object.keys(TERMS).filter((k) => !has.includes(k)),
+      i = (n * 3 + ORDER.indexOf(id)) % (left.length || 1);
+    return [...new Set([left[i], left[(i + 1) % left.length]])].filter(Boolean);
+  }
+  const had = n > 1 ? (r.rules && r.rules[n - 2]) || '' : '',
     can = RULE_KEYS.filter((k) => k !== id && (k !== 'uptown' || hasTool(save, 'b_gecko'))), // (no storm without the grip for it)
     fresh = can.filter((k) => k !== had),
     rest = fresh.length > 1 ? fresh : can, // (with only two to be had, the last one is on offer again)
@@ -229,6 +248,10 @@ export function chooseRule(save, id, key) {
   (r.rules ||= [])[r.rank - 1] = key;
   delete r.unpicked;
 }
+/** A shift is being flown there: the rule it has is the one it keeps until the next rank, picked or not. */
+export function keepRule(save, id) {
+  delete district(save, id).unpicked;
+}
 /** The mods won with districts and in their rematches (and those a save had by its level, from before they were won). */
 export function wonMods(save) {
   const got = new Set(save.data.modsHad || []);
@@ -240,8 +263,9 @@ export function wonMods(save) {
 export function raise(save, id) {
   const r = district(save, id);
   r.rank = (r.rank || 0) + 1;
-  chooseRule(save, id, rulesOffered(save, id)[0]); // (until they have picked: src/ui/report.js, and the district's own page)
-  r.unpicked = true;
+  const on = rulesOffered(save, id);
+  if (on.length) chooseRule(save, id, on[0]); // (until they have picked: src/ui/report.js, and the district's own page)
+  if (on.length > 1) r.unpicked = true;
   r.got = 0;
   r.tries = 0;
   return r.rank;
@@ -276,15 +300,20 @@ export function free(save, id) {
  */
 export function bankPending(save) {
   const p = save.data.pending,
-    { left = 0, owe = 0 } = save.data; // closed in the middle of a race that was being lost, and what was bet on it (dispatch.js park)
+    { left = 0, owe = 0, steep = 0 } = save.data; // closed in the middle of a race that was being lost, and what was bet on it (dispatch.js park)
   delete save.data.pending;
   delete save.data.left;
   delete save.data.owe;
-  for (let i = 0; i < left; i++) save.data.streak = Math.floor((save.data.streak || 0) / 2);
+  delete save.data.steep;
+  for (let i = 0; i < left; i++) save.data.streak = beaten(save.data.streak || 0, steep);
   if (p && left) p.pay = Math.max(0, (p.pay || 0) - owe);
   if (!p || !p.got || !ORDER.includes(p.id)) return left ? { got: 0, pay: 0, left } : null;
   recordShift(save, p.id, p.got, p.ink || []);
   save.addCoins(p.pay || 0);
+  save.addXp(xpFor(p.pay || 0, p.calls || 0));
+  const r = (save.data.chapters[p.id] ||= {});
+  r.best = Math.max(r.best || 0, p.pay || 0);
   save.data.stats.shifts++;
+  save.data.stats.calls = (save.data.stats.calls || 0) + (p.calls || 0);
   return { ...p, left };
 }

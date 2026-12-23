@@ -6,11 +6,14 @@ import { bullet, face, facts, list, row, stars, tips, DISTRICT_NAME } from './bi
 import { shareShift } from './sharecard.js';
 import { CREW } from '../player/crew.js';
 import { isCharm } from '../game/keepsakes.js';
-import { ORDER, district, isFreed, raid, ranked, showdownReady, rulesOf, rulesOffered, chooseRule, purse } from '../game/campaign.js';
+import { ORDER, district, isFreed, raid, ranked, showdownReady, rulesOf, rulesOffered, chooseRule, RANK, TERMS } from '../game/campaign.js';
 import { STREETS } from '../game/dispatch.js';
+
+/** A district's rule, or what has been made harder there, by its key: { name, text }. */
+const ruleOf = (k) => TERMS[k] || STREETS[k];
 import { RULE_ICON } from './menus.js';
 import { PACKAGES } from '../game/packages.js';
-import { fmtFull, fmtNum } from '../core/util.js';
+import { fmtNum } from '../core/util.js';
 
 /** Something won: [its mark, what it is, a line about it]. */
 const won = (u) =>
@@ -65,23 +68,29 @@ function shareButton(m, r) {
 }
 
 /**
- * How a district is flown from now on: one of two rules, to be picked by whoever has just beaten its flagship again.  In
+ * How a district is flown from now on: one of two rules, or past the last of those one of two handicaps, to be picked by
+ * whoever has just beaten its flagship again.  In
  * the shift report, and on the district's page for as long as it has not been picked.  `then`: once one is.
  */
 export function rulePick(m, id, then) {
   const rank = district(m.save, id).rank || 0,
+    hard = rank > RANK.max,
     was = rulesOf(m.save, id)
       .slice(1)
       .filter((k) => STREETS[k]), // (from rank four the last one stays)
     until = ', until its next rank.';
   const pick = h(
     'div',
-    { class: 'rules', role: 'group', 'aria-label': 'Pick a rule' },
-    h('h3', {}, 'Pick a rule for ' + ranked(DISTRICT_NAME[id], rank)),
+    { class: 'rules', role: 'group', 'aria-label': hard ? 'Pick what gets harder' : 'Pick a rule' },
+    h('h3', {}, (hard ? 'Pick what gets harder in ' : 'Pick a rule for ') + ranked(DISTRICT_NAME[id], rank)),
     h(
       'div',
       { class: 'note' },
-      was.length ? 'It joins ' + was.map((k) => STREETS[k].name.toLowerCase()).join(' and ') + until : 'Every shift there is flown by it' + until,
+      hard
+        ? 'For good, and every order there pays ' + Math.round(RANK.hard * 100) + '% more for it.'
+        : was.length
+          ? 'It joins ' + was.map((k) => STREETS[k].name.toLowerCase()).join(' and ') + until
+          : 'Every shift there is flown by it' + until,
     ),
     ...rulesOffered(m.save, id).map((k) =>
       h(
@@ -98,7 +107,7 @@ export function rulePick(m, id, then) {
           },
         },
         bullet(RULE_ICON[k]),
-        h('span', { class: 'grow' }, h('div', { class: 'n' }, STREETS[k].name), h('div', { class: 'd' }, STREETS[k].text)),
+        h('span', { class: 'grow' }, h('div', { class: 'n' }, ruleOf(k).name), h('div', { class: 'd' }, ruleOf(k).text)),
       ),
     ),
   );
@@ -120,8 +129,7 @@ export function shiftReport(m, r, onDone) {
     left = freed && bad?.id === r.chapter.id ? bad.stains.length : 0;
 
   const at = ORDER.indexOf(r.chapter.id),
-    enter = purse(m.save, r.chapter.id), // (a rematch past the ranks that pay has a purse to put up)
-    ready = !!k && showdownReady(m.save, r.chapter.id) && m.save.data.coins >= enter;
+    ready = !!k && showdownReady(m.save, r.chapter.id);
 
   // the top: what it was, what it paid
   const top = h(
@@ -305,22 +313,21 @@ export function shiftReport(m, r, onDone) {
     D && D.broken && ['Broken or spilled', D.broken],
     D && D.knocks && ['Drones knocked down', D.knocks],
     D && D.washed && ['Stains washed out', D.washed],
-    r.purse > 0 && ['To enter', ['−', ...tips(r.purse)]],
-    prize > 0 && [r.purse ? 'The purse' : 'For the rank', tips(prize)],
-    Math.round(r.coins + prize) !== Math.round(r.pay) && ['Earned in all', tips(Math.max(0, r.coins + prize - (r.purse || 0)))],
+    prize > 0 && ['For the rank', tips(prize)],
+    Math.round(r.coins + prize) !== Math.round(r.pay) && ['Earned in all', tips(r.coins + prize)],
     ['Top speed', Math.round(r.stat.topSpeed * 2.237) + ' mph'],
     ['Experience', '+' + fmtNum(r.xp) + ' · level ' + r.level + ', ' + Math.round((100 * r.xpNow) / r.xpNeed) + '%'],
   ].filter(Boolean);
   const held = m.heldRow(r.held);
   if (held) held.style.margin = '14px 0 0';
 
-  // a flagship beaten again: how the district is flown from now on is up to them.  One of two rules, and nowhere to go
-  // until it is picked
+  // a flagship beaten again: how the district is flown from now on is up to them.  One of two rules (or handicaps, as long
+  // as there are any left), and nowhere to go until it is picked
   const on = h('button', { class: 'btn', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Continue');
   let pick = null;
-  if (r.raised) {
+  if (r.raised && rulesOffered(m.save, r.chapter.id).length) {
     on.disabled = true;
-    on.textContent = 'Pick a rule';
+    on.textContent = 'Pick one';
     pick = rulePick(m, r.chapter.id, () => {
       on.disabled = false;
       on.textContent = 'Continue';
@@ -349,12 +356,7 @@ export function shiftReport(m, r, onDone) {
       ...(ready
         ? [
             h('button', { class: 'btn g', onclick: m.click(() => (m.closeOverlay(), onDone())) }, 'Later'),
-            h(
-              'button',
-              { class: 'btn', onclick: m._start(at, () => shiftReport(m, r, onDone)).showdown },
-              'Race ' + r.chapter.boss.name,
-              enter ? h('small', {}, fmtFull(enter) + ' tips') : null,
-            ),
+            h('button', { class: 'btn', onclick: m._start(at, () => shiftReport(m, r, onDone)).showdown }, 'Race ' + r.chapter.boss.name),
           ]
         : sd && !r.victory
           ? [
@@ -364,11 +366,9 @@ export function shiftReport(m, r, onDone) {
                 'button',
                 {
                   class: 'btn',
-                  disabled: m.save.data.coins < enter,
                   onclick: m.click(() => g.transition(() => g.startShift(at, { showdown: true, quick: true, mods: Object.keys(r.held) })), 'start'),
                 },
                 'Race again',
-                enter ? h('small', {}, fmtFull(enter) + ' tips') : null,
               ),
             ]
           : D && !r.daily

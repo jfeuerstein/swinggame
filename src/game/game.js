@@ -36,7 +36,7 @@ import { SunShadow } from '../world/shadows.js';
 import { Haptics } from '../core/haptics.js';
 import { OpenWorld } from './openworld.js';
 import { CityMap } from '../ui/map.js';
-import { heldIds, inkMarks, raid, rainOver } from './campaign.js';
+import { heldIds, inkMarks, raid, rainOver, keepRule } from './campaign.js';
 import { applyInk } from './inks.js';
 import { Playtest } from '../ui/playtest.js';
 
@@ -1099,6 +1099,7 @@ export class Game {
     if (opts.showdown) faceOff(this); // turned to where the flagship will come down in front of them
     this.cam.intro = { t: 0, dur: 1.3 };
     this.player.frozen = false;
+    if (!opts.daily && !opts.roam) keepRule(this.save, ch.id);
     this.run = new Run(this, ch, opts);
     this.lastStart = { ch, opts };
     this.state = 'play';

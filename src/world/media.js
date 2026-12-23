@@ -452,14 +452,15 @@ export class MediaMap {
   }
   /**
    * A delivery's blot: colour bursts back over about `r` metres of held ground round (x, z) in a second, and stays.
-   * Returns the blot, or null when nothing there is held.
+   * `from`: where it starts from, when that is not its middle.  Returns the blot, or null when nothing there is held.
    */
-  splash(x, z, r) {
+  splash(x, z, r, from = null) {
     const id = this.districtAt(x, z);
     if (!Number.isFinite(r) || !this.heldSet.has(id) || this.liberating) return null;
     if (this.wave) this._endWave(true);
-    const q = [Math.round(x), Math.round(z), Math.round(r)];
-    this._startWave({ kind: 'splash', id, x, z, far: r * 1.25 + 40, T: SPLASH_T, q });
+    const q = [Math.round(x), Math.round(z), Math.round(r)],
+      a = from || { x, z };
+    this._startWave({ kind: 'splash', id, x: a.x, z: a.z, far: Math.hypot(a.x - x, a.z - z) + r * 1.25 + 40, T: SPLASH_T, q });
     return q;
   }
   /**

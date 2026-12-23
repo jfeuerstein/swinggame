@@ -79,11 +79,10 @@ export const CHARMS = [
     name: 'Cat Bell',
     glyph: 'cat',
     price: 1200,
-    plus: 'Knocked drones stay down twice as long and drop 25 tips',
+    plus: 'A drone you knock down drops a fifth of what its order pays',
     minus: 'boosts take half as long again to come back',
     apply: (s, m) => {
-      m.bumper = 1;
-      m.knock = 25;
+      m.loot = 0.2;
       s.dashCooldown *= 1.5;
     },
   },

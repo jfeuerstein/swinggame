@@ -66,7 +66,6 @@ export const SFX = {
   stick: { text: 'KTHUNK!', cd: 3 },
   jib: { text: 'CREEAK!', cd: 6 },
   klonk: { text: 'KLONK!', cd: 0.6, key: true },
-  splat: { text: 'SPLASH!', cd: 0, key: true },
 };
 const GAP = 2;
 

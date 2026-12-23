@@ -53,7 +53,7 @@ export class Hud {
           'div',
           { class: 'sign stat' },
           (this.clock = h('span', { class: 'clock' }, '4:00')),
-          h('span', {}, icon('coin'), (this.pay = h('span', {}, '0'))),
+          h('span', { class: 'tips' }, icon('coin'), (this.pay = h('span', {}, '0'))),
           (this.mult = h('span', { id: 'mult' }, (this.multN = h('span', {}, 'Flow')), (this.flow = h('i')))),
           (this.streak = h('span', { class: 'streak hide', role: 'img' }, icon('flame'), (this.streakN = h('span', {}, '0')), (this.streakX = h('small', {})))),
         )),
@@ -277,9 +277,10 @@ export class Hud {
   trickChain(names, flow, state) {
     const el = this.chainEl,
       n = names.length;
+    if (state === 'bank' && n < 2) return void (this.chainT = 0.4); // (one trick is its name: the bar has what it was worth)
     el.replaceChildren(
       ...names.slice(-1).map((t) => h('div', { class: 'link' }, plain(t))),
-      h('div', { class: 'tally' }, state === 'bail' ? 'Bailed' : (n > 1 && state === 'open' ? n + ' tricks · ' : '') + '+' + flow + ' Flow'),
+      h('div', { class: 'tally' }, state === 'bail' ? 'Bailed' : n < 2 ? '' : (state === 'open' ? n + ' tricks · ' : '') + '+' + flow + ' Flow'),
     );
     el.className = 'on ' + state;
     this.chainT = state === 'open' ? 99 : state === 'bank' ? 1.3 : 1.1;

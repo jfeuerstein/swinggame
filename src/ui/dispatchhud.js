@@ -11,9 +11,14 @@ import { icon } from './icons.js';
 import { fmtTime, clamp } from '../core/util.js';
 import { view } from '../core/viewport.js';
 import { CONDITION } from '../game/packages.js';
+import { times } from '../game/dispatch.js';
 
 /** A lead, in whole seconds, as the sign has it. */
 const secs = (s) => (Math.round(s) ? (s > 0 ? '+' : '−') + Math.abs(Math.round(s)) + ' s' : 'level');
+/** Seconds into a race that what it pays stays up: after that there is the race to look at, and the pay is said again at the door. */
+const TOLD = 4;
+/** A second order that would leave them this far behind (seconds) can still be made good: a drone knocked back is as much. */
+const WITHIN = -3;
 /** What an order pays, and what is bet on it: "258", "±258" while they are the same, "+291 −258" when they are not. */
 const bet = (pay, owe) => (!owe ? String(pay) : String(pay) === String(owe) ? '±' + pay : '+' + pay + ' −' + owe);
 
@@ -81,6 +86,7 @@ export class DispatchHud {
     this.el.classList.toggle('hide', !on);
     this._wind(run);
     if (!on) {
+      this.hud.flag('racing', this.hud.stat, 'racing', false);
       this.pointAt(null);
       this._price(null, D);
       return;
@@ -105,8 +111,8 @@ export class DispatchHud {
         this.fAddr.classList.remove('long');
         this.fWhat.textContent = won.b;
         this.fDist.textContent = this.fCond.textContent = '';
-        this.fEta.textContent = '+' + won.pay;
-        this.fPay.textContent = 'tips';
+        this.fEta.textContent = won.heat ? times(won.heat) : '';
+        this.fPay.textContent = won.heat ? 'Streak ' + won.heat : '';
         c.noteT = 0;
         this.hud.flag('noteOff', this.fNote, 'hide', true);
       }
@@ -114,6 +120,10 @@ export class DispatchHud {
       for (const k of ['dFDist', 'dFCond', 'dFEta', 'asked', 'openEnd', 'ahead', 'behind']) delete this.hud.cache[k];
       if (won) this.end.classList.remove('open'), this.fEta.classList.remove('ahead', 'behind'), this.fWhat.classList.remove('got');
     }
+    // once a race is under way the money goes: the sign is who is ahead, and the bar over it the clock, the Flow and the streak
+    const flat = !!o && !won && o.state === 'carried' && (o.raced > TOLD || D.dark > 0);
+    this.hud.flag('flat', this.end, 'flat', flat);
+    this.hud.flag('racing', this.hud.stat, 'racing', flat);
     const dr = o && o.drone;
     // (the payroll drone comes first while there is one to chase)
     const rich = D.payroll && !D.payroll.leaving;
@@ -255,17 +265,16 @@ export class DispatchHud {
     }
     if ((c.chipT = (c.chipT || 0) - dt) <= 0) {
       c.chipT = 0.25;
-      // in a race there is one other order worth a glance: the one on the way, or a special one, or else the nearest
+      // in a race there is one other order worth a glance, if there is any: the one that is on the way
       const racing = !!o && o.state === 'carried',
         near = (q) => Math.hypot(q.pick.x - p.pos.x, q.pick.z - p.pos.z),
-        rank = (q) => (D.onTheWay(q) ? 0 : q.priority || q.last ? 1e4 : 2e4) + near(q),
-        open = racing ? D.board.filter((q) => q !== o) : null,
-        best = open && open.length ? open.reduce((a, q) => (rank(q) < rank(a) ? q : a)) : null;
+        open = racing ? D.board.filter((q) => q !== o && D.onTheWay(q)) : [],
+        best = open.length ? open.reduce((a, q) => (near(q) < near(a) ? q : a)) : null;
       const offers = [];
       for (const b of this.chips.children) {
         if (b._gone) continue;
         const q = b._o;
-        b.classList.toggle('hide', racing && q.state === 'open' && (q !== best || D.bag.length >= p.stats.bag));
+        b.classList.toggle('hide', racing && q.state === 'open' && q !== best);
         const mine = q.state === 'carried',
           s = mine ? q.drop : q.pick,
           dx = s.x - p.pos.x,
@@ -281,11 +290,12 @@ export class DispatchHud {
           owe = D.owes(q);
         // (in a race it is one number: what it would pay, or how the other race stands)
         b.children[1].firstChild.textContent = racing && mine ? '' : owe ? bet(sum, owe) : (both ? '+' : '') + sum;
-        b.children[1].lastChild.textContent = mine ? secs(then) : racing ? '' : far + ' m';
+        b.children[1].lastChild.textContent = mine ? secs(then) : racing ? 'then ' + secs(then) : far + ' m';
         to.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + g.cam.yaw).toFixed(2) + 'rad)';
-        b.classList.toggle('soon', (mine || way) && then < 0);
+        b.classList.toggle('soon', mine ? then < 0 : way && then < WITHIN);
         b.classList.toggle('way', way);
-        if (way && q === best) offers.push({ q, b, up: 'Both ' + (owe ? bet(sum, owe) : '+' + sum), sub: 'then ' + secs(then), bad: then < 0, ring: true });
+        if (way && q === best)
+          offers.push({ q, b, up: 'Both ' + (owe ? bet(sum, owe) : '+' + sum), sub: 'then ' + secs(then), bad: then < WITHIN, ring: true });
         else if (!racing && q.state === 'open') offers.push(this._offer(D, q, b));
       }
       if (o && !racing && o.state === 'open') offers.push(this._offer(D, o, null));
@@ -320,7 +330,8 @@ export class DispatchHud {
       ring = null,
       at = null;
     for (const f of list || []) {
-      let show = false;
+      let show = false,
+        under = false;
       if (f.q.state === 'open' && n < this.tags.length) {
         const t = this.tags[n],
           s = f.q.pick,
@@ -328,7 +339,9 @@ export class DispatchHud {
         // (two pins in a line: one price over the other)
         for (let i = 0; i < n; i++) if (Math.abs(this.tags[i].x - q.x) < 96 && Math.abs(this.tags[i].y - q.y) < 46) q.y = this.tags[i].y - 46;
         show = !q.edge && !(this.hud.bannerT > 0 && w && q.y < this.hud.banBottom + 40);
-        if (show) {
+        // (nor over what is being said in the middle: what a win paid is read before what the next one would)
+        if (show && this.game.run.sayT > 0) under = Math.abs(q.x - view.w / 2) < 170 && q.y > view.h * 0.33 - 50 && q.y < view.h * 0.41 + 70;
+        if (show && !under) {
           t.el.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;
           if (t.up !== f.up) t.big.textContent = t.up = f.up;
           if (t.sub !== f.sub) t.small.textContent = t.sub = f.sub;

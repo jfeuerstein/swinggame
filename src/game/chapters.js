@@ -95,3 +95,5 @@ export const CHAPTER_BY_ID = Object.fromEntries(CHAPTERS.map((c) => [c.id, c]));
 export function xpForLevel(l) {
   return Math.round(220 * Math.pow(l, 1.45));
 }
+/** What a shift is worth in XP: so much for a tip of its pay, and for a delivery. */
+export const xpFor = (pay, calls) => Math.round(pay * 2.6 + calls * 40);

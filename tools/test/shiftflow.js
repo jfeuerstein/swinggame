@@ -96,10 +96,11 @@ const ok = (cond, name, info) => {
       for (let i = 0; i < 20; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
       const mid = { overtime: D.overtime, board: D.board.length, bag: D.bag.length, over: r.over };
       while (D.bag.length && !r.over) go(D.bag[0].drop);
-      // ...and then the last call: one more order, with an ace on it
+      // ...and then the last call: two more orders, one of them with an ace on it, and the one or the other to be flown
       for (let i = 0; i < 60 * 4 && !r.over && !D.board.length; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
-      const last = D.board[0];
-      mid.last = !!last && !!last.last && last.ace;
+      const last = D.board.find((o) => o.ace);
+      mid.last = !!last && !!last.last && D.board.length === 2;
+      if (last) D.focus(last.id); // (an ace is only taken by going for it)
       if (last) go(last.pick);
       if (last) go(last.drop);
       for (let i = 0; i < 60 * 3 && !r.over; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });

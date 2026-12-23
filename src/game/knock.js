@@ -53,6 +53,11 @@ export class Knocker {
     }
   }
 
+  /** Whether a boost is under way that could still knock something down. */
+  get boosting() {
+    return !!this.home || this.boostT > 0;
+  }
+
   _pick(targets) {
     const p = this.run.player,
       city = this.run.game.world.city;
@@ -75,11 +80,11 @@ export class Knocker {
   /** The hero has just boosted (a player 'dash' event). */
   dashed() {
     this.boostT = BOOST;
+    this.burned = this.run.stat.burns !== this.burns; // (this one came out of the Flow)
+    this.burns = this.run.stat.burns;
     if (!this.lock) return;
     this.home = this.lock.key;
     this.homeT = HOME;
-    this.burned = this.run.stat.burns !== this.burns; // (this one came out of the Flow)
-    this.burns = this.run.stat.burns;
     this.run.player.homing = true;
     this.lock.brace?.(HOME);
     this._bend(this.lock);
@@ -100,11 +105,12 @@ export class Knocker {
       p = run.player;
     this.home = null;
     this.lock = null;
+    this.boostT = 0; // (it is spent: the next one down takes the next boost)
     p.homing = false;
     const by = { x: p.vel.x * FLUNG, z: p.vel.z * FLUNG };
     // up and over it.  (The boost it took is spent: hitting the drone or getting clear of it is the choice)
     if (p.mode === 'air') p.vel.set(p.vel.x * 0.75, Math.max(p.vel.y * 0.3, 0) + 10, p.vel.z * 0.75);
-    run.addFlow(10);
+    if (!this.burned) run.addFlow(10); // (one paid for out of the Flow does not hand half of it back)
     run.hush = 0.8;
     g.impact(0.9);
     g.cam.addShake(0.45);
