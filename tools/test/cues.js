@@ -411,6 +411,28 @@ const { open } = require('./harness');
       sign: sign.className,
       mark: mark.className,
     });
+
+    // ---- a line that finds nothing is said as news a few times, and after that only to somebody who goes on falling
+    game.save.data.cues = {};
+    const told = [];
+    for (let n = 0; n < 10; n++) {
+      p.reset(0, 900, 0, 0);
+      p.mode = 'air';
+      p.noAnchorT = -1;
+      let first = null;
+      for (let i = 0; i < 130; i++) {
+        game.step(1 / 60, I({ hold: true }));
+        game.hud.update(1 / 60);
+        if (first === null && game.hud.hint.classList.contains('on') && /anchor/.test(game.hud.hint.textContent)) first = +(i / 60).toFixed(1);
+      }
+      for (let i = 0; i < 20; i++) game.step(1 / 60, I()), game.hud.update(1 / 60);
+      told.push(first);
+    }
+    ok(
+      '"No anchor in reach" is said at once while it is news, and later only to somebody who goes on falling',
+      told[0] !== null && told[0] < 0.6 && told[7] < 0.6 && told[8] > 1.3 && told[9] > 1.3,
+      { told },
+    );
     game.state = 'draft';
     return out;
   });

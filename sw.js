@@ -9,7 +9,7 @@
 //
 // Run `python3 tools/gen_sw.py` after changing files so the precache list and version stamp stay
 // current (the deploy workflow does this).
-const VERSION = '541f4c41';
+const VERSION = '586bfb7f';
 const PRECACHE = {
   './assets/audio/music/action1.mp3': 'c307f7de85d0',
   './assets/audio/music/action2.mp3': '9fbbfd4e1870',
@@ -114,7 +114,7 @@ const PRECACHE = {
   './src/game/chapters.js': '0d1afecc8127',
   './src/game/courses.js': '0b6a82921899',
   './src/game/customers.js': '16c42181f425',
-  './src/game/dispatch.js': '0c20cbc6fc66',
+  './src/game/dispatch.js': '8f5548604fd8',
   './src/game/entities.js': 'f44acebe4b6b',
   './src/game/flagships.js': 'caa2eccb38a2',
   './src/game/game.js': '005f75ce577b',
@@ -158,7 +158,7 @@ const PRECACHE = {
   './src/ui/bits.js': 'dd269427df35',
   './src/ui/courier.js': '90cc9fc5331d',
   './src/ui/dispatchhud.js': 'a9293166a1d8',
-  './src/ui/hud.js': '80915517ff05',
+  './src/ui/hud.js': '69447711b45a',
   './src/ui/icons.js': '8dbf56aba036',
   './src/ui/letters.js': '0d87c93a6d62',
   './src/ui/map.js': '588a1ddc72a9',
@@ -169,7 +169,7 @@ const PRECACHE = {
   './src/ui/settings.js': 'd6ce1f13a5a4',
   './src/ui/sharecard.js': '11bb34cd6183',
   './src/ui/stats.js': 'b5034ee7b392',
-  './src/version.js': 'e75efd6d9b45',
+  './src/version.js': 'cee38b5fd202',
   './src/world/adverts.js': '188ecaa5de54',
   './src/world/archparts.js': 'c9c527a69e88',
   './src/world/billboards.js': '7eb1d8848ed9',

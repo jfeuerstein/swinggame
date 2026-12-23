@@ -757,6 +757,24 @@ const ok = (cond, name, info) => {
   ok(aim.glance === false && aim.held && aim.back && aim.tap, 'with nothing in the bag, the pin flown at for a moment is the one gone for', aim);
   ok(aim.offers && aim.offers.every((q, i) => q.includes(aim.quotes[i])), '...and each has what it pays over it', [aim.offers, aim.quotes]);
 
+  // ---------------------------------------------------------------- the first race of all is flown side by side, lesson or no lesson
+  const side = await page.evaluate(() => {
+    const g = game,
+      d = g.save.data,
+      n = d.stats.shifts,
+      out = [];
+    for (const shifts of [0, 1]) {
+      d.stats.shifts = shifts;
+      g.startShift(0, { seed: 3 });
+      for (let i = 0; i < 60 * 3 && g.run.state === 'intro'; i++) g.step(1 / 60, window.__idle);
+      out.push([g.run.dispatch.lead, g.run.dispatch.board.length]);
+    }
+    d.stats.shifts = n;
+    g.toHub();
+    return out;
+  });
+  ok(JSON.stringify(side) === '[[true,1],[false,2]]', 'a first shift opens with the race flown side by side, though the lesson was had somewhere else', side);
+
   // ---------------------------------------------------------------- a first shift: parcels first, one order up at a time, then hot food
   const diet = await page.evaluate(() => {
     const g = game,
@@ -772,6 +790,7 @@ const ok = (cond, name, info) => {
         [1, ['d', 'd', 'x', 'd']],
       ]) {
         D.tally.strip = strip;
+        D.lead = !strip.length; // (the first race of all is over by the second order)
         for (let i = 0; i < 4; i++) {
           const o = D._newOrder();
           if (o) seen[k].push(o.type), D._drop(o);

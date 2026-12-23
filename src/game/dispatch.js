@@ -295,6 +295,8 @@ export class Dispatch {
       this.game.hud.toast('Take it back', 'Fly through the gold pin and the race is on');
       return;
     }
+    // (somebody who left their first shift after the lesson, or had it out in the open city, still has a first race to fly)
+    this.lead = this.coaching;
     this._newOrder();
     if (!this.coaching) this._newOrder();
     this.spawnT = 4;

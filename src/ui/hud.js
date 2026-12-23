@@ -24,6 +24,8 @@ const _v = new THREE.Vector3();
 /** How much of the foot of the screen (px) markers at the edge keep off: the street name, and a hint while there is one. */
 const FOOT = 70,
   FOOT_HINT = 124;
+/** "No anchor in reach": how many times it is said as news, and how long a fall with nothing to hold it is said for after that (seconds). */
+const NONE = { told: 8, long: 1.5 };
 const BASIC = new Set(['hold', 'steer', 'release']);
 /** Signs whose moment will not wait for a word in the air to clear. */
 const URGENT = new Set(['dodge', 'roll', 'whip', 'bounce']);
@@ -651,7 +653,13 @@ export class Hud {
     }
 
     this.hintT = (this.hintT || 0) - dt;
-    const alone = p.noAnchorT > 0.2 && p.mode === 'air' && p.noAnchorPressed && !this._atPin(); // (dropping in on a pin, there is no line wanted)
+    const none = p.noAnchorT > -0.05 && p.mode === 'air' && p.noAnchorPressed && !this._atPin(), // (dropping in on a pin, there is no line wanted)
+      known = (g.save.data.cues ||= {});
+    // said each time while it is news, and after that only to somebody who has been falling for a while with nothing to hold:
+    // the sound of a line that finds nothing says it well enough
+    if (none && !this.noneT) known.none = (known.none || 0) + 1;
+    this.noneT = none ? (this.noneT || 0) + dt : 0;
+    const alone = none && (known.none <= NONE.told || this.noneT > NONE.long || g.save.data.settings.cues === 'always');
     if (this.hintT <= 0 && alone && this.hint.textContent !== 'No anchor in reach') this.hint.textContent = 'No anchor in reach';
     const hinted = this.hintT > 0 || alone;
     this.flag('hintOn', this.hint, 'on', hinted);
