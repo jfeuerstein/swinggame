@@ -1,45 +1,32 @@
-// A medium per district.  The hero, the markers and the interface are always drawn as a comic; the city around them
-// is printed in the medium of the place.  The rule: medium follows place, palette follows the clock.  Each medium
-// has a fixed ink set and a day and a night paper stock; the time of day still lights the scene underneath, and
-// the print pass (src/player/motionfx.js) restyles every pixel of the city by where it is in the world.
-//
-//   The Engraved Note   Financial District, Tribeca, the Battery          line engraving, stock-certificate inks
-//   The Photocopy       SoHo to the East Village, Chinatown, the LES       toner on bond paper, two spot inks
-//   The Silkscreen      Chelsea, Flatiron, Gramercy, Stuy Town            flat CMY plates, a black key off register
-//   Neon & Deco         Midtown, Hell's Kitchen, Murray Hill, Turtle Bay   Deco bands by day, tubes at night
-//   The Picture Book    Central Park, the Upper West and East Sides        watercolour wash on cold-press paper
-//   The Relief Print    Morningside Heights to Inwood, Harlem, El Barrio   linocut: key block, colour block, gouge
+// The six districts: what sets one apart from another in a city that is drawn one way throughout.  The rule is that the
+// hour picks the palette and the district only leans it (tone: the light a little warmer or cooler, the shade towards
+// one hue, the air between; src/world/sky.js lean()).  The rest of a district's character is what is really there: its
+// buildings, its shop signs, what people wear (wardrobe), what is hidden in it (sets), who races for it (rival) and the
+// ink their defeat wins (ink, line: src/game/inks.js).  The ids are from when each was printed in a medium of its own;
+// saves are keyed by them, so they stay.
 //
 // The district map is built at load from the real neighbourhood outlines (assets/data/places.json): one weight per
-// medium, blurred so that districts meet along a band about 150 m wide, packed into two textures the shaders read
-// by world position.  Where two media meet, the print pass tears the page along that band (a collage edge).
+// district, blurred so that they meet along a band about 150 m wide, packed into two textures the shaders read by world
+// position.
 //
 // Held districts (the campaign): the Halcyon drone network holds districts and the player frees them one by one.
-// A held district is printed machine-made (cool, flat, drained of warmth; the print pass grades it, see heldGrade in
-// src/player/mediumpass.js) and never shows its medium; a freed one is the comic print, with its medium if the media
-// are on.  world.media.setHeld(ids), liberate(id, x, z) and isHeld(x, z) below; ?held=all or ?held=midtown,fidi at boot.
+// Held ground is the same picture with the colour drained out of it (heldGrade in src/player/heldpass.js), and freeing
+// it lets the hour's colour back in.  world.media.setHeld(ids), liberate(id, x, z) and isHeld(x, z) below; ?held=all or
+// ?held=midtown,fidi at boot.
 import * as THREE from 'three';
 
 export const MEDIA = [
   {
     id: 'engraved',
-    name: 'The Engraved Note',
+    name: 'Financial District',
     district: 'fidi',
-    rate: 8,
+    tone: { warm: '#efe0b4', cool: '#3d6f74', air: '#9fc2b8' },
     hoods: ['MN0101', 'MN0102', 'MN0191'],
-    // cream bond, intaglio green, black; spots: vermilion, ticker gold, chart blue.  Night: green-black paper, gold lines
-    day: { paper: '#F2EAD3', ink: '#1F4D3A', key: '#1B1B1F' },
-    night: { paper: '#0E2018', ink: '#C9A44C', key: '#06100B' },
-    spots: ['#B5372C', '#C9A44C', '#5C7F95'],
-    extra: '#1F4D3A',
-    debug: '#2f7a55',
     rival: 'BURIN',
     boss: 'LEDGER',
     tool: 'burin',
-    plate: 'Engraved',
-    wipe: 'ticker ribbon',
-    line: 'ticker tape',
-    lettering: 'banknote capitals',
+    ink: 'Bank green',
+    line: '#2fae86',
     sets: [
       { id: 'bonds', name: 'Bond certificates', n: 20 },
       { id: 'rubbings', name: 'Parade-marker rubbings', n: 12 },
@@ -52,23 +39,15 @@ export const MEDIA = [
   },
   {
     id: 'photocopy',
-    name: 'The Photocopy',
+    name: 'Downtown Loop',
     district: 'downtown',
-    rate: 8,
+    tone: { warm: '#f3ab84', cool: '#4b5f98', air: '#a9b4d4' },
     hoods: ['MN0201', 'MN0202', 'MN0203', 'MN0301', 'MN0302', 'MN0303'],
-    // bond paper and toner; spots: fluoro pink, safety yellow, ballpoint blue; kraft for pasted-down ground.  Night: a reversed copy on charcoal
-    day: { paper: '#F4F1EA', ink: '#111111', key: '#111111' },
-    night: { paper: '#1E2129', ink: '#ECE8DD', key: '#000000' },
-    spots: ['#FF3EA5', '#F5E10A', '#2B59C3'],
-    extra: '#C8B48A',
-    debug: '#ff3ea5',
     rival: 'PASTE',
     boss: 'GRIDLOCK',
     tool: 'long-arm stapler',
-    plate: 'Photocopy',
-    wipe: 'scan bar',
-    line: 'packing tape',
-    lettering: 'marker on tape',
+    ink: 'Hot pink',
+    line: '#ff5fb0',
     sets: [
       { id: 'zine', name: 'Zine pages', n: 24 },
       { id: 'flyers', name: 'Gig flyers', n: 12 },
@@ -81,23 +60,15 @@ export const MEDIA = [
   },
   {
     id: 'silkscreen',
-    name: 'The Silkscreen',
+    name: 'Chelsea & Flatiron',
     district: 'chelsea',
-    rate: 12,
+    tone: { warm: '#ffd0b4', cool: '#3f7f9f', air: '#96c4d6' },
     hoods: ['MN0401', 'MN0501', 'MN0602', 'MN0601'],
-    // gallery white, black key; plates: magenta, cyan, yellow; silver for greys.  Night: a blue-black stock, the plates printed where there is light
-    day: { paper: '#FAFAF7', ink: '#1A1A1A', key: '#1A1A1A' },
-    night: { paper: '#1A1D2A', ink: '#FAFAF7', key: '#000000' },
-    spots: ['#E6007E', '#00A7E1', '#FFE600'],
-    extra: '#BFC3C7',
-    debug: '#00a7e1',
     rival: 'PROOF',
     boss: 'SKYLARK',
     tool: 'squeegee',
-    plate: 'Silkscreen',
-    wipe: 'squeegee pull',
-    line: 'squeegee pull',
-    lettering: 'CMY plate split',
+    ink: 'Blueprint',
+    line: '#2f8cff',
     sets: [
       { id: 'proofs', name: "Artist's proofs", n: 20 },
       { id: 'invites', name: 'Opening invitations', n: 10 },
@@ -111,29 +82,20 @@ export const MEDIA = [
   },
   {
     id: 'neon',
-    name: 'Neon & Deco',
+    name: 'Midtown',
     district: 'midtown',
-    rate: 12,
+    tone: { warm: '#ffcf92', cool: '#6c6296', air: '#c0a8c8' },
     hoods: ['MN0502', 'MN0402', 'MN0603', 'MN0604', 'MN0661'],
-    // limestone and night navy; tubes: neon red, neon cyan, bulb amber; Deco gold for the day bands
-    day: { paper: '#E7DCC6', ink: '#0B1033', key: '#0B1033' },
-    night: { paper: '#0B1033', ink: '#3CF2FF', key: '#04061A' },
-    spots: ['#FF2E4C', '#3CF2FF', '#FFB547'],
-    extra: '#D4AF37',
-    debug: '#ffb547',
     rival: 'HEADLINER',
     boss: 'MARQUEE',
     tool: "tube-bender's torch",
-    plate: 'Neon',
-    wipe: 'neon flick-on',
-    line: 'neon tube',
-    lettering: 'tubes and Deco capitals',
+    ink: 'Neon cyan',
+    line: '#45f0ff',
     sets: [
       { id: 'letters', name: 'Neon letters', n: 20 },
       { id: 'cards', name: 'Window cards', n: 12 },
       { id: 'tiles', name: 'Constellation tiles', n: 12 },
     ],
-    // theatregoers and commuters: night navy, black, limestone, an usher's burgundy, Deco gold, a red coat, sky blue
     wardrobe: {
       shirts: ['#0B1033', '#1c1c22', '#E7DCC6', '#7a1f2e', '#c9a43c', '#d94c3d', '#2a5c8a', '#5a5f6a', '#ece6d6'],
       pants: ['#141414', '#1b2036', '#3a3f4a', '#6b5a44', '#0B1033'],
@@ -141,23 +103,15 @@ export const MEDIA = [
   },
   {
     id: 'picture',
-    name: 'The Picture Book',
+    name: 'Uptown',
     district: 'uptown',
-    rate: 12,
+    tone: { warm: '#fbe8ae', cool: '#4c847c', air: '#a8cdb4' },
     hoods: ['MN6491', 'MN0701', 'MN0702', 'MN0703', 'MN0801', 'MN0802', 'MN0803'],
-    // cold-press paper, sepia pen; washes: leaf green, cerulean, coral; lavender for the shadows.  Night: an indigo wash with gouache
-    day: { paper: '#F7F1E3', ink: '#5B4636', key: '#5B4636' },
-    night: { paper: '#262B57', ink: '#F7F1E3', key: '#121530' },
-    spots: ['#7FA36B', '#8DB6D9', '#E98A6D'],
-    extra: '#B9B2D6',
-    debug: '#7fa36b',
     rival: 'FIELD NOTES',
     boss: 'CANOPY',
     tool: 'sable brush',
-    plate: 'Watercolour',
-    wipe: 'page turn',
-    line: 'wet brush',
-    lettering: 'brush',
+    ink: 'New leaf',
+    line: '#9fe070',
     sets: [
       { id: 'leaves', name: 'Pressed leaves', n: 20 },
       { id: 'birds', name: 'Bird sketch cards', n: 15 },
@@ -171,23 +125,15 @@ export const MEDIA = [
   },
   {
     id: 'relief',
-    name: 'The Relief Print',
+    name: 'Harlem & The Heights',
     district: 'harlem',
-    rate: 12,
+    tone: { warm: '#ee9f6c', cool: '#79556f', air: '#d3a99c' },
     hoods: ['MN0901', 'MN0902', 'MN0903', 'MN1001', 'MN1002', 'MN1101', 'MN1102', 'MN1191', 'MN1201', 'MN1202', 'MN1203', 'MN1291', 'MN1292'],
-    // linen and umber; colour blocks: poster red, teal, brass; mural green.  Night: dusk violet stock, brass lines
-    day: { paper: '#EFE4CF', ink: '#2A1D17', key: '#2A1D17' },
-    night: { paper: '#4E3A78', ink: '#E0B04A', key: '#160E1C' },
-    spots: ['#D1342F', '#4FA3A5', '#E0B04A'],
-    extra: '#3E8E5E',
-    debug: '#d1342f',
     rival: 'SUGAR',
     boss: 'HALCYON PRIME',
     tool: 'gouge',
-    plate: 'Relief',
-    wipe: 'press roller',
-    line: 'carved gouge',
-    lettering: 'wood type',
+    ink: 'Violet',
+    line: '#a879ff',
     sets: [
       { id: 'blocks', name: 'Linocut blocks', n: 20 },
       { id: 'labels', name: 'Record labels', n: 12 },
@@ -205,7 +151,7 @@ export const MEDIUM_BY_HOOD = {};
 MEDIA.forEach((m, i) => {
   for (const h of m.hoods) MEDIUM_BY_HOOD[h] = i;
 });
-/** The six districts the campaign can hold, in the order of MEDIA (one medium each). */
+/** The six districts the campaign can hold, in the order of MEDIA (one row each). */
 export const DISTRICTS = MEDIA.map((m) => m.district);
 
 /** The districts named by ?held= (all, none, or a comma list of district ids), for screenshots and tests. */
@@ -219,7 +165,7 @@ export function heldFromQuery(search) {
     .filter(Boolean);
 }
 
-// Quiet ground: memorials and burial grounds.  The medium there is calm (no boil, no spot inks), nothing is placed
+// Quiet ground: memorials and burial grounds.  Nothing is placed
 // there to find or race through, and no sound words are lettered over it.  r in metres.
 /** Neighbourhoods whose shop signs carry Traditional Chinese as well as English (Chinatown). */
 export const SIGN_HOODS = ['MN0301'];
@@ -240,11 +186,25 @@ const CELL = 30; // metres per texel
 const BLUR = 2; // box radius in cells; three passes come close to a Gaussian (about 150 m of blend)
 // the held map is finer: held and free ground meet along a band of about 40 m (two passes of a three-cell box)
 const HCELL = 15;
-const WAVE_T = 3; // seconds for the colour to flood back across a district
+const FREE_T = 5.2; // seconds for the colour to flood back across a district won back: long enough to be watched from the roofs (game.js _freed)
+const WAVE_T = 3; // ...and for Halcyon to drain one, or so
+const SPLASH_T = 1.1; // ...and for a delivery's blot to burst
 const FADE_T = 0.6; // with reduced motion the district fades back instead
 const WAVE_R0 = 60; // the wave's radius grows as r0 (e^kt - 1): a few blocks in the first second, the whole district by the end
 /** The liberation wave's soft front, in metres, at radius r (wider as it travels, so it still reads far off). */
 export const waveBand = (r) => 16 + r * 0.07;
+const BLOT_EDGE = 34; // metres a blot's edge takes to fade (a little over two cells of the held map)
+/** How far inside a blot [x, z, radius] a point is, 0 to 1: a ragged ink blot, its lobes set by where it fell. */
+export function blotAt(q, x, z) {
+  const dx = x - q[0],
+    dz = z - q[1],
+    d = Math.hypot(dx, dz);
+  if (d > q[2] * 1.2 + BLOT_EDGE) return 0;
+  const a = Math.atan2(dz, dx),
+    p = q[0] * 0.7 + q[1] * 1.3,
+    r = q[2] * (1 + 0.09 * Math.sin(3 * a + p) + 0.06 * Math.sin(5 * a - p * 1.7) + 0.04 * Math.sin(9 * a + p * 0.3));
+  return clamp01((r - d) / BLOT_EDGE + 0.5);
+}
 
 // even-odd scanline fill of one neighbourhood's rings into a grid (so islands and holes come out right)
 function rasterize(h, out, m, x0, z0, cell, W, H) {
@@ -274,7 +234,7 @@ function emptyTexture() {
   return t;
 }
 
-/** The district map: which medium every point of the island is printed in. */
+/** The district map: which district every point of the island is in. */
 export class MediaMap {
   constructor(hoods, project) {
     let minx = 1e9,
@@ -294,7 +254,7 @@ export class MediaMap {
     this.z0 = minz - pad;
     const W = (this.W = Math.ceil((maxx - minx + 2 * pad) / CELL)),
       H = (this.H = Math.ceil((maxz - minz + 2 * pad) / CELL));
-    // 1. paint every neighbourhood's medium into a label grid (even-odd scanline fill, so islands and holes come out right)
+    // 1. paint every neighbourhood's district into a label grid (even-odd scanline fill, so islands and holes come out right)
     const label = new Int8Array(W * H).fill(-1);
     const fill = (h, out, m) => rasterize(h, out, m, this.x0, this.z0, CELL, W, H);
     this.unmapped = [];
@@ -310,7 +270,7 @@ export class MediaMap {
     const script = new Uint8Array(W * H);
     for (const h of hoods) if (SIGN_HOODS.includes(h.id)) fill(h, script, 255);
     this.script = script;
-    // 2. water and everything off the map take the medium of the nearest land (breadth-first from the coast)
+    // 2. water and everything off the map take the district of the nearest land (breadth-first from the coast)
     const q = new Int32Array(W * H);
     let head = 0,
       tail = 0;
@@ -338,7 +298,7 @@ export class MediaMap {
       }
     }
     this.label = label;
-    // 3. one weight per medium, blurred, so neighbouring districts meet along a soft band
+    // 3. one weight per district, blurred, so neighbouring districts meet along a soft band
     const N = MEDIA.length,
       wts = [];
     for (let m = 0; m < N; m++) {
@@ -362,7 +322,7 @@ export class MediaMap {
         }
     }
     this.quietW = quiet;
-    // 5. pack: media 0-3 in A, media 4-5 and quiet in B
+    // 5. pack: districts 0-3 in A, 4-5 and quiet in B
     const A = new Uint8Array(W * H * 4),
       B = new Uint8Array(W * H * 4);
     for (let i = 0; i < W * H; i++) {
@@ -392,9 +352,11 @@ export class MediaMap {
     this.dlabel = new Int8Array(HW * HH).fill(-1);
     for (const h of hoods) if (MEDIUM_BY_HOOD[h.id] !== undefined) rasterize(h, this.dlabel, MEDIUM_BY_HOOD[h.id], this.hx0, this.hz0, HCELL, HW, HH);
     this.heldSet = new Set();
+    this.paint = []; // held ground whose colour is back, a delivery at a time: [x, z, radius]
+    this.stain = []; // free ground going grey again, in a district Halcyon is contesting
     this.wave = null;
     this._dw = []; // each district's soft mask at 15 m, built the first time it is held
-    // what the print pass reads (src/player/motionfx.js shares these objects): the held map (red: every held
+    // what the final pass reads (src/player/motionfx.js shares these objects): the held map (red: every held
     // district, green: the one being freed), its box, the wave (x, z, radius, fade) and whether anything is held
     this.heldUniforms = {
       uHeldMap: { value: emptyTexture() },
@@ -419,21 +381,53 @@ export class MediaMap {
   }
   /** The district whose liberation wave is playing, or null. */
   get liberating() {
-    return this.wave ? this.wave.id : null;
+    return this.wave && this.wave.kind === 'free' ? this.wave.id : null;
   }
-  /** Anything held, or a wave playing: the print pass then runs in every look. */
+  /** Anything held, or a wave playing: the final pass then has a grade to lay. */
   get heldActive() {
-    return this.heldSet.size > 0;
+    return this.heldSet.size > 0 || this.stain.length > 0 || !!this.wave;
   }
-  /** Replace the held districts at once, with no animation (a wave in progress is dropped). ids: district ids. */
-  setHeld(ids) {
+  /**
+   * Replace the held districts at once, with no animation (a wave in progress is dropped).  ids: district ids.
+   * `paint`: blots [x, z, radius] of held ground whose colour is back (deliveries, src/game/run.js); `stain`: blots
+   * of free ground Halcyon is creeping back into (a contested district).
+   */
+  setHeld(ids, { paint = [], stain = [] } = {}) {
     const next = new Set();
     for (const id of ids || [])
       if (DISTRICTS.includes(id)) next.add(id);
       else console.warn('setHeld: no district called', id);
     this._endWave(false, false);
     this.heldSet = next;
+    this.paint = paint.map((q) => q.slice(0, 3));
+    this.stain = stain.map((q) => q.slice(0, 3));
     this._compose();
+  }
+  /** How far a point is inside any of a list of blots, 0 to 1. */
+  _in(list, x, z) {
+    let k = 0;
+    for (const q of list) if (k < 1) k = Math.max(k, blotAt(q, x, z));
+    return k;
+  }
+  /** How deep a point is in stained free ground, 0 to 1 (less what a wave is washing out of it). */
+  _stained(x, z) {
+    if (!this.stain.length) return 0;
+    const w = this.wave,
+      q = w && w.kind === 'wash' ? w.q : null;
+    let k = this._in(q ? this.stain.filter((s) => s !== q) : this.stain, x, z);
+    if (q && k < 1) k = Math.max(k, blotAt(q, x, z) * (1 - this._passed(x, z)));
+    return k;
+  }
+  /** How far the wave under way has come past a point, 0 to 1. */
+  _passed(x, z) {
+    const w = this.wave,
+      t = Math.min(1, w.t / w.T);
+    if (w.reduced) return w.kind === 'drain' ? 1 - t : t;
+    const r = this.waveRadius();
+    return clamp01((r - Math.hypot(x - w.x, z - w.z)) / waveBand(r) + 0.5);
+  }
+  _reduced() {
+    return typeof document !== 'undefined' && !!document.body && document.body.classList.contains('reduced');
   }
   /**
    * Free a held district: colour floods back across it from the world point (x, z) over about three seconds (a quick
@@ -442,10 +436,67 @@ export class MediaMap {
    * Resolves true when the district is free, false if it was not held or setHeld cut the wave short.
    */
   liberate(id, x, z) {
-    if (this.wave && this.wave.id === id) return this.wave.promise;
+    if (this.liberating === id) return this.wave.promise;
     if (!this.heldSet.has(id) || !Number.isFinite(x) || !Number.isFinite(z)) return Promise.resolve(false);
     if (this.wave) this._endWave(true, false);
-    // how far the colour has to travel: to the district's farthest cell, plus the front and the soft border
+    return this._startWave({ kind: 'free', id, x, z, far: this._reach(id, x, z), T: FREE_T });
+  }
+  /**
+   * The other way about, once per save: Halcyon takes a district.  It must be free; its colour drains in from the far
+   * edges toward (x, z) and stops short, leaving a blot of `keep` metres round that point.  Resolves when it has.
+   */
+  drain(id, x, z, keep = 150) {
+    if (this.wave) this._endWave(true, false);
+    this.heldSet.add(id);
+    return this._startWave({ kind: 'drain', id, x, z, far: this._reach(id, x, z), T: WAVE_T * 1.25, q: [x, z, keep] });
+  }
+  /**
+   * A delivery's blot: colour bursts back over about `r` metres of held ground round (x, z) in a second, and stays.
+   * `from`: where it starts from, when that is not its middle.  Returns the blot, or null when nothing there is held.
+   */
+  splash(x, z, r, from = null) {
+    const id = this.districtAt(x, z);
+    if (!Number.isFinite(r) || !this.heldSet.has(id) || this.liberating) return null;
+    if (this.wave) this._endWave(true);
+    const q = [Math.round(x), Math.round(z), Math.round(r)],
+      a = from || { x, z };
+    this._startWave({ kind: 'splash', id, x: a.x, z: a.z, far: Math.hypot(a.x - x, a.z - z) + r * 1.25 + 40, T: SPLASH_T, q });
+    return q;
+  }
+  /**
+   * A delivery in a raided district: the stain at (x, z), or the nearest to it, is washed out from there.
+   * Returns that stain, or null when there is none.
+   */
+  wash(x, z) {
+    if (this.liberating || !this.stain.length) return null;
+    if (this.wave) this._endWave(true);
+    let q = null,
+      best = Infinity;
+    for (const s of this.stain) {
+      const d = Math.hypot(s[0] - x, s[1] - z) - s[2] * 0.7;
+      if (d < best) {
+        best = d;
+        q = s;
+      }
+    }
+    if (!q) return null;
+    this._startWave({ kind: 'wash', id: this.districtAt(q[0], q[1]), x, z, far: Math.hypot(q[0] - x, q[1] - z) + q[2] * 1.25 + 40, T: SPLASH_T, q });
+    return q;
+  }
+  /** Somewhere in a district for a stain: [x, z, radius] within `c.r` of (c.x, c.z), clear of the ones it has, or null. */
+  spotFor(id, c, taken = [], rnd = Math.random) {
+    for (let i = 0; i < 80; i++) {
+      const a = rnd() * Math.PI * 2,
+        d = Math.sqrt(rnd()) * c.r,
+        x = Math.round(c.x + Math.cos(a) * d),
+        z = Math.round(c.z + Math.sin(a) * d),
+        clear = 420 - i * 3;
+      if (this.districtAt(x, z) === id && taken.every((q) => Math.hypot(q[0] - x, q[1] - z) > clear)) return [x, z, Math.round(230 + rnd() * 60)];
+    }
+    return null;
+  }
+  /** How far colour has to travel to cover a district from (x, z): its farthest cell, plus the front and the soft border. */
+  _reach(id, x, z) {
     const mi = DISTRICTS.indexOf(id),
       W = this.HW,
       lab = this.dlabel;
@@ -457,21 +508,25 @@ export class MediaMap {
         far = Math.max(far, dx * dx + dz * dz);
       }
     far = Math.sqrt(far) + 90;
-    far += waveBand(far) * 1.8;
-    const reduced = typeof document !== 'undefined' && !!document.body && document.body.classList.contains('reduced');
+    return far + waveBand(far) * 1.8;
+  }
+  _startWave(w) {
+    const reduced = this._reduced();
     let done;
     const p = new Promise((r) => (done = r));
-    this.wave = { id, x, z, t: 0, far, reduced, T: reduced ? FADE_T : WAVE_T, done, promise: p };
-    this._compose();
+    this.wave = { ...w, t: 0, reduced, T: reduced ? FADE_T : w.T, done, promise: p };
+    this._compose(w.kind === 'splash' || w.kind === 'wash');
     return p;
   }
-  /** Is this point in a held district?  During a wave, ground the colour has already reached is free. */
+  /** Is this point in a held district?  Ground won back is free, and during a wave so is what the colour has reached. */
   isHeld(x, z) {
     const id = this.districtAt(x, z);
-    if (!id || !this.heldSet.has(id)) return false;
+    if (!id) return false;
+    if (!this.heldSet.has(id)) return this._stained(x, z) > 0.5;
+    if (this.paint.length && this._in(this.paint, x, z) > 0.5) return false;
     const w = this.wave;
-    if (w && w.id === id) {
-      if (w.reduced) return w.t < w.T * 0.5;
+    if (w && w.id === id && !(w.kind === 'splash' && blotAt(w.q, x, z) <= 0.5)) {
+      if (w.reduced) return w.t < w.T * 0.5 === (w.kind !== 'drain');
       const r = this.waveRadius();
       return Math.hypot(x - w.x, z - w.z) > r - waveBand(r) * 0.5;
     }
@@ -481,10 +536,17 @@ export class MediaMap {
   waveRadius() {
     const w = this.wave;
     if (!w || w.reduced) return 0;
-    const k = Math.log(1 + w.far / WAVE_R0) / w.T;
-    return WAVE_R0 * (Math.exp(k * Math.min(w.t, w.T)) - 1);
+    // a splash bursts and settles; the wave across a district gathers as it goes (and a drain is that run backwards)
+    if (w.kind === 'splash' || w.kind === 'wash') {
+      const u = 1 - Math.min(1, w.t / w.T);
+      return w.far * (1 - u * u * u);
+    }
+    const k = Math.log(1 + w.far / WAVE_R0) / w.T,
+      t = w.kind === 'drain' ? w.T - w.t : w.t,
+      r = WAVE_R0 * (Math.exp(k * Math.max(0, Math.min(t, w.T))) - 1);
+    return w.kind === 'drain' ? Math.max(r, w.q[2]) : r;
   }
-  /** Moves the wave on (the print pass calls it every drawn frame, so a wave waits while a paper screen covers the city). */
+  /** Moves the wave on (the final pass calls it every drawn frame, so a wave waits while a full page covers the city). */
   tick(dt) {
     const w = this.wave;
     if (!w) return;
@@ -492,32 +554,27 @@ export class MediaMap {
     if (w.t >= w.T) this._endWave(true);
     else this._waveUniform();
   }
-  /** weights(), with the media of held districts taken out (a held district never shows its medium). */
+  /** weights(), with held ground taken out (held ground has no lean of its own). */
   liveWeights(x, z, out) {
     out = this.weights(x, z, out);
-    if (!this.heldSet.size) return out;
-    const w = this.wave;
+    if (!this.heldActive) return out;
+    const w = this.wave,
+      paint = this.paint.length ? this._in(this.paint, x, z) : 0,
+      stain = this._stained(x, z);
     for (let m = 0; m < out.length; m++) {
       const id = DISTRICTS[m];
-      if (!this.heldSet.has(id)) continue;
+      if (!this.heldSet.has(id)) {
+        out[m] *= 1 - stain;
+        continue;
+      }
+      let free = paint;
       if (w && w.id === id) {
-        // the medium comes back with the colour: once the wave has passed this point
-        if (w.reduced) out[m] *= Math.min(1, w.t / w.T);
-        else {
-          const r = this.waveRadius(),
-            b = waveBand(r);
-          out[m] *= clamp01((r - Math.hypot(x - w.x, z - w.z)) / b + 0.5);
-        }
-      } else out[m] = 0;
-    }
-    return out;
-  }
-  /** A copy of a weights array with the media of held districts scaled out (a wave's district by its progress). */
-  liveScale(w, out = []) {
-    for (let m = 0; m < w.length; m++) {
-      const id = DISTRICTS[m],
-        wv = this.wave;
-      out[m] = !this.heldSet.has(id) ? w[m] : wv && wv.id === id ? w[m] * Math.min(1, wv.t / wv.T) : 0;
+        // the lean comes back with the colour: once the wave has passed this point
+        let k = this._passed(x, z);
+        if (w.kind === 'splash') k *= blotAt(w.q, x, z);
+        free = Math.max(free, k);
+      }
+      out[m] *= free;
     }
     return out;
   }
@@ -526,8 +583,11 @@ export class MediaMap {
     const w = this.wave;
     if (!w) return;
     this.wave = null;
-    if (done) this.heldSet.delete(w.id);
-    if (compose) this._compose();
+    if (w.kind === 'free') {
+      if (done) this.heldSet.delete(w.id);
+    } else if (w.kind === 'wash') this.stain = this.stain.filter((q) => q !== w.q);
+    else this.paint.push(w.q); // a splash (or what a drain leaves) stays, however its wave ended
+    if (compose) this._compose(w.kind === 'splash', w.kind === 'wash' ? w.q : null);
     w.done(done);
   }
   _waveUniform() {
@@ -535,10 +595,181 @@ export class MediaMap {
       u = this.heldUniforms.uHeldWave.value;
     if (!w) u.set(0, 0, -1, 0);
     else if (w.reduced) {
-      const k = Math.min(1, w.t / w.T);
+      const k = w.kind === 'drain' ? 1 - Math.min(1, w.t / w.T) : Math.min(1, w.t / w.T);
       u.set(w.x, w.z, -1, k * k * (3 - 2 * k));
     } else u.set(w.x, w.z, Math.max(0.01, this.waveRadius()), 0);
   }
+  /** How much of a district is in colour, 0 to 1 (its blots; a free one is all of it, less any stains). */
+  inked(id) {
+    const mi = DISTRICTS.indexOf(id),
+      held = this.heldSet.has(id),
+      list = held ? this.paint : this.stain;
+    let n = 0,
+      k = 0;
+    for (let i = 0; i < this.dlabel.length; i += 3) {
+      if (this.dlabel[i] !== mi) continue;
+      n++;
+      if (list.length) k += this._in(list, this.hx0 + ((i % this.HW) + 0.5) * HCELL, this.hz0 + (((i / this.HW) | 0) + 0.5) * HCELL);
+    }
+    return n ? (held ? k / n : 1 - k / n) : 0;
+  }
+  /**
+   * A small map of a district as it stands: the ground in colour in its own inks, the rest in Halcyon's grey, and
+   * `fresh` blots (this shift's) ringed.  Drawn into a canvas of its own shape, `px` pixels to a 15 m cell.
+   */
+  sketch(id, px = 2, fresh = []) {
+    const mi = DISTRICTS.indexOf(id),
+      W = this.HW,
+      lab = this.dlabel,
+      held = this.heldSet.has(id),
+      list = held ? this.paint : this.stain;
+    let x0 = W,
+      x1 = 0,
+      y0 = this.HH,
+      y1 = 0;
+    for (let i = 0; i < lab.length; i++) {
+      if (lab[i] !== mi) continue;
+      const x = i % W,
+        y = (i / W) | 0;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    // the land and what is yours of it, softened over a few cells and cut again at the half: clean shapes in two
+    // flat colours with one line round the whole, whatever steps the grid underneath has
+    const w = x1 - x0 + 11,
+      h = y1 - y0 + 11,
+      Z = px * 1.5;
+    let land = new Float32Array(w * h),
+      mine = new Float32Array(w * h);
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        if (lab[y * W + x] !== mi) continue;
+        const i = (y - y0 + 5) * w + x - x0 + 5;
+        land[i] = 1;
+        mine[i] = this._in(list, this.hx0 + (x + 0.5) * HCELL, this.hz0 + (y + 0.5) * HCELL) > 0.5 === held ? 1 : 0;
+      }
+    for (let k = 0; k < 2; k++) (land = blur(land, w, h, 4)), (mine = blur(mine, w, h, 4));
+    const c = document.createElement('canvas');
+    c.width = w * Z;
+    c.height = h * Z;
+    const g = c.getContext('2d'),
+      img = g.createImageData(c.width, c.height),
+      at = (m, x, y) => {
+        const i = Math.min(w - 2, Math.max(0, Math.floor(x))),
+          j = Math.min(h - 2, Math.max(0, Math.floor(y))),
+          u = x - i,
+          v = y - j,
+          o = j * w + i;
+        return (m[o] * (1 - u) + m[o + 1] * u) * (1 - v) + (m[o + w] * (1 - u) + m[o + w + 1] * u) * v;
+      },
+      cut = (f, k, soft) => Math.min(1, Math.max(0, (f - k) / soft + 0.5));
+    for (let y = 0; y < c.height; y++)
+      for (let x = 0; x < c.width; x++) {
+        const fx = (x + 0.5) / Z - 0.5,
+          fy = (y + 0.5) / Z - 0.5,
+          f = at(land, fx, fy),
+          a = cut(f, 0.36, 0.05),
+          edge = 1 - cut(f, 0.58, 0.05),
+          m = cut(at(mine, fx, fy) / Math.max(f, 0.01), 0.5, 0.1),
+          o = (y * c.width + x) * 4;
+        for (let k = 0; k < 3; k++) {
+          const fill = [104, 118, 143][k] * (1 - m) + [69, 208, 193][k] * m;
+          img.data[o + k] = fill * (1 - edge) + [233, 237, 242][k] * edge;
+        }
+        img.data[o + 3] = a * 255;
+      }
+    g.putImageData(img, 0, 0);
+    g.lineWidth = Z * 0.5;
+    g.strokeStyle = '#ffffff';
+    for (const q of fresh) {
+      g.beginPath();
+      g.arc(((q[0] - this.hx0) / HCELL - x0 + 5) * Z, ((q[1] - this.hz0) / HCELL - y0 + 5) * Z, (q[2] / HCELL) * Z, 0, 7);
+      g.stroke();
+    }
+    return c;
+  }
+
+  /**
+   * The whole island lying on its side, the Battery to the left: six districts with a line of water between them, in
+   * colour as far as each is yours, in Halcyon's grey where it is not, in coral where it has been raided.
+   * `w` is the width of the canvas in pixels; it is as tall as the island comes out.
+   */
+  island(w, raided = null) {
+    const W = this.HW,
+      H = this.HH,
+      lab = this.dlabel,
+      N = DISTRICTS.length;
+    let x0 = W,
+      x1 = 0,
+      y0 = H,
+      y1 = 0;
+    for (let i = 0; i < lab.length; i++) {
+      if (lab[i] < 0) continue;
+      const x = i % W,
+        y = (i / W) | 0;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    // every other cell is plenty at this size; soft shapes, cut at the half, as on the end-of-shift map
+    const S = 2,
+      gw = Math.ceil((x1 - x0 + 1) / S) + 8,
+      gh = Math.ceil((y1 - y0 + 1) / S) + 8,
+      land = DISTRICTS.map(() => new Float32Array(gw * gh)),
+      mine = DISTRICTS.map(() => new Float32Array(gw * gh));
+    for (let j = 0; j < gh - 8; j++)
+      for (let i = 0; i < gw - 8; i++) {
+        const x = Math.min(x1, x0 + i * S),
+          y = Math.min(y1, y0 + j * S),
+          d = lab[y * W + x];
+        if (d < 0) continue;
+        const held = this.heldSet.has(DISTRICTS[d]),
+          o = (j + 4) * gw + i + 4;
+        land[d][o] = 1;
+        mine[d][o] = this._in(held ? this.paint : this.stain, this.hx0 + (x + 0.5) * HCELL, this.hz0 + (y + 0.5) * HCELL) > 0.5 === held ? 1 : 0;
+      }
+    for (let d = 0; d < N; d++) for (let k = 0; k < 2; k++) (land[d] = blur(land[d], gw, gh, 2)), (mine[d] = blur(mine[d], gw, gh, 2));
+    const k = gh / w, // grid cells to a pixel: the island's length runs along the canvas
+      c = document.createElement('canvas');
+    c.width = w;
+    c.height = Math.round(gw / k);
+    const g = c.getContext('2d'),
+      img = g.createImageData(c.width, c.height),
+      at = (m, x, y) => {
+        const i = Math.min(gw - 2, Math.max(0, Math.floor(x))),
+          j = Math.min(gh - 2, Math.max(0, Math.floor(y))),
+          u = x - i,
+          v = y - j,
+          o = j * gw + i;
+        return (m[o] * (1 - u) + m[o + 1] * u) * (1 - v) + (m[o + gw] * (1 - u) + m[o + gw + 1] * u) * v;
+      },
+      cut = (f, e) => Math.min(1, Math.max(0, f / e + 0.5));
+    for (let py = 0; py < c.height; py++)
+      for (let px = 0; px < c.width; px++) {
+        const x = (py + 0.5) * k, // west is up
+          y = gh - (px + 0.5) * k; // and south is left
+        let best = -1,
+          f = 0,
+          next = 0;
+        for (let d = 0; d < N; d++) {
+          const v = at(land[d], x, y);
+          if (v > f) (next = f), (f = v), (best = d);
+          else if (v > next) next = v;
+        }
+        if (best < 0) continue;
+        const o = (py * c.width + px) * 4,
+          own = DISTRICTS[best] === raided ? 0 : cut(at(mine[best], x, y) / Math.max(f, 0.01) - 0.5, 0.2),
+          off = DISTRICTS[best] === raided ? [255, 112, 92] : [84, 96, 118];
+        for (let q = 0; q < 3; q++) img.data[o + q] = off[q] * (1 - own) + [69, 208, 193][q] * own;
+        img.data[o + 3] = 255 * cut(f - 0.5, k * 0.25) * cut(f - next - 0.22, k * 0.25);
+      }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
   // one district's soft mask at 15 m: the land, reaching two cells out over the water so the land keeps its colour
   // (or its grey) right to the waterline, then blurred into a band of about 40 m
   _maskOf(mi) {
@@ -562,25 +793,55 @@ export class MediaMap {
     for (let i = 0; i < out.length; i++) out[i] = Math.round(a[i] * 255);
     return (this._dw[mi] = out);
   }
-  // the held map: red is every held district, green the district being freed
-  _compose() {
+  // the held map: red is the held ground, green the part of it a wave is freeing.  `dab`: only a splash has come or
+  // gone, so only its own cells change (a delivery lands in the middle of a swing: no time to rebuild the island)
+  _compose(dab = false, washed = null) {
     const u = this.heldUniforms;
-    u.uHeldOn.value = this.heldSet.size ? 1 : 0;
+    u.uHeldOn.value = this.heldActive ? 1 : 0;
     this._waveUniform();
-    if (!this.heldSet.size) return;
+    if (!this.heldActive && !washed) return;
     const N = this.HW * this.HH,
       data = (this._hdata ||= new Uint8Array(N * 2)),
-      wi = this.wave ? DISTRICTS.indexOf(this.wave.id) : -1;
+      w = this.wave,
+      wi = w && w.kind !== 'splash' && w.kind !== 'wash' ? DISTRICTS.indexOf(w.id) : -1;
+    if (washed && this.heldTex) {
+      // a stain gone: its cells keep only what another stain has of them
+      this._blot(washed, (i) => {
+        if (this.dlabel[i] < 0 || this.heldSet.has(DISTRICTS[this.dlabel[i]])) return;
+        data[i * 2] = 255 * this._in(this.stain, this.hx0 + ((i % this.HW) + 0.5) * HCELL, this.hz0 + (((i / this.HW) | 0) + 0.5) * HCELL);
+        data[i * 2 + 1] = 0;
+      });
+      this.heldTex.needsUpdate = true;
+      return;
+    }
+    if (dab && this.heldTex) {
+      if (w) this._blot(w.q, (i, k) => (data[i * 2 + 1] = data[i * 2] * k));
+      else
+        this._blot(this.paint[this.paint.length - 1], (i, k) => {
+          data[i * 2] *= 1 - k;
+          data[i * 2 + 1] = 0;
+        });
+      this.heldTex.needsUpdate = true;
+      return;
+    }
     data.fill(0);
     for (const id of this.heldSet) {
-      const mi = DISTRICTS.indexOf(id),
-        a = this._maskOf(mi);
+      const a = this._maskOf(DISTRICTS.indexOf(id));
       for (let i = 0; i < N; i++) {
         const v = data[i * 2] + a[i];
         data[i * 2] = v > 255 ? 255 : v;
       }
-      if (mi === wi) for (let i = 0; i < N; i++) data[i * 2 + 1] = a[i];
     }
+    for (const q of this.paint) this._blot(q, (i, k) => (data[i * 2] *= 1 - k));
+    for (const q of this.stain)
+      this._blot(q, (i, k) => {
+        const m = this.dlabel[i];
+        if (m >= 0 && !this.heldSet.has(DISTRICTS[m])) data[i * 2] = Math.max(data[i * 2], 255 * k);
+      });
+    if (wi >= 0) {
+      const a = this._maskOf(wi);
+      for (let i = 0; i < N; i++) data[i * 2 + 1] = Math.min(a[i], data[i * 2]);
+    } else if (w) this._blot(w.q, (i, k) => (data[i * 2 + 1] = data[i * 2] * k));
     if (!this.heldTex) {
       const t = (this.heldTex = new THREE.DataTexture(data, this.HW, this.HH, THREE.RGFormat, THREE.UnsignedByteType));
       t.unpackAlignment = 1;
@@ -591,8 +852,21 @@ export class MediaMap {
     }
     this.heldTex.needsUpdate = true;
   }
+  /** Runs fn(cell, how far inside) over the cells of a blot. */
+  _blot(q, fn) {
+    const R = q[2] * 1.2 + BLOT_EDGE,
+      x0 = Math.max(0, Math.floor((q[0] - R - this.hx0) / HCELL)),
+      x1 = Math.min(this.HW - 1, Math.ceil((q[0] + R - this.hx0) / HCELL)),
+      y0 = Math.max(0, Math.floor((q[1] - R - this.hz0) / HCELL)),
+      y1 = Math.min(this.HH - 1, Math.ceil((q[1] + R - this.hz0) / HCELL));
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const k = blotAt(q, this.hx0 + (x + 0.5) * HCELL, this.hz0 + (y + 0.5) * HCELL);
+        if (k > 0) fn(y * this.HW + x, k);
+      }
+  }
 
-  /** Bilinear weights of every medium at a world point (what the shaders see). */
+  /** Bilinear weights of every district at a world point (what the shaders see). */
   weights(x, z, out = new Array(MEDIA.length).fill(0)) {
     const fx = (x - this.x0) / CELL - 0.5,
       fz = (z - this.z0) / CELL - 0.5;
@@ -608,7 +882,7 @@ export class MediaMap {
     }
     return out;
   }
-  /** The medium a point is printed in (the strongest weight). */
+  /** The district a point is in, as its index (the strongest weight). */
   mediumAt(x, z) {
     const cx = Math.max(0, Math.min(this.W - 1, Math.floor((x - this.x0) / CELL))),
       cz = Math.max(0, Math.min(this.H - 1, Math.floor((z - this.z0) / CELL)));
@@ -654,7 +928,7 @@ function blur(src, W, H, r) {
 }
 
 // --------------------------------------------------------------------------------------------- shader side
-/** Uniforms the world shaders and the print pass share (created empty; MediaMap fills them at load). */
+/** Uniforms the world shaders and the final pass share (created empty; MediaMap fills them at load). */
 export function mediaUniforms() {
   const empty = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
   empty.needsUpdate = true;
@@ -662,33 +936,8 @@ export function mediaUniforms() {
     uMediaA: { value: empty },
     uMediaB: { value: empty },
     uMediaBox: { value: new THREE.Vector4(0, 0, 1, 1) },
-    uMedia: { value: 1 },
     uSigns: { value: empty },
     uWords: { value: empty },
     uWordRows: { value: 0 },
   };
-}
-
-/** GLSL: read the district map at a world point.  a = media 0-3, b = media 4-5, quiet ground and the signs' script. */
-export const MEDIA_GLSL = /* glsl */ `
-uniform sampler2D uMediaA, uMediaB; uniform vec4 uMediaBox; uniform float uMedia;
-void mediaAt(vec2 xz, out vec4 a, out vec4 b){ vec2 uv = (xz - uMediaBox.xy) * uMediaBox.zw; a = texture2D(uMediaA, uv); b = texture2D(uMediaB, uv); }
-// held poses per second for the locals here: the Engraved Note and the Photocopy are drawn on threes, the rest on twos
-float mediaRate(vec2 xz){ vec4 a, b; mediaAt(xz, a, b); return a.x + a.y > .5 ? 8.0 : 12.0; }
-`;
-
-const lin = (hex) => {
-  const c = new THREE.Color(hex);
-  return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
-};
-/** The media's inks as GLSL constants (linear, like everything the print pass works in). */
-export function mediaInksGLSL() {
-  return MEDIA.map((m, i) =>
-    [
-      `const vec3 M${i}_P0 = ${lin(m.day.paper)}, M${i}_P1 = ${lin(m.night.paper)};`,
-      `const vec3 M${i}_I0 = ${lin(m.day.ink)}, M${i}_I1 = ${lin(m.night.ink)};`,
-      `const vec3 M${i}_K0 = ${lin(m.day.key)}, M${i}_K1 = ${lin(m.night.key)};`,
-      `const vec3 M${i}_S0 = ${lin(m.spots[0])}, M${i}_S1 = ${lin(m.spots[1])}, M${i}_S2 = ${lin(m.spots[2])}, M${i}_X = ${lin(m.extra)}, M${i}_D = ${lin(m.debug)};`,
-    ].join('\n'),
-  ).join('\n');
 }

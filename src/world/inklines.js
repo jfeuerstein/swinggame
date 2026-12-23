@@ -1,5 +1,5 @@
 // Ink linework for the city: every roof edge and every real building corner gets a
-// line of constant screen width, the way a poster artist outlines a block before
+// line of constant screen width, the way an illustrator outlines a block before
 // filling it.  Lines are camera-facing ribbons expanded in the vertex shader, take
 // the same haze step as their building, and thin out to nothing in the far layers.
 import * as THREE from 'three';
@@ -12,13 +12,11 @@ export function setLineViewport(w, h, pr) {
 
 const VERT = /* glsl */ `
 attribute vec3 aB; attribute float aSide; attribute vec2 aCenter; attribute float aEnd;
-uniform vec2 uRes; uniform float uLineW, uPx, uFogDensity, uPrint, uBoil, uRoofR;
-varying float vHaze; varying float vEnd; varying float vSeg;
-float lh(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+uniform vec2 uRes; uniform float uLineW, uPx, uFogDensity, uRoofR;
+varying float vHaze;
 void main(){
   // (a rooftop box's outline folds away with it where the modelled plant stands in: aEnd 2 and 3 mark those)
   if (aEnd > 1.5 && distance(cameraPosition.xz, aCenter) < uRoofR) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
-  vEnd = mod(aEnd, 2.0); vSeg = lh(position.xz + aB.xz);
   float fd = distance(cameraPosition.xz, aCenter) * uFogDensity;
   vHaze = 1.0 - exp(-fd * fd);
   vec4 va = viewMatrix * vec4(position, 1.0), vb = viewMatrix * vec4(aB, 1.0);
@@ -35,21 +33,19 @@ void main(){
   vec2 sa = ca.xy / ca.w * uRes, sb = cb.xy / cb.w * uRes;
   vec2 d = sb - sa; float L = length(d);
   vec2 n = L > 1e-4 ? vec2(-d.y, d.x) / L : vec2(0.0, 1.0);
-  float w = uLineW * uPx * (1.0 - smoothstep(.22, .62, vHaze));
-  // drawn, not plotted: each end of a line has its own pen pressure, and the whole line wobbles a hair on twos
-  w *= mix(1.0, mix(.45, 1.55, lh(position.xz * .37)), uPrint);
-  vec2 wob = (vec2(lh(position.xz + uBoil), lh(position.zx - uBoil * 1.3)) - .5) * .9 * uPx * uPrint;
-  ca.xy += (n * aSide * w + wob) / uRes * ca.w;
+  // near edges only: the line thins with distance and is gone where the air takes over
+  float w = uLineW * uPx * (1.0 - smoothstep(.05, .34, vHaze));
+  if (w < .12 * uPx) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  ca.xy += n * aSide * w / uRes * ca.w;
   gl_Position = ca;
 }`;
 
 const FRAG = /* glsl */ `precision highp float;
-varying float vHaze; varying float vEnd; varying float vSeg;
+varying float vHaze;
 ${INK_GLSL}
 void main(){
-  // the pen lifts now and then: a short gap in some lines
-  if (uPrint > .5 && vSeg < .45) { float g = fract(vEnd * (2.0 + floor(vSeg * 6.0)) + vSeg * 3.0); if (g > .8 && g < .9) discard; }
-  gl_FragColor = vec4(mix(uDeep, uHaze, layered(vHaze) * .94), 1.0);
+  // the line is a darker step of the hour's own shade, never black: only the courier is drawn in ink
+  gl_FragColor = vec4(air(lineInk(), layered(vHaze) * .96), 1.0);
   #include <colorspace_fragment>
 }`;
 

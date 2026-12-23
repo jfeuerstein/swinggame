@@ -91,7 +91,7 @@ export class World {
         n = (lat - o.lat) * o.mLat;
       return { x: e * cr - n * sr, z: -(e * sr + n * cr) };
     };
-    // which medium each district is printed in, from the real neighbourhood outlines
+    // which district every point is in, from the real neighbourhood outlines
     w.media = new MediaMap(places.hoods, w.project);
     w.env.useMedia(w.media);
     // the districts the Halcyon network holds: ?held=all or ?held=midtown,fidi for screenshots and tests (none by default)
@@ -109,7 +109,7 @@ export class World {
     w.render = new CityRenderer(w.city, scene, w.env, w.zone);
     w.ground.attachFarSkyline(w.render.material);
     w.furniture = await Furniture.load(scene, w.env, w.plan, w.city);
-    // the trees near the camera, modelled; the cards hand over to them through a halftone
+    // the trees near the camera, modelled; the cards hand over to them through a dither
     w.trees = new NearTrees(scene, w.env, w.ground.treeList, w.ground.treeNear);
     await w.trees.load();
     // the water towers on the roofs near the camera, modelled

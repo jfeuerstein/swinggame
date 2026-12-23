@@ -126,10 +126,15 @@ const LAYERED = [
   'foot_r',
 ];
 
+/** The most a reaching limb's elbow or knee comes round in a frame (rad). */
+const TURN = 0.35;
+
 export class BodyMotion {
   constructor(bones) {
     this.b = bones;
     this.list = Object.values(bones);
+    this.frame = 0;
+    this.bends = new Map(); // which way each limb that reaches was bending, and the frame it did
     const n = this.list.length;
     // (doubles: sync() compares them with the bones exactly)
     this.mix = new Float64Array(n * 4); // what the mixer last wrote to each bone
@@ -170,6 +175,7 @@ export class BodyMotion {
     const L = this.list,
       M = this.mix,
       F = this.left;
+    this.frame++;
     for (let i = 0; i < L.length; i++) {
       const q = L[i].quaternion,
         o = i * 4;
@@ -409,6 +415,17 @@ export class BodyMotion {
     _h.addScaledVector(_n, -_h.dot(_n));
     if (_h.lengthSq() < 1e-10) return;
     _h.normalize();
+    // a limb nearly straight can find itself bending the other way from one frame to the next: it comes round, it does not flip
+    const was = this.bends.get(a);
+    if (was && this.frame - was.at < 3) {
+      const t = was.n.angleTo(_h);
+      if (t > TURN)
+        _h.lerp(was.n, 1 - TURN / t)
+          .addScaledVector(_n, -_h.dot(_n))
+          .normalize();
+      was.n.copy(_h);
+      was.at = this.frame;
+    } else this.bends.set(a, { n: _h.clone(), at: this.frame });
     const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d),
       y = Math.sqrt(Math.max(0, l1 * l1 - x * x));
     _J.copy(_A).addScaledVector(_n, x).addScaledVector(_h, y);

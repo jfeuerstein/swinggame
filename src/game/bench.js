@@ -173,7 +173,7 @@ export class Bench {
     this.last = now;
     if (!prev || this.t < SETTLE) return;
     const g = this.game,
-      i = g.misprint.sceneInfo || {},
+      i = g.pass.sceneInfo || {},
       w = g.world,
       p = g.player.pos;
     this.frames.push({
@@ -279,18 +279,7 @@ export class Bench {
         (navigator.hardwareConcurrency || '?') +
         ' · installed ' +
         (matchMedia('(display-mode: standalone)').matches || navigator.standalone === true ? 'yes' : 'no'),
-      'Settings: quality ' +
-        s.quality +
-        ' · print ' +
-        (s.print === false ? 'clean' : 'comic') +
-        ' · media ' +
-        (s.media === false ? 'all comic' : 'on') +
-        ' · anim ' +
-        s.anim +
-        ' · fps cap ' +
-        (s.fpsCap || 'none') +
-        ' · motion ' +
-        s.motion,
+      'Settings: quality ' + s.quality + ' · anim ' + s.anim + ' · fps cap ' + (s.fpsCap || 'none') + ' · motion ' + s.motion,
       'Resolution scale: start ' +
         this.scale0.toFixed(2) +
         ', end ' +

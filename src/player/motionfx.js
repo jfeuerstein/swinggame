@@ -1,12 +1,10 @@
-// Motion graphics in the poster's language: speed lines that stream out from where
-// you are heading, printed rings and cracks where you land, a paper star where a line
-// bites, and a print-misregistration slip (the ink layers jump apart) on finds.
+// Motion graphics: pale speed lines that stream out from where you are heading, rings
+// and cracks where you land, a star where a line bites, and the final pass over the frame.
 import * as THREE from 'three';
 import { INK_GLSL } from '../world/sky.js';
-import { INK, keepComic } from '../core/toon.js';
+import { INK, keepColour } from '../core/toon.js';
 import { lineUniforms } from '../world/inklines.js';
-import { MEDIUM_GLSL, MEDIUM_MAIN, HELD_GLSL } from './mediumpass.js';
-import { mediaUniforms } from '../world/media.js';
+import { HELD_GLSL } from './heldpass.js';
 
 const N_LINES = 56;
 
@@ -38,17 +36,17 @@ export class SpeedLines {
       uAmt: { value: 0 },
       uT: { value: 0 },
       uCol: { value: new THREE.Color(INK.paper) },
-      uInk: { value: new THREE.Color(INK.ink) },
       uRes: lineUniforms.uRes,
       uPr: { value: 1 },
     };
     this.mesh = new THREE.Mesh(
       g,
-      keepComic(
+      keepColour(
         new THREE.ShaderMaterial({
           uniforms: this.uniforms,
           depthTest: false,
           depthWrite: false,
+          transparent: true,
           vertexShader: /* glsl */ `attribute vec3 aSeed; attribute vec2 aQ; uniform vec2 uVP, uRes; uniform float uAmt, uT, uPr; varying vec2 vQ;
         void main(){
           float asp = uRes.x / uRes.y;
@@ -57,17 +55,17 @@ export class SpeedLines {
           float ang = aSeed.x * 6.2832; vec2 dir = vec2(cos(ang), sin(ang));
           float ph = fract(aSeed.y * 3.7 + uT * (.9 + aSeed.z * .9));
           // spread over an ellipse the shape of the screen, so streaks hug every edge and leave the middle clear
-          float r0 = mix(.5, 1.35, ph);
+          float r0 = mix(.72, 1.4, ph);
           float len = (.18 + .36 * aSeed.z) * (.5 + uAmt) * (.6 + ph);
           vec2 e = normalize(dir * vec2(asp, 1.0));
           vec2 p = uVP * vec2(asp, 1.0) + dir * vec2(asp, 1.0) * r0 + e * len * aQ.x;
           dir = e;
-          float w = (3.6 + 4.0 * aSeed.z) * uPr / uRes.y * (1.0 - abs(aQ.x * 2.0 - 1.0) * .75);
+          float w = (2.4 + 3.0 * aSeed.z) * uPr / uRes.y * (1.0 - abs(aQ.x * 2.0 - 1.0) * .9);
           p += vec2(-dir.y, dir.x) * aQ.y * w;
           vQ = aQ; gl_Position = vec4(p.x / asp, p.y, 0.0, 1.0);
         }`,
-          fragmentShader: /* glsl */ `uniform vec3 uCol, uInk; varying vec2 vQ;
-        void main(){ gl_FragColor = vec4(abs(vQ.y) > .45 ? uInk : uCol, 1.0);
+          fragmentShader: /* glsl */ `uniform vec3 uCol; varying vec2 vQ;
+        void main(){ gl_FragColor = vec4(uCol, .42 * smoothstep(0.0, .5, vQ.x) * smoothstep(1.0, .8, vQ.x));
           #include <colorspace_fragment>
         }`,
         }),
@@ -78,7 +76,7 @@ export class SpeedLines {
     scene.add(this.mesh);
     this.amt = 0;
     this.burst = 0;
-    this.glint = 0; // seconds the lines print in gold (a good swing)
+    this.glint = 0; // seconds the lines run gold (a good swing)
   }
 
   update(dt, camera, player, tier, active, pr = 1) {
@@ -108,11 +106,13 @@ export class SpeedLines {
       u.y += (ty - u.y) * k;
     }
     this.glint = Math.max(0, this.glint - dt);
-    this.uniforms.uCol.value.set(tier >= 5 ? INK.red : tier >= 3 || this.glint > 0 ? INK.gold : INK.paper);
+    this.uniforms.uCol.value.set(INK.paper).lerp(GOLD, tier >= 3 || this.glint > 0 ? 0.6 : 0);
   }
 }
 
-/** Printed decals: landing rings, impact cracks, and the star where a line bites. */
+const GOLD = new THREE.Color(INK.gold);
+
+/** Flat decals: landing rings, impact cracks, and the star where a line bites. */
 export class Decals {
   constructor(scene, env) {
     this.scene = scene;
@@ -121,7 +121,7 @@ export class Decals {
     const mk = (geo, frag, billboard) => {
       const m = new THREE.Mesh(
         geo,
-        keepComic(
+        keepColour(
           new THREE.ShaderMaterial({
             uniforms: {
               ...env.uniforms,
@@ -152,14 +152,14 @@ export class Decals {
       return { m, t: 0, dur: 1 };
     };
     // expanding ring that thins to nothing
-    const RING = `float r = length(vP), w = mix(.22, .02, uK), aa = fwidth(r) * 1.2;
+    const RING = `float r = length(vP), w = mix(.1, .012, uK), aa = fwidth(r) * 1.2;
       float a = smoothstep(1.0 - w - aa, 1.0 - w, r) - smoothstep(1.0 - aa, 1.0, r); if (a < .5) discard; gl_FragColor = vec4(mix(uDeep, uInk, .5), 1.0);`;
-    // starburst crack that dissolves through a halftone
+    // starburst crack that dissolves through a dither
     const CRACK = `float r = length(vP), a = atan(vP.y, vP.x);
       float rays = abs(fract(a * 1.4324 + uSeed) - .5);            // 9 rays
       float jag = .035 + .02 * sin(r * 30.0 + uSeed * 9.0);
       float on = step(rays, jag * (1.2 - r)) * step(r, .95) + step(r, .16);
-      if (on < .5 || halftone(1.0 - smoothstep(.55, 1.0, uK)) < .5) discard;
+      if (on < .5 || fade(1.0 - smoothstep(.55, 1.0, uK)) < .5) discard;
       gl_FragColor = vec4(mix(uDeep, uInk, .6), 1.0);`;
     // eight-point paper star with an ink rim
     const STAR = `float r = length(vP), a = atan(vP.y, vP.x); float e = mix(.45, 1.0, pow(abs(cos(a * 4.0)), 6.0)) * (1.0 - uK * .3);
@@ -235,15 +235,11 @@ export class Decals {
   }
 }
 
-/** Print misregistration: for a moment the ink layers jump apart and settle back. */
-export class Misprint {
-  // The print pass.  With the comic print on, every frame goes through it: the scene is drawn to a target
-  // with its depth, and the composite separates the cyan and magenta plates by how far each pixel is from
-  // the hero's depth (a misregistered page instead of depth of field, so the hero stays crisp), and lays
-  // Ben-Day dots into the highlights.  A hit (perfect release, hard landing, a find) is a spike of the
-  // same slip.  With the print off the scene draws straight to the screen and only hits use the pass, and the
-  // districts the Halcyon network holds (src/world/media.js): while any is held, or a wave is freeing one, the pass
-  // runs in every look to print them machine-made.
+/** The last pass over the picture.  While any district is held (or a wave is freeing one) every frame goes through it:
+ * the scene is drawn to a target with its depth, each pixel is put back in the world, and the ground Halcyon holds
+ * loses its colour (src/player/heldpass.js), the sky with it.  A hit (a perfect release, a hard landing, a find) is a
+ * short punch in.  With the whole city free and nothing landing, the scene is drawn straight to the screen. */
+export class FinalPass {
   constructor(renderer) {
     this.renderer = renderer;
     this.t = 0;
@@ -251,166 +247,71 @@ export class Misprint {
     this.amp = 0;
     this.rt = null;
     this.scale = 1;
-    this.print = false;
-    this.heroZ = 10;
     this.scene = new THREE.Scene();
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
         tMap: { value: null },
         tDepth: { value: null },
-        uOff: { value: new THREE.Vector2() },
         uZoom: { value: 0 },
-        uPrint: { value: 0 },
-        uHeroZ: { value: 10 },
-        uNear: { value: 0.4 },
-        uFar: { value: 26000 },
-        uRes: { value: new THREE.Vector2(1, 1) },
-        uPx: { value: 1 },
-        uPaper: { value: new THREE.Color(INK.paper) },
-        uInk: { value: new THREE.Color(INK.ink) },
-        // the grade: the time of day's shade and deep inks (shared with the world, see attachEnv) and the Flow heat
-        uShade: { value: new THREE.Color('#3f7198') },
-        uDeep: { value: new THREE.Color('#173a5c') },
-        uFlow: { value: 0 },
-        uTempo: { value: 0 },
-        uNight: { value: 0 },
-        uHot: { value: new THREE.Color('#ff3d7f') },
-        uGold: { value: new THREE.Color(INK.gold) },
-        // the district media (src/player/mediumpass.js): the camera to put pixels back in the world, the media where the camera is (for the sky)
-        ...mediaUniforms(),
+        uAir: { value: new THREE.Color() },
         uProjInv: { value: new THREE.Matrix4() },
         uCamMat: { value: new THREE.Matrix4() },
-        uCamPos: { value: new THREE.Vector3() },
-        uCamA: { value: new THREE.Vector4() },
-        uCamB: { value: new THREE.Vector4() },
-        uHero: { value: new THREE.Vector4() },
-        uBoilM: { value: 0 },
-        uMediaDebug: { value: 0 },
-        uNightM: { value: 0 },
-        uPlate: { value: -1 },
-        uForceM: { value: -1 },
+        uHeldSky: { value: 0 },
         // the held districts (src/world/media.js heldUniforms replaces these in attachMedia)
         uHeldMap: { value: null },
         uHeldBox: { value: new THREE.Vector4(0, 0, 1, 1) },
         uHeldWave: { value: new THREE.Vector4(0, 0, -1, 0) },
         uHeldOn: { value: 0 },
+        uHeldNight: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-      fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform vec2 uOff, uRes; uniform float uZoom, uPrint, uHeroZ, uNear, uFar, uPx, uFlow, uNight, uTempo; uniform vec3 uPaper, uInk, uShade, uDeep, uHot, uGold;
+      fragmentShader: /* glsl */ `uniform sampler2D tMap, tDepth; uniform float uZoom, uHeldSky; uniform mat4 uProjInv, uCamMat; uniform vec3 uAir;
         varying vec2 vUv;
-        float linZ(vec2 q){ float d = texture2D(tDepth, q).x; return (uNear * uFar) / (uFar - d * (uFar - uNear)); }
-        // the grade (comic print only): a film's colour script rather than a photograph's
-        vec3 grade(vec3 c){
-          float L0 = dot(c, vec3(.2126, .7152, .0722));
-          vec3 g0 = c;
-          // contrast: a gentle S around the middle, and a little more saturation
-          g0 = mix(g0, g0 * g0 * (3.0 - 2.0 * g0), .18);
-          g0 = mix(vec3(dot(g0, vec3(.2126, .7152, .0722))), g0, 1.08);
-          // shadows take the hour's hue (never grey): the shade ink, kept at the shadow's own brightness
-          float sh = 1.0 - smoothstep(.06, .42, L0);
-          vec3 tint = uShade / max(dot(uShade, vec3(.2126, .7152, .0722)), .04);
-          g0 = mix(g0, g0 * min(tint, vec3(1.8)), sh * .22);
-          // the deepest shade is printed in solid ink, as a comic's blacks are (lighter at night, so the night keeps its detail)
-          float inkK = 1.0 - smoothstep(.018, .05 - .02 * uNight, L0);
-          g0 = mix(g0, mix(uInk, uDeep, .25), inkK * .5);
-          return clamp(g0, 0.0, 1.0);
-        }
-        ${MEDIUM_GLSL}
         ${HELD_GLSL}
-        ${MEDIUM_MAIN}
         void main(){
           vec2 uv = (vUv - .5) * (1.0 - uZoom) + .5;
-          vec4 base4 = texture2D(tMap, uv);
-          vec3 base = base4.rgb;
-          // how far out of focus, in stops of distance from the hero (the hero's own depth stays in register)
-          float d = texture2D(tDepth, uv).x;
-          float z = (uNear * uFar) / (uFar - d * (uFar - uNear));
-          // held ground (the city only: not the sky, not what the comic layer keeps, not a variant cover's page)
-          float held = 0.0, fresh = 0.0;
-          if (uHeldOn > .5 && d < .99999 && uForceM < -.5) {
-            vec4 hv = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); hv /= hv.w;
-            float city = smoothstep(.6, .95, base4.a);
-            held = heldAt((uCamMat * hv).xyz, gl_FragCoord.xy / uPx, fresh) * city;
-            fresh *= city;
+          vec4 px = texture2D(tMap, uv);
+          vec3 c = px.rgb; float free = 1.0;
+          if (uHeldOn > .5) {
+            float d = texture2D(tDepth, uv).x, held = uHeldSky, fresh = 0.0;
+            if (d < .99999) {
+              vec4 q = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); q /= q.w;
+              held = heldAt((uCamMat * q).xyz, fresh);
+              // out past the island the ground is mostly air, and goes the way the sky does
+              held = mix(held, uHeldSky, smoothstep(1500.0, 2800.0, length(q.xyz)));
+            }
+            // the courier, the markers and Halcyon's own things (alpha 0) always keep their colour
+            float city = smoothstep(.6, .95, px.a);
+            // just behind a liberation wave the colour comes back a little richer than it will stay
+            c = mix(vec3(luma(c)), c, 1.0 + fresh * city * .4);
+            c = mix(c, heldGrade(c), held * city);
+            free = 1.0 - held * city;
           }
-          float stops = abs(log2(max(z, .3) / max(uHeroZ, 1.5)));
-          // the midground stays nearly in register; the plates part properly only well behind (or in front of) the hero
-          float reg = smoothstep(1.4, 5.0, stops) * uPrint * (1.0 - uTempo * .6); // a run of perfect releases pulls the plates into register
-          reg *= 1.0 - held;                                                         // a machine print is in perfect register
-          vec2 px = uPx / uRes;
-          // the cyan plate slips up-left and the magenta plate down-right, as on a badly registered press
-          vec2 oc = vec2(-1.0, .6) * px * .7 * reg + uOff * .9, om = vec2(1.0, -.45) * px * .7 * reg - uOff;
-          float r = texture2D(tMap, uv + oc).r, g = texture2D(tMap, uv + om).g;
-          vec3 c = vec3(r, g, base.b);
-          c = mix(c, grade(c), uPrint);
-          // held: printed machine-made; just behind a liberation wave the ink comes back fresh and a little richer
-          c = mix(vec3(luma(c)), c, 1.0 + fresh * .5);
-          c = mix(c, heldGrade(c), held);
-          // Flow heat: as the hero gets into it the light runs hot and the page edges warm up
-          {
-            float L0 = dot(c, vec3(.2126, .7152, .0722));
-            float edge = smoothstep(.36, .74, length((vUv - .5) * vec2(1.0, 1.25)));
-            vec3 g0 = mix(c, c * mix(vec3(1.0), uGold * 1.25, .5), smoothstep(.45, .9, L0) * uFlow * .4);
-            g0 = mix(g0, mix(g0, uHot * (.35 + L0), .55), edge * uFlow * .55);
-            c = mix(c, clamp(g0, 0.0, 1.0), uPrint);
-          }
-          // Ben-Day dots in the light: a 45 degree screen locked to the page, dots growing into the highlights
-          float L = dot(c, vec3(.2126, .7152, .0722));
-          vec2 q = gl_FragCoord.xy / (uPx * 5.0); q = vec2(q.x + q.y, q.x - q.y) * .7071;
-          float rr = length(fract(q) - .5);
-          // ink dots carry the falloff of the light (mid tones), the brightest highlights stay clean paper-white
-          float mid = smoothstep(.12, .3, L) * (1.0 - smoothstep(.55, .85, L));
-          // the print texture lives away from the focus, like the films' backgrounds; around the hero the page stays clean
-          float away = .25 + .75 * smoothstep(.1, 1.0, reg);
-          float dotm = 1.0 - smoothstep(-.05, .05, rr - .36 * sqrt(mid * away));
-          c *= 1.0 - dotm * mid * .07 * away * uPrint * (1.0 - held);
-          c = mix(c, c * 1.06 + .02, smoothstep(.7, .95, L) * uPrint);
-          // the district's medium: the city (alpha 1) is reprinted; the hero and the markers (alpha 0) keep the comic print
-          // a held district never shows its medium; the sky shows the medium of the camera's district while it is free
-          float mAmt = uMedia * uPrint * base4.a * (1.0 - held);
-          if (d >= .99999 && uForceM < -.5) mAmt *= clamp(uCamA.x + uCamA.y + uCamA.z + uCamA.w + uCamB.x + uCamB.y, 0.0, 1.0);
-          // the hero in a plate writes alpha 0.5 (src/core/toon.js keepHero): printed in the plate's medium, near the hero only
-          vec2 hq = (uv * 2.0 - 1.0 - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
-          float plated = uPlate > -.5 && uHero.w > 0.0 && dot(hq, hq) < .09 ? 1.0 - smoothstep(.025, .06, abs(base4.a - .502)) : 0.0;
-          if (plated > .5) mAmt = uPrint;
-          if (mAmt > .002) {
-            // the medium works from the registered colour (its own marks do the misregistering), with the comic's slip on top
-            vec3 gm = grade(base);
-            vec3 m = plated > .5 ? printPlate(uv, gm, d, z) : printMedium(uv, gm, d, z, base4.a);
-            m += (vec3(r, g, base.b) - base) * .5 * step(.5, reg);
-            c = mix(c, m, mAmt);
-          }
+          // where the city is free its colours are laid on a little fuller, by day most of all: the lights do it after dark
+          // (what is already strong is left alone)
+          float hi = max(c.r, max(c.g, c.b)), s = (hi - min(c.r, min(c.g, c.b))) / max(hi, .001);
+          c = max(mix(vec3(luma(c)), c, 1.0 + .5 * free * smoothstep(.6, .95, px.a) * (1.0 - .8 * uHeldNight) * (1.0 - smoothstep(.3, .75, s))), 0.0);
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
     });
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat));
   }
-  /** Share the world's time-of-day inks and Flow with the grade. */
+  /** Share the hour's air colour and its darkness, which the held grade follows. */
   attachEnv(env) {
-    const u = this.mat.uniforms;
-    u.uShade = env.uShade;
-    u.uDeep = env.uDeep;
-    u.uFlow = env.uFlow;
-    u.uTempo = env.uTempo;
-    u.uNight = env.uNight;
-    u.uNightM = env.uNight;
-    u.uHero = env.uHero;
-    u.uMediaA = env.uMediaA;
-    u.uMediaB = env.uMediaB;
-    u.uMediaBox = env.uMediaBox;
-    u.uMedia = env.uMedia;
+    for (const k of ['uAir', 'uShade', 'uHalf']) this.mat.uniforms[k] = env[k];
+    this.mat.uniforms.uHeldNight = env.uNight;
   }
-  /** The district map, for the media where the camera is (the sky is printed in the medium you are standing in), and the held districts. */
+  /** The held districts' map and wave. */
   attachMedia(map) {
     this.media = map;
     if (map && map.heldUniforms) Object.assign(this.mat.uniforms, map.heldUniforms);
   }
   hit(amp = 1, dur = 0.32) {
-    amp *= this.scale; // reduced motion turns the print slip down (or off)
+    amp *= this.scale; // reduced motion turns the punch off
     if (amp > 0.01 && amp >= this.amp * (1 - this.t / this.dur)) {
       this.amp = amp;
       this.t = 0;
@@ -444,49 +345,45 @@ export class Misprint {
     const r = this.renderer,
       media = this.media;
     if ((this._chk = (this._chk || 0) + 1) % 30 === 0) this._target(); // follow resizes in quiet frames
-    // a liberation wave moves on only while the city is drawn (it waits under a paper screen)
+    // a liberation wave moves on only while the city is drawn (it waits under a covered screen)
     if (media && media.tick) media.tick(dt);
     const hit = this.active,
       held = !!(media && media.heldActive);
-    if (!hit && !this.print && !held) {
+    if (!hit && !held) {
       r.render(scene, camera);
       this.sceneInfo = { calls: r.info.render.calls, triangles: r.info.render.triangles };
       return;
     }
     if (hit) this.t += dt;
-    const size = this._target(),
-      u = this.mat.uniforms;
-    const k = hit ? Math.max(0, 1 - this.t / this.dur) : 0,
-      e = k * k * this.amp;
-    u.uOff.value.set((7 / size.x) * e * r.getPixelRatio(), (-4 / size.y) * e * r.getPixelRatio());
-    u.uZoom.value = 0.018 * e;
-    u.uPrint.value = this.print ? 1 : 0;
-    u.uHeroZ.value = this.heroZ;
-    u.uNear.value = camera.near;
-    u.uFar.value = camera.far;
-    u.uRes.value.set(size.x, size.y);
-    u.uPx.value = r.getPixelRatio();
+    this._target();
+    const u = this.mat.uniforms,
+      k = hit ? Math.max(0, 1 - this.t / this.dur) : 0;
+    u.uZoom.value = 0.022 * k * k * this.amp;
     u.tMap.value = this.rt.texture;
     u.tDepth.value = this.rt.depthTexture;
-    if ((this.print && media) || held) {
-      // to put each pixel back in the world (for the media and the held map)
+    if (held) {
+      // to put each pixel back in the world, for the held map
       camera.updateMatrixWorld();
       u.uProjInv.value.copy(camera.projectionMatrixInverse);
       u.uCamMat.value.copy(camera.matrixWorld);
-      u.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
-    }
-    if (this.print && media) {
-      const w = media.liveWeights(u.uCamPos.value.x, u.uCamPos.value.z, (this._w ||= []));
-      u.uCamA.value.set(w[0], w[1], w[2], w[3]);
-      u.uCamB.value.set(w[4], w[5], 0, 0);
-      // media drawn on threes redraw their grain eight times a second (never with reduced motion)
-      this.boilT = (this.boilT || 0) + dt;
-      u.uBoilM.value = this.still ? 0 : Math.floor(this.boilT * 8) % 64;
+      // the sky is the district's you are in: it clears as you cross the border, and as a wave passes over you
+      const e = camera.matrixWorld.elements,
+        want = media.isHeld(e[12], e[14]) ? 1 : 0;
+      this.sky = this.sky === undefined || this._jump(e) ? want : this.sky + (want - this.sky) * (1 - Math.exp(-dt * 1.6));
+      u.uHeldSky.value = this.sky;
     }
     r.setRenderTarget(this.rt);
     r.render(scene, camera);
     this.sceneInfo = { calls: r.info.render.calls, triangles: r.info.render.triangles }; // the scene's own cost (the composite resets the counters)
     r.setRenderTarget(null);
     r.render(this.scene, this.cam);
+  }
+  /** Whether the camera has cut to somewhere else since the last frame (the sky then changes at once). */
+  _jump(e) {
+    const p = (this._at ||= [1e9, 1e9]),
+      far = Math.hypot(e[12] - p[0], e[14] - p[1]) > 60;
+    p[0] = e[12];
+    p[1] = e[14];
+    return far;
   }
 }

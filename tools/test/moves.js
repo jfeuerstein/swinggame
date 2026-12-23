@@ -122,6 +122,35 @@ const { open } = require('./harness');
     const free = p.mode === 'ground' ? Math.hypot(p.vel.x, p.vel.z) : -1;
     ok('landing mid-run keeps your speed', held > 12 && free >= 0, { holdingAfter: +held.toFixed(1), lettingGoAfter: +free.toFixed(1) });
 
+    // a tap or a flick that can do nothing says so: the hint for a tap with no ledge in reach, the meter for a boost
+    // with none left (a phone is often on silent)
+    {
+      const q = p.pos.clone(),
+        nope = [];
+      p.on('denied', (what) => nope.push(what));
+      const up = (y) => {
+        p.reset(q.x, y, q.z, 0);
+        p.mode = 'air';
+        p.vel.set(0, 0, -20);
+        p.dash = 0;
+        p.jumpsLeft = 0;
+      };
+      game.hud.hintSeen = {};
+      up(620);
+      game.step(1 / 60, I({ events: ['tap'] }));
+      const hint = game.hud.hint.textContent;
+      up(620);
+      game.step(1 / 60, I({ events: ['boost'] }));
+      ok(
+        'a tap or a boost that can do nothing says so',
+        nope.join() === 'reach,dash' && /hold to swing/.test(hint) && game.hud.pips.classList.contains('nope'),
+        {
+          nope,
+          hint,
+        },
+      );
+    }
+
     // 4. a tap in the air takes back the line it fired, with no release kick or sound
     const { s: av, h: ah } = street(40.7535, -73.9845);
     p.reset(av.x, 40, av.z, ah);
@@ -448,13 +477,14 @@ const { open } = require('./harness');
       game.beatS = null;
       game.speedLines.glint = 0;
       game.avatar.ghostT = 0;
+      game.pass.amp = 0; // (whatever the gestures before this set off)
       p.vel.set(30, 12, 0);
       p.emit('release', true);
       const ks = [];
-      let flashed = game.misprint.active;
+      let flashed = game.pass.active;
       for (let i = 0; i < 60; i++) {
         ks.push(game._beatK(1 / 60));
-        flashed = flashed || game.misprint.active;
+        flashed = flashed || game.pass.active;
       }
       let step = 0;
       for (let i = 1; i < ks.length; i++) step = Math.max(step, Math.abs(ks[i] - ks[i - 1]));

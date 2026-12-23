@@ -73,7 +73,9 @@ export class TrickMoves {
     const left = m ? Math.max(0, 1 - m.t / (m.dur * WHIP_END)) + (this.moves.length - 1) : 0;
     const links = this.chain.length,
       pts = this.chainPts * links,
-      names = this.chain.map((c) => c.name);
+      names = this.chain.map((c) => c.name),
+      tricks = this.chain.filter((c) => c.move).length, // the ones asked for, rather than the ones that happened on the way
+      paid = this.chain.filter((c) => c.paid).length; // (and the ones a package has been credited with already: src/game/dispatch.js _openTricks)
     this.chain = [];
     this.chainPts = 0;
     this.sigUsed = false;
@@ -82,7 +84,7 @@ export class TrickMoves {
       this.emit('bail', names);
       return false;
     }
-    this.emit('trickBank', { names, pts, links, how });
+    this.emit('trickBank', { names, pts, links, tricks, paid, how });
     return true;
   }
 }

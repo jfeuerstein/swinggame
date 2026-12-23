@@ -4,6 +4,7 @@
 // 2. Holding on the ground only moves you: it never fires a line; a short press is a short step and a held one is a run within half a second.
 // 3. Stepping off a roof at a walk does not fire a line; lifting and pressing again does.
 // 4. Jumping from the street and then holding does fire a line.
+// 5. Holding always gets you somewhere: off a low step, over a kerb-high lip, out of a slot, up a tower with setbacks or overhangs.
 const { open } = require('./harness');
 (async () => {
   const { browser, page, errors } = await open();
@@ -114,6 +115,44 @@ const { open } = require('./harness');
     game.step(1 / 60, I({ events: ['tap'] }));
     run(1.0, { hold: true });
     out.push({ check: 'jump then hold swings from the street', lines: attached, mode: p.mode, pass: attached >= 1 });
+
+    // ...and a swing or a leap into the last metre of a building goes over the edge of its roof with most of its speed, held;
+    // with the thumb up it is still a wall
+    for (const hold of [true, false]) {
+      p.reset(49, 101.6, -1834, 0); // (4 m off the wall of a tower 102.5 m high, its roof a metre over the hero's middle)
+      p.mode = 'air';
+      p.vel.set(0, 3, -30);
+      run(0.5, () => ({ hold }));
+      const over = p.pos.z < -1841 && p.pos.y > 102.5;
+      out.push({
+        check: 'the edge of a roof is ' + (hold ? 'gone over, held' : 'a wall, let go'),
+        mode: p.mode,
+        z: +p.pos.z.toFixed(1),
+        y: +p.pos.y.toFixed(1),
+        speed: +p.speed.toFixed(1),
+        pass: hold ? over && p.speed > 14 : !over,
+      });
+    }
+
+    // 5. the thumb down and nothing else, from places in the real city where that once was to run on the spot, or to climb and fall
+    //    and climb again, for as long as it was held.  After seven seconds: still going somewhere?
+    for (const [what, x, y, z, h] of [
+      ['stepping down from a low step', -99.8, 19.4, 2522.4, -2.65],
+      ['over a lip no higher than a kerb', 243.4, 22.9, 3079, 6.22],
+      ['a tower with a narrow setback', 49, 60.6, -1837.79, -0.01],
+      ['a slot between two buildings', 432.5, 0, 2966.44, 6.27],
+      ['a storey that sticks out over the one below', 347.85, 0, 3549.04, 1.29],
+    ]) {
+      p.reset(x, y + 0.56, z, h);
+      p.mode = 'ground';
+      p.onRoof = y > 1;
+      const at = [];
+      run(14, () => (at.push([p.pos.x, p.pos.y, p.pos.z]), { hold: true }));
+      const late = at.slice(-7 * 60),
+        across = Math.hypot(...[0, 2].map((i) => Math.max(...late.map((q) => q[i])) - Math.min(...late.map((q) => q[i])))),
+        up = Math.min(...at.slice(-3.5 * 60).map((q) => q[1])) - y; // (up a tower and still up there is somewhere; up and down it is not)
+      out.push({ check: 'holding gets you somewhere: ' + what, metres: +across.toFixed(1), up: +up.toFixed(1), pass: across > 8 || up > 20 });
+    }
     return out;
   });
   let ok = errors.length === 0;

@@ -11,13 +11,43 @@ concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
+  # a build that fails these is not published: the rules and economy (no browser), a whole shift from the first lesson to
+  # the report, and the offline cache a returning player updates through.  The full suites run on pull requests (test.yml).
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit
+        run: node tools/test/unit.mjs
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Stamp build
+        run: python3 tools/gen_sw.py
+      - name: A whole shift, and offline
+        run: |
+          node tools/test/shiftflow.js
+          node tools/test/offline.js
   deploy:
+    needs: check
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - id: pages
+        uses: actions/configure-pages@v5
+      # a link preview needs the picture's whole address (before the stamp: the offline cache checks every file's hash)
+      - name: Link preview
+        env:
+          BASE: ${{ steps.pages.outputs.base_url }}
+        run: sed -i "s#content=\"assets/share/#content=\"${BASE%/}/assets/share/#" index.html
       - name: Stamp build (service worker + version)
         run: python3 tools/gen_sw.py
       - name: Assemble site
@@ -25,7 +55,6 @@ jobs:
           mkdir _site
           cp -r index.html sw.js manifest.webmanifest css src vendor assets _site/
           touch _site/.nojekyll
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

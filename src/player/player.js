@@ -3,7 +3,23 @@
 // Pure simulation — rendering lives in avatar.js.
 import * as THREE from 'three';
 import { clamp, Emitter, angDiff } from '../core/util.js';
-import { G, EXIT_KEEP_LINE, SWEET_LO, SWEET_HI, MAX_SUBSTEP, R, WIND_END, WHIP_END, trickCurve, _hit, _res } from './physics.js';
+import {
+  G,
+  EXIT_KEEP_LINE,
+  FREE_SPEED,
+  FREE_TEMPO,
+  SWEET_LO,
+  SWEET_HI,
+  MAX_SUBSTEP,
+  INSIDE,
+  HUNG,
+  R,
+  WIND_END,
+  WHIP_END,
+  trickCurve,
+  _hit,
+  _res,
+} from './physics.js';
 import { SwingMoves } from './move_swing.js';
 import { GroundMoves } from './move_ground.js';
 import { WallMoves } from './move_wall.js';
@@ -35,6 +51,7 @@ export const BASE_STATS = {
   diveKeep: 0.86,
   catchCap: 46, // a line caught out of a dive keeps at least this share of its speed, up to this cap (m/s)
   reel: 1, // how fast a held line reels in and out
+  doorLine: 58, // how far off the door being raced for a line can be thrown at it (m): the race ends on a throw, not on a landing
   sweet: 0, // how much wider the release window is (a crew member's knack)
   bounce: 1, // how high an awning sends you
   bag: 2, // how many orders the courier can carry at once
@@ -62,6 +79,8 @@ export class Player extends Emitter {
   }
 
   reset(x, y, z, heading = 0) {
+    this.insideT = this.hungT = 0;
+    this._open = this._at = this.touched = this.badWay = null;
     this.pos.set(x, y, z);
     this.vel.set(0, 0, 0);
     this.heading = heading;
@@ -87,6 +106,11 @@ export class Player extends Emitter {
     this.zipTarget = new THREE.Vector3();
     this.zipLaunch = false;
     this.zipS = null; // the zip under way (src/player/move_reach.js)
+    this.homing = false; // a boost is on its way into a drone (src/game/knock.js): no line, no whip until it is there
+    this.doorFor = null; // the door being raced for (src/game/dispatch.js, src/game/showdown.js),
+    this.doorAt = null; // while a line would reach it, or the way round to it (src/player/move_reach.js)
+    this.doorT = this.wayT = 0;
+    this.ways = 0; // how many corners it has been thrown round since
     this.zipShot = 0; // how far the zip's line has flown out (0..1)
     this.invuln = 0;
     this.hurtT = 0;
@@ -180,6 +204,7 @@ export class Player extends Emitter {
   // ------------------------------------------------------------------ intents
   _intent(ev, inp) {
     if (this.frozen) return;
+    if (ev !== 'tap' && ev !== 'cancel') this.emit('flick', ev); // (whatever comes of it: something coming at them has been answered)
     if (this.mode === 'rail') {
       // on a washing line: a tap hops off, a flick up jumps off, a flick down drops, a swipe spins on it
       if (ev === 'tap') return this._railOff('hop');
@@ -193,7 +218,8 @@ export class Player extends Emitter {
       if (this.mode === 'ground') return this._jump(1);
       if (this.mode === 'wall') return this._wallJump();
       if (this.mode === 'zip') return;
-      if ((this.mode === 'air' || this.mode === 'swing') && this.jumpsLeft > 0 && this.dash <= 0) {
+      if ((this.mode === 'air' || this.mode === 'swing') && this.jumpsLeft > 0 && this.dash <= 0 && !this.knockAt) {
+        // (with a drone picked out it is that they are after: the boost comes out of the Flow)
         if (this.mode === 'swing') this._release(false, true);
         this.jumpsLeft--;
         this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump;
@@ -243,6 +269,7 @@ export class Player extends Emitter {
       // just before touching down (or the instant after) a tap is a roll out of the landing
       if (this._queueRoll()) return;
       if (this.mode === 'ground') return this._jump(1);
+      if (this.doorAt) return this._doorLine();
       const perch = this.findPerch();
       if (perch) return this._startZip(perch, inp.hold);
       if (this.mode === 'wall') return this._wallJump();
@@ -250,7 +277,7 @@ export class Player extends Emitter {
         this.jumpsLeft--;
         this.vel.y = Math.max(this.vel.y, 0) + this.stats.jump;
         this.emit('jump', 'double');
-      }
+      } else if (this.mode === 'air') this.emit('denied', 'reach');
     }
   }
 
@@ -286,17 +313,23 @@ export class Player extends Emitter {
   }
 
   _dash() {
-    if (this.dash <= 0) {
+    // no charge left: a run may let the hero burn Flow for one (src/game/run.js)
+    let more = 9; // what it adds to a hero already going fast (m/s)
+    // (or for a second go at a drone, which is only to be had out of the Flow: src/game/dispatch.js _targets)
+    if ((this.dash <= 0 || this.knockDear) && this.fuel && this.fuel())
+      more = 28; // paid for, so worth it
+    else if (this.dash > 0) this.dash--;
+    else {
       this.emit('denied', 'dash');
       return;
     }
-    this.dash--;
     if (this.mode === 'swing') this._release(false, true);
-    const sp = Math.max(this.stats.dashPower, Math.hypot(this.vel.x, this.vel.z) + 9);
+    const sp = Math.max(this.stats.dashPower, Math.hypot(this.vel.x, this.vel.z) + (more * this.stats.dashPower) / BASE_STATS.dashPower);
     this.vel.set(this.fx * sp, Math.max(this.vel.y * 0.3, 0) + 7.5, this.fz * sp);
     this.diving = false;
     this.mode = 'air';
     this.swingLock = 0.14;
+    if (this.stats.dashRush) this.rush(2.5, this.stats.dashRush); // Afterburner
     this._link('dash');
     this.emit('dash');
   }
@@ -320,6 +353,11 @@ export class Player extends Emitter {
     this.lineBlocked = false;
     this.emit('fling');
     return true;
+  }
+
+  /** Turns the hero to look along (x, z), the short way round. */
+  face(x, z) {
+    this.heading += angDiff(this.heading, Math.atan2(-x, -z));
   }
 
   /** Put the hero down on a surface at centre-height y (used for things the city data does not know about). */
@@ -363,6 +401,19 @@ export class Player extends Emitter {
     return true;
   }
 
+  /**
+   * The speed (m/s) above which the air starts to hold the hero back, from `base`: out of rhythm it bites early; every
+   * perfect release in a row (the tempo, 0..4) lets them carry more.  This is what timing is worth, in metres.
+   */
+  _free(base) {
+    return base + FREE_TEMPO[this.tempo] + (this.stats.free || 0) + (this.rushT > 0 ? this.rushK : 0);
+  }
+  /** For `secs` seconds the air lets the hero carry `k` m/s more than it would (Afterburner, Meteor). */
+  rush(secs, k) {
+    this.rushT = secs;
+    this.rushK = k;
+  }
+
   /** Inside the release timing window (the gold rope and the PERFECT test share this). */
   _inSweet(up, sp) {
     const w = this.stats.sweet || 0;
@@ -382,6 +433,7 @@ export class Player extends Emitter {
     this.swingLock -= dt;
     this.wallCooldown -= dt;
     this.noAnchorT -= dt;
+    this.rushT -= dt;
     this.invuln -= dt;
     this.hurtT -= dt;
     this.modeTime += dt;
@@ -446,7 +498,12 @@ export class Player extends Emitter {
       this.heading += this.turnRate * dt;
     }
 
+    this._doorTick(dt);
     if (m === 'air') {
+      // the door in reach: the next press is a line to it, whatever else there is to hang one on
+      if (hold && this.doorAt && this.swingLock <= 0.15 && !this.homing) this._doorLine();
+    } else if (m === 'wall' && press && this.doorAt) this._doorLine(); // (up a wall the thumb is down already: let go, and press)
+    if (this.mode === 'air' && m === 'air' && !this.homing) {
       this.gliding = this.stats.glide > 0 && hold && this.swingLock <= -0.25 && this.noAnchorT > 0;
       if (!this._whipTick(dt, inp, hold) && hold && !this.lineBlocked && !(this.padPress > 0) && this.swingLock <= 0 && this.airTime > 0.1 && !this.gliding)
         this._attach(inp.steer);
@@ -485,6 +542,8 @@ export class Player extends Emitter {
           break;
       }
     }
+    this._outside(dt);
+    this._hung(dt);
     if (this.mode === 'air') {
       this.airTime += dt;
       if (this.diving) this.diveTime += dt;
@@ -587,22 +646,64 @@ export class Player extends Emitter {
     }
   }
 
+  /**
+   * Swung hard into a gap narrower than they are, a courier can end up inside a building, and the line goes on pulling them
+   * in.  A corner of one gone through is nothing anybody sees; longer than that, and they are back where they were last in
+   * the open, off the line.
+   */
+  _outside(dt) {
+    const p = this.pos,
+      was = (this._open ||= p.clone());
+    if (this.mode === 'zip' || this.mode === 'rail' || !this.city.solidAt(p.x, p.y, p.z)) return void (was.copy(p), (this.insideT = 0));
+    if ((this.insideT += dt) < INSIDE || was.distanceToSquared(p) > 900) return;
+    this.insideT = 0;
+    if (this.mode === 'swing') this._release(false, true);
+    this.mode = 'air';
+    this.airTime = 0;
+    this.swingLock = 0.35;
+    this.wallCooldown = 0.35;
+    p.copy(was);
+    this.vel.set(0, Math.min(0, this.vel.y), 0);
+  }
+  /** On a line that is getting them nowhere (hauled into the pocket between two buildings): with the thumb still down, they climb out. */
+  _hung(dt) {
+    const p = this.pos,
+      at = (this._at ||= p.clone());
+    if (this.mode !== 'swing' || !this.holdNow || at.distanceToSquared(p) > 1) return void (at.copy(p), (this.hungT = 0), (this.touched = null));
+    if ((this.hungT += dt) < HUNG || !this.touched) return;
+    const { pr, nx, nz } = this.touched;
+    this.hungT = 0;
+    this._enterWall(nx, nz, pr, -6);
+    this.wallKind = 'up';
+    this.heading = Math.atan2(nx, nz);
+    this.vel.set(0, this.stats.climbSpeed * 0.8, 0);
+  }
   _contacts(h, prevVy) {
     const v = this.vel,
       p = this.pos;
     this.city.collide(p, R, v.y, _res);
+    if (_res.wall && _res.wallPrism && _res.wallPrism.y1 - p.y > 1.6) this.touched = { pr: _res.wallPrism, nx: _res.nx, nz: _res.nz };
     if (_res.ceil && v.y > 0) v.y = 0;
     if (_res.wall) {
       const vn = v.x * _res.nx + v.z * _res.nz;
       if (vn < 0) {
         const pr = _res.wallPrism;
         const tall = pr && pr.y1 - p.y > 1.6;
+        const edge = pr && !tall && this.holdNow; // the last of a wall, with its top in reach: held, that is gone over and not run into
         const hsp = Math.hypot(v.x, v.z);
         // head-on hits become a wall-run; glancing touches just slide past so the flow is not broken
         const into = hsp > 0.5 ? -vn / hsp : 1;
         const minInto = this.mode === 'swing' ? 0.62 : 0.34;
-        if (tall && this.wallCooldown <= 0 && (this.mode === 'air' || this.mode === 'swing') && (hsp > 7 || v.y > 3) && !this.diving && into > minInto) {
+        if (
+          (tall || edge) &&
+          this.wallCooldown <= 0 &&
+          (this.mode === 'air' || this.mode === 'swing') &&
+          (hsp > 7 || v.y > 3) &&
+          !this.diving &&
+          into > minInto
+        ) {
           this._enterWall(_res.nx, _res.nz, pr, vn);
+          if (edge) this.wallCarry = hsp;
           return;
         }
         // a wall taken hard and not caught as a wall-run: a package in the bag feels it (src/game/packages.js)
@@ -699,9 +800,10 @@ export class Player extends Emitter {
     }
     this._alignVelToHeading(h, 1.4 * this.stats.airControl * this.carry.air);
     // light drag at very high horizontal speed
-    const hs = Math.hypot(v.x, v.z);
-    if (hs > 36) {
-      const k = 1 - Math.min(1.6, 0.05 * (hs - 36)) * h;
+    const hs = Math.hypot(v.x, v.z),
+      free = this._free(FREE_SPEED);
+    if (hs > free) {
+      const k = 1 - Math.min(1.6, 0.05 * (hs - free)) * h;
       v.x *= k;
       v.z *= k;
     }

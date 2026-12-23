@@ -1,5 +1,5 @@
 // One small family of line glyphs, drawn on a 24-unit grid with the same
-// stroke weight, so every icon in the game belongs to the same poster.
+// stroke weight, so every icon in the game belongs to the same set.
 const G = {
   // navigation
   shift: '<path d="M3 21V12h4v9M9 21V6l3-3 3 3v15M17 21v-8h4v8M2 21h20"/>',
@@ -7,6 +7,7 @@ const G = {
   cards: '<rect x="3" y="6" width="18" height="12" rx="1"/><rect x="14.5" y="8.5" width="4" height="4.5"/><path d="M6 10.5h5.5M6 13.5h4.5"/>',
   suits: '<circle cx="12" cy="5.5" r="2.8"/><path d="M5.5 21l2-9.5h9l2 9.5M9 11.5l3 4 3-4"/>',
   more: '<path d="M4 7h8M17 7h3M4 12h2M11 12h9M4 17h10M19 17h1"/><circle cx="14.5" cy="7" r="2"/><circle cx="8.5" cy="12" r="2"/><circle cx="16.5" cy="17" r="2"/>',
+  play: '<path class="f" d="M7 4.6c0-1 1.1-1.6 2-1.1l11 7.2c.8.5.8 1.7 0 2.2L9 20.4c-.9.6-2 0-2-1z"/>',
   // HUD
   coin: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><path d="M12 9.5v5"/>',
   pause: '<path d="M8.5 5v14M15.5 5v14" stroke-width="3.2"/>',
@@ -17,6 +18,7 @@ const G = {
   left: '<path d="M15 4.5l-7.5 7.5 7.5 7.5" stroke-width="2.6"/>',
   right: '<path d="M9 4.5l7.5 7.5-7.5 7.5" stroke-width="2.6"/>',
   plus: '<path d="M12 5v14M5 12h14" stroke-width="2.6"/>',
+  minus: '<path d="M5 12h14" stroke-width="2.6"/>',
   // calls
   delivery: '<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>',
   rings: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2"/>',
@@ -54,6 +56,25 @@ const G = {
     '<circle cx="6" cy="18" r="2.2" class="f"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h5a3.5 3.5 0 0 0 0-7h-2a3.5 3.5 0 0 1 0-7h5" stroke-dasharray="2.6 2"/>',
   swing: '<path d="M4.5 4.5c7 0 12.5 4 14 11"/><circle cx="4.5" cy="4.5" r="1.7" class="f"/><path d="M18.5 15.5a3 3 0 1 1-4.2 3.2"/>',
   flow: '<path d="M3 9c3-3.2 6 3.2 9 0s6 3.2 9 0M3 15.5c3-3.2 6 3.2 9 0s6 3.2 9 0"/>',
+  // mods (src/game/mods.js: glyph), those that are not already something else's picture
+  pump: '<path d="M4 20v-4M9.3 20v-7M14.7 20V9.5M20 20V6" stroke-width="2.8"/><path d="M3.5 9.5L10 4M6.4 3.6L10.2 3.8 9.9 7.6"/>',
+  flame:
+    '<path d="M12 21.5c-4 0-6.5-2.7-6.5-6.2C5.5 11 9.5 9 10 2.5c4.5 2 5 6 4.5 8 1.2-.5 1.8-1.5 2-2.7 1.5 2 2 4.5 2 6.8 0 4.2-2.5 6.9-6.5 6.9z"/><path d="M12 21.5c-1.8-1.5-2-4 0-6.5 2 2.5 1.8 5 0 6.5z"/>',
+  wing: '<path d="M12 4.5L2 14.5l5.5-1L12 20l4.5-6.5 5.5 1z"/><path d="M12 4.5V20"/>',
+  meteor: '<circle cx="8.5" cy="15.5" r="5"/><path d="M12.5 11.5L21 3M8.5 7.5L13 3M16.5 15.5L21 11"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><circle cx="8.7" cy="8.7" r="1.5" class="f"/><circle cx="15.3" cy="15.3" r="1.5" class="f"/><circle cx="12" cy="12" r="1.5" class="f"/>',
+  jar: '<path d="M7 7.5h10v11a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 18.5zM6 4h12v3.5H6z"/><circle cx="10.5" cy="17" r="1.6" class="f"/><circle cx="13.7" cy="14" r="1.6" class="f"/>',
+  double: '<rect x="3" y="10.5" width="10.5" height="10" rx="1"/><path d="M8 7V3.5h13V14h-4M3 14.5h10.5"/>',
+  door: '<path d="M6.5 21V3.5h11V21M4 21h16"/><circle cx="14" cy="12.5" r="1.3" class="f"/>',
+  drop: '<path d="M12 2.5c4.5 5.5 7 8.8 7 12a7 7 0 0 1-14 0c0-3.2 2.5-6.5 7-12z"/><path d="M8.5 14.5a3.5 3.5 0 0 0 3 3.5"/>',
+  shield: '<path d="M12 2.5l8 3v6c0 5-3.5 8.3-8 10-4.5-1.7-8-5-8-10v-6z"/><path d="M8.3 11.7l2.7 2.7 4.7-5"/>',
+  pocket: '<path d="M4 5h16v8.5a8 7.5 0 0 1-16 0zM4 9h16"/><path d="M12 12v5M9.5 14.5h5"/>',
+  throw: '<path d="M3 19C5 9 12 5 18 9" stroke-dasharray="2.6 2.2"/><path d="M15 14.5l5-1.5 1 4.5-5 1.5z"/><circle cx="3.5" cy="19.5" r="1.7" class="f"/>',
+  moretime: '<path d="M19.5 11A8 8 0 1 0 12 21M12 8.5V13l-2.5 2M9.5 2.5h5"/><path d="M18 14.5v7M14.5 18h7" stroke-width="2.6"/>',
+  burst: '<path d="M12 2.5l2.2 5.2 5.3-2-2 5.3 5 2.2-5 2.2 2 5.3-5.3-2L12 22l-2.2-5.3-5.3 2 2-5.3-5-2.2 5-2.2-2-5.3 5.3 2z"/>',
+  flag: '<path d="M5 21.5v-18M5 4h14l-3 4.5 3 4.5H5"/>',
+  wind: '<path d="M2.5 9H14a3 3 0 1 0-2.8-4M2.5 13.5h15.7a2.8 2.8 0 1 1-2.6 3.9M2.5 18H10"/>',
+  street: '<path d="M8 3L3.5 21M16 3l4.5 18M12 3.5v3M12 10.5v3.5M12 18v3"/>',
   // the kit's tools
   gauntlet: '<circle cx="10" cy="12" r="6"/><circle cx="10" cy="12" r="1.6" class="f"/><path d="M16 10h3.5a2.5 2.5 0 0 1 0 5H18"/>',
   boots: '<path d="M8 3.5v9.5l-3.5 3.5v3.5h15v-3L13 13.5V3.5z"/><path d="M4.5 17h15"/>',
@@ -84,4 +105,3 @@ export function icon(name, cls = '') {
   t.innerHTML = `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${G[name] || G.rings}</svg>`;
   return t.content.firstChild;
 }
-export const hasIcon = (name) => !!G[name];

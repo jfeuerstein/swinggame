@@ -69,7 +69,7 @@ ${INK_GLSL}
 void main(){
   // the camera swings through lamp heads and fences: close up they dissolve instead of filling the screen
   float near = 1.0 - smoothstep(2.0, 5.0, vDepth);
-  if (vDepth < 1.6 || (near > 0.0 && halftone(1.0 - near) < .5)) discard;
+  if (vDepth < 1.6 || (near > 0.0 && fade(1.0 - near) < .5)) discard;
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
   float l = dot(n, uSunDir), sh = l > .3 ? 1.0 : l > -.1 ? .84 : .68;
@@ -90,8 +90,8 @@ void main(){
     vec2 f = abs(fract(p) - .5);
     float wire = step(.36, max(f.x, f.y));
     float far = smoothstep(14.0, 40.0, vDepth);
-    if (mix(wire, halftone(.72), far) < .5 && far < .99) discard;
-    if (far >= .99 && halftone(.72) < .5) discard;
+    if (mix(wire, fade(.72), far) < .5 && far < .99) discard;
+    if (far >= .99 && fade(.72) < .5) discard;
     c = mix(uShade, uDeep, .35);
   }
   else if (t < 13.5) c = mix(uWater, uMid, .3);
@@ -100,13 +100,13 @@ void main(){
   else if (t < 16.5) {                                  // pickets: upright bars
     float bar = step(.62, fract(vUV2.x / .13));
     float far = smoothstep(20.0, 60.0, vDepth);
-    if (mix(bar, halftone(.6), far) < .5 && vUV2.y > .12 && vUV2.y < .98) discard;
+    if (mix(bar, fade(.6), far) < .5 && vUV2.y > .12 && vUV2.y < .98) discard;
     c = green * (.8 + .2 * sh);
   } else {                                              // hoarding: green plywood sheets
     c = mix(uPark, uDeep, .38) * sh;
     c = mix(c, uDeep, step(.97, fract(vUV2.x / 1.22)) * .5);
   }
-  gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+  gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
   #include <colorspace_fragment>
 }`;
 

@@ -1,32 +1,44 @@
 // Player profile, persisted in localStorage.  Also derives the stat block
 // from the route tools + the crew member's knack + in-run mods.
 import { BASE_STATS } from '../player/player.js';
-import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL } from './mods.js';
+import { MOD_BY_ID, baseRunMods, MOD_UNLOCK_LEVEL, MOD_ONCE } from './mods.js';
+import { TOOL_BY_ID } from './gear.js';
 import { LANDMARKS } from './landmarks.js';
 import { CHAPTERS, xpForLevel } from './chapters.js';
 import { Emitter } from '../core/util.js';
 import { CREW, CREW_START, OLD_SUIT, CREW_PERK } from '../player/crew.js';
 import { unlocked as districtUnlocked, ownedTools } from './campaign.js';
+import { CHARM_BY_ID, LINE_BY_ID, KEEP_OF } from './keepsakes.js';
+import { REGULARS } from './customers.js';
 
 const KEY = 'skyhook.save.v1';
 
+const VERSION = 4; // what a save is written as; _merge brings an older one up to it
+
 function fresh() {
   return {
-    v: 3,
+    v: VERSION,
     coins: 0,
     xp: 0,
     level: 1,
     // (the route tools are not stored: a freed district's tool is in the kit, src/game/campaign.js ownedTools)
     chapters: {}, // id -> { stars, best (pay), clears }
+    modsHad: [], // mods this save had before they had to be won (src/game/mods.js MOD_FROM)
     landmarks: {}, // id -> 1
     suits: { [CREW_START]: 1 },
     suit: CREW_START, // the crew you can play as (src/player/crew.js)
     stats: { shifts: 0, calls: 0, drones: 0, distance: 0, perfects: 0, bestFlow: 0, topSpeed: 0, playTime: 0 },
+    // what the regulars gave, or tips bought (src/game/keepsakes.js): id -> 1, the charm worn and the line in use
+    keeps: {},
+    charm: '',
+    line: '',
+    raid: null, // Halcyon back over a free district: { id, n, stains } (src/game/campaign.js), and shifts since the last one
+    calm: 0,
     daily: {}, // yyyy-mm-dd -> best pay
-    rivals: {}, // medium id -> { wins, runs, best }  (src/game/rival.js)
+    rivals: {}, // district row id -> { wins, runs, best }  (src/game/rival.js)
     plates: {},
-    plate: '', // the plates won (medium id -> 1) and the one the hero is printed in ('' is the comic)
-    cover: '', // the hub's variant cover: '' for each chapter's own medium, or a medium id
+    plate: '', // the inks won (district row id, src/world/media.js -> 1) and the one the hero's line is drawn in ('' is plain)
+    views: {}, // the hour a district is seen at behind the menus (district id -> hour), for one whose main set is complete
     // open world: everything found or finished in the city
     world: {
       v: 2,
@@ -52,14 +64,13 @@ function fresh() {
       motion: 'auto',
       sensitivity: 1,
       fpsCap: 0,
-      print: true,
-      media: true,
-      looksV: 3,
       anim: 'smooth',
       nav: 'bearing', // a shift's waypoint: 'bearing' (the needle and the address) or 'arrow' (Assist: the full arrow)
+      hud: 'essential', // what is on screen in play: 'essential' (what is needed now) or 'full' (speed, height, wind, street and minimap too)
       cues: 'learn', // move cues (src/player/cues.js): 'learn' (they step back as you learn each move), 'always' or 'off'
     },
     seenIntro: false,
+    fell: false, // whether Halcyon has come: the city starts in colour, and the first shift is when it goes (src/game/run.js)
     cues: {}, // how many times each move has been done (the move cues step back as you learn them)
   };
 }
@@ -122,6 +133,9 @@ export class Save extends Emitter {
       suits: { ...f.suits, ...d.suits },
       world: { ...f.world, ...(d.world || {}), v: (d.world && d.world.v) || 1 },
     };
+    // (a save cut about by hand, or by another game's tool: nothing where there was something, words where there was a number)
+    for (const k in f) if ((out[k] === null && f[k] !== null) || (typeof f[k] === 'number' && !Number.isFinite(out[k]))) out[k] = f[k];
+    for (const k of ['streak', 'ease']) if (k in out && !Number.isFinite(out[k])) delete out[k];
     // lost parcels, the summits as collectibles, street requests and the set perks were cut: what a save kept of them goes
     for (const k of ['parcels', 'summits', 'deeds', 'sets']) delete out.world[k];
     if (out.world.milestones) for (const k of ['parcels', 'summits']) delete out.world.milestones[k];
@@ -138,20 +152,26 @@ export class Save extends Emitter {
     out.suits[CREW_START] = 1;
     out.suit = OLD_SUIT[out.suit] || out.suit;
     if (!out.suits[out.suit]) out.suit = CREW_START;
-    // the district media were the default until they proved harder to read than the comic; now a district prints in
-    // its medium only once the crew has freed it (Halcyon's grey everywhere else), so every save moves to that once,
-    // and the plain comic stays a choice in Settings
-    if (out.settings.looksV !== 3) {
-      out.settings.media = true;
-      out.settings.looksV = 3;
-    }
+    // the choices of look went when the city got one look of its own
+    for (const k of ['print', 'media', 'looksV']) delete out.settings[k];
+    delete out.cover;
     // a shift was scored in points until v3, and is measured in pay since: an old best in points would read as a
     // fortune in tips, so the bests start again
     if (!(d.v >= 3)) {
       out.chapters = Object.fromEntries(Object.entries(out.chapters || {}).map(([id, r]) => [id, { ...r, best: 0 }]));
       out.daily = {};
     }
-    out.v = 3;
+    // mods that came with a level once are won now (src/game/mods.js MOD_FROM): the ones a save had, it keeps
+    if (!(d.v >= 4)) out.modsHad = Object.keys(MOD_ONCE).filter((id) => MOD_ONCE[id] <= (d.level || 1) || (d.modsHad || []).includes(id));
+    // a save from before the city had anything to lose: Halcyon is already there if any work has been done
+    if (d.fell === undefined) out.fell = out.stats.shifts > 0 || Object.keys(out.chapters || {}).length > 0;
+    // a regular's story already heard out has its keepsake waiting; nothing worn that is not owned
+    out.keeps = Object.fromEntries(Object.keys(out.keeps || {}).filter((id) => CHARM_BY_ID[id] || LINE_BY_ID[id]).map((id) => [id, 1])); // prettier-ignore
+    for (const [id, r] of Object.entries(REGULARS)) if (KEEP_OF[id] && (out.regulars?.[id] || 0) >= r.beats.length) out.keeps[KEEP_OF[id].id] = 1;
+    if (!out.keeps[out.charm] || !CHARM_BY_ID[out.charm]) out.charm = '';
+    if (!out.keeps[out.line] || !LINE_BY_ID[out.line]) out.line = '';
+    if (!out.raid || !Array.isArray(out.raid.stains) || !out.chapters[out.raid.id]) out.raid = null;
+    out.v = VERSION;
     return out;
   }
 
@@ -257,13 +277,17 @@ export class Save extends Emitter {
   }
 
   // ---------------------------------------------------------------- stats
-  /** Builds { stats, mods } from the route tools, the crew member's knack and held run mods. */
-  build(held = {}) {
+  /**
+   * Builds { stats, mods } from the route tools, the crew member's knack and held run mods.  `kit` (a list of tool
+   * ids) replaces the first two: the daily shift hands everyone the same tools, whatever they own and whoever flies.
+   */
+  build(held = {}, kit = null) {
     const stats = { ...BASE_STATS },
       mods = baseRunMods();
-    for (const t of ownedTools(this)) t.apply(stats, mods); // the kit: always on
-    const knack = CREW_PERK[this.data.suit];
+    for (const t of kit ? kit.map((id) => TOOL_BY_ID[id]) : ownedTools(this)) t.apply(stats, mods); // the kit: always on
+    const knack = kit ? null : CREW_PERK[this.data.suit];
     if (knack) knack.apply(stats, mods); // the courier on the line: their knack
+    if (!kit) CHARM_BY_ID[this.data.charm]?.apply(stats, mods); // ...and the charm they wear
     for (const [id, n] of Object.entries(held)) {
       const m = MOD_BY_ID[id];
       if (m && n > 0) m.apply(stats, mods, n);

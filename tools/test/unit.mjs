@@ -183,22 +183,51 @@ const { xpForLevel } = await import('../../src/game/chapters.js');
     zip: +kit('g_winch').zipRange.toFixed(1),
   });
   // a mod the kit already gives never comes up in a draft
-  const kitted = { ...base(), glide: 1, doubleJump: 1 },
+  const kitted = { ...base(), glide: 1 },
     pool = mods.modPool(99, kitted).map((m) => m.id),
     bare = mods.modPool(99, base()).map((m) => m.id);
-  ok(
-    bare.includes('wingsuit') && bare.includes('springheels') && !pool.includes('wingsuit') && !pool.includes('springheels'),
-    'the wingsuit and springheels mods drop out of the draft once the kit grants them',
-  );
-  ok(mods.MODS.length === 18, 'there are eighteen run mods', mods.MODS.length);
+  ok(bare.includes('wingsuit') && !pool.includes('wingsuit'), 'the wingsuit mod drops out of the draft once the kit grants it');
+  ok(mods.MODS.length === 21 && mods.MODS.every((m) => m.desc && m.max >= 1), 'there are twenty-one run mods', mods.MODS.length);
+  // every mod goes with another, and once one is held one of the three on offer always goes with it
+  const lone = mods.MODS.filter((m) => !mods.MODS.some((o) => o.id !== m.id && mods.goesWith(m.id, o.id))).map((m) => m.id),
+    ids = Object.values(mods.BUILDS).flat();
+  ok(!lone.length && ids.every((id) => mods.MOD_BY_ID[id]), 'every mod goes with some other', { lone, unknown: ids.filter((id) => !mods.MOD_BY_ID[id]) });
+  let fits = 0,
+    sets = 0,
+    first = 0;
+  let seed = 5;
+  const dr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const m of mods.MODS)
+    for (let i = 0; i < 20; i++) {
+      const three = mods.rollDraft(dr, 30, { [m.id]: 1 });
+      sets++;
+      fits += three.length === 3 && new Set(three.map((o) => o.id)).size === 3 && three.some((o) => mods.goesWith(o.id, m.id));
+      first += mods.goesWith(three[0].id, m.id);
+    }
+  ok(fits === sets && first < sets * 0.75, 'a draft always has one that goes with what is held, and not always in the same place', { fits, sets, first });
 }
 {
   const ids = new Set(mods.MODS.map((m) => m.id)),
     unlock = Object.keys(mods.MOD_UNLOCK_LEVEL);
-  ok(unlock.every((id) => ids.has(id)) && [...ids].every((id) => mods.MOD_UNLOCK_LEVEL[id]), 'every mod has an unlock level and every unlock names a mod', {
-    mods: ids.size,
-    unlocks: unlock.length,
-  });
+  const won = Object.keys(mods.MOD_FROM);
+  ok(
+    [...unlock, ...won].every((id) => ids.has(id)) && [...ids].every((id) => !mods.MOD_UNLOCK_LEVEL[id] !== !mods.MOD_FROM[id]),
+    'every mod comes with a level or is won in a district, and never both',
+    { mods: ids.size, levels: unlock.length, won: won.length },
+  );
+  const at = Object.values(mods.MOD_FROM);
+  ok(
+    new Set(at.filter((q) => !q[1]).map((q) => q[0])).size === 6 && new Set(at.filter((q) => q[1]).map((q) => q[0])).size === 6 && at.length === 12,
+    'every district has a mod that comes with freeing it, and one to be won in a rematch',
+    mods.MOD_FROM,
+  );
+  ok(
+    Object.keys(mods.MOD_FROM).every((id) => mods.MOD_ONCE[id] > 1),
+    'a save that had a mod by its level keeps it',
+    mods.MOD_ONCE,
+  );
+  const has = mods.modPool(20, null, new Set(['meteor'])).map((m) => m.id);
+  ok(has.includes('meteor') && !has.includes('pocket') && has.includes('special'), 'the ones won are the ones dealt', has);
   const lv1 = mods.modPool(1);
   ok(
     lv1.length >= 6,
@@ -230,28 +259,61 @@ const { xpForLevel } = await import('../../src/game/chapters.js');
 const pk = await import('../../src/game/packages.js');
 const camp = await import('../../src/game/campaign.js');
 {
+  // rain moves over one open district at a time, once there is the grip for it
+  const save = (n) => ({
+      data: { chapters: Object.fromEntries(camp.ORDER.slice(0, n).map((id) => [id, { got: 0, freed: true, rank: 0 }])), stats: { shifts: 0 } },
+    }),
+    over = (n) => {
+      const s = save(n);
+      return Array.from({ length: 24 }, (_, k) => ((s.data.stats.shifts = k), camp.rainOver(s)));
+    };
+  ok(
+    over(2).every((id) => id === null),
+    'it rains on nobody without the grip for it',
+  );
+  for (const n of [3, 4, 5, 6]) {
+    const r = over(n),
+      at = new Set(r.filter(Boolean)),
+      open = camp.ORDER.slice(0, Math.min(6, n + 1)).filter((id) => id !== 'uptown');
+    ok(
+      open.every((id) => at.has(id)) && at.size === open.length && r.includes(null) && r.every((id, k) => !id || id !== r[k + 1]),
+      'with ' + n + ' districts free the rain gets to every open one, moves on each shift, and some days it is dry',
+      r.slice(0, 8),
+    );
+  }
+}
+{
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  // a fragile package: every trick is a gamble, about one in three cracks it (the tuning target)
-  let cracked = 0;
-  const N = 3000;
-  for (let i = 0; i < N; i++) if (new pk.Parcel('fragile', {}, rnd).trick() > 0) cracked++;
-  ok(Math.abs(cracked / N - 1 / 3) < 0.03, 'a trick cracks a fragile package about one time in three', +(cracked / N).toFixed(3));
-  // ...and three cracks, or one bad bail, break it; Tobi's steady hands (care 0.7) make it rarer and gentler
-  const f = new pk.Parcel('fragile', {}, () => 0);
-  f.trick();
-  f.trick();
-  const two = f.cond;
-  f.trick();
-  ok(two > 0 && f.broken, 'two cracks leave a fragile package whole, three break it', { afterTwo: +two.toFixed(2) });
-  let careful = 0;
-  for (let i = 0; i < N; i++) if (new pk.Parcel('fragile', { care: 0.7 }, rnd).trick() > 0) careful++;
-  ok(careful < cracked * 0.8, 'steady hands crack fewer', { plain: cracked, careful });
+  // every package asks for one thing, and pays more for as much of it as it gets, up to its most
+  ok(
+    pk.PACKAGE_IDS.every((t) => pk.ASKS[pk.PACKAGES[t].ask] && pk.PACKAGES[t].desc) &&
+      new Set(pk.PACKAGE_IDS.map((t) => pk.PACKAGES[t].ask)).size === pk.PACKAGE_IDS.length,
+    'every kind of package asks for something of its own',
+    pk.PACKAGE_IDS.length,
+  );
+  const box = new pk.Parcel('parcel'),
+    first = box.did('trick');
+  for (let i = 0; i < 20; i++) box.did('trick');
+  ok(
+    first > 0 && box.did('trick') === 0 && box.done === 1 && Math.abs(box.worth - 1.5) < 1e-9 && box.did('perfect') === 0,
+    'tricks build a parcel’s bonus, to half as much again, and nothing else does',
+    {
+      first,
+      worth: box.worth,
+    },
+  );
+  const cup = new pk.Parcel('coffee');
+  for (let i = 0; i < 4; i++) cup.did('perfect');
+  ok(cup.bonus > 0.2 && cup.bonus < 0.5 && cup.did('trick') === 0, 'a coffee tray wants perfect releases', +cup.bonus.toFixed(3));
+  const twice = new pk.Parcel('parcel', { asks: 1 });
+  for (let i = 0; i < 20; i++) twice.did('trick');
+  ok(Math.abs(twice.worth - 2) < 1e-9, 'Special Handling doubles what a package asks for', twice.worth);
   // landings: a soft landing is free, a hard one costs, a roll soaks most of it
   const hard = new pk.Parcel('fragile').land(25, false),
     rolled = new pk.Parcel('fragile').land(25, true),
     soft = new pk.Parcel('fragile').land(10, false);
-  ok(soft === 0 && hard > 0.2 && rolled < hard * 0.4, 'a hard landing cracks glass, a roll mostly saves it', {
+  ok(soft === 0 && hard > 0.15 && rolled < hard * 0.4, 'a hard landing cracks glass, a roll mostly saves it', {
     soft,
     hard: +hard.toFixed(2),
     rolled: +rolled.toFixed(2),
@@ -264,36 +326,27 @@ const camp = await import('../../src/game/campaign.js');
   };
   const smooth = fly((t) => 2.6 + 1.2 * Math.max(0, Math.sin(t * 2.4))); // peaks at 3.8 g
   const rough = fly((t) => 3 + 3.4 * Math.max(0, Math.sin(t * 2.4))); // peaks at 6.4 g
-  const lidded = fly((t) => 3 + 3.4 * Math.max(0, Math.sin(t * 2.4)), { spill: 0.5 });
   ok(smooth < 0.01 && rough > 0.15 && rough < 0.9, 'coffee survives ten seconds of round arcs and spills on hard whips', {
     smooth: +smooth.toFixed(3),
     rough: +rough.toFixed(2),
   });
-  ok(lidded < rough * 0.6, 'lids halve the spill', { lidded: +lidded.toFixed(2) });
-  // hot food: about a third of its value goes in a minute and a half
-  const hot = new pk.Parcel('hot');
-  for (let t = 0; t < 95; t += 1) hot.update(1, null);
-  ok(hot.temp < 0.05 && hot.worth > 0.29 && hot.worth < 0.32, 'hot food is cold after a minute and a half and pays a third', { worth: +hot.worth.toFixed(2) });
+  // hot food: every line caught out of a dive adds to it, three of them are all it takes, and nothing else does
+  const hot = new pk.Parcel('hot'),
+    cold = hot.worth;
+  hot.did('perfect');
+  hot.did('dive');
+  const once = hot.worth;
+  for (let i = 0; i < 4; i++) hot.did('dive');
+  ok(cold === 1 && once > 1.1 && once < 1.25 && hot.worth === 1.5, 'hot food pays for every dive caught', { cold, once, all: hot.worth });
   // the bag: bulky wins over balloons, and no tricks with a box in it
   const bag = (...t) => t.map((type) => ({ parcel: new pk.Parcel(type) }));
   const bp = pk.bagCarry(bag('bulky', 'parcel')),
     bl = pk.bagCarry(bag('balloons', 'parcel'));
   ok(bp.g > 1 && !bp.tricks && bl.g < 1 && bl.wind > 2, 'a box sinks the bag; balloons float a light one', { bp, bl });
-  // combos: balloons carry a box (the Lift), coffee keeps food warm, a box pads glass, two of a kind pay more
+  // combos: balloons carry a box (the Lift), a box pads glass, two of a kind pay more
   const lift = bag('balloons', 'bulky'),
     lc = pk.bagCarry(lift);
   ok(lc.g === 1 && lc.air === 1 && lc.tricks && pk.bagSpeed(lift) === 1, 'balloons and a box together fly like an empty bag (Lift)', lc);
-  const warmBag = bag('coffee', 'pizza');
-  pk.applyCombos(warmBag);
-  const lone = new pk.Parcel('pizza');
-  for (let t = 0; t < 30; t++) {
-    warmBag[1].parcel.update(1, { speed: 0 });
-    lone.update(1, { speed: 0 });
-  }
-  ok(1 - warmBag[1].parcel.temp < (1 - lone.temp) * 0.55, 'a coffee tray keeps the food warm (cools half as fast)', {
-    warm: +warmBag[1].parcel.temp.toFixed(2),
-    alone: +lone.temp.toFixed(2),
-  });
   const padBag = bag('bulky', 'fragile');
   pk.applyCombos(padBag);
   const padded = padBag[1].parcel.knock(1),
@@ -306,54 +359,63 @@ const camp = await import('../../src/game/campaign.js');
     ids(bag('hot', 'hot')),
   );
   // the districts' own packages
-  const tk = new pk.Parcel('tickets');
-  tk.deadline = 20;
-  for (let t = 0; t < 19; t++) tk.update(1, null);
-  const before = tk.worth;
-  for (let t = 0; t < 3; t++) tk.update(1, null);
-  ok(before === 1 && tk.worth < 0.4, 'curtain tickets are worth a fraction once the curtain is up', { before, after: tk.worth });
-  const cv = new pk.Parcel('canvas');
-  for (let i = 0; i < 12; i++) cv.trick();
-  ok(!cv.broken && cv.cond < 0.1 && cv.worth > 0.25 && cv.worth < 0.4, 'every trick smudges wet paint, but it never breaks outright', {
-    cond: +cv.cond.toFixed(2),
-  });
+  const show = (t) => {
+    const k = new pk.Parcel('tickets');
+    k.deadline = 20;
+    for (let i = 0; i < t; i++) k.update(1, null);
+    k.arrive(1);
+    return k.worth;
+  };
+  ok(show(19) === 1.5 && show(22) === 1, 'curtain tickets pay the bonus before the curtain and their price after it', [show(19), show(22)]);
+  const flown = (type, pos, speed, secs = 6) => {
+    const k = new pk.Parcel(type);
+    for (let t = 0; t < secs; t++) k.update(1, { mode: 'swing', pos: { y: pos }, speed, load: 2 });
+    return +k.bonus.toFixed(2);
+  };
+  ok(flown('canvas', 40, 40) > 0.3 && flown('canvas', 40, 20) === 0, 'wet paint dries in a fast wind', [flown('canvas', 40, 40), flown('canvas', 40, 20)]);
+  ok(flown('bouquet', 20, 25) > 0.3 && flown('bouquet', 90, 25) === 0, 'a bouquet wants a low line', [flown('bouquet', 20, 25), flown('bouquet', 90, 25)]);
+  ok(flown('balloons', 90, 25) > 0.3 && flown('balloons', 20, 25) === 0, 'balloons want a high one', [flown('balloons', 90, 25), flown('balloons', 20, 25)]);
   const pz = new pk.Parcel('pizza');
   for (let t = 0; t < 30; t++) pz.update(1, { speed: 22 });
-  const moving = pz.temp;
-  for (let t = 0; t < 30; t++) pz.update(1, { speed: 0 });
-  ok(moving === 1 && pz.temp < 0.5, 'pizza stays hot while the courier keeps moving and cools when they stop', { moving, stopped: +pz.temp.toFixed(2) });
+  const moving = pz.worth;
+  for (let t = 0; t < 10; t++) pz.update(1, { speed: 0 });
+  ok(moving === 1.5 && pz.worth === 1, 'a pizza keeps its bonus while the courier keeps moving and loses it standing about', { moving, stopped: pz.worth });
   const bidClean = new pk.Parcel('bid'),
     bidDirty = new pk.Parcel('bid');
-  bidDirty.update(1, { mode: 'ground', onRoof: false, pos: { y: 0.5 }, speed: 3 });
-  ok(bidClean.worth > 1.5 && bidDirty.worth === 1, 'a sealed bid pays a premium until it touches the street', { clean: bidClean.worth, dirty: bidDirty.worth });
-  const low = new pk.Parcel('bouquet'),
-    high = new pk.Parcel('bouquet');
-  for (let t = 0; t < 20; t++) {
-    low.update(1, { pos: { y: 60 }, speed: 25 });
-    high.update(1, { pos: { y: 200 }, speed: 25 });
-  }
-  ok(low.cond === 1 && high.cond < 0.5, 'high fast wind strips a bouquet; a low line keeps it', { low: low.cond, high: +high.cond.toFixed(2) });
+  for (let i = 0; i < 4; i++) bidDirty.update(1, { mode: 'ground', onRoof: false, pos: { y: 0.5 }, speed: 3 });
+  ok(bidClean.worth === 1.5 && bidDirty.worth === 1 && bidDirty.lost, 'a sealed bid pays a premium until it touches the street', {
+    clean: bidClean.worth,
+    dirty: bidDirty.worth,
+  });
+  const glass = new pk.Parcel('fragile');
+  glass.update(0.5, null);
+  glass.land(3, false); // stepping off the roof it was picked up on
+  const stepped = glass.worth;
+  glass.update(2, null);
+  glass.land(3, false);
+  ok(stepped === 1.5 && glass.worth === 1, 'glass pays more until the first landing', { stepped, landed: glass.worth });
+  const ex = new pk.Parcel('express'),
+    ex2 = new pk.Parcel('express');
+  ex.arrive(pk.CLEAR + 0.1);
+  ex2.arrive(pk.CLEAR - 0.1);
+  ok(ex.worth === 1.5 && ex2.worth === 1, 'express papers pay for a clear win', [ex.worth, ex2.worth]);
   const cat = new pk.Parcel('cat');
-  ok(cat.land(10, false) === 0 && cat.land(26, false) > 0.15 && !cat.broken, 'a hard landing upsets the cat; a soft one does not', {
+  cat.did('wallrun');
+  ok(cat.bonus > 0 && cat.land(10, false) === 0 && cat.land(26, false) > 0.15 && !cat.broken, 'a cat likes a climb and not a hard landing', {
     cond: +cat.cond.toFixed(2),
   });
-  const box = new pk.Parcel('bulky').carry,
-    trimmed = new pk.Parcel('bulky', { ballast: 0.5 }).carry;
-  ok(trimmed.g < box.g && trimmed.g > 1 && trimmed.tricks, 'trim weights ease a box toward normal (and allow tricks again)', { box, trimmed });
   // each district brings its own kind, on top of what the earlier ones brought
   const pools = camp.ORDER.map((id) => pk.packagePool(id, camp.ORDER));
   ok(
-    pools.every((pl, i) => Object.keys(pl).length === i + 3 && pl[pk.DISTRICT_PACKAGE[camp.ORDER[i]]] === 2.4 && pl[pk.DISTRICT_SPECIAL[camp.ORDER[i]]] > 0) &&
-      pools.every((pl, i) => pools.every((q, j) => j === i || !q[pk.DISTRICT_SPECIAL[camp.ORDER[i]]])),
+    pools.every(
+      (pl, i) =>
+        Object.keys(pl).length === i + 4 - (i >= 2 ? 1 : 0) &&
+        pl[pk.DISTRICT_PACKAGE[camp.ORDER[i]]] === Math.max(...Object.values(pl)) &&
+        pl.parcel < pl[pk.DISTRICT_PACKAGE[camp.ORDER[i]]] &&
+        pl[pk.DISTRICT_SPECIAL[camp.ORDER[i]]] > 0,
+    ) && pools.every((pl, i) => pools.every((q, j) => j === i || !q[pk.DISTRICT_SPECIAL[camp.ORDER[i]]])),
     'each district adds its own package to the mix, weighted most, plus one only it hands out',
     pools.map((pl) => Object.keys(pl).join('+')),
-  );
-  // mods tied to a package only come up in a draft where that package does
-  const midPool = mods.modPool(30, {}, pools[0]).map((m) => m.id);
-  ok(
-    midPool.includes('insulated') && !midPool.includes('foam') && !midPool.includes('ballast'),
-    'package mods only come up where their package does',
-    midPool.filter((id) => ['insulated', 'foam', 'lids', 'ballast'].includes(id)),
   );
 }
 
@@ -384,6 +446,62 @@ const camp = await import('../../src/game/campaign.js');
   ok(!cu.pickRegular('midtown', {}, false, () => 0.9), 'most orders are one-offs');
 }
 
+// ------------------------------------------------------------------ keepsakes (src/game/keepsakes.js) and raids (campaign.js)
+{
+  const cu = await import('../../src/game/customers.js'),
+    kp = await import('../../src/game/keepsakes.js');
+  const all = [...kp.CHARMS, ...kp.LINES];
+  ok(
+    Object.keys(cu.REGULARS).every((id) => kp.KEEP_OF[id]) && new Set(all.map((k) => k.id)).size === all.length && all.every((k) => k.price > 0),
+    'every regular has a keepsake to give, and tips buy any of them',
+    all.length,
+  );
+  ok(new Set(kp.CHARMS.map((c) => cu.REGULARS[c.from].district)).size === 6 && kp.CHARMS.length === 6, 'one charm a district');
+  // a charm gives and takes: each changes at least two things, in opposite directions for the courier
+  const base = () => ({ sweet: 0, releaseBoost: 3, bag: 2, tether: 98.4, dashCooldown: 3.2 });
+  const both = kp.CHARMS.filter((c) => {
+    const s = base(),
+      m = mods.baseRunMods();
+    c.apply(s, m);
+    const s0 = base(),
+      m0 = mods.baseRunMods();
+    return Object.keys(s).filter((k) => s[k] !== s0[k]).length + Object.keys(m).filter((k) => m[k] !== m0[k]).length >= 2 && c.plus && c.minus;
+  });
+  ok(both.length === 6, 'every charm gives something and takes something', both.length);
+
+  const sv = { data: { chapters: {}, suits: {}, stats: {} } },
+    [a, b, c] = camp.ORDER;
+  let k = 0;
+  const place = (id, taken) => [k++ * 500, taken.length, 250];
+  const tick = (id) => camp.tickRaid(sv, id, place, () => 0);
+  camp.free(sv, a);
+  ok([1, 2, 3, 4, 5].every(() => !tick(b)) && !camp.raid(sv), 'no raids while only one district is free');
+  camp.free(sv, b);
+  sv.data.calm = 0;
+  const seen = [tick(c), tick(c), tick(c)];
+  ok(
+    !seen[0] && !seen[1] && seen[2]?.began && camp.raid(sv).stains.length === camp.RAID.stains,
+    'after three quiet shifts Halcyon comes back for a free district',
+    seen,
+  );
+  const id = camp.raid(sv).id;
+  ok(!tick(id) && camp.raid(sv).stains.length === 3, 'a raid does not grow while it is being answered');
+  for (let i = 0; i < 9; i++) tick(c);
+  ok(
+    camp.raid(sv).stains.length === camp.RAID.most && camp.isFreed(sv, id),
+    'left alone it spreads, to a limit, and takes nothing for good',
+    camp.raid(sv).stains.length,
+  );
+  const left = [];
+  while (camp.raid(sv)) left.push(camp.washStain(sv, camp.raid(sv).stains[0][0], camp.raid(sv).stains[0][1]));
+  ok(
+    left.length === camp.RAID.most && left[left.length - 1] === 0 && !camp.raid(sv) && sv.data.stats.raids === 1,
+    'a delivery washes out a stain, and the last ends the raid',
+    left,
+  );
+  ok(!tick(c), 'and then there is peace for a while');
+}
+
 // ------------------------------------------------------------------ the campaign: share, showdown, freeing (src/game/campaign.js)
 {
   const fake = () => {
@@ -391,26 +509,41 @@ const camp = await import('../../src/game/campaign.js');
   };
   const sv = fake(),
     id = camp.ORDER[0];
-  ok(Math.abs(camp.share(sv, id) - 0.1) < 1e-9 && !camp.showdownReady(sv, id), 'a district starts with Halcyon on nine deliveries in ten');
+  ok(camp.share(sv, id) === 0 && !camp.showdownReady(sv, id), 'a district starts with nothing delivered');
   ok(camp.unlocked(sv, 0) && !camp.unlocked(sv, 1), 'only the first district is open at the start');
-  // a typical shift (five delivered, fifteen left on the board at a quarter each) is not enough; it takes three of
-  // them, or one great one (eight delivered with eight left)
-  const typ = [];
-  for (let i = 0; i < 3; i++) typ.push(camp.recordShift(sv, id, 5, 15 * 0.25));
-  const great = camp.recordShift(fake(), id, 8, 8 * 0.25);
+  // every delivery counts for good: the flagship comes out at the district's number, whoever makes them and however slowly
+  const n = camp.need(id),
+    a = camp.recordShift(sv, id, 5),
+    b = camp.recordShift(sv, id, 0),
+    c = camp.recordShift(sv, id, n - 5);
   ok(
-    typ[1].after < camp.SHOWDOWN_SHARE && typ[2].after >= camp.SHOWDOWN_SHARE && typ[2].opened && great.opened,
-    'three typical shifts or one great one open the showdown',
-    { typical: typ.map((t) => +t.after.toFixed(2)), great: +great.after.toFixed(2) },
+    a.after === 5 && !a.opened && b.after === 5 && c.opened && c.after === n && camp.showdownReady(sv, id),
+    'deliveries add up, a shift with none takes nothing away, and enough of them open the showdown',
+    { a, b, c },
   );
-  const two = typ[2];
-  // a bad shift after it drops the share back: it follows recent form, not time played
-  const bad = camp.recordShift(sv, id, 1, 3 + 10 * 0.25);
-  ok(bad.after < two.after && !camp.showdownReady(sv, id), 'a bad shift closes the showdown again', +bad.after.toFixed(2));
-  camp.recordShift(sv, id, 9, 2);
+  ok(!camp.recordShift(sv, id, 3).opened && camp.showdownReady(sv, id) && camp.share(sv, id) === 1, 'it opens once, and stays open');
+  ok(
+    camp.NEED.length === camp.ORDER.length && camp.NEED.every((v, i) => !i || v > camp.NEED[i - 1]) && camp.NEED[0] <= 10,
+    'each district asks for more than the last, and the first for two good shifts',
+    camp.NEED,
+  );
+  // a save from when a district was a share of its deliveries keeps the ground it had
+  const half = { data: { chapters: { [id]: { H: 5, A: 5, stars: 2, best: 900, clears: 0 } }, suits: {} } },
+    none = { data: { chapters: { [id]: { H: 1, A: 9, stars: 0, best: 0, clears: 0 } }, suits: {} } },
+    won = { data: { chapters: { [id]: { H: 9, A: 1, stars: 3, best: 900, clears: 1 } }, suits: {} } };
+  ok(
+    camp.showdownReady(half, id) &&
+      camp.district(none, id).got === 0 &&
+      camp.isFreed(won, id) &&
+      half.data.chapters[id].best === 900 &&
+      half.data.chapters[id].H === undefined,
+    'an old save keeps how far along each district was',
+    [camp.district(half, id).got, camp.district(none, id).got],
+  );
+  // (three more than it asked for had been handed over by then: they go toward the next time)
   const un = camp.free(sv, id);
   ok(
-    camp.isFreed(sv, id) && camp.share(sv, id) === 1 && camp.unlocked(sv, 1) && sv.data.suits[camp.RECRUIT[id]] === 1,
+    camp.isFreed(sv, id) && camp.district(sv, id).got === 3 && camp.unlocked(sv, 1) && sv.data.suits[camp.RECRUIT[id]] === 1,
     'beating the flagship frees the district, opens the next and a courier joins',
     un,
   );
@@ -425,6 +558,33 @@ const camp = await import('../../src/game/campaign.js');
     camp.ownedTools(sv).map((t) => t.id),
   );
   ok(camp.free(sv, id).length === 0 && sv.data.chapters[id].clears === 1, 'a district is only freed once');
+  // a free district goes on counting: its flagship comes back, and every time it is beaten the district is worth more
+  camp.recordShift(sv, id, camp.AGAIN - 1 - camp.district(sv, id).got);
+  const early = camp.showdownReady(sv, id),
+    back = camp.recordShift(sv, id, 1),
+    due = camp.showdownReady(sv, id),
+    rank = camp.raise(sv, id);
+  ok(
+    !early && back.opened && back.need === camp.AGAIN && due && rank === 1 && camp.share(sv, id) === 0 && !camp.showdownReady(sv, id) && camp.isFreed(sv, id),
+    'a free district’s flagship comes back after enough deliveries, and beating it again is a rank',
+    { early, back, due, rank },
+  );
+  for (let i = 0; i < 40; i++) camp.recordShift(sv, id, camp.AGAIN), camp.showdownReady(sv, id) && camp.raise(sv, id);
+  ok(
+    camp.district(sv, id).rank === 41 &&
+      camp.ranked('Midtown', 0) === 'Midtown' &&
+      camp.ranked('Midtown', 2) === 'Midtown III' &&
+      camp.ranked('Midtown', 8) === 'Midtown IX' &&
+      camp.ranked('Midtown', 41) === 'Midtown XLII',
+    'there is always another rank, and every one has a name',
+    [camp.district(sv, id).rank, camp.ranked('Midtown', 41)],
+  );
+  const long = { data: { chapters: { [id]: { stars: 3, best: 900, clears: 1, got: 41, freed: true } }, suits: {} } };
+  ok(
+    !camp.showdownReady(long, id) && camp.district(long, id).rank === 0 && camp.district(long, id).got === 0,
+    'a save from before the ranks starts counting toward the first',
+    long.data.chapters[id],
+  );
   ok(camp.frontline(sv) === camp.ORDER[1] && camp.heldIds(sv).length === camp.ORDER.length - 1, 'the front line moves on');
   // an old save that beat a boss before the campaign existed: that district counts as free
   const old = fake();

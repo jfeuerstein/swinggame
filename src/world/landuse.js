@@ -1,6 +1,6 @@
 // The ground between the buildings, as planned: every park lawn, wood, path, court, ball field,
 // pool, plaza, car park, pier, median and yard from the real survey (tools/build_ground.py), each
-// printed in its own flat pattern with an ink edge.
+// drawn in its own flat pattern with a line round it.
 import * as THREE from 'three';
 import { GROUND_HEAD } from './ground.js';
 import { KINDS, K } from './groundplan.js';
@@ -34,19 +34,31 @@ float boxIn(vec2 q, vec2 h){ return step(abs(q.x), h.x) * step(abs(q.y), h.y); }
 void main(){
   float kind = floor(vK.x + .5), sub = floor(vK.y + .5), sub2 = floor(vK.z + .5), edge = vK.w;
   vec2 q = vB.xy; vec2 hb = vB.zw;
-  // patterns print only up close; further out every use is one flat ink
+  // patterns are drawn only up close; further out every use is one flat colour
   float lod = smoothstep(420.0, 90.0, vDepth), lodN = smoothstep(160.0, 30.0, vDepth);
   vec3 lawn = mix(uPark, uParkLit, .34), white = mix(uLow, uLit, .25), paint = mix(white, uWalk, .1);
   vec3 c = lawn; vec3 ec = mix(uPark, uDeep, .45);
   if (kind < .5) {                                     // yard: back gardens behind the low-rise rows (sub 1: a verge)
     c = sub > .5 ? mix(uPark, uParkLit, .28) : mix(uPark, uWalk, .3);
     float bed = step(.62, noise(vW.xz * .09)); c = mix(c, mix(uPark, uDeep, .18), bed * .45 * lod);
+    if (sub < .5) {                                    // each house has its own strip of it: grass, slabs, bare earth or a bed
+      vec2 g = vW.xz; float lot = floor(g.x / 6.4), u = fract(g.x / 6.4) * 6.4, h = hash(vec2(lot, floor(g.y / 61.0)) + 2.0);
+      vec3 slab = mix(uWalk, uLow, .2);
+      vec3 plot = h < .3 ? mix(uPark, uParkLit, .34) : h < .55 ? slab : h < .75 ? mix(uHalf, uPark, .5) : mix(uPark, uWalk, .42);
+      c = mix(c, plot, lod * .8);
+      vec2 f = abs(fract(g / 1.6) - .5); c = mix(c, uShade, smoothstep(.45, .5, max(f.x, f.y)) * step(.3, h) * step(h, .55) * .2 * lodN);
+      c = mix(c, mix(uPark, uDeep, .42), step(.9, hash(floor(vW.xz / .8))) * step(length(fract(vW.xz / .8) - .5), .27) * (1.0 - step(.3, h) * step(h, .55)) * lodN * .5);
+      c = mix(c, mix(uHalf, uDeep, .45), (1.0 - smoothstep(.07, .07 + fwidth(g.x) * 1.5, min(u, 6.4 - u))) * lod * .75);   // the fence between
+    }
   } else if (kind < 1.5) {                             // courtyard: light paving between taller buildings
     c = mix(uWalk, uLow, .22);
     vec2 f = abs(fract(vW.xz / 3.0) - .5); c = mix(c, uShade, smoothstep(.46, .5, max(f.x, f.y)) * .12 * lodN);
   } else if (kind < 2.5) {                             // lawn: mown stripes along the lawn's length (a meadow is left long)
     float s = step(.5, fract(q.y / 5.0));
     c = sub > .5 ? mix(uPark, uParkLit, .22) : mix(lawn, mix(uPark, uParkLit, .48), s * .55 * lod);
+    // bare where people cut across it, and longer in clumps
+    c = mix(c, mix(uHalf, uPark, .5), step(.76, noise(vW.xz * .1 + 5.0)) * .5 * lod);
+    c = mix(c, mix(uPark, uDeep, .3), step(.95, hash(floor(vW.xz / .8))) * step(length(fract(vW.xz / .8) - .5), .26) * lodN * .5);
     ec = mix(uPark, uDeep, .32);
   } else if (kind < 3.5) {                             // wood: the shaded woodland floor, a drift of leaf litter
     c = mix(uPark, uDeep, .2);
@@ -212,7 +224,7 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-// draw order: later kinds print over earlier ones
+// draw order: later kinds are drawn over earlier ones
 const ORDER = KINDS.map((_, i) => i);
 const CH = 1024,
   NEAR = 300;

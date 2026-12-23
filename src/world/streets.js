@@ -3,6 +3,15 @@
 const CELL = 96;
 const key = (cx, cz) => (cx + 1024) * 4096 + (cz + 1024);
 
+/** A street's name as a courier would say it: the survey's gates and ramps go by the street they open on, and the two
+ *  longest avenues are cut to fit a sign. */
+const said = (n) =>
+  n
+    .replace(/^.*\b(?:Entrance|Exit|En|Et)\b(?: (?:Nb|Sb|Eb|Wb|Rp))* (?=.*\b(?:St|Street|Ave|Avenue|Av|Blvd|Dr)$)/, '')
+    .replace(/^Ave of the Americas/, '6th Ave') // (what everybody but the street sign calls it, and it leaves room for the cross street)
+    .replace(/^Frederick Douglass/, 'F Douglass')
+    .replace(/^Adam Clayton Powell Jr/, 'A C Powell');
+
 export class Streets {
   constructor(json) {
     const u = json.unit;
@@ -53,6 +62,14 @@ export class Streets {
         this._node(pts[pts.length - 2], pts[pts.length - 1]).push({ seg, end: 1 });
       }
     }
+  }
+
+  /** Every segment that comes within about `r` metres of a point, once each. */
+  segsNear(x, z, r) {
+    const out = new Set();
+    for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++)
+      for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) for (const s of this.grid.get(key(i, j)) || []) out.add(s);
+    return out;
   }
 
   /**
@@ -165,9 +182,12 @@ export class Streets {
     const b = this.nearest(x, z, 75, a.seg.name);
     if (b && b.seg.name && b.d < 70) {
       const isAve = (n) => /Ave|Broadway|Bowery|Blvd|Pkwy|Dr$|Park W|Park Row/.test(n);
-      return isAve(b.seg.name) && !isAve(a.seg.name) ? b.seg.name + ' & ' + a.seg.name : a.seg.name + ' & ' + b.seg.name;
+      const [p, q] = isAve(b.seg.name) && !isAve(a.seg.name) ? [b, a] : [a, b],
+        n = said(p.seg.name),
+        m = said(q.seg.name);
+      return n === m ? n : n + ' & ' + m;
     }
-    return a.seg.name;
+    return said(a.seg.name);
   }
 
   /** Random drivable segment near a point (for traffic / mission spawns). */

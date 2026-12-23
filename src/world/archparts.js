@@ -7,7 +7,7 @@
 //
 // Each building's parts are laid out once, from its look and its faces (which ones stand free, how far down they
 // reach, where the shops and doors are), when its tile streams in.  The ones in reach of the camera are drawn in
-// two BatchedMeshes, detailed near and light further out, handing over through the print's halftone; at the edge
+// two BatchedMeshes, detailed near and light further out, handing over through a dither; at the edge
 // of their reach they dissolve into what the building mesh paints there (archUniforms in cityrender.js says how
 // far that is, so the two never both show).  The rooftop boxes that stand in for the plant in the distance fold away
 // where the modelled plant is drawn.
@@ -80,7 +80,7 @@ const G = Object.fromEntries(GROUPS.map((g, i) => [g.name, i]));
 /** The groups by name and how many there are, for the surfaces a hero uses (src/world/surfaces.js). */
 export const ARCH_G = G,
   ARCH_GROUPS = GROUPS.length;
-const FADE = 10; // the halftone hand-over band, detailed to light
+const FADE = 10; // the hand-over band, detailed to light
 const REC = 10; // per part: variant, x, y, z, yaw, sx, sy, sz, wall colour, trim colour (24-bit ints)
 // the parts' sizes as modelled (metres: across the wall, up, out from it)
 const ESC_W = 4.6,
@@ -126,10 +126,10 @@ const WINR = [
 // the facade shader)
 const AWN_P = [0, 0.3, 0.85, 0.7, 0.55, 0.5, 0.25, 0.45, 0.65, 0, 0, 0.55, 0.35, 0.3, 0.35, 0.5, 0.7, 0.35, 0.1, 0.2, 0.2, 0.1, 0, 1, 0, 0, 0.2, 0];
 const LATE = [0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0];
-// the awning canvases the facade shader paints (linear colours; the last is the print's accent)
+// the awning canvases the facade shader paints (linear colours; the last is the hour's accent)
 const CANVAS = [
   [0.35, [0.12, 0.35, 0.22]],
-  [0.55, [0.62, 0.09, 0.07]],
+  [0.55, [0.4, 0.12, 0.1]],
   [0.75, [0.1, 0.2, 0.45]],
   [0.88, [0.05, 0.05, 0.06]],
   [1.01, null],
@@ -635,7 +635,7 @@ export class ArchParts {
           const parts = kit[name + '_' + lod];
           if (!parts) return;
           const geo = batchGeometry(parts, g.outline[li]);
-          // the light fire-escape landings mark their railing panels (a quarter on the group) to print them as grilles
+          // the light fire-escape landings mark their railing panels (a quarter on the group) to draw them as grilles
           // and a crane's jib (a half) slews round its mast
           const grille = li === 0 && gi === G.escape && vi < 3 ? 0.25 : gi === G.crane && vi === 1 ? 0.5 : 0;
           geo.setAttribute('aGroup', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(gi + grille), 1));
@@ -662,7 +662,6 @@ export class ArchParts {
         uEdge: { value: GROUPS.map((g) => g.edge) },
         uW: outlineUniforms.uW,
         uAspect: outlineUniforms.uAspect,
-        uInk: { value: new THREE.Color(INK.ink) },
         uPaper: { value: new THREE.Color(INK.paper) },
         uMint: { value: new THREE.Color(INK.mint) },
         // the hero (position, speed), the crane jib a hero is riding (x, z, extra slew) and the last awning bounced on
@@ -732,38 +731,38 @@ export class ArchParts {
           vec4 mv = viewMatrix * wp; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
           if (aHull > .5) {
             vec2 n = normalize((mat3(viewMatrix) * vN).xy + vec2(1e-5));
-            float w = uW * .7 * clamp(14.0 / max(gl_Position.w, 0.1), 0.45, 1.6);
+            float w = uW * .4 * clamp(14.0 / max(gl_Position.w, 0.1), 0.45, 1.6);
             gl_Position.xy += n * vec2(w / uAspect, w) * gl_Position.w;
           }
         }`,
-      fragmentShader: /* glsl */ `precision highp float; uniform vec3 uInk, uPaper, uMint; uniform float uLod;
+      fragmentShader: /* glsl */ `precision highp float; uniform vec3 uPaper, uMint; uniform float uLod;
         varying vec3 vN; varying vec3 vW; varying float vDepth; varying float vTone; varying float vHand; varying float vOut; varying float vHull;
         varying vec3 vWall; varying vec3 vTrim; varying float vFlag; varying float vHaze; varying float vAwn; varying float vLx; varying float vRail;
         varying float vGrp; varying float vSeed; varying float vFl;
         ${INK_GLSL}
         ${GRADE_GLSL}
         void main(){
-          if (uLod > .5) { if (vHand > 0.0 && halftone(vHand) > .5) discard; }
-          else if ((vHand < 1.0 && halftone(vHand) < .5) || (vOut > 0.0 && halftone(1.0 - vOut) < .5)) discard;
+          if (uLod > .5) { if (vHand > 0.0 && fade(vHand) > .5) discard; }
+          else if ((vHand < 1.0 && fade(vHand) < .5) || (vOut > 0.0 && fade(1.0 - vOut) < .5)) discard;
           float near = 1.0 - smoothstep(2.5, 6.0, vDepth);
-          if (vDepth < 2.5 || (near > 0.0 && halftone(1.0 - near) < .5)) discard;
+          if (vDepth < 2.5 || (near > 0.0 && fade(1.0 - near) < .5)) discard;
           if (vHull > .5) {
             if (vDepth < 4.5) discard;
-            gl_FragColor = vec4(uInk, 1.0);
+            gl_FragColor = vec4(air(lineInk(), layered(vHaze) * .94), 1.0);
             #include <colorspace_fragment>
             return;
           }
           vec3 n = normalize(vN);
-          // a light landing's railing is a solid panel: print it as a grille, its top rail and deck edge left whole
-          if (vRail > .12 && vRail < .84 && abs(n.y) < .6 && halftone(.55) > .5) discard;
+          // a light landing's railing is a solid panel: draw it as a grille, its top rail and deck edge left whole
+          if (vRail > .12 && vRail < .84 && abs(n.y) < .6 && fade(.55) > .5) discard;
           float ndl = dot(n, uSunDir);
           float band = n.y > .5 ? 2.0 : n.y < -.5 ? 0.0 : ndl > .42 ? 2.0 : ndl > -.05 ? 1.0 : 0.0;
           float sun = band > .5 ? sunLight(vW, n) : 0.0;
           if (sun < .5) band = 0.0;
           float t = vTone;
-          // a scaffold's netting and a crane's lattice print as grilles: the sky shows through
-          if ((abs(t - 15.0) < .5 && halftone(.5) > .5) || (abs(t - 19.0) < .5 && halftone(.58) > .5)) discard;
-          vec3 iron = mix(uDeep, uInk, .5);
+          // a scaffold's netting and a crane's lattice are drawn as grilles: the sky shows through
+          if ((abs(t - 15.0) < .5 && fade(.5) > .5) || (abs(t - 19.0) < .5 && fade(.58) > .5)) discard;
+          vec3 iron = mix(uDeep, uShade, .22);
           float blink = step(.55, fract(uTime * .45 + vSeed));
           vec3 c = t < .5 ? mix(iron, uPaper, step(.5, sun) * step(.5, n.y) * .22 + sun * .06)          // black iron
             : t < 3.5 ? grade(vec3(.9, .88, .82), band)                                                   // paper white
@@ -780,7 +779,7 @@ export class ArchParts {
             : t < 21.5 ? grade(vec3(.36, .62, .52), band)                                                  // verdigris copper
             : t < 22.5 ? grade(vec3(.28, .52, .26), band)                                                  // leaves
             : t < 23.5 ? grade(vec3(.95, .76, .78), band)                                                  // washing: pink,
-            : t < 24.5 ? grade(mix(uAccent, vec3(1.0), .15), band)                                          // ... the print's colour,
+            : t < 24.5 ? grade(mix(uAccent, vec3(1.0), .15), band)                                          // ... the hour's colour,
             : t < 25.5 ? grade(vec3(.36, .52, .86), band)                                                  // ... blue
             : t < 30.5 ? grade(vWall, band)                                                                // the building's wall
             : t < 31.5 ? grade(vTrim, band)                                                                // ... and its trim
@@ -801,12 +800,12 @@ export class ArchParts {
             c = mix(c, cc * fs, uNight * .62);
           }
           if (vAwn > .5 && t > 25.5 && t < 30.5) {
-            // an awning's canvas: its own colour (or the print's accent), striped on some, darker underneath
+            // an awning's canvas: its own colour (or the hour's accent), striped on some, darker underneath
             vec3 cv = mod(vFlag, 2.0) > .5 ? uAccent : vWall;
             cv = mix(cv, uLow, step(.5, fract(vLx / .45)) * step(1.5, vFlag) * .8);
             c = cv * (band > 1.5 ? 1.0 : band > .5 ? .84 : .62) * (n.y < -.3 ? .72 : 1.0);
           }
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, layered(vHaze) * .94)), 1.0);
+          gl_FragColor = vec4(air(c, layered(vHaze) * .94), 1.0);
           #include <colorspace_fragment>
         }`,
     });

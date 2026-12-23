@@ -1,6 +1,6 @@
 // The art systems: streets only where they are at street level, buildings with varied materials,
 // pedestrians on the pavement who fade in rather than pop, pigeons that scatter, a crew who each
-// wear their own clothes, the street-life props placed, and the comic lettering kept clear of banners.
+// wear their own clothes, the street-life props placed, and the lettering kept clear of banners.
 //   node tools/test/art.js
 const { open } = require('./harness');
 (async () => {
@@ -81,7 +81,7 @@ const { open } = require('./harness');
     ok('someone far away dissolves out instead of vanishing', far.leaving && cr.people.includes(far));
     const builds = new Set(cr.people.map((c) => c.build));
     ok('the crowd mixes all four builds', builds.size === 4);
-    // the comic layer keeps its own lettering out of the way of a printed banner
+    // the sound lettering keeps out of the way of a headline
     const hud = game.hud,
       lt = game.letters;
     hud.banner('Ring rush', 'Thread every ring in order');

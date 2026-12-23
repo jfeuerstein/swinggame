@@ -11,6 +11,7 @@ import { INK_GLSL } from './sky.js';
 import { mulberry32 } from '../core/util.js';
 import { lookFor, F, MAT } from './buildinglook.js';
 import { parapetOf } from './cityrender.js';
+import { makeAdverts, ADVERT_UV } from './adverts.js';
 import { makeWallArtTexture, ART } from './wallart.js';
 
 const quad = () => {
@@ -149,8 +150,10 @@ export class StreetLife {
           const w = Math.min(len * (0.55 + rnd() * 0.3), 24);
           let stack = 0;
           while (y < Math.min(p.y1 - 3, 60) && stack++ < 3 && rnd() < 0.8) {
-            const h = 5 + rnd() * 8;
-            boards.push(mx + nx * 0.4, mz + nz * 0.4, y, yaw, w * (0.75 + rnd() * 0.25), h, rnd() * 1000);
+            const bw = w * (0.75 + rnd() * 0.25),
+              h = bw / 2;
+            // each next one along shows the next advert, so no two alike hang side by side
+            boards.push(mx + nx * 0.4, mz + nz * 0.4, y, yaw, bw, h, (boards.length / 7) * 3);
             y += h + 1.5 + rnd() * 3;
           }
         }
@@ -162,17 +165,22 @@ export class StreetLife {
       }
     }
     this.boardCount = boards.length / 7;
+    world.screens = boards; // (the courier's outline asks what is on them: src/player/avatar.js)
     this.bladeCount = blades.length / 7;
     const signMat = (blade) =>
       new THREE.ShaderMaterial({
-        uniforms: { ...world.env.uniforms },
+        uniforms: { ...world.env.uniforms, tAds: { value: blade ? null : makeAdverts() } },
         side: blade ? THREE.DoubleSide : THREE.FrontSide,
         vertexShader: /* glsl */ `attribute float aSeed; varying vec2 vUv; varying float vSeed; varying float vDepth; varying vec2 vSize;
         void main(){ vUv = uv; vSeed = aSeed; vSize = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
           vec4 mv = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
         fragmentShader: /* glsl */ `precision highp float; varying vec2 vUv; varying float vSeed; varying float vDepth; varying vec2 vSize;
+        uniform sampler2D tAds;
         ${INK_GLSL}
-        vec3 pick(float h){ return h < .2 ? vec3(.95, .2, .14) : h < .4 ? vec3(1., .78, .2) : h < .55 ? vec3(.2, .82, .76) : h < .7 ? vec3(.92, .3, .62) : h < .85 ? vec3(.97, .95, .88) : vec3(.25, .45, .95); }
+        ${ADVERT_UV}
+        // the tubes share the hour's palette: its lamp, its paper, a teal, a violet and a dusty rose
+        vec3 pick(float h){ vec3 c = h < .24 ? uAccent : h < .46 ? mix(uDisc, vec3(1.0), .2) : h < .66 ? vec3(.1, .4, .47) : h < .84 ? vec3(.24, .19, .46) : vec3(.72, .32, .36);
+          return mix(c, uHalf, .22 * (1.0 - uNight)); }
         void main(){
           vec2 p = vUv * vSize; float h = fract(vSeed * .137), h2 = fract(vSeed * .731), t = uTime;
           vec3 a = pick(h), b = pick(fract(h + .37)), c = pick(fract(h + .61));
@@ -186,22 +194,18 @@ export class StreetLife {
           col = mix(col, mix(b, vec3(1.), .5), letter);
           float rim = 1.0 - step(.07, vUv.x) * step(vUv.x, .93) * step(.04, vUv.y) * step(vUv.y, .96);
           col = mix(col, c, rim);
-          col *= .75 + .55 * uNight;`
+          col *= .75 + .4 * uNight;`
               : `
-          // a screen: one of a few layouts, slowly cycling, with an LED dot screen up close
-          float lay = floor(fract(vSeed * .91 + floor(t / 7.0 + h * 5.0) * .37) * 4.0);
-          if (lay < .5) { col = a; float disc = step(length((vUv - vec2(.3 + .05 * sin(t), .5)) * vec2(vSize.x / vSize.y, 1.0)), .32); col = mix(col, b, disc);
-            col = mix(col, c, step(.58, vUv.x) * step(vUv.x, .92) * step(.5, fract(vUv.y * 4.0)) * step(.15, vUv.y) * step(vUv.y, .85)); }
-          else if (lay < 1.5) { col = mix(a, b, step(.5, fract(vUv.x * 3.0 - t * .25 + vUv.y * .6))); col = mix(col, vec3(.97, .95, .88), step(abs(vUv.y - .5), .12) * step(.5, fract(p.x * .5 - t * 3.0))); }
-          else if (lay < 2.5) { col = mix(b, c, smoothstep(.0, 1.0, vUv.y + .2 * sin(t * .7 + vSeed))); col = mix(col, a, step(abs(vUv.x - .5) + abs(vUv.y - .5) * vSize.y / vSize.x, .32)); }
-          else { col = vec3(.06, .07, .12); col = mix(col, a, step(.5, fract(p.y * .5 - t * .6)) * step(.08, vUv.x) * step(vUv.x, .92)); col = mix(col, c, step(.85, vUv.y)); }
-          float dots = smoothstep(.36, .3, length(fract(p * 3.0) - .5)) * smoothstep(60.0, 18.0, vDepth);
-          col *= 1.0 - .35 * (1.0 - dots) * smoothstep(60.0, 18.0, vDepth);
+          // a screen: an advert (src/world/adverts.js), and every so often another wipes across it
+          float beat = t / 14.0 + h * 9.0, turn = floor(beat), wipe = smoothstep(.0, .07, fract(beat));
+          float cell = floor(vSeed + .5) + 4.0 * mod(turn + step(vUv.x, wipe), 2.0);
+          col = texture2D(tAds, advertUv(cell, vUv)).rgb;
+          col = mix(col, uHalf, .2 * (1.0 - uNight));
           float rim = 1.0 - step(.015, vUv.x) * step(vUv.x, .985) * step(.03, vUv.y) * step(vUv.y, .97);
           col = mix(col, vec3(.04, .05, .09), rim);
-          col *= .85 + .45 * uNight;`
+          col *= .9 - .06 * uNight;`
           }
-          gl_FragColor = vec4(printGrain(mix(col, uHaze, hazeAmount(vDepth) * .9)), 1.0);
+          gl_FragColor = vec4(air(col, hazeAmount(vDepth) * .9), 1.0);
           #include <colorspace_fragment>
         }`,
       });
@@ -292,13 +296,11 @@ export class StreetLife {
           vec4 a = texture2D(tArt, vAtlas);
           vec2 p = vUv * vSize;
           float ad = step(vCell, ${ART.ADS}.0 - .5);
-          // the old paint has flaked: the brick shows through in patches, and the courses of brick run through the letters
-          float wear = noise(p * .55 + vCell * 7.0) * .65 + noise(p * 2.3 + vCell) * .35;
-          float flake = ad * smoothstep(.56, .66, wear);
+          // the old paint has flaked: the brick shows through in a few patches
+          float flake = ad * step(.74, noise(p * .4 + vCell * 7.0));
           if (a.a < .5 || uArtReady < .5 || flake > .5) discard;
           vec3 c = a.rgb;
-          c *= 1.0 - ad * .14 * step(.84, fract(p.y / .076));
-          c = mix(c, c * .82 + vec3(.05, .03, .02), ad * .35);
+          c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, .72);                   // sun-faded
           // lit like the wall it is painted on: the hour's light, the shade ink on the far side, the buildings' shadows
           vec3 n = normalize(vN);
           float ndl = dot(n, uSunDir), band = ndl > .42 ? 2.0 : ndl > -.05 ? 1.0 : 0.0;
@@ -306,7 +308,7 @@ export class StreetLife {
           vec3 inkc = band > 1.5 ? uLit : band > .5 ? uHalf : uShade;
           float lv = band > 1.5 ? 1.0 : band > .5 ? .8 : .6;
           c = mix(c * lv, inkc, .3 + .3 * uNight);
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
           #include <colorspace_fragment>
         }`,
     });
@@ -346,7 +348,7 @@ export class StreetLife {
         void main(){ float lit = dot(normalize(vN), uSunDir) > .1 ? 1.0 : .72;
           vec3 c = mix(vec3(.93, .38, .12), vec3(.96, .93, .86), step(.5, fract(vY / .44))) * lit;
           c = mix(c, uDeep, step(2.1, vY));
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
           #include <colorspace_fragment>
         }`,
     });
@@ -376,9 +378,9 @@ export class StreetLife {
         void main(){
           float d = length(vUv - .5) * 2.0;
           float cover = (1.0 - smoothstep(.3, 1.0, d)) * (1.0 - smoothstep(.2, 1.0, vLife)) * smoothstep(.0, .1, vLife) * .9;
-          if (halftone(cover) < .5) discard;
+          if (fade(cover) < .5) discard;
           vec3 c = mix(uLow, vec3(1.0), .35);
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .9)), 1.0);
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .9), 1.0);
           #include <colorspace_fragment>
         }`,
     });
@@ -428,7 +430,7 @@ export class StreetLife {
       fragmentShader: /* glsl */ `precision highp float; varying float vDepth; varying float vW;
         ${INK_GLSL}
         void main(){ vec3 c = mix(mix(uShade, uLow, .25), uDeep, .25 + vW * .2);
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .9)), 1.0);
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .9), 1.0);
           #include <colorspace_fragment>
         }`,
     });

@@ -12,10 +12,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from '../../vendor/meshopt/meshopt_decoder.module.js';
 import { damp, clamp, angDiff } from '../core/util.js';
+import { HERO_LAYER } from '../world/shadows.js';
+import { screenLight } from '../world/adverts.js';
 import { trickCurve } from './player.js';
-import { toonMaterial, addOutline, keepComic, keepHero, INK } from '../core/toon.js';
+import { toonMaterial, addOutline, keepColour, INK } from '../core/toon.js';
+import { LINE_BY_ID, BANDS } from '../game/keepsakes.js';
 import { CREW, CREW_START } from './crew.js';
-import { applyCrewLook, restScale } from './crewlook.js';
+import { lookFor } from '../world/buildinglook.js';
+import { applyCrewLook } from './crewlook.js';
 import { BodyMotion, logQ, turnWorld } from './motion.js';
 
 const crewUrl = (id) => `assets/models/crew/${id}.glb`;
@@ -25,8 +29,8 @@ const HERO_SCALE = 0.91; // the crew are fitted with the pelvis 0.917 m up; this
 const ONCE = ['Jump_Start', 'Jump_Land', 'Roll', 'ClimbUp_1m', 'Hit_Chest', 'Hit_Knockback', 'NinjaJump_Start', 'Swing_Release_Flip', 'Point_Launch'];
 
 /** Camera-facing ribbon material: vS runs across the ribbon (-1..1), vT along it (0..1). */
-function ribbonMaterial(body) {
-  return keepComic(
+function ribbonMaterial(body, extra = {}, decl = '') {
+  return keepColour(
     new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       uniforms: {
@@ -34,9 +38,18 @@ function ribbonMaterial(body) {
         uInk: { value: new THREE.Color(INK.ink) },
         uHot: { value: new THREE.Color(INK.gold) },
         uPulse: { value: -1 },
+        // the line's own pattern (src/game/keepsakes.js LINES): which, its other colour, metres of line, seconds, and how
+        // far into the release window it is (gold over everything)
+        uPat: { value: 0 },
+        uAlt: { value: new THREE.Color(INK.paper) },
+        uLen: { value: 1 },
+        uT: { value: 0 },
+        uSweet: { value: 0 },
+        uGold: { value: new THREE.Color(INK.gold) },
+        ...extra,
       },
       vertexShader: `attribute float aSide; attribute float aT; varying float vS; varying float vT; void main(){ vS = aSide; vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform vec3 uCore, uInk, uHot; uniform float uPulse; varying float vS; varying float vT; void main(){ ${body} gl_FragColor = vec4(c, 1.0);
+      fragmentShader: `${decl} uniform vec3 uCore, uInk, uHot, uAlt, uGold; uniform float uPulse, uPat, uLen, uT, uSweet; varying float vS; varying float vT; void main(){ ${body} gl_FragColor = vec4(c, 1.0);
       #include <colorspace_fragment>
     }`,
     }),
@@ -106,7 +119,17 @@ const _pq = new THREE.Quaternion(),
   _T = new THREE.Vector3(),
   _J = new THREE.Vector3(),
   _h = new THREE.Vector3();
-const _hit = {};
+const _hit = {},
+  _hit2 = {};
+// where the look behind the courier goes: the chest, and a little to every side (metres across the view)
+const LOOKS = [
+    [0, 0.2],
+    [1.6, 0.4],
+    [-1.6, 0.4],
+    [0.5, 1.9],
+    [-0.5, -1.6],
+  ],
+  lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
 export class Avatar {
   constructor(scene, player, world) {
@@ -149,15 +172,30 @@ export class Avatar {
     rg.setAttribute('aT', new THREE.Float32BufferAttribute(rt, 1));
     // an inked line: paper (gold in the release window) between two ink edges, with a bright pulse that runs
     // down from the anchor when the line takes the weight
-    this.ropeMat = ribbonMaterial(`float pulse = (1.0 - smoothstep(0.0, .09, abs(vT - uPulse))) * step(0.0, uPulse);
-      vec3 c = abs(vS) > .52 ? uInk : mix(uCore, uHot, pulse);`);
+    this.ropeMat = ribbonMaterial(
+      `float pulse = (1.0 - smoothstep(0.0, .09, abs(vT - uPulse))) * step(0.0, uPulse);
+      vec3 body = uCore; float m = vT * uLen, px = max(fwidth(m), 1e-4); // m: metres along the line
+      if (uPat > .5) {
+        // a pattern finer than the pixels it is drawn with opens out by doubling, so it never shimmers
+        float k = exp2(ceil(log2(max(1., px * 3.)))), q = m / k;
+        if (uPat < 1.5) body = mix(uCore, uAlt, step(.5, fract(q * .62 + vS * .3)));
+        else if (uPat < 2.5) body = mix(uCore, uAlt, step(length(vec2((fract(q * .8) - .5) * 1.7, vS * .9)), .4));
+        else if (uPat < 3.5) { float b = floor(mod(q * .7, 6.)); body = b < 1. ? uBand[0] : b < 2. ? uBand[1] : b < 3. ? uBand[2] : b < 4. ? uBand[3] : b < 5. ? uBand[4] : uBand[5]; }
+        else if (uPat < 4.5) { float r = fract(m * .09 - uT * 1.1); body = mix(uCore, uAlt, smoothstep(.55, .95, r) * step(r, .97)); }
+        else if (uPat < 5.5) body = mix(uCore, uAlt, step(abs(vS), .17));
+        else { float h = m * .14 + uT * .35 + vS * .25; body = mix(mix(uCore, uAlt, .5 + .5 * sin(h * 6.283)), vec3(.85, 1., .6), .35 + .35 * sin(h * 11. + 2.)); }
+      }
+      body = mix(body, uGold, uSweet);
+      vec3 c = abs(vS) > (uPat > .5 ? .68 : .52) ? uInk : mix(body, uHot, pulse);`,
+      { uBand: { value: BANDS.map((c) => new THREE.Color(c)) } },
+      'uniform vec3 uBand[6];',
+    );
     this.ropeCore = this.ropeMat.uniforms.uCore.value;
     this.rope = new THREE.Mesh(rg, this.ropeMat);
     this.rope.visible = false;
     this.rope.frustumCulled = false;
     scene.add(this.rope);
     this.ropeColor = new THREE.Color(0xf6ead0);
-    this.ropeGold = new THREE.Color(INK.gold);
     this.pulse = -1;
     this.flowTier = 1;
     this.ring = 0;
@@ -169,25 +207,30 @@ export class Avatar {
     this.ropeShow = 0;
     this.ropeFade = 0;
     // blob shadow
-    const sg = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
-    this.shadow = new THREE.Mesh(
-      sg,
-      new THREE.MeshBasicMaterial({
-        color: 0x161c36,
-        transparent: true,
-        opacity: 0.4,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -6,
-        polygonOffsetUnits: -6,
-      }),
-    );
-    this.shadow.renderOrder = 5;
-    scene.add(this.shadow);
+    const under = (geo) => {
+      const m = new THREE.Mesh(
+        geo.rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({
+          color: 0x161c36,
+          // blended, but drawn with the solid things and before the body, so the body's outline and shoes stay clear of it
+          blending: THREE.CustomBlending,
+          opacity: 0.4,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -6,
+          polygonOffsetUnits: -6,
+        }),
+      );
+      m.renderOrder = 5;
+      scene.add(m);
+      return m;
+    };
+    this.shadow = under(new THREE.CircleGeometry(1, 20)); // the dark under the feet
+    this.below = under(new THREE.RingGeometry(0.86, 1, 40)); // and, in the air, a thin ring on whatever is straight below
     const mg = new THREE.RingGeometry(0.78, 1, 4, 1).rotateX(-Math.PI / 2); // a diamond, like the waypoint marker
     this.mark = new THREE.Mesh(
       mg,
-      keepComic(
+      keepColour(
         new THREE.MeshBasicMaterial({
           color: INK.gold,
           fog: false,
@@ -283,30 +326,97 @@ export class Avatar {
     );
     this.rigs = {}; // id -> promise of a loaded body
     this.live = new Map(); // the loaded bodies, least recently worn first
-    // ink outline: dark by day, paper-coloured at night so the figure reads as a cut-out against the dark comic city
-    // (and Halcyon's grey).  A district's own medium prints the night pale (an engraving, a relief print), so there
-    // the outline stays ink: the game says which with setPaperAtNight as the hero moves.
+    // the line round the courier: the only heavy one in the picture.  Dark by day, pale at night so the figure stands out
+    // of the dark city, or a rival's ink at any hour (src/game/inks.js)
     this.outlineInk = INK.ink;
-    this.paperAtNight = true;
+    this.ink ??= null;
     this.world.env.onChange(() => this.inkOutline());
     await this._wear(this.suitId || CREW_START);
     this.play('Idle_Loop', 0);
     this._bindEvents();
   }
 
-  setPaperAtNight(on) {
-    if (on === this.paperAtNight) return;
-    this.paperAtNight = on;
+  setInk(hex) {
+    if (hex === this.ink) return;
+    this.ink = hex;
     this.inkOutline();
   }
-  /** Picks the outline's ink for the hour and the print under the hero (called when either changes). */
+  /** Picks the outline's colour for the hour (called when the hour or the ink changes). */
   inkOutline() {
     const t = this.world.env.preset;
-    this.outlineInk = t && t.night > 0.6 && this.paperAtNight ? INK.paper : INK.ink;
+    this.outlineInk = this.ink || (t && (t.night > 0.6 || (this.dim && this.lowSun)) ? INK.paper : INK.ink);
     // the body being worn changes at once (a promise's callback would land a frame late, and out of step with the
     // hour if the clock moves twice in one frame); bodies still loading take the ink they are made with
     if (this.rig) this.rig.outline.uniforms.uColor.value.set(this.outlineInk);
     for (const r of Object.values(this.rigs)) r.then?.((rig) => rig.outline.uniforms.uColor.value.set(this.outlineInk));
+  }
+
+  /** The sun is so low that a wall in shade is nearly as dark as a dark line: the outline is then picked by what is behind. */
+  get lowSun() {
+    const t = this.world.env.preset;
+    return !!t && t.night <= 0.6 && lum(t.shade) < 0.16;
+  }
+
+  /**
+   * With the sun low the city is half bright and half dark, so the line round the courier goes pale against shade and
+   * dark against light.  Looks along the view, one ray at a time, at what stands behind them (sky, a sunlit wall or
+   * roof, or one in shade), and goes by the middle one of the last five, with a margin so it never flickers.
+   */
+  _backdrop(dt) {
+    if (this.ink || !this.camera) return;
+    // (the hour's colours also shift as a district leans them, which no change of hour announces)
+    if (this.low !== this.lowSun) {
+      this.low = this.lowSun;
+      this.seen = null;
+      this.dim = false;
+      this.inkOutline();
+    }
+    if (!this.low) return;
+    this.lookT = (this.lookT || 0) - dt;
+    if (this.lookT > 0) return;
+    this.lookT = 0.05;
+    const t = this.world.env.preset,
+      city = this.world.city,
+      cam = this.camera,
+      s = this.world.env.uniforms.uSunDir.value,
+      p = this.player,
+      k = (this.lookI = ((this.lookI || 0) + 1) % 5);
+    _v.set(LOOKS[k][0], LOOKS[k][1], 0).applyQuaternion(cam.quaternion).add(p.pos).sub(cam.position);
+    const d = _v.length();
+    _v.divideScalar(d || 1);
+    let L = lum(t.low);
+    if (city.raycast(p.pos.x + _v.x, p.pos.y + _v.y, p.pos.z + _v.z, _v.x, _v.y, _v.z, 900, _hit, true)) {
+      const up = _hit.ny > 0.5,
+        face = _hit.nx * s.x + _hit.ny * s.y + _hit.nz * s.z,
+        lit = face > 0.04 && !city.raycast(_hit.x + _hit.nx * 0.4, _hit.y + 0.4 * _hit.ny, _hit.z + _hit.nz * 0.4, s.x, s.y, s.z, 700, _hit2, false),
+        air = 1 - Math.exp(-_hit.t / 1300);
+      // the same sum as the facades' own (src/world/cityrender.js grade): the wall's colour, partly the hour's ink
+      const wall = _hit.prism ? lookFor(_hit.prism, this.world.zone).wallRGB : null,
+        alb = wall ? lum({ r: (wall[0] / 255) ** 2.2, g: (wall[1] / 255) ** 2.2, b: (wall[2] / 255) ** 2.2 }) : 0,
+        [ink, lv, mix] = !lit ? [t.shade, 0.58, 0.6] : face > 0.5 || up ? [t.lit, 1.06, 0.33] : [t.half, 0.8, 0.46];
+      L = wall ? (alb * lv * (1 - mix) + lum(ink) * mix) * (up ? 1 : 0.8) : lum(t.street) * (lit ? 1.25 : 0.65); // (a wall is part dark window)
+      if (wall && !up && this.world.screens) {
+        const lit = screenLight(this.world.screens, _hit.x, _hit.y, _hit.z, this.world.env.uniforms.uTime.value);
+        if (lit >= 0) L = lit;
+      }
+      L += (lum(t.haze) - L) * air;
+    }
+    const seen = (this.seen ||= []);
+    seen[k] = L;
+    const mid = [...seen].sort((a, b) => a - b)[seen.length >> 1],
+      dim = mid < (this.dim ? 0.2 : 0.185); // (the two lines read equally well over a luminance of about .18)
+    if (dim !== !!this.dim) {
+      this.dim = dim;
+      this.inkOutline();
+    }
+  }
+
+  /** A crew body for someone other than the hero to wear (src/player/figure.js clones it): loaded once, then kept. */
+  body(id) {
+    return ((this.bodies ||= {})[id] ||= this.loader.loadAsync(crewUrl(id)).catch((e) => {
+      delete this.bodies[id];
+      throw e;
+    }));
   }
 
   /** A crew member's model, ready to play: loaded once, then kept. */
@@ -323,8 +433,7 @@ export class Avatar {
             o.frustumCulled = false;
             const src = o.material;
             o.material = toonMaterial({ map: src.map || null, color: 0xffffff });
-            applyCrewLook(o.material, this.world.env.uniforms, restScale(o.geometry));
-            keepHero(o.material); // printed in the player's plate, if one is picked
+            applyCrewLook(o.material, this.world.env.uniforms);
             src.dispose();
           }
           if (o.isBone) {
@@ -335,8 +444,13 @@ export class Avatar {
             if (o.name === 'neck_01') rig.neck = o;
           }
         });
+        this._bag(model, rig);
         rig.outline = addOutline(model, this.outlineInk, 0.6);
-        rig.outline.uniforms.uPush.value = 0.06; // the hood, pockets and cuffs are deep enough to show the hull through
+        rig.outline.uniforms.uPush.value = 0.16; // the hood, pockets and cuffs are deep enough to show the hull through
+        model.traverse((o) => {
+          o.renderOrder = 7; // after their own shadow on the ground
+          if (o.isMesh && !o.userData.outline) o.layers.enable(HERO_LAYER);
+        });
         // which way the face points in the head bone's own frame (the rest pose looks straight ahead), for the look-at
         if (rig.head) {
           model.updateMatrixWorld(true);
@@ -438,10 +552,21 @@ export class Avatar {
     if (!CREW[id]) id = CREW_START;
     this.suit = CREW[id];
     this.suitId = id;
-    this.ropeColor.set(this.suit.rope);
-    this.ropeCore.copy(this.ropeColor);
+    this.setLine(this.line);
     this.player.signature = this.suit.sig || null; // the fourth trick of a chain becomes theirs
     return this.clips ? this._wear(id) : Promise.resolve();
+  }
+
+  /** The line in use (src/game/keepsakes.js LINES), or the crew member's own for ''. */
+  setLine(id) {
+    this.line = id || '';
+    const l = LINE_BY_ID[id],
+      u = this.ropeMat.uniforms;
+    this.ropeColor.set(l ? l.ink[0] : this.suit.rope);
+    this.ropeCore.copy(this.ropeColor);
+    u.uAlt.value.set(l ? l.ink[1] : this.suit.rope);
+    u.uPat.value = l ? l.pat : 0;
+    this.ropeWide = l ? 2.1 : 1;
   }
 
   has(name) {
@@ -500,6 +625,57 @@ export class Avatar {
     this.oneShot = dur;
   }
 
+  /** The courier's bag: worn high on the back, fitted to each body, dark with one pale band, so the back view has a shape. */
+  _bag(model, rig) {
+    const bone = rig.bones.spine_03;
+    if (!bone) return;
+    model.updateMatrixWorld(true);
+    const inv = model.matrixWorld.clone().invert(),
+      at = bone.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv),
+      v = new THREE.Vector3();
+    // how far the back of this body stands out behind the spine (models face +z)
+    let back = 0;
+    model.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      o.skeleton.update();
+      const n = o.geometry.attributes.position.count;
+      for (let i = 0; i < n; i += 3) {
+        o.localToWorld(o.getVertexPosition(i, v)).applyMatrix4(inv);
+        if (Math.abs(v.x - at.x) < 0.09 && Math.abs(v.y - at.y) < 0.12) back = Math.min(back, v.z - at.z);
+      }
+    });
+    const slab = (w, h, d, r) => {
+      const s = new THREE.Shape(),
+        x = w / 2 - r,
+        y = h / 2 - r;
+      s.absarc(x, y, r, 0, Math.PI / 2)
+        .absarc(-x, y, r, Math.PI / 2, Math.PI)
+        .absarc(-x, -y, r, Math.PI, Math.PI * 1.5)
+        .absarc(x, -y, r, Math.PI * 1.5, Math.PI * 2);
+      return new THREE.ExtrudeGeometry(s, {
+        depth: d,
+        bevelEnabled: true,
+        bevelSize: 0.02,
+        bevelThickness: 0.025,
+        bevelSegments: 2,
+        curveSegments: 5,
+      }).translate(0, 0, -d);
+    };
+    const part = (geo, color, y, z) => {
+      const m = toonMaterial({ color });
+      applyCrewLook(m, this.world.env.uniforms);
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.position.set(at.x, at.y + y, at.z + back + z);
+      model.add(mesh);
+      mesh.updateMatrixWorld(true);
+      bone.attach(mesh);
+      mesh.frustumCulled = false;
+    };
+    part(slab(0.3, 0.36, 0.1, 0.06), '#2a3350', -0.05, 0.03);
+    part(slab(0.31, 0.05, 0.11, 0.02), '#f1ead8', -0.09, 0.022);
+    part(slab(0.26, 0.13, 0.03, 0.05), '#3b4668', 0.07, -0.085);
+  }
+
   /** A pool of frozen copies of a body, for after-images.  They share the body's geometry and are drawn in one flat ink. */
   _ghostPool(rig) {
     if (rig.ghosts) return rig.ghosts;
@@ -515,7 +691,7 @@ export class Avatar {
           return;
         }
         if (o.isMesh) {
-          const m = keepComic(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+          const m = keepColour(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false }));
           o.material = m;
           mats.push(m);
           o.castShadow = o.receiveShadow = false;
@@ -533,7 +709,7 @@ export class Avatar {
     return rig.ghosts;
   }
 
-  /** Leave an after-image of the body where it is now, printed in the crew member's colours, fading out. */
+  /** Leave an after-image of the body where it is now, in the crew member's colours, fading out. */
   _ghost() {
     const rig = this.rig;
     if (!rig || !this.ghostsOn) return;
@@ -780,7 +956,8 @@ export class Avatar {
         wy = dz * tx - dx * tz,
         wz = dx * ty - dy * tx;
       const wl = Math.hypot(wx, wy, wz) || 1;
-      const w = Math.max(0.045, td * 0.0029) * (show ? 1 : this.ropeFade);
+      // (a line with a pattern to show is a heavier one)
+      const w = Math.max(0.045, td * 0.0029) * (this.ropeWide || 1) * (show ? 1 : this.ropeFade);
       wx *= w / wl;
       wy *= w / wl;
       wz *= w / wl;
@@ -793,7 +970,10 @@ export class Avatar {
       P[o + 5] = z - wz;
     }
     this.rope.geometry.attributes.position.needsUpdate = true;
-    this.ropeCore.lerp(p.sweet ? this.ropeGold : this.ropeColor, 1 - Math.exp(-18 * dt));
+    const u = this.ropeMat.uniforms;
+    u.uSweet.value += ((p.sweet ? 1 : 0) - u.uSweet.value) * (1 - Math.exp(-18 * dt));
+    u.uLen.value = len;
+    u.uT.value = (u.uT.value + dt) % 1000;
     if (this.pulse >= 0) {
       this.pulse += dt / 0.2;
       if (this.pulse > 1.1) this.pulse = -1;
@@ -1084,7 +1264,7 @@ export class Avatar {
       switch (p.mode) {
         case 'ground':
           // settle into a crouch on the ledge after standing still on a roof for a moment
-          this.stillT = hs < 0.6 ? this.stillT + dt : 0;
+          this.stillT = hs < 0.6 && !this.ready ? this.stillT + dt : 0;
           if (p.sliding && this.has('Slide_Loop')) this.play('Slide_Loop', 0.1, 1);
           else if (hs < 1.2 && (this.perch || (p.onRoof && this.stillT > 2.2)) && this.has('Perch_Idle_Loop')) this.play('Perch_Idle_Loop', 0.4);
           else if (hs < (this.currentName === 'Idle_Loop' ? 1.5 : 0.9))
@@ -1160,7 +1340,7 @@ export class Avatar {
       const clip = this.current.getClip();
       this.current.time = this.swingPhase * clip.duration * 0.999;
     }
-    // Timing.  The body is posed every frame, so it flows; the comic's held frames are kept for the accents (a trick
+    // Timing.  The body is posed every frame, so it flows; held frames are kept for the accents (a trick
     // landing its shape, the line biting, a hard landing, a hit), where the pose stops dead for a few frames while
     // the body carries on.  "On twos" (twelve poses a second, as in hand-drawn film) is a choice in the settings.
     const stepped = this.onTwos && !this.debugClip && !p.diving && p.mode !== 'zip';
@@ -1274,6 +1454,7 @@ export class Avatar {
     this._updateGhosts(dt);
 
     // --- tether
+    this._backdrop(dt);
     this.root.updateMatrixWorld(true);
     const gripBone = this.grip === 'L' && this.handL && p.mode === 'swing' ? this.handL : this.hand;
     if (gripBone) gripBone.getWorldPosition(this.handPos);
@@ -1310,9 +1491,16 @@ export class Avatar {
     this.hgt = hgt;
     this.shadow.visible = hgt < 120;
     this.shadow.position.set(p.pos.x, gy + 0.06, p.pos.z);
-    const ss = 0.55 + Math.min(hgt, 60) * 0.035;
-    this.shadow.scale.setScalar(ss);
-    this.shadow.material.opacity = 0.42 * clamp(1 - hgt / 120, 0, 1);
+    // standing, the courier throws a real shadow (src/world/shadows.js) and this is only the dark where the feet meet the
+    // ground; off it, that gives way to a thin ring that says what is straight below
+    const up = clamp(hgt / 1.6, 0, 1);
+    this.shadow.scale.setScalar(0.36 + 0.2 * up);
+    this.shadow.material.opacity = 0.3 * (1 - up);
+    this.shadow.visible = hgt < 1.6; // (nothing of it is left above that)
+    this.below.visible = hgt < 120 && up > 0 && !(p.diving && hgt > 1.5);
+    this.below.position.copy(this.shadow.position);
+    this.below.scale.setScalar(0.5 + 0.25 * up + Math.min(hgt, 60) * 0.022);
+    this.below.material.opacity = 0.45 * up * clamp(1 - hgt / 120, 0, 1);
     // landing marker: while diving, a ring on the surface directly below shows exactly where you will come down
     this.mark.visible = p.diving && hgt > 1.5;
     if (this.mark.visible) {

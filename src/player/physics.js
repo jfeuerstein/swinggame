@@ -3,10 +3,17 @@
 export const G = 27;
 export const EXIT_KEEP_LINE = 8; // leaving a surface faster than this (m/s) while holding keeps the line armed
 export const CATCH_CAP = 46; // the most speed a line catch can hand on along the arc (m/s)
+export const SNATCH = 6; // m/s lost letting go of a line at the bottom of its arc, where it pulls hardest
+export const FREE_SPEED = 36, // off the line the air holds back anything faster than this (m/s)...
+  FREE_TEMPO = [-6, -2, 2, 5, 8]; // ...give or take, by how many perfect releases in a row the hero is on
 export const SWEET_LO = 0.28,
   SWEET_HI = 0.7,
   SWEET_MID = 0.49; // release window, as the upward share of velocity
 export const STEP_DOWN = 1.3; // walking off a ledge lower than this just steps down
+export const LIP = 0.3; // ...and an edge lower than this is no more than a kerb: walked over, up or down
+export const INSIDE = 0.3; // how long anybody is let be inside a building before they are put back out of it (seconds)
+export const HUNG = 0.6; // and how long on a line that is going nowhere before it is a climb instead
+export const SHIMMY = { least: 0.9, speed: 15 }; // the underside of an overhang: how far out it has to stick (m) to be gone along and not stepped round, and how fast (m/s)
 export const MAX_SUBSTEP = 1 / 240; // physics never integrates a longer step than this, so it feels the same at any refresh rate
 // The tether is slightly elastic: it gives when it takes the hero's weight, then settles.
 export const ROPE_K = 150,

@@ -9,7 +9,7 @@ export function statsOverlay(game, renderer) {
   el.id = 'stats';
   el.setAttribute('aria-hidden', 'true');
   el.style.cssText =
-    'position:fixed;left:6px;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:999;pointer-events:none;' +
+    'position:fixed;left:6px;bottom:calc(var(--sab) + 4px);z-index:999;pointer-events:none;' +
     'font:600 11px/1.35 ui-monospace,Menlo,Consolas,monospace;color:#fff;background:rgba(0,0,0,.62);' +
     'padding:4px 6px;border-radius:4px;white-space:pre';
   document.body.append(el);
@@ -25,7 +25,7 @@ export function statsOverlay(game, renderer) {
     worst = Math.max(worst, dt);
     if (now - t0 < 500) return;
     const f = game.fps,
-      i = (game.misprint && game.misprint.sceneInfo) || {},
+      i = (game.pass && game.pass.sceneInfo) || {},
       c = renderer.domElement;
     const fps = (n * 1000) / (now - t0),
       q = game.save.data.settings.quality;

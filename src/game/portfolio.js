@@ -1,5 +1,5 @@
-// The portfolio: each district's own things to find, drawn in that district's medium (src/world/media.js lists the
-// sets).  A set lives here once it has its pieces written and a way to draw them:
+// The portfolio: each district's own things to find, made the way such a thing is made (src/world/media.js lists
+// the sets).  A set lives here once it has its pieces written and a way to draw them:
 //   Downtown   zine pages      24 pages of LOW TONER, a photocopied neighbourhood zine, left on the low roofs
 //              gig flyers      12 flyers for made-up bands, pasted up at street level along the pavements
 //   FiDi       bonds           20 certificates of invented companies, on the ledges and setbacks
@@ -15,13 +15,12 @@
 //              record labels   12 78s of invented records in their sleeves, on the stoops and fire escapes
 //              bird plates     15 plates of a field folio of the Heights' birds, on the roofs up there
 // Everything is placed deterministically from the map (the same for every player) and kept out of quiet ground.
-// A district's main set (the first its medium lists) assembles into an object, readable in the Album once whole, and
-// unlocks that district's variant cover for the hub.
+// A district's main set (the first it lists) assembles into an object, readable in the Album once whole, and
+// lets the district's view behind the menus be seen at any hour.
 import * as THREE from 'three';
 import { MEDIA } from '../world/media.js';
 import { mulberry32, hashStr, pointInPoly } from '../core/util.js';
 import { toonMaterial } from '../core/toon.js';
-import { rosette } from '../ui/letters.js';
 
 /** Sets that are in the game, by id: where they go, how a piece is drawn, and what each one is. */
 export const PAGES = {
@@ -439,7 +438,7 @@ export const OBJECTS = {
   picture: 'The picture book',
   relief: 'The print portfolio',
 };
-/** The id of a medium's main set: the first set it lists in src/world/media.js. */
+/** The id of a district's main set: the first set it lists in src/world/media.js. */
 export const mainSet = (m) => (m.sets && m.sets[0] ? m.sets[0].id : null);
 
 /** Every set the game knows about, with its medium and how many pieces it should have. */
@@ -448,14 +447,14 @@ export function liveSets() {
   MEDIA.forEach((m, mi) => {
     for (const s of m.sets || []) {
       const p = PAGES[s.id];
-      if (p && p.medium === m.id) out.push({ ...s, ...p, mi, mediumName: m.name, district: m.district });
+      if (p && p.medium === m.id) out.push({ ...s, ...p, mi, district: m.district });
     }
   });
   return out;
 }
 
 /**
- * Places every live set's pieces in its medium's neighbourhoods.  `ow` is the OpenWorld (hoods, city, streets);
+ * Places every live set's pieces in its district's neighbourhoods.  `ow` is the OpenWorld (hoods, city, streets);
  * `ok(x, z)` says whether a point may hold something (mainland, not quiet ground).
  */
 export function placePages(ow, ok) {
@@ -568,6 +567,26 @@ export function placePages(ow, ok) {
     out.push(...mine);
   }
   return out;
+}
+
+/** A guilloche rosette: a few spirograph loops laid over each other, as on a note's corners. */
+function rosette(g, cx, cy, R, colour, loops = 3, lw = 1.2) {
+  g.save();
+  g.strokeStyle = colour;
+  g.lineWidth = lw;
+  g.lineJoin = 'round';
+  for (let k = 0; k < loops; k++) {
+    const r = R * (0.23 + k * 0.035),
+      d = R * (0.62 - k * 0.06),
+      q = R - r;
+    g.beginPath();
+    for (let i = 0; i <= 720; i++) {
+      const t = (i / 720) * 6.283 * 7 + k * 0.21;
+      g.lineTo(cx + q * Math.cos(t) + d * Math.cos((q / r) * t), cy + q * Math.sin(t) - d * Math.sin((q / r) * t));
+    }
+    g.stroke();
+  }
+  g.restore();
 }
 
 // ------------------------------------------------------------------------------------------------ the pieces
@@ -790,7 +809,7 @@ function pieceTexture(kind) {
     g.fillStyle = '#FF2E4C';
     g.fillRect(14, 222, W - 28, 64);
     g.fillStyle = '#E7DCC6';
-    g.font = 'bold 46px Letter, Impact, sans-serif';
+    g.font = '900 46px Archivo, Impact, sans-serif';
     g.textAlign = 'center';
     g.fillText('TONIGHT', W / 2, 270);
     g.fillStyle = '#0B1033';
@@ -804,10 +823,10 @@ function pieceTexture(kind) {
     g.fillStyle = '#F5E10A';
     g.fillRect(0, 0, W, H);
     g.fillStyle = '#111';
-    g.font = 'bold 66px Letter, Impact, sans-serif';
+    g.font = '900 66px Archivo, Impact, sans-serif';
     g.textAlign = 'center';
     g.fillText('LIVE', W / 2, 84);
-    g.font = 'bold 40px Letter, Impact, sans-serif';
+    g.font = '900 40px Archivo, Impact, sans-serif';
     g.fillText('TONIGHT', W / 2, 130);
     g.fillStyle = '#FF3EA5';
     g.beginPath(); // a pink starburst with the price
@@ -915,7 +934,7 @@ function fillTexture(kind) {
     for (let i = 0; i < 9; i++) g.fillRect(118 + (i % 3) * 9, 128 + Math.floor(i / 3) * 14, 5, 8); // windows, in the key
     g.restore();
     g.fillStyle = 'rgba(70,70,70,0.85)';
-    g.font = 'italic 20px Caption, sans-serif';
+    g.font = 'italic 20px Archivo, sans-serif';
     g.textAlign = 'left';
     g.fillText('A/P', 24, H - 44);
     g.textAlign = 'right';
@@ -942,9 +961,9 @@ function fillTexture(kind) {
     g.restore();
     g.fillStyle = PROC.k;
     g.textAlign = 'center';
-    g.font = 'bold 40px Letter, Impact, sans-serif';
+    g.font = '900 40px Archivo, Impact, sans-serif';
     g.fillText('OPENING', W / 2, 252);
-    g.font = 'bold 18px Caption, sans-serif';
+    g.font = 'bold 18px Archivo, sans-serif';
     g.fillText('THURSDAY · SIX TO EIGHT', W / 2, 284);
     g.fillText('WEST TWENTY-FIFTH STREET', W / 2, 308);
     g.strokeStyle = PROC.k;
@@ -1344,8 +1363,8 @@ function reliefTexture(kind) {
     g.fill();
     g.fillStyle = txt; // the spindle hole
     fit(song.toUpperCase(), 13, "Wood, 'Alfa Slab One', serif", 116, cy + 20);
-    fit(band, 11, 'Caption, sans-serif', 112, cy + 36, 'bold ');
-    g.font = 'bold 9px Caption, sans-serif';
+    fit(band, 11, 'Archivo, sans-serif', 112, cy + 36, 'bold ');
+    g.font = 'bold 9px Archivo, sans-serif';
     g.fillText('78 R.P.M.  ·  No. ' + (300 + i * 7), cx, cy + 52);
   } else {
     // a plate from a field folio, pulled from blocks: the bird cut in its block's ink, its colours printed in flat
@@ -1426,9 +1445,9 @@ function reliefTexture(kind) {
       g.font = `${s}px Wood, 'Alfa Slab One', serif`;
     }
     g.fillText(name.toUpperCase(), W / 2, 268);
-    g.font = 'italic bold 13px Caption, sans-serif';
+    g.font = 'italic bold 13px Archivo, sans-serif';
     g.fillText(latin, W / 2, 292);
-    g.font = 'bold 11px Caption, sans-serif';
+    g.font = 'bold 11px Archivo, sans-serif';
     g.fillText('seen in the Heights', W / 2, 314);
   }
   const t = new THREE.CanvasTexture(c);

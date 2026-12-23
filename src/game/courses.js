@@ -176,7 +176,7 @@ export class GhostTape {
   }
 }
 
-/** Your best run, played back as a pale printed figure a few frames behind the ink. */
+/** Your best run, played back as a pale figure. */
 class GhostFigure {
   constructor(scene, tape) {
     this.tape = tape;

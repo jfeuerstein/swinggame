@@ -20,7 +20,7 @@ export const CHAPTERS = [
     radius: 900,
     time: 'dusk',
     level: 1,
-    boss: { name: 'MARQUEE', title: 'Halcyon Broadcast Platform', hp: 16, shields: 4 },
+    boss: { at: 'midtown', name: 'Marquee', title: 'Halcyon Broadcast Platform', hp: 16, shields: 4 },
     reward: 'b_spring',
     start: [40.758, -73.9855],
   },
@@ -33,7 +33,7 @@ export const CHAPTERS = [
     radius: 950,
     time: 'morning',
     level: 2,
-    boss: { name: 'SKYLARK', title: 'Halcyon Interceptor', hp: 14, shields: 4 },
+    boss: { at: 'chelsea', name: 'Skylark', title: 'Halcyon Interceptor', hp: 14, shields: 4 },
     reward: 'g_long',
     start: [40.7411, -73.9897],
   },
@@ -46,7 +46,7 @@ export const CHAPTERS = [
     radius: 900,
     time: 'day',
     level: 3,
-    boss: { name: 'GRIDLOCK', title: 'Halcyon Traffic Warden', hp: 12, shields: 4 },
+    boss: { at: 'downtown', name: 'Gridlock', title: 'Halcyon Traffic Warden', hp: 12, shields: 4 },
     reward: 'b_gecko',
     start: [40.7308, -73.9973],
   },
@@ -59,7 +59,7 @@ export const CHAPTERS = [
     radius: 650,
     time: 'golden',
     level: 4,
-    boss: { name: 'LEDGER', title: 'Halcyon Audit Carrier', hp: 10, shields: 3 },
+    boss: { at: 'fidi', name: 'Ledger', title: 'Halcyon Audit Carrier', hp: 10, shields: 3 },
     reward: 'b_rocket',
     start: [40.7074, -74.0113],
   },
@@ -72,7 +72,7 @@ export const CHAPTERS = [
     radius: 1300,
     time: 'storm',
     level: 5,
-    boss: { name: 'CANOPY', title: 'Halcyon Weather Rig', hp: 18, shields: 5 },
+    boss: { at: 'uptown', name: 'Canopy', title: 'Halcyon Weather Rig', hp: 18, shields: 5 },
     reward: 'x_wing',
     start: [40.7681, -73.9819],
   },
@@ -85,7 +85,7 @@ export const CHAPTERS = [
     radius: 1400,
     time: 'night',
     level: 6,
-    boss: { name: 'HALCYON PRIME', title: 'The Dispatcher', hp: 22, shields: 5 },
+    boss: { at: 'harlem', name: 'Halcyon Prime', title: 'The Dispatcher', hp: 22, shields: 5 },
     reward: 'g_winch',
     start: [40.81, -73.95],
   },
@@ -95,3 +95,5 @@ export const CHAPTER_BY_ID = Object.fromEntries(CHAPTERS.map((c) => [c.id, c]));
 export function xpForLevel(l) {
   return Math.round(220 * Math.pow(l, 1.45));
 }
+/** What a shift is worth in XP: so much for a tip of its pay, and for a delivery. */
+export const xpFor = (pay, calls) => Math.round(pay * 2.6 + calls * 40);

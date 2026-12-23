@@ -325,8 +325,8 @@ const { open } = require('./harness');
     ok('the day turns', world.env.name === 'night' && world.env.uniforms.uNight.value > 0.9, { was: n0, now: world.env.name });
     const pr = o.progress();
     ok(
-      'progress adds up: neighbourhoods, stations, jobs and courses, postcards (and portfolio pieces with the district looks on)',
-      pr.pct > 0 && pr.pct < 1 && pr.rows.map((r) => r.key).join() === (o.mediaOn ? 'hoods,stations,jobs,cards,pages' : 'hoods,stations,jobs,cards'),
+      "progress adds up: neighbourhoods, stations, jobs and courses, postcards and the districts' pieces",
+      pr.pct > 0 && pr.pct < 1 && pr.rows.map((r) => r.key).join() === 'hoods,stations,jobs,cards,pages',
       { explored: Math.round(pr.pct * 1000) / 10 + '%', rows: pr.rows.map((r) => r.key).join() },
     );
     // --- an old save loads: what it kept of the cut collectibles (parcels, summits, good deeds, set perks) goes, and
@@ -350,56 +350,46 @@ const { open } = require('./harness');
         { kept },
       );
     }
-    // --- the Album: a page per district, each holding the postcards of the landmarks that stand in it; every one of
-    // the 76 is on exactly one page, with the district looks off (the comic's paper) and on (the page in its medium,
-    // with the district's portfolio and rival)
+    // --- the City tab: a page per district, each holding the postcards of the landmarks that stand in it (every one
+    // of the 76 is on exactly one page), its sets of pieces and its rival
     {
       const { LANDMARKS } = await import('/src/game/landmarks.js'),
         { MEDIA } = await import('/src/world/media.js');
       const s = g.save.data,
         had = { ...s.landmarks },
-        look = s.settings.media,
-        menus = g.menus;
+        menus = g.menus,
+        seen = [];
       for (const l of LANDMARKS) s.landmarks[l.id] = 1;
       g.toHub();
       menus.album = 'districts';
-      const pages = {};
-      for (const media of [false, true]) {
-        s.settings.media = media;
-        const seen = [];
-        pages[media ? 'on' : 'off'] = MEDIA.map((m, i) => {
-          menus.folio = i;
-          menus.showHub('cards');
-          const f = document.querySelector('.folio'),
-            names = [...f.querySelectorAll('.grid:not(.pf) .pc .n')].map((e) => e.textContent);
-          seen.push(...names);
-          return {
-            id: m.district,
-            cards: names.length,
-            own: names.length === LANDMARKS.filter((l) => l.district === m.district).length,
-            look: f.classList.contains('m-' + (media ? m.id : 'comic')),
-            head: f.querySelector('.fh').textContent.includes(m.name),
-            sets: f.querySelectorAll('.fs').length,
-            rival: !!f.querySelector('.fr'),
-          };
-        });
-        pages[media ? 'onSeen' : 'offSeen'] = seen;
-      }
-      s.settings.media = look;
+      const pages = MEDIA.map((m, i) => {
+        menus.folio = i;
+        menus.showHub('cards');
+        const f = document.querySelector('.folio'),
+          names = [...f.querySelectorAll('.grid:not(.pf) .pc .n')].map((e) => e.textContent);
+        seen.push(...names);
+        return {
+          id: m.district,
+          cards: names.length,
+          own: names.length === LANDMARKS.filter((l) => l.district === m.district).length,
+          look: f.dataset.id === m.id,
+          head: document.querySelector('.head h1').textContent.length > 5 && /\d+ of \d+ postcards/.test(f.querySelector('.fh').textContent),
+          sets: f.querySelectorAll('.fs').length,
+          rival: !!f.querySelector('.fr'),
+        };
+      });
       s.landmarks = had;
       const all = LANDMARKS.map((l) => l.name)
         .sort()
         .join('|');
-      const once = (seen) => seen.length === 76 && [...seen].sort().join('|') === all;
       ok(
-        'every one of the 76 landmarks is on exactly one district page, with the district looks off and on',
+        'every one of the 76 landmarks is on exactly one district page, beside its sets of pieces and its rival',
         LANDMARKS.length === 76 &&
           LANDMARKS.every((l) => MEDIA.some((m) => m.district === l.district)) &&
-          once(pages.offSeen) &&
-          once(pages.onSeen) &&
-          pages.off.every((q) => q.own && q.cards > 0 && q.look && q.head && q.sets === 1 && !q.rival) &&
-          pages.on.every((q) => q.own && q.look && q.head && q.sets >= 3 && q.rival),
-        { off: pages.off.map((q) => q.id + ' ' + q.cards), on: pages.on.map((q) => q.id + ' ' + q.sets + ' rows') },
+          seen.length === 76 &&
+          [...seen].sort().join('|') === all &&
+          pages.every((q) => q.own && q.cards > 0 && q.look && q.head && q.sets >= 3 && q.rival),
+        { pages: pages.map((q) => q.id + ' ' + q.cards + ' cards, ' + q.sets + ' rows') },
       );
     }
     // --- the landmarks are built as themselves (tools/build_city.py LANDMARKS): their modelled pieces placed and

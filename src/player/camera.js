@@ -4,6 +4,24 @@ import { clamp, damp, angDiff, spring } from '../core/util.js';
 import { view } from '../core/viewport.js';
 
 const _hit = {};
+/** How far (rad) the camera will lean off the hero's own heading for a rival at the side of the frame. */
+const LEAN = 0.16;
+/** Up a wall in a race: how far (rad) it comes round toward the door, at least and at most, so a wall never fills the frame. */
+const ASIDE = [0.95, 1.15];
+/** With a wall at its back the camera has no room, and pressed in close the courier is a pair of shoes: so it steps round them,
+ * or up over them, to the nearest place with room to stand.  [how far round (rad, either side), how far it looks down (rad; 0:
+ * as it was)], in the order they are tried; how near is too near, and how far is far enough (m). */
+const STEP = [
+    [0.6, 0],
+    [0, -0.8],
+    [1.1, 0],
+    [0.6, -0.8],
+    [1.6, 0],
+    [0, -1.2],
+    [2.2, 0],
+  ],
+  TIGHT = 5,
+  ROOM = 6.5;
 export class ChaseCamera {
   constructor(camera, player, world) {
     this.camera = camera;
@@ -17,6 +35,7 @@ export class ChaseCamera {
     this.shake = 0;
     this.kick = 0;
     this.focus = new THREE.Vector3().copy(player.pos);
+    this.rival = null; // {x, z} of the drone being raced, while there is one (src/game/dispatch.js, src/game/showdown.js)
     this.orbit = null; // {t, speed, radius, height} for menu / intro shots
     this.lookAhead = 0;
     // physical follow: the camera has mass.  It is left behind by acceleration and catches up after.
@@ -33,6 +52,8 @@ export class ChaseCamera {
     this.rollV = 0;
     this.frameAdj = 0;
     this.frameAdjV = 0;
+    this.sideAdj = 0; // (and to either side)
+    this.sideAdjV = 0;
     player.on('land', (impact) => {
       this.bumpV -= Math.min(impact, 60) * 0.075;
     });
@@ -53,7 +74,9 @@ export class ChaseCamera {
     this.accS.set(0, 0, 0);
     this.bump = 0;
     this.bumpV = 0;
-    this.yawV = this.pitchV = this.distV = this.fovV = this.rollV = this.frameAdjV = 0;
+    this.yawV = this.pitchV = this.distV = this.fovV = this.rollV = this.frameAdjV = this.sideAdj = this.sideAdjV = 0;
+    this.stepK = this.stepP = this.stepT = 0;
+    this.step = null;
   }
 
   /** A flourish: a punch of the lens and a lean of the frame (a trick, a launch).  Scaled by the reduce-motion setting. */
@@ -75,6 +98,45 @@ export class ChaseCamera {
     this.revealT = Math.max(this.revealT || 0, dur);
   }
 
+  /**
+   * Something to see across the rooftops (a delivery's colour going out).  On foot the camera drops and looks up at it; off
+   * the ground it falls back and up for a moment, and looks out over the blocks.
+   */
+  lookOut(dur = 1.4) {
+    this.outT = Math.max(this.outT || 0, dur);
+  }
+
+  /** How far back from a climber the camera could stand, looking along `yaw` (m). */
+  _room(p, yaw) {
+    const x = p.pos.x + p.wallN.x * 1.2,
+      z = p.pos.z + p.wallN.z * 1.2;
+    return this.city.raycast(x, p.pos.y + 2, z, Math.sin(yaw), 0.1, Math.cos(yaw), 14, _hit, true) ? _hit.t : 14;
+  }
+
+  /** How far back from the courier the camera could stand, looking along `yaw` and `pitch` (m). */
+  _back(yaw, pitch) {
+    const p = this.player.pos,
+      cp = Math.cos(pitch);
+    return this.city.raycast(p.x, p.y + 1, p.z, Math.sin(yaw) * cp, -Math.sin(pitch), Math.cos(yaw) * cp, 9, _hit, true) ? _hit.t : 9;
+  }
+  /** Where to stand instead, with a wall at the camera's back: {yaw, pitch} to add, or nothing (see STEP). */
+  _stepRound(yaw, pitch) {
+    // (somebody running or flying clear of the wall will have room in a moment without it)
+    const v = this.player.vel,
+      clear = Math.max(0, -(v.x * Math.sin(yaw) + v.z * Math.cos(yaw)));
+    if (this._back(yaw, pitch) + clear * 0.4 > TIGHT) return null;
+    const side = Math.sign(this.stepK || 0) || 1; // (the side it is on already, first)
+    let best = null,
+      most = 0;
+    for (const [round, down] of STEP)
+      for (const s of round ? [side, -side] : [1]) {
+        const room = this._back(yaw + s * round, down ? Math.min(pitch, down) : pitch);
+        if (room > most + 0.5) (most = room), (best = { yaw: s * round, pitch: down });
+        if (room > ROOM) return best;
+      }
+    return most > TIGHT * 0.6 ? best : { yaw: 0, pitch: -1.2 };
+  }
+
   /** A held, wide look out from a summit: the camera eases back and up for a few seconds. */
   vista(dur = 3) {
     this.vistaT = dur;
@@ -88,14 +150,15 @@ export class ChaseCamera {
     const sp = p.speed;
     if (this.postcard) {
       // hub postcard: a composed shot past the hero toward a landmark, the horizon raised into the top of the
-      // screen (lens shift) so the skyline sits behind the title and above the menus
+      // screen (lens shift) so the hero stands between the title and the menus, the skyline behind the title
       const o = this.postcard;
       o.clock = (o.clock || 0) + dt;
       cam.position.copy(o.from).addScaledVector(o.side, Math.sin(o.clock * 0.22) * 0.18);
       cam.position.y += Math.sin(o.clock * 0.31) * 0.08;
       cam.lookAt(o.to);
-      cam.fov = portrait ? 74 : 42;
-      if (portrait) cam.setViewOffset(view.w, view.h * 1.44, 0, view.h * 0.44, view.w, view.h);
+      const up = 0.17; // how far the lens is shifted; the hero stays the size a 0.44 shift at 74 degrees gives
+      cam.fov = portrait ? 2 * THREE.MathUtils.RAD2DEG * Math.atan((Math.tan(37 * THREE.MathUtils.DEG2RAD) * (1 + up)) / 1.44) : 42;
+      if (portrait) cam.setViewOffset(view.w, view.h * (1 + up), 0, view.h * up, view.w, view.h);
       else if (cam.view && cam.view.enabled) {
         cam.aspect = cam.view.width / cam.view.height;
         cam.clearViewOffset();
@@ -113,6 +176,18 @@ export class ChaseCamera {
       const o = this.orbit;
       o.clock = (o.clock || 0) + dt;
       const t = o.sweep ? o.base + Math.sin(o.clock * o.speed) * o.sweep : (o.t += dt * o.speed);
+      if (o.rise) {
+        // a crane shot: from where the chase left off, up and back over the roofs, to look out across the city
+        const u = Math.min(1, o.clock / o.rise),
+          k = u * u * (3 - 2 * u);
+        // (going on over the roofs to look at somewhere further off, it goes up first, and then over)
+        const over = o.back < 0,
+          rise = (v) => v * v * (3 - 2 * v);
+        o.radius = 7 + (o.back - 7) * (over ? rise(clamp((u - 0.45) / 0.55, 0, 1)) : k);
+        o.height = 3 + (o.up - 3) * (over ? rise(clamp(u / 0.6, 0, 1)) : k);
+        o.far = (o.reach || 160) * k;
+        if (o.down !== undefined) o.low = o.height * 0.4 * (1 - k) + (o.down - p.pos.y) * k; // (to look down at a place, and not out over it)
+      }
       const cx = p.pos.x,
         cy = p.pos.y,
         cz = p.pos.z;
@@ -120,12 +195,13 @@ export class ChaseCamera {
         dz = Math.cos(t),
         dl = Math.hypot(o.radius, o.height);
       let k = 1;
-      if (this.city.raycast(cx, cy + 0.6, cz, (dx * o.radius) / dl, o.height / dl, (dz * o.radius) / dl, dl + 0.8, _hit, true))
+      if (o.radius > 0 && this.city.raycast(cx, cy + 0.6, cz, (dx * o.radius) / dl, o.height / dl, (dz * o.radius) / dl, dl + 0.8, _hit, true))
         k = Math.max(0.25, (_hit.t - 0.6) / dl);
       o.k = o.k === undefined ? k : k < o.k ? k : damp(o.k, k, 2, dt);
       cam.position.set(cx + dx * o.radius * o.k, cy + 0.6 + (o.height - 0.6) * o.k + 0.0, cz + dz * o.radius * o.k);
-      cam.lookAt(cx, cy + (o.lookUp || 0) * o.k, cz);
-      cam.fov = portrait ? 70 : 50;
+      if (o.far !== undefined) cam.lookAt(cx - dx * o.far, cy + (o.low ?? o.height * 0.4), cz - dz * o.far);
+      else cam.lookAt(cx, cy + (o.lookUp || 0) * o.k, cz);
+      cam.fov = portrait || o.lookUp ? 70 : 50; // (a shot composed around a page keeps its framing on a wide window)
       cam.updateProjectionMatrix();
       return;
     }
@@ -136,18 +212,74 @@ export class ChaseCamera {
     const err = Math.abs(angDiff(this.yaw, p.heading));
     this.sweepK = Math.max(clamp((err - 1) / 1.3, 0, 1), damp(this.sweepK || 0, 0, 3, dt));
     const yawK = (p.mode === 'wall' ? 7.5 : p.mode === 'ground' ? 9 : 13) * (1 - 0.6 * this.sweepK);
-    spring(this, 'yaw', 'yawV', this.yaw + angDiff(this.yaw, p.heading), yawK, dt);
+    // a rival just out of the side of the frame (src/game/dispatch.js): in the air, the camera leans its way a little
+    let lean = 0;
+    if (this.rival && (p.mode === 'air' || p.mode === 'swing')) {
+      const off = angDiff(p.heading, Math.atan2(p.pos.x - this.rival.x, p.pos.z - this.rival.z));
+      if (Math.abs(off) < 1.3) lean = clamp(off * 0.4, -LEAN, LEAN);
+    }
+    this.leanK = damp(this.leanK || 0, lean, 2.4, dt);
+    // half a second up a wall there is nothing to see but the wall: it comes round to the side the door is on
+    let aside = 0;
+    const aside0 = this.asideS || 0;
+    const up = p.mode === 'zip' && p.zipS.way && p.zipS.way.up; // (hauled up one, the same)
+    if (p.doorFor && (up || (p.mode === 'wall' && p.wallKind === 'up' && this.climbT > 0.45))) {
+      const at = (!up && p.doorAt) || p.doorFor, // (the way round to it, if a line would reach that)
+        off = angDiff(p.heading, Math.atan2(p.pos.x - at.x, p.pos.z - at.z));
+      if (!aside0 || (this.roomT -= dt) <= 0) {
+        // the side it is on, if the camera has the room to stand back there; or less far round, or the other side
+        this.roomT = 0.3;
+        const s = Math.abs(off) > 0.35 || !aside0 ? (off < 0 ? -1 : 1) : Math.sign(aside0),
+          k = clamp(Math.abs(off), ASIDE[0], ASIDE[1]);
+        this.asideS = [s * k, s * 0.6, -s * k, -s * 0.6].find((a) => this._room(p, p.heading + a) > 8) || 0;
+      }
+      aside = this.asideS;
+    }
+    if (!aside) this.asideS = 0;
+    this.asideK = damp(this.asideK || 0, aside, 3.2, dt);
+    // no room at its back: round to where there is some
+    if ((this.stepT = (this.stepT || 0) - dt) <= 0) {
+      this.stepT = 0.12;
+      this.step = this._stepRound(p.heading + this.leanK + this.asideK, clamp(this.pitch - (this.stepP || 0), -1.2, 0.2));
+    }
+    this.stepK = damp(this.stepK || 0, this.step ? this.step.yaw : 0, this.step ? 7 : 3.5, dt);
+    spring(this, 'yaw', 'yawV', this.yaw + angDiff(this.yaw, p.heading + this.leanK + this.asideK + this.stepK), yawK, dt);
     // pitch looks along the flight path a little
-    let tp = -0.1;
+    let tp = p.mode === 'ground' ? 0.015 : -0.1;
     if (p.mode === 'air' || p.mode === 'swing') tp = clamp(-0.1 + (v.y / Math.max(sp, 12)) * 0.42, -0.75, 0.38);
-    if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62;
+    // up a wall, half a second of looking where the hero is going is enough: after that the camera comes back for the street
+    this.climbT = p.mode === 'wall' && p.wallKind === 'up' ? (this.climbT || 0) + dt : 0;
+    this.climbK = damp(this.climbK || 0, this.climbT > 0.45 ? 1 : 0, 2.8, dt);
+    if (p.mode === 'wall' && p.wallKind === 'up') tp = 0.62 - 0.5 * this.climbK;
+    if (p.mode === 'zip' && v.y > 12) tp = clamp((v.y - 12) * 0.02, 0, 0.5); // hauled up a face: the way is up
     if (p.diving) tp = -1.0; // look down the drop so the landing marker is in view
     if (this.vistaK > 0.01) tp += (-0.32 - tp) * this.vistaK; // a summit: look out and down over the city
     this.revealT = Math.max(0, (this.revealT || 0) - dt);
     this.revealK = damp(this.revealK || 0, this.revealT > 0 && p.mode === 'air' ? 1 : 0, this.revealT > 0 ? 3 : 2, dt);
     if (this.revealK > 0.01) tp += (-0.62 - tp) * this.revealK * 0.55; // a drop opening up: tip down to show it
+    this.outT = Math.max(0, (this.outT || 0) - dt);
+    this.outK = damp(this.outK || 0, this.outT > 0 && p.mode === 'ground' ? 1 : 0, this.outT > 0 ? 6 : 2.2, dt);
+    tp += 0.2 * this.outK;
+    this.awayT = p.mode === 'ground' ? 0 : this.outT;
+    this.awayK = damp(this.awayK || 0, this.awayT > 0.45 && !p.diving ? 1 : 0, this.awayT > 0.45 ? 5 : 2.4, dt);
+    tp += (-0.42 - tp) * this.awayK * 0.8;
+    // with the back to a roof's edge the camera hangs out past it: it looks from higher up, over the parapet
+    let over = 0;
+    if (p.mode === 'ground' && p.onRoof) {
+      const y0 = this.city.heightAt(p.pos.x, p.pos.z),
+        bx = Math.sin(this.yaw),
+        bz = Math.cos(this.yaw);
+      let e = 0.5;
+      while (e < 6 && this.city.heightAt(p.pos.x + bx * e, p.pos.z + bz * e) > y0 - 1.5) e += 0.5;
+      if (e < 6) over = clamp(2.9 / e - 0.5, 0, 2.6);
+    }
+    this.overK = damp(this.overK || 0, over, 5, dt);
+    tp -= Math.asin(Math.min(0.42, this.overK / 7.4));
     if (this.sweepK > 0.01) tp += (-0.5 - tp) * this.sweepK * 0.4; // (and the sweep looks down on the hero a little)
-    spring(this, 'pitch', 'pitchV', tp, p.mode === 'wall' ? 10 : 5.5, dt);
+    const down = this.step && this.step.pitch ? Math.min(0, this.step.pitch - tp) : 0;
+    this.stepP = damp(this.stepP || 0, down, down ? 7 : 2.5, dt);
+    tp += this.stepP;
+    spring(this, 'pitch', 'pitchV', tp, p.mode === 'wall' || this.step ? 10 : 5.5, dt);
     const g = p.gForce;
     // on foot the camera comes down and in, so the street is a place and not a flat field under the hero
     const onFoot = p.mode === 'ground';
@@ -155,13 +287,16 @@ export class ChaseCamera {
     this.vistaT = Math.max(0, (this.vistaT || 0) - dt);
     const vis = this.vistaT > 0 && p.mode === 'ground' ? 1 : 0;
     this.vistaK = damp(this.vistaK || 0, vis, vis ? 1.6 : 3, dt);
+    this.closeK = damp(this.closeK || 0, this.closer && onFoot ? 1 : 0, 2.6, dt); // two of them squaring up (src/game/showdown.js)
     const td =
       (portrait ? 8.6 : 7.3) -
-      1.2 * this.footK +
+      1.2 * this.footK -
+      2.5 * this.closeK +
       clamp(sp * 0.06, 0, 3) +
-      (p.mode === 'wall' ? 2 : 0) +
+      (p.mode === 'wall' ? 2.5 + 4.5 * this.climbK : 0) +
       clamp((g - 1) * 0.6, -0.5, 1.5) +
       this.vistaK * 9 +
+      this.awayK * 7 +
       (this.revealK || 0) * 2.5 +
       this.sweepK * 2;
     spring(this, 'dist', 'distV', td, 6, dt);
@@ -178,7 +313,8 @@ export class ChaseCamera {
     const fl = 1 - Math.exp(-14 * dt);
     this.focus.x += (p.pos.x - this.focus.x) * fl;
     this.focus.z += (p.pos.z - this.focus.z) * fl;
-    this.focus.y += (p.pos.y - this.focus.y) * (1 - Math.exp(-11 * dt));
+    const haul = p.mode === 'zip' ? clamp(v.y * 0.3, 0, 16) : 0; // (a line hauls faster than the frame drifts: it keeps up)
+    this.focus.y += (p.pos.y - this.focus.y) * (1 - Math.exp(-(11 + haul) * dt));
     const cp = Math.cos(this.pitch),
       sy = Math.sin(this.yaw),
       cy = Math.cos(this.yaw);
@@ -215,10 +351,16 @@ export class ChaseCamera {
     const lagK = 0.028;
     // the aim point rides above the hero; when the camera is squeezed in close it drops toward the hero so they stay in frame
     const squeeze = this.dcur === undefined ? 1 : clamp((this.dcur - 1.2) / 5, 0, 1);
-    const lift = (portrait ? 2.5 - 0.45 * this.footK : 1.7) * (0.35 + 0.65 * squeeze) - (p.sliding ? 0.35 : 0);
+    const lift = (portrait ? 2.5 - 1.05 * this.footK : 1.7 - 0.3 * this.footK) * (0.35 + 0.65 * squeeze) - (p.sliding ? 0.35 : 0);
     let tx = this.focus.x - clamp(this.accS.x * lagK, -2, 2),
       ty = this.focus.y + lift - clamp(this.accS.y * lagK, -2.2, 2.2) + this.bump,
       tz = this.focus.z - clamp(this.accS.z * lagK, -2, 2);
+    // round to one side of a climber, it looks past them from out where the wall does not crowd it
+    const out = Math.min(1, Math.abs(this.asideK));
+    if (out > 0.02 && p.mode === 'wall') {
+      tx += p.wallN.x * out;
+      tz += p.wallN.z * out;
+    }
     // the acceleration lag must never push the aim point inside a building
     if (this.city.solidAt(tx, ty, tz)) {
       tx = this.focus.x;
@@ -231,6 +373,7 @@ export class ChaseCamera {
     const rx = cy,
       rz = -sy;
     for (const o of [0, -0.7, 0.7]) {
+      if (o && this.city.solidAt(tx + rx * o, ty, tz + rz * o)) continue; // (beside a wall: a ray that starts in it says nothing)
       if (this.city.raycast(tx + rx * o, ty, tz + rz * o, -fx, -fy, -fz, d + 0.6, _hit, true)) d = Math.max(1.2, Math.min(d, _hit.t - 0.5));
     }
     this.dcur = this.dcur === undefined ? d : d < this.dcur ? (d < this.dcur - 2 ? d : damp(this.dcur, d, 18, dt)) : damp(this.dcur, d, 4, dt);
@@ -261,17 +404,24 @@ export class ChaseCamera {
     }
     cam.rotation.order = 'YXZ';
     cam.rotation.set(this.pitch + (portrait ? 0.07 : 0), this.yaw, this.roll);
-    // last guard: if the hero would sit below the lower part of the frame, tilt down just enough to bring them back
+    // last guard: if the hero would sit below the lower part of the frame, or above the upper, or off to one side, turn just enough
+    // to bring them back
     {
       const v = (this._hv ||= new THREE.Vector3()).set(p.pos.x, p.pos.y, p.pos.z);
       cam.updateMatrixWorld();
       v.applyMatrix4(cam.matrixWorldInverse);
       const halfV = (cam.fov * Math.PI) / 360,
         ang = Math.atan2(v.y, -v.z),
-        floor = -halfV * 0.62;
-      const need = v.z < 0 && ang < floor ? Math.min(0.9, floor - ang) : 0;
-      spring(this, 'frameAdj', 'frameAdjV', need, need > (this.frameAdj || 0) ? 16 : 6, dt);
-      if (this.frameAdj > 0.001) cam.rotation.set(this.pitch + (portrait ? 0.07 : 0) - this.frameAdj, this.yaw, this.roll);
+        floor = -halfV * 0.62,
+        roof = halfV * 0.5;
+      const need = v.z >= 0 ? 0 : ang < floor ? Math.min(0.9, floor - ang) : ang > roof ? Math.max(-0.9, roof - ang) : 0;
+      spring(this, 'frameAdj', 'frameAdjV', need, Math.abs(need) > Math.abs(this.frameAdj || 0) ? 16 : 6, dt);
+      const side = Math.atan(Math.tan(halfV) * cam.aspect) * 0.72,
+        at = Math.atan2(v.x, -v.z), // (behind the camera too: that is a long way round to one side)
+        turn = clamp(at > side ? at - side : at < -side ? at + side : 0, -1.4, 1.4);
+      spring(this, 'sideAdj', 'sideAdjV', turn, Math.abs(turn) > Math.abs(this.sideAdj) ? 16 : 5, dt);
+      if (Math.abs(this.frameAdj) > 0.001 || Math.abs(this.sideAdj) > 0.001)
+        cam.rotation.set(this.pitch + (portrait ? 0.07 : 0) - this.frameAdj, this.yaw - this.sideAdj, this.roll);
     }
     if (this.intro) {
       // the first second of play swoops down from high above the hero into the chase position

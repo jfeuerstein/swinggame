@@ -7,13 +7,14 @@ a 25-minute session script, what to watch for, and how the notes come back.
 
 ## Getting it onto the phone
 
-The repository is private, so there is no public address. Any of these work:
+If the repository is published to GitHub Pages (README, *GitHub Pages*), its address with `?playtest` on the end is all a
+tester needs. To try something that has not been deployed, any of these work:
 
 - **Same Wi-Fi.** On a laptop in the repository root, run `python3 -m http.server 8080`. Then, on the phone,
   open `http://<laptop's LAN address>:8080/?playtest`. Plain HTTP on a LAN address works for playing. It will not
   install to the home screen or work offline, which needs HTTPS.
-- **A private static host.** Any HTTPS static host that can stay private (password protection or an access list)
-  serves the repository root as it is. Then open the address with `?playtest` and, on an iPhone, use Share →
+- **Another static host.** Any HTTPS static host serves the repository root as it is, including one behind a password
+  or an access list. Then open the address with `?playtest` and, on an iPhone, use Share →
   **Add to Home Screen** to test it fullscreen, the way it is meant to be played.
 - **A tunnel.** A tunnel from the laptop (for example `cloudflared` or `ngrok`) gives a temporary HTTPS address
   without hosting anything. Close it after the session.
@@ -23,7 +24,7 @@ for a first-time player, because it is one more thing on the screen.
 
 ## The session (about 25 minutes)
 
-Use a fresh profile: a private tab, or clear the site's data first (back up your own progress from More if it
+Use a fresh profile: a private tab, or clear the site's data first (back up your own progress from Settings if it
 is your phone). The tester holds the phone and plays one-handed in portrait. You sit beside them and say as little as you can.
 
 1. **Cold start (3 min).** Hand over the phone on the loading card. Say only: "It's a courier game in New York.
@@ -34,7 +35,7 @@ is your phone). The tester holds the phone and plays one-handed in portrait. You
    question at most ("what happened there?").
 4. **Their choice (5 min).** "Do whatever you like." Whether they go back to a shift, wander, or put the phone
    down is an answer too.
-5. **Notes.** More → **Copy playtest notes**, then paste into a message to yourself. Fill in the TESTER lines
+5. **Notes.** Settings → Testing → **Copy playtest notes**, then paste into a message to yourself. Fill in the TESTER lines
    at the end with them, in their words.
 
 ## What to watch for
@@ -44,13 +45,13 @@ into the notes; the tester can tap it, or you can.
 
 - **The first swing.** How long until the first deliberate swing, and the first PERFECT release? Do they find the
   release, or only the hold?
-- **The thumb.** Does their thumb cover the dispatch card, the race strip or the speed readout? Do they switch
+- **The thumb.** Does their thumb cover the sign at the top, the other orders beside it or the street name at the foot? Do they switch
   hands? (Settings → Playing thumb.)
-- **The race.** Do they look at the race strip? Do they say anything when the drone's pip passes theirs, at a
+- **The race.** Do they look at the line on the sign? Do they say anything when the drone's dot passes theirs, at a
   photo finish, or when the "Halcyon got there first" inset comes up?
 - **The bag.** Do they stack a second order on purpose? Do they notice that a package changes the swing (balloons,
   coffee, a box)? Do they notice combos?
-- **Reading the city.** Do they use the bearing needle and the cross streets, or wander until they see a pin?
+- **Reading the city.** Do they use the arrow on the sign and the cross streets, or wander until they see a pin?
 - **Strikes.** When a shift ends on three strikes, do they know why?
 - **Frustration.** Getting stuck on a wall or the street, the camera fighting them, a tap they expected to
   work that did nothing.
@@ -80,7 +81,7 @@ Send back:
 
 The frame-rate lines from a mid-range Android phone and an older iPhone are the readings the performance budget in
 `docs/DESIGN.md` most needs. For a reading that can be compared between phones and builds, end the session with
-**More → Playtesting → Run the performance test**: a minute's hands-off flight down Broadway, then a block of text
+**Settings → Testing → Run the performance test**: a minute's hands-off flight down Broadway, then a block of text
 (device, GPU, frame intervals, hitches, draw calls, slowest frames by place) to copy and send with the notes. Run it
 with the phone cool and on charge if you can, and say if it was not.
 

@@ -1,13 +1,12 @@
 // Things drifting down through a district, one instanced mesh each, recycled round the camera and shown only where
-// their district's medium is printed (and the media are on), thinning out across the border:
-//   tape     ticker tape in the Financial District's canyons: the Engraved Note's one moving line, and the one thing
-//            in the district that never holds a pose (it moves every frame while the locals keep to eight a second)
-//   leaves   leaves coming down uptown, the Picture Book's loose marks: green, ochre, coral and rust
-// They sit on the comic layer, flat paper over the print, so the hatching or the wash never swallows them; they spawn
+// they belong, thinning out across the district's border:
+//   tape     ticker tape in the Financial District's canyons: paper thrown from the windows
+//   leaves   leaves coming down uptown, green, ochre and rust
+// They keep their colour (core/toon.js keepColour) and spawn
 // in the camera's view cone and in open air.  Reduced motion keeps the air clear.
 import * as THREE from 'three';
 import { mulberry32 } from '../core/util.js';
-import { keepComic } from '../core/toon.js';
+import { keepColour } from '../core/toon.js';
 
 function tapeGeometry() {
   // a strip of tape, a metre long and drawn twice as wide as the real thing so it reads at a distance, curled as it
@@ -68,7 +67,7 @@ export class Drift {
     this.yaw = 0;
     const geo = spec.geo();
     geo.computeVertexNormals();
-    this.mesh = new THREE.InstancedMesh(geo, keepComic(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), N);
+    this.mesh = new THREE.InstancedMesh(geo, keepColour(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), N);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -92,7 +91,7 @@ export class Drift {
       city = this.world.city;
     for (let tries = 0; tries < 5; tries++) {
       const a = this.yaw + (r() - 0.5) * 2.3,
-        d = 3 + r() * 27;
+        d = 9 + r() * 22;
       s.x = cam.x + Math.sin(a) * d;
       s.z = cam.z + Math.cos(a) * d;
       const [lo, hi] = top ? this.spec.top : this.spec.band;
@@ -110,8 +109,7 @@ export class Drift {
   /** @param look  a point the camera looks toward (the hero), so new strips spawn where they will be seen */
   update(dt, cam, enabled, look) {
     const media = this.world.media,
-      uMedia = this.world.env.uniforms.uMedia;
-    const w = enabled && !this.still && media && uMedia && uMedia.value > 0.5 ? media.liveWeights(cam.x, cam.z, this._w)[this.mi] : 0;
+      w = enabled && !this.still && media ? media.liveWeights(cam.x, cam.z, this._w)[this.mi] : 0;
     this.k += (w - this.k) * Math.min(1, dt * 1.5);
     const count = Math.round(this.N * this.k);
     this.mesh.visible = count > 0;
@@ -144,7 +142,9 @@ export class Drift {
       if (s.y < 0.2 || rx * rx + rz * rz > 34 * 34 || s.y > cam.y + 44 || s.y < cam.y - 30) this._spawn(s, cam, true);
       else if (rx * fx + rz * fz < -6) this._spawn(s, cam, true); // left behind as the camera turns: drop it in ahead
       this._e.set(Math.sin(this.t * 1.7 + s.ph) * 0.6, s.yaw, Math.cos(this.t * 1.3 + s.ph) * 0.5);
-      this._m.compose(this._v.set(s.x, s.y, s.z), this._q.setFromEuler(this._e), this._s);
+      // nothing falls across the lens: a strip that drifts up to the camera has shrunk away by the time it is there
+      const near = Math.min(1, Math.max(0, (Math.hypot(rx, s.y - cam.y, rz) - 7) / 6));
+      this._m.compose(this._v.set(s.x, s.y, s.z), this._q.setFromEuler(this._e), this._s.setScalar(near));
       this.mesh.setMatrixAt(i, this._m);
     }
     this.mesh.count = count;

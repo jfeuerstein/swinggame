@@ -46,19 +46,17 @@ The New Jersey shoreline and the skylines across the rivers are hand-approximate
 | --- | --- | --- | --- | --- |
 | Hero rig + animations | Universal Animation Library (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/universal-animation-library> |
 | Extra hero animations | Universal Animation Library 2 (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/universal-animation-library-2> |
-| Drones and boss | Sci-Fi Essentials Kit (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/sci-fi-essentials-kit> |
+| Drones | Sci-Fi Essentials Kit (Standard) | Quaternius | CC0 | <https://quaternius.itch.io/sci-fi-essentials-kit> |
 | Music | Music Loop Bundle | Abstraction / Tallbeard Studios | CC0 | <https://tallbeard.itch.io/music-loop-bundle> |
 | Sound effects | 400 Sounds Pack | Chequered Ink | CC0 | <https://ci.itch.io/400-sounds-pack> |
 | Sound effects | 200 Free SFX | Kronbits | CC0 | <https://kronbits.itch.io/freesfx> |
 | Whooshes | Whoosh Sound Effects | Tagirijus | **CC BY 4.0** | <https://tagirijus.itch.io/whoosh-sound-effects> |
-| Body font | Jupiteroid (GGBotNet Fonts CC0) | GGBotNet | CC0 | <https://ggbot.itch.io/ggbotnet-fonts-cc0> |
-| Comic lettering font ("Letter") | Bangers | Vernon Adams / The Bangers Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-Bangers.txt`) | <https://github.com/googlefonts/bangers> |
-| Caption font ("Caption") | Comic Neue Bold | Craig Rozynski / The Comic Neue Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-ComicNeue.txt`) | <https://github.com/crozynski/comicneue> |
+| Interface font | Archivo, variable, subset to Latin | Omnibus-Type / The Archivo Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-Archivo.txt`) | <https://github.com/Omnibus-Type/Archivo> |
 | Graffiti font ("Marker") | Permanent Marker | Font Diner | Apache 2.0 (`assets/fonts/Apache-PermanentMarker.txt`) | <https://fonts.google.com/specimen/Permanent+Marker> |
-| Banknote capitals ("Banknote", the Engraved Note) | Cinzel, Bold instance, subset to Latin | Natanael Gama / The Cinzel Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-Cinzel.txt`) | <https://github.com/NDISCOVER/Cinzel> |
-| Deco capitals and neon tubes ("Deco", Neon & Deco) | Poiret One, subset to Latin | Denis Masharov / The Poiret One Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-PoiretOne.txt`) | <https://github.com/alexeiva/poiretone> |
-| Brush lettering ("Brush", the Picture Book) | Caveat Brush, subset to Latin | Impallari Type (Google Inc.) | SIL OFL 1.1 (`assets/fonts/OFL-CaveatBrush.txt`) | <https://github.com/google/fonts/tree/main/ofl/caveatbrush> |
-| Wood type ("Wood", the Relief Print) | Alfa Slab One, unmodified (only repacked as WOFF2) | JM Solé | SIL OFL 1.1, Reserved Font Name "Alfa Slab" (`assets/fonts/OFL-AlfaSlabOne.txt`) | <https://github.com/google/fonts/tree/main/ofl/alfaslabone> |
+| Banknote capitals ("Banknote", bond certificates and shop signs) | Cinzel, Bold instance, subset to Latin | Natanael Gama / The Cinzel Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-Cinzel.txt`) | <https://github.com/NDISCOVER/Cinzel> |
+| Deco capitals and neon tubes ("Deco", the sign letters and shop signs) | Poiret One, subset to Latin | Denis Masharov / The Poiret One Project Authors | SIL OFL 1.1 (`assets/fonts/OFL-PoiretOne.txt`) | <https://github.com/alexeiva/poiretone> |
+| Brush lettering ("Brush", field notes) | Caveat Brush, subset to Latin | Impallari Type (Google Inc.) | SIL OFL 1.1 (`assets/fonts/OFL-CaveatBrush.txt`) | <https://github.com/google/fonts/tree/main/ofl/caveatbrush> |
+| Wood type ("Wood", record labels and shop signs) | Alfa Slab One, unmodified (only repacked as WOFF2) | JM Solé | SIL OFL 1.1, Reserved Font Name "Alfa Slab" (`assets/fonts/OFL-AlfaSlabOne.txt`) | <https://github.com/google/fonts/tree/main/ofl/alfaslabone> |
 
 **Required attribution:** "Whoosh Sound Effects" by Tagirijus, CC BY 4.0 (also shown in-game under More → Credits).
 

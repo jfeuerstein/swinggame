@@ -329,6 +329,12 @@ export class AudioEngine {
     this._colour();
     this._tempoLevel();
   }
+  /** The last minute of a shift: the music picks its feet up. */
+  hurry(on) {
+    if (!!this.hurried === on) return;
+    this.hurried = on;
+    this._colour();
+  }
   /** Set the music's filters and speed for the district and the multiplier. */
   _colour(now = false) {
     if (!this.ctx || !this.musicTop) return;
@@ -340,7 +346,8 @@ export class AudioEngine {
     this.musicTop.frequency.setTargetAtTime(top, c.currentTime, ease);
     this.musicLow.frequency.setTargetAtTime(d ? d.low : 20, c.currentTime, ease);
     const cur = this.current;
-    if (cur && cur.src.playbackRate) cur.src.playbackRate.setTargetAtTime((d && cur.name === d.track ? d.rate : 1) * (FLOW_RATE[k] || 1), c.currentTime, 1.2);
+    if (cur && cur.src.playbackRate)
+      cur.src.playbackRate.setTargetAtTime((d && cur.name === d.track ? d.rate : 1) * (FLOW_RATE[k] || 1) * (this.hurried ? 1.07 : 1), c.currentTime, 1.2);
   }
   /**
    * The tempo's hits, played on the hero's own rhythm rather than the track's: a hat on every release from the first

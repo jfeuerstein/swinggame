@@ -65,8 +65,8 @@ const { open } = require('./harness');
                 (leg / lt).toFixed(1) +
                 ' m/s, drone ' +
                 (e.kind === 'broken' ? '-' : ((o.drone.atDrop / o.t - 1) * 100).toFixed(0) + '%') +
-                '  strikes ' +
-                g.run.strikes,
+                '  streak ' +
+                D.streak,
             );
           } else if (e.kind === 'lost') out.push(t.toFixed(0).padStart(4) + 's lost    ' + o.type);
         }

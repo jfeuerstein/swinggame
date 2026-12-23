@@ -309,6 +309,18 @@ export class CityData {
    * ground (standing on y=0 or a roof), wall (+ outward normal nx,nz), prism.
    */
   collide(pos, r, vy, res) {
+    this._push(pos, r, vy, res);
+    // out of one wall and into the next (a tight inside corner): out of that one too
+    for (let i = 0; res.wall && i < 2 && this.solidAt(pos.x, pos.y, pos.z); i++) {
+      const { ground, roof, ceil } = res;
+      this._push(pos, r, vy, res);
+      res.ground ||= ground;
+      res.roof ||= roof;
+      res.ceil ||= ceil;
+    }
+    return res;
+  }
+  _push(pos, r, vy, res) {
     res.ground = false;
     res.wall = false;
     res.roof = false;

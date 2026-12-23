@@ -1,16 +1,16 @@
-// Art direction lives here.  The game is drawn as a screen-printed Art Deco
-// travel poster: every district is one "print" made from a handful of flat
-// inks.  All custom shaders read the same ink uniforms, so swapping a palette
-// re-inks the whole city.
+// Art direction lives here (the rules are in docs/DESIGN.md).  One technique draws everything: flat colour in two
+// values to a plane, soft air between the planes, a thin tinted line on near edges.  The hour of the day picks the
+// palette, warm where the light falls and cool where it does not, and the district you are in leans it a little.
+// All custom shaders read the same uniforms, so a change of hour recolours the whole city.
 //
-// Ink roles
-//   zen / mid / low   sky bands, zenith to horizon (low doubles as the paper)
+// Colour roles
+//   zen / mid / low   sky bands, zenith to horizon (low is the palest colour in the picture)
 //   disc              sun or moon
 //   lit / half / shade   building faces: sunlit, glancing, in shadow
-//   deep              darkest ink: street-level shadow, outlines
+//   deep              darkest colour: street-level shadow, lines
 //   accent            lit windows, highlights
-//   haze              colour distant layers print in (atmospheric perspective)
-//   street / walk / park / parkLit / water / waterLine   ground inks
+//   haze              colour the distance fades to (atmospheric perspective)
+//   street / walk / park / parkLit / water / waterLine   ground colours
 import * as THREE from 'three';
 import { mediaUniforms, MEDIA } from './media.js';
 
@@ -23,250 +23,285 @@ const P = (label, sun, night, inks) => {
 
 export const TIMES = {
   golden: P('Brass Hour', [-0.62, 0.36, 0.48], 0.12, {
-    zen: '#2f7186',
-    mid: '#f3b77c',
-    low: '#fbe7c0',
-    disc: '#fff3d2',
-    lit: '#f2ac6b',
-    half: '#cf6d4b',
-    shade: '#8c5262',
-    deep: '#3a2d50',
-    accent: '#ffd866',
-    haze: '#f1cf9e',
-    street: '#56425c',
-    walk: '#c2907a',
-    park: '#66885a',
-    parkLit: '#a7b879',
-    water: '#3d8190',
-    waterLine: '#f6d9a8',
+    zen: '#7f92c4',
+    mid: '#f3bfa2',
+    low: '#fde6bf',
+    disc: '#fff4d8',
+    lit: '#ffd39a',
+    half: '#c9826c',
+    shade: '#62558a',
+    deep: '#2f2b4c',
+    accent: '#ffd98e',
+    haze: '#f5cda3',
+    air: '#c99c9c',
+    street: '#686379',
+    walk: '#b49f97',
+    park: '#6f8662',
+    parkLit: '#a8b277',
+    water: '#6d8ea4',
+    waterLine: '#fbe2bc',
   }),
   day: P('Harbor Blue', [0.42, 0.74, 0.46], 0.0, {
-    zen: '#2d7cb6',
-    mid: '#84c6e2',
-    low: '#eef4e2',
-    disc: '#fffbe6',
-    lit: '#f7ebd2',
-    half: '#e59c6c',
-    shade: '#5584ab',
-    deep: '#264b6e',
-    accent: '#ff6b4a',
-    haze: '#cfe5e8',
-    street: '#4a5e75',
-    walk: '#cfd5c8',
-    park: '#4d8a72',
-    parkLit: '#9dc28c',
-    water: '#3586b4',
-    waterLine: '#c6e9f0',
+    zen: '#4a94c6',
+    mid: '#a2d2e6',
+    low: '#eef4e8',
+    disc: '#fffbec',
+    lit: '#fdf2dd',
+    half: '#cfb9a6',
+    shade: '#728fb2',
+    deep: '#2c4a6b',
+    accent: '#f6c668',
+    haze: '#d6e8ea',
+    air: '#9fc0d6',
+    street: '#62748a',
+    walk: '#cbc6b8',
+    park: '#5f9478',
+    parkLit: '#a2c58d',
+    water: '#4b93ba',
+    waterLine: '#d6eff3',
   }),
   morning: P('Mint Morning', [0.68, 0.34, -0.38], 0.04, {
-    zen: '#58ad9f',
-    mid: '#bfe2c6',
-    low: '#fdf2d4',
+    zen: '#62a6ba',
+    mid: '#c8e2d9',
+    low: '#fff2da',
     disc: '#ffffff',
-    lit: '#fff0cf',
-    half: '#f1b47a',
-    shade: '#5b9893',
-    deep: '#2c5860',
-    accent: '#e8503a',
-    haze: '#e3eed4',
-    street: '#48686f',
-    walk: '#d9d3b9',
-    park: '#589a76',
-    parkLit: '#a6cf96',
-    water: '#3c9896',
-    waterLine: '#e0f5e8',
+    lit: '#fff0d4',
+    half: '#dcb898',
+    shade: '#7292a4',
+    deep: '#304f66',
+    accent: '#f7cf86',
+    haze: '#e9efdc',
+    air: '#aaccd0',
+    street: '#768f98',
+    walk: '#d3cbb2',
+    park: '#639a7c',
+    parkLit: '#abcf9a',
+    water: '#56a0a4',
+    waterLine: '#e6f6ea',
   }),
   dusk: P('Marquee', [-0.74, 0.16, -0.22], 0.8, {
-    zen: '#281d5a',
-    mid: '#a03c85',
-    low: '#ff9c5c',
-    disc: '#ffdc8f',
-    lit: '#ff916c',
-    half: '#c25689',
-    shade: '#5d3d8c',
-    deep: '#2a1f55',
-    accent: '#ffe066',
-    haze: '#d6658a',
-    street: '#3a2d5e',
-    walk: '#7a5a96',
-    park: '#3c7a68',
-    parkLit: '#5ea486',
-    water: '#3b2f7b',
-    waterLine: '#ff9cb0',
+    zen: '#2d2f6b',
+    mid: '#a45c96',
+    low: '#ffb487',
+    disc: '#ffe3a6',
+    lit: '#e79c92',
+    half: '#96638f',
+    shade: '#4b4482',
+    deep: '#211e4a',
+    accent: '#ffdc94',
+    haze: '#dd8b90',
+    air: '#8a5c96',
+    street: '#3f3d62',
+    walk: '#6a5e90',
+    park: '#3f686c',
+    parkLit: '#5f9383',
+    water: '#4b4688',
+    waterLine: '#ffb9a8',
   }),
   sunset: P('Sunset Limited', [-0.78, 0.13, 0.3], 0.38, {
-    zen: '#3a3577',
-    mid: '#df5f78',
-    low: '#ffc47c',
-    disc: '#fff1bb',
-    lit: '#ffb27a',
-    half: '#d8667b',
-    shade: '#68488a',
-    deep: '#33245a',
-    accent: '#ffe27a',
-    haze: '#f0a28b',
-    street: '#47355e',
-    walk: '#9a6a7e',
-    park: '#4f7a5e',
-    parkLit: '#8aa86e',
-    water: '#5a4a8a',
-    waterLine: '#ffbaa2',
+    zen: '#4b5490',
+    mid: '#df8a8b',
+    low: '#ffd598',
+    disc: '#fff3c4',
+    lit: '#ffc190',
+    half: '#c07d88',
+    shade: '#5f548c',
+    deep: '#2a2650',
+    accent: '#ffdd90',
+    haze: '#f3b395',
+    air: '#b57c92',
+    street: '#55506c',
+    walk: '#927d98',
+    park: '#57775f',
+    parkLit: '#8da473',
+    water: '#66609a',
+    waterLine: '#ffc6a8',
   }),
-  storm: P('Slate & Signal', [0.25, 0.7, 0.32], 0.22, {
-    zen: '#4d5d71',
-    mid: '#8d9aa6',
-    low: '#dcdbce',
-    disc: '#f0f1e6',
-    lit: '#d8d4c4',
-    half: '#9ca59d',
-    shade: '#66747e',
-    deep: '#34404c',
-    accent: '#f4c22e',
-    haze: '#c3c8c2',
-    street: '#465260',
-    walk: '#a8aca2',
-    park: '#4f7f5f',
-    parkLit: '#86a878',
-    water: '#4b6b7b',
-    waterLine: '#c2d0d2',
+  storm: P('Slate & Signal', [0.25, 0.7, 0.32], 0.12, {
+    zen: '#4a7f9a',
+    mid: '#9ec8c6',
+    low: '#f7edc6',
+    disc: '#fffae0',
+    lit: '#fdf0cd',
+    half: '#cdbf9e',
+    shade: '#6990a0',
+    deep: '#2a485a',
+    accent: '#f6cf78',
+    haze: '#dfe7d0',
+    air: '#a3c6c5',
+    street: '#5d717d',
+    walk: '#bcbfae',
+    park: '#56906e',
+    parkLit: '#9dc588',
+    water: '#4e8596',
+    waterLine: '#e4ecd8',
   }),
   night: P('Midnight Edition', [0.34, 0.5, 0.52], 1.0, {
-    zen: '#0b0f2e',
-    mid: '#24357a',
-    low: '#4a5ea8',
-    disc: '#f5edd2',
-    lit: '#5872c4',
-    half: '#3b4f9c',
-    shade: '#283672',
-    deep: '#121a3e',
-    accent: '#ffd866',
-    haze: '#3e5299',
-    street: '#1d2652',
-    walk: '#35448c',
-    park: '#285a58',
-    parkLit: '#3d8270',
-    water: '#1f2e6c',
-    waterLine: '#5c7ad2',
+    zen: '#0e1739',
+    mid: '#22397a',
+    low: '#4c67a8',
+    disc: '#f7efd8',
+    lit: '#4259a4',
+    half: '#33458a',
+    shade: '#232f69',
+    deep: '#0d1433',
+    accent: '#ffd58a',
+    haze: '#354b8e',
+    air: '#263a7c',
+    street: '#1f294f',
+    walk: '#334077',
+    park: '#2c5a60',
+    parkLit: '#438373',
+    water: '#26387a',
+    waterLine: '#6d8ad8',
   }),
 };
 
-/** Shared GLSL: ink uniforms, print grain, halftone screen, layered haze. */
+/** Shared GLSL: the hour's inks, the sun's shadow, the sky and the air every surface fades into. */
 export const INK_GLSL = /* glsl */ `
-uniform vec3 uSunDir, uZen, uMid, uLow, uDisc, uLit, uHalf, uShade, uDeep, uAccent, uHaze, uStreet, uWalk, uPark, uParkLit, uWater, uWaterLine;
-uniform float uFogDensity, uNight, uTime, uPx, uFlow, uBoil, uPrint, uTempo; // uTempo 0..1: back-to-back perfect releases tighten the print
+uniform vec3 uSunDir, uZen, uMid, uLow, uDisc, uLit, uHalf, uShade, uDeep, uAccent, uHaze, uAir, uStreet, uWalk, uPark, uParkLit, uWater, uWaterLine;
+uniform vec3 uEyeX, uEyeY, uEyeZ; uniform vec2 uPxInv;   // the camera's frame, scaled to the picture's edges (see Environment)
+uniform float uFogDensity, uNight, uTime, uPx, uFlow;
 uniform vec4 uHero;      // the hero on screen: ndc x, ndc y, view depth, clearing radius (ndc)
-uniform sampler2D uShadowMap; uniform mat4 uShadowMat; uniform float uShadowOn, uShadowTexel;
-// how much of the sun a point sees (src/world/shadows.js draws the map): 0 in a building's shadow, 1 in the open.
+uniform highp sampler2DShadow uShadowMap, uShadowNear; uniform mat4 uShadowMat, uShadowNearMat; uniform float uShadowOn, uShadowTexel;
+// Nine look-ups, each already a blend of four texels, weighted to add up to one even tent five texels across whatever the
+// point's place on the map's grid; then cut at the half.  A shadow's edge runs clean and a little rounded, like a cut-out,
+// instead of following the steps of the map.  d: how far the point moves across the map in a pixel: right by the
+// camera under a low sun a texel is many pixels long, and there the edge goes soft rather than wavy
+float sunTaps(highp sampler2DShadow m, vec2 p, float z, vec2 d){
+  vec2 q = p / uShadowTexel, o = floor(q + .5), f = q + .5 - o;
+  o = (o - .5) * uShadowTexel;
+  vec3 wx = vec3(4.0 - 3.0 * f.x, 7.0, 1.0 + 3.0 * f.x), wy = vec3(4.0 - 3.0 * f.y, 7.0, 1.0 + 3.0 * f.y);
+  vec3 ax = vec3((3.0 - 2.0 * f.x) / wx.x - 2.0, (3.0 + f.x) / 7.0, f.x / wx.z + 2.0) * uShadowTexel;
+  vec3 ay = vec3((3.0 - 2.0 * f.y) / wy.x - 2.0, (3.0 + f.y) / 7.0, f.y / wy.z + 2.0) * uShadowTexel;
+  #define TAP(i, j) texture(m, vec3(o + vec2(ax[i], ay[j]), z)) * wx[i] * wy[j]
+  float k = TAP(0, 0) + TAP(1, 0) + TAP(2, 0) + TAP(0, 1) + TAP(1, 1) + TAP(2, 1) + TAP(0, 2) + TAP(1, 2) + TAP(2, 2);
+  float s = clamp(.05 * uShadowTexel / max(min(d.x, d.y), 1e-7), .1, .5);
+  return smoothstep(.5 - s, .5 + s, k / 144.0);
+}
+// how much of the sun a point sees (src/world/shadows.js draws the maps): 0 in a building's shadow, 1 in the open.
 // n pushes the lookup off the surface, so a wall never shadows itself
 float sunLight(vec3 wp, vec3 n){
   if (uShadowOn < .5) return 1.0;
-  vec3 c = (uShadowMat * vec4(wp + n * .45, 1.0)).xyz;
+  vec3 c = (uShadowNearMat * vec4(wp + n * .12, 1.0)).xyz, w = (uShadowMat * vec4(wp + n * .45, 1.0)).xyz;
+  vec2 cd = fwidth(c.xy), wd = fwidth(w.xy);
   vec2 e2 = abs(c.xy * 2.0 - 1.0);
+  if (max(e2.x, e2.y) < .97 && c.z < 1.0) return sunTaps(uShadowNear, c.xy, c.z - .00006, cd);
+  c = w;
+  e2 = abs(c.xy * 2.0 - 1.0);
   float edge = smoothstep(.82, .98, max(e2.x, e2.y));
   if (edge >= 1.0 || c.z >= 1.0) return 1.0;
-  float z = c.z - .00012, t = uShadowTexel;
-  float s = step(z, texture2D(uShadowMap, c.xy + vec2(-.6, -.6) * t).x) + step(z, texture2D(uShadowMap, c.xy + vec2(.6, -.6) * t).x)
-          + step(z, texture2D(uShadowMap, c.xy + vec2(-.6, .6) * t).x) + step(z, texture2D(uShadowMap, c.xy + vec2(.6, .6) * t).x);
-  return mix(s * .25, 1.0, edge);
+  return mix(sunTaps(uShadowMap, c.xy, c.z - .00012, wd), 1.0, edge);
 }
 float hash(vec2 p){ p = fract(mod(p, 289.0) * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }     // mod first: grid ids far from the origin would otherwise run out of float precision and stripe
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
-// paper tooth: a little uneven ink lay-down, locked to the screen like a print
-vec3 printGrain(vec3 c){ float g = hash(floor(gl_FragCoord.xy / uPx)); return c * (0.982 + 0.036 * g * (1.0 - uTempo * .5)); }
-// 45 degree halftone screen; v is ink coverage 0..1
-float halftone(float v){ vec2 p = gl_FragCoord.xy / (uPx * (4.5 - uTempo * .9)); p = vec2(p.x + p.y, p.x - p.y) * .7071; vec2 f = fract(p) - .5;
-  return 1.0 - smoothstep(-.06, .06, length(f) - .72 * sqrt(clamp(v, 0.0, 1.0))); }
-// distance haze, used un-banded for the ground and banded per building for the skyline layers
+// even, structureless noise locked to the screen's pixels: for see-through fades and for breaking up gradient bands
+float fine(){ return fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))); }
+// a see-through fade without blending: 1 where a surface of coverage v is drawn.  Two surfaces that swap over (a model
+// for its painted stand-in) use v and 1 - v and fit together exactly
+float fade(float v){ return step(fine() + .004, v); }
+// the sky, as one smooth fall of colour from the zenith to the horizon, warmer round the sun
+vec3 skyAt(vec3 d){
+  float h = max(d.y, 0.0);
+  vec3 c = mix(uLow, uMid, smoothstep(0.0, .26, h));
+  c = mix(c, uZen, smoothstep(.12, .78, h));
+  float s = max(dot(normalize(d), uSunDir), 0.0);
+  float glow = pow(s, 5.0) * .42 + pow(s, 40.0) * .35;
+  return mix(c, mix(uLow, uDisc, .5), glow * (1.0 + uFlow * .5) * (1.0 - .72 * uNight));
+}
+vec3 viewRay(){ vec2 q = gl_FragCoord.xy * uPxInv * 2.0 - 1.0; return normalize(uEyeZ + uEyeX * q.x + uEyeY * q.y); }
+// the thin line the city's things are drawn with: a darker step of the hour's own shade, never black.  Only the
+// courier (and what Halcyon sends after them) is drawn in ink
+vec3 lineInk(){ return mix(uDeep, uShade, .34); }
 float hazeAmount(float depth){ float fd = depth * uFogDensity; return clamp(1.0 - exp(-fd * fd), 0.0, 1.0); }
-float layered(float f){ float x = f * 6.0; return (floor(x) + smoothstep(.3, .7, fract(x))) / 6.0; }
-// Comic shading drawn onto surfaces (p in metres on the surface, so it never slides across the screen).
-// Like a printer's screen, the spacing doubles each time the distance doubles, so the marks keep their size in
-// the picture; between octaves every second mark fades out.  Hatching redraws ("boils") twelve times a second.
-float hatchAt(vec2 p, vec2 d, float s, float width){
-  float t = dot(p, d) / s, a = dot(p, vec2(-d.y, d.x)) / s;
-  t += .035 * sin(a * .7 + uBoil * 2.3) + fract(sin(uBoil * 12.9898 + d.y * 4.1) * 43758.5453) * .3;
-  float id = floor(t + .5);
-  // a drawn stroke: it swells and thins along its length, and the pen lifts now and then
-  float w = width * (.55 + .8 * (.5 + .5 * sin(a * .22 + id * 2.7)));
-  float lift = step(.09, fract(a * .022 + id * .37));
-  float fw = fwidth(t), dl = abs(fract(t + .5) - .5);
-  return (1.0 - smoothstep(w * .5 - fw, w * .5 + fw, dl)) * lift;
+// Air: a surface f of the way into the distance (0 here, 1 gone).  It turns first to the hour's air colour, so the
+// middle distance is a layer of its own, and then into the sky that is really behind it.
+vec3 air(vec3 c, float f){
+  c = mix(c, uAir, smoothstep(0.0, .5, f) * .58);
+  c = mix(c, mix(uHaze, skyAt(viewRay()), .5), smoothstep(.22, 1.0, f) * .97);
+  return c + (fine() - .5) / 255.0;
 }
-// dir > 0: the main 45 degree hatch; dir < 0: the cross hatch, at a shallower angle so the two never make a mesh
-float hatchLines(vec2 p, float dir, float dist, float width){
-  vec2 d = dir > 0.0 ? vec2(.7071, .7071) : vec2(.92, -.39);
-  float oct = log2(max(dist * .009, .4) / .4), lo = floor(oct), k = oct - lo, s = .4 * exp2(lo);
-  return mix(hatchAt(p, d, s, width), hatchAt(p, d, s * 2.0, width), k);
-}
-// Painted surfaces: overlapping brush strokes laid along the surface (p in metres), each a slightly different
-// value, with ragged edges.  Like the hatch, the strokes double in size each time the distance doubles, so they
-// keep their size in the picture.  Returns 0..1.
-float paintAt(vec2 p){
-  vec2 w = vec2(noise(p * .9 + 3.1), noise(p * .9 + 8.3)) - .5;
-  vec2 q = p + w * 1.2;
-  float a = noise(vec2(q.x * .45, q.y * 2.1));
-  float b = noise(vec2(q.x * 1.5 + q.y * 1.1, q.y * .5 - q.x * .35) + 17.0);
-  return smoothstep(.2, .8, a * .62 + b * .38);
-}
-float paint(vec2 p, float dist){
-  float oct = log2(max(dist * .025, 1.0)), lo = floor(oct), k = oct - lo, s = exp2(lo);
-  return mix(paintAt(p / s), paintAt(p / (s * 2.0) + 31.0), k);
-}
-// lay paint over a colour: darker strokes run cool, lighter ones warm, the way a painter mixes on the canvas
-vec3 painted(vec3 c, float v, float amt){ return c * mix(vec3(1.0), mix(vec3(.9, .93, 1.0), vec3(1.07, 1.03, .95), v), amt); }
-// printed dots on a surface at coverage v, on the same doubling screen
-float dotsAt(vec2 p, float s, float v){
-  vec2 g = p / s; g = vec2(g.x + g.y, g.x - g.y) * .7071;
-  float fw = fwidth(g.x), r = length(fract(g) - .5);
-  return 1.0 - smoothstep(-fw, fw, r - .45 * sqrt(v));
-}
-float surfDots(vec2 p, float dist, float v){
-  float oct = log2(max(dist * .0062, .26) / .26), lo = floor(oct), k = oct - lo, s = .26 * exp2(lo);
-  return mix(dotsAt(p, s, v), dotsAt(p, s * 2.0, v), k);
-}
+// buildings step back in layers, like cut paper
+float layered(float f){ float x = f * 7.0; return (floor(x) + smoothstep(.25, .75, fract(x))) / 7.0; }
 `;
 
-const INKS = ['zen', 'mid', 'low', 'disc', 'lit', 'half', 'shade', 'deep', 'accent', 'haze', 'street', 'walk', 'park', 'parkLit', 'water', 'waterLine'];
+const INKS = ['zen', 'mid', 'low', 'disc', 'lit', 'half', 'shade', 'deep', 'accent', 'haze', 'air', 'street', 'walk', 'park', 'parkLit', 'water', 'waterLine'];
 const WHITE = new THREE.Color('#ffffff');
-// the clean look has no print pass, so a district's medium arrives as its inks alone: every ink of the hour is
-// re-mixed from the medium's paper, ink and key by its brightness (lit windows and signs take the first spot ink)
-const MEDIUM_INKS = MEDIA.map((m) => ({
-  d: [C(m.day.key), C(m.day.ink), C(m.day.paper)],
-  n: [C(m.night.paper), C(m.night.key).lerp(C(m.night.ink), 0.35), C(m.night.ink)],
-  spot: C(m.spots[0]),
-  extra: C(m.extra),
-}));
+const UNI = Object.fromEntries(INKS.map((k) => [k, 'u' + k[0].toUpperCase() + k.slice(1)]));
+// what each district does to the hour: its warm (in the lights), its cool (in the shades), its air (in the distance)
+const TONES = MEDIA.map((m) => ({ warm: C(m.tone.warm), cool: C(m.tone.cool), air: C(m.tone.air) }));
+const LEAN = {
+  warm: [
+    ['lit', 0.4],
+    ['half', 0.36],
+    ['walk', 0.16],
+  ],
+  cool: [
+    ['shade', 0.34],
+    ['deep', 0.3],
+    ['street', 0.12],
+  ],
+  air: [
+    ['air', 0.5],
+    ['haze', 0.35],
+    ['mid', 0.2],
+  ],
+};
 const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 const _t = new THREE.Color(),
   _r = new THREE.Color();
-function ramp(out, [a, b, c], k) {
-  return k < 0.35 ? out.copy(a).lerp(b, k / 0.35) : out.copy(b).lerp(c, (k - 0.35) / 0.65);
-}
-
 export class Environment {
   constructor(scene) {
     this.scene = scene;
     const u = (this.uniforms = {
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-      uFogDensity: { value: 0.00036 },
+      uFogDensity: { value: 0.0006 },
+      // the sun's shadow maps (src/world/shadows.js fills these in).  Declared here because materials copy this list as
+      // they are made, and most of the city is made before the maps are
+      uShadowMap: { value: null },
+      uShadowNear: { value: null },
+      uShadowMat: { value: new THREE.Matrix4() },
+      uShadowNearMat: { value: new THREE.Matrix4() },
+      uShadowOn: { value: 0 },
+      uShadowTexel: { value: 1 / 2048 },
       uNight: { value: 0 },
       uTime: { value: 0 },
       uPx: { value: 1 },
       uFlow: { value: 0 },
-      uBoil: { value: 0 },
-      uPrint: { value: 0 },
-      uTempo: { value: 0 },
+      uWet: { value: 0 }, // how hard it is raining: the sky closes over
+      uEyeX: { value: new THREE.Vector3(1, 0, 0) },
+      uEyeY: { value: new THREE.Vector3(0, 1, 0) },
+      uEyeZ: { value: new THREE.Vector3(0, 0, -1) },
+      uPxInv: { value: new THREE.Vector2(1, 1) },
       uHero: { value: new THREE.Vector4(0, 0, -1, 0) },
     });
-    for (const k of ['Zen', 'Mid', 'Low', 'Disc', 'Lit', 'Half', 'Shade', 'Deep', 'Accent', 'Haze', 'Street', 'Walk', 'Park', 'ParkLit', 'Water', 'WaterLine'])
+    for (const k of [
+      'Zen',
+      'Mid',
+      'Low',
+      'Disc',
+      'Lit',
+      'Half',
+      'Shade',
+      'Deep',
+      'Accent',
+      'Haze',
+      'Air',
+      'Street',
+      'Walk',
+      'Park',
+      'ParkLit',
+      'Water',
+      'WaterLine',
+    ])
       u['u' + k] = { value: new THREE.Color() };
     Object.assign(u, mediaUniforms()); // the district map (src/world/media.js), filled in by useMedia
     // real lights only drive the toon-shaded characters, drones and cars
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.0);
     this.sun = new THREE.DirectionalLight(0xffffff, 1.0);
     scene.add(this.hemi, this.sun, this.sun.target);
-    scene.fog = new THREE.FogExp2(0xffffff, 0.00036);
+    scene.fog = new THREE.FogExp2(0xffffff, 0.0006);
 
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(1, 32, 18),
@@ -278,7 +313,7 @@ export class Environment {
         uniforms: u,
         vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position * 100.0, 1.0); gl_Position = p.xyww; }`,
         fragmentShader: `precision highp float;
-        varying vec3 vDir;
+        varying vec3 vDir; uniform float uWet;
         ${INK_GLSL}
         // one row of cumulus around the horizon: q = (azimuth in turns, elevation in radians); returns the signed
         // distance to the nearest cloud's outline (negative inside) and how high up that cloud the point is (0 at its
@@ -287,70 +322,74 @@ export class Environment {
           float x = q.x * cells, best = 1e3, up = 0.0, k = 6.28318 / cells;
           for (int j = -1; j <= 1; j++) {
             float id = floor(x) + float(j), w = mod(id, cells);
-            if (hash(vec2(w, seed)) < .3) continue;                          // an empty stretch of sky
-            float sz = size * (.7 + .6 * hash(vec2(w, seed + 2.0)));
-            float W = sz * (1.2 + .9 * hash(vec2(w, seed + 5.0)));
+            if (hash(vec2(w, seed)) < .38) continue;                         // an empty stretch of sky
+            float sz = size * (.6 + .8 * hash(vec2(w, seed + 2.0)));
+            float W = sz * (1.5 + 1.3 * hash(vec2(w, seed + 5.0)));
             float cx = id + .5 + (hash(vec2(w, seed + 1.0)) - .5) * .4;
             vec2 p = vec2((x - cx) * k * cos(q.y), q.y - base - (hash(vec2(w, seed + 3.0)) - .5) * size * 1.4);
             float dd = 1e3;
-            for (int i = 0; i < 5; i++) {
-              float t = float(i) * .5 - 1.0, r = sz * (1.0 - .42 * t * t) * (.8 + .4 * hash(vec2(w * 7.0 + float(i), seed + 4.0)));
-              dd = min(dd, length(p - vec2(t * W, r * .5)) - r);
+            for (int i = 0; i < 6; i++) {
+              float t = float(i) * .4 - 1.0, r = sz * (1.0 - .62 * t * t) * (.62 + .6 * hash(vec2(w * 7.0 + float(i), seed + 4.0)));
+              dd = min(dd, length((p - vec2(t * W, r * .35)) * vec2(.8, 1.0)) - r);
             }
             dd = max(dd, -p.y);                                              // the flat underside
-            if (dd < best) { best = dd; up = p.y / (sz * 1.5); }
+            if (dd < best) { best = dd; up = p.y / (sz * 1.3); }
           }
           return vec2(best, up);
         }
         void main(){
           vec3 d = normalize(vDir);
           float h = d.y;
-          // three flat bands whose edges break up into halftone dots
-          vec3 col = mix(uLow, uMid, halftone(smoothstep(.03, .17, h)));
-          col = mix(col, uZen, halftone(smoothstep(.30, .52, h)));
-          // sunburst: alternating rays fanned out from the disc
-          vec3 s = normalize(uSunDir);
-          vec3 sx = normalize(cross(vec3(0.0, 1.0, 0.0), s)), sy = cross(s, sx);
-          float cs = dot(d, s), ang = atan(dot(d, sy), dot(d, sx));
-          float sd = acos(clamp(cs, -1.0, 1.0));
-          float ray = step(.5, fract(ang * 2.8648 + .25));                       // 18 rays
-          col = mix(col, uDisc, ray * (.13 + .2 * uFlow) * smoothstep(1.25, .12, sd) * smoothstep(-.02, .1, h) * (1.0 - .6 * uNight));
-          // drawn cumulus: rows of puffy clouds with flat undersides, lit on top, shaded along the base and edged in ink
+          vec3 col = skyAt(d);
+          float sd = acos(clamp(dot(d, normalize(uSunDir)), -1.0, 1.0));
+          // banks of cloud low over the city: two flat values, lit crown and shaded body, sinking into the air at their feet
           if (h > 0.0 && h < 0.5) {
             float az = atan(d.z, d.x) / 6.28318 + .5, el = asin(h);
-            // three rows, the higher the bigger and nearer, drifting at their own speeds
-            vec2 a = cloudLayer(vec2(az + uTime * .0005, el), 11.0, .21, .052, 3.0);
-            vec2 b = cloudLayer(vec2(az - uTime * .0003 + .37, el), 17.0, .11, .031, 11.0);
-            vec2 c = cloudLayer(vec2(az + uTime * .0002 + .71, el), 27.0, .05, .017, 19.0);
-            if (b.x < a.x) a = b;
-            if (c.x < a.x) a = c;
+            vec2 a = cloudLayer(vec2(az + uTime * .0005, el), 9.0, .2, .062, 3.0);
+            vec2 b = cloudLayer(vec2(az - uTime * .0003 + .37, el), 14.0, .1, .036, 11.0);
+            vec2 c = cloudLayer(vec2(az + uTime * .0002 + .71, el), 23.0, .04, .02, 19.0);
+            float near = 1.0;
+            if (b.x < 0.0 && a.x > 0.0) { a = b; near = .8; }
+            else if (c.x < 0.0 && a.x > 0.0) { a = c; near = .6; }
             float aa = fwidth(a.x) * 1.2;
             float fill = 1.0 - smoothstep(-aa, 0.0, a.x);
             if (fill > 0.0) {
-              vec3 lit = mix(uDisc, vec3(1.0), .3), shade = mix(lit, mix(uMid, uZen, .35), .5);
-              vec3 cc = mix(lit, shade, halftone(smoothstep(.75, .15, a.y)));
-              float edge = 1.0 - smoothstep(aa * .8, aa * 2.4, -a.x);
-              cc = mix(cc, mix(uZen, uDeep, .55), edge * .85);
-              cc = mix(cc, mix(uZen, uMid, .5), uNight * .7);
-              col = mix(col, cc, fill * smoothstep(.0, .04, h));
+              vec3 crown = mix(mix(uLow, uDisc, .6), vec3(1.0), .25 * (1.0 - uNight)), body = mix(col, mix(uLow, uMid, .35), .6);
+              vec3 cc = mix(body, crown, smoothstep(.3, .62, a.y));
+              cc = mix(cc, mix(uMid, uLow, .3), uNight * .82);
+              col = mix(col, cc, fill * smoothstep(.0, .3, a.y) * smoothstep(.0, .04, h) * near * (.92 - .35 * uNight));
             }
           }
-          // concentric rings and the disc itself
-          col = mix(col, uDisc, .22 * step(sd, .26) * smoothstep(-.02, .06, h));
-          col = mix(col, uDisc, .32 * step(sd, .165) * smoothstep(-.02, .06, h));
-          col = mix(col, uDisc, step(sd, .085));
-          // stars: small crisp dots
-          vec2 sc = vec2(atan(d.z, d.x) * 46.0, asin(clamp(h, -1.0, 1.0)) * 46.0), sf = fract(sc) - .5;
-          float st = step(.93, hash(floor(sc))) * step(abs(sf.x) + abs(sf.y), .16) * uNight * smoothstep(.1, .3, h) * step(.2, sd);
-          col = mix(col, uDisc, st);
+          // rain comes out of a closed sky: one flat deck of cloud over the hour's own colours, and nothing shining through it
+          vec3 deck = mix(mix(uMid, uLow, .3), uHaze, .25) * (.9 - .12 * smoothstep(.2, .8, h));
+          col = mix(col, deck, uWet * smoothstep(.1, .3, h));
+          // the sun or the moon: one clean disc
+          col = mix(col, uDisc, (1.0 - smoothstep(.042, .044, sd)) * (1.0 - uWet));
+          // stars, only once it is night: a scatter of small points
+          vec2 sc = vec2(atan(d.z, d.x) * 42.0, asin(clamp(h, -1.0, 1.0)) * 42.0), sid = floor(sc), sf = fract(sc) - .5 - (vec2(hash(sid + 3.0), hash(sid + 9.0)) - .5) * .7;
+          float sr = .035 + .05 * hash(sid + 5.0), sw = fwidth(sc.y);
+          float st = step(.92, hash(sid)) * (1.0 - smoothstep(sr, sr + sw, length(sf))) * smoothstep(.85, 1.0, uNight) * smoothstep(.12, .45, h) * step(.2, sd);
+          col = mix(col, uDisc, st * (.35 + .6 * hash(sid + 7.0)) * (1.0 - uWet));
           // below the horizon everything is haze
           col = mix(col, uHaze, smoothstep(.03, -.03, h));
-          gl_FragColor = vec4(printGrain(col), 1.0);
+          gl_FragColor = vec4(col + (fine() - .5) / 255.0, 1.0);
           #include <colorspace_fragment>
         }`,
       }),
     );
     this.dome.frustumCulled = false;
+    // the dome is drawn first in every picture, so it hands the shaders this camera: the sky behind any pixel is what
+    // that pixel's surface fades into (air() above)
+    this.dome.onBeforeRender = (r, sc, cam) => {
+      const e = cam.matrixWorld.elements,
+        p = cam.projectionMatrix.elements,
+        rt = r.getRenderTarget(),
+        size = rt || r.getDrawingBufferSize((this._sz ||= new THREE.Vector2()));
+      u.uEyeX.value.set(e[0], e[1], e[2]).multiplyScalar(1 / p[0]);
+      u.uEyeY.value.set(e[4], e[5], e[6]).multiplyScalar(1 / p[5]);
+      u.uEyeZ.value.set(-e[8], -e[9], -e[10]);
+      u.uPxInv.value.set(1 / (rt ? rt.width : size.x), 1 / (rt ? rt.height : size.y));
+    };
     this.dome.renderOrder = -100;
     scene.add(this.dome);
     this.set('golden');
@@ -362,7 +401,7 @@ export class Environment {
     this._apply(t);
   }
 
-  /** Blend two prints (used by the open world's day cycle).  k = 0 is all `a`, 1 is all `b`. */
+  /** Blend two palettes (used by the open world's day cycle).  k = 0 is all `a`, 1 is all `b`. */
   mix(a, b, k) {
     const A = TIMES[a] || TIMES.golden,
       B = TIMES[b] || TIMES.golden;
@@ -379,7 +418,7 @@ export class Environment {
     this.preset = t;
     const u = this.uniforms;
     u.uSunDir.value.set(...t.sun).normalize();
-    for (const k of INKS) u['u' + k[0].toUpperCase() + k.slice(1)].value.copy(t[k]);
+    for (const k of INKS) u[UNI[k]].value.copy(t[k]);
     u.uNight.value = t.night;
     // toon lighting: a clean key so character inks stay close to their swatch colours
     const dark = t.night > 0.6;
@@ -404,7 +443,7 @@ export class Environment {
     }
   }
 
-  /** Give the shaders the district map: which medium each part of the island is printed in. */
+  /** Give the shaders the district map (which part of the island is whose: the locals' clothes, the shop signs' script). */
   useMedia(map) {
     const u = this.uniforms;
     this.media = map;
@@ -414,35 +453,32 @@ export class Environment {
   }
 
   /**
-   * The clean look's district inks: w is the weight of each medium where the hero is (null to clear).  Called every
-   * frame by the game while the print is off; re-mixes the current hour's inks, so the clock still shows through.
+   * Lean the hour's palette toward the district the camera is in.  w is each district's weight there (0 on held
+   * ground): the lights take its warm, the shades its cool, the distance its air.  Every ink keeps its own brightness,
+   * so the picture's values never move, and the change takes a second or two, as if the weather had turned.
    */
-  tintMedia(w) {
+  lean(w, dt = 1) {
     const t = this.preset,
-      u = this.uniforms;
-    if (!t) return;
-    // a district the Halcyon network holds never shows its medium (src/world/media.js)
-    if (w && this.media && this.media.heldActive) w = this.media.liveScale(w, (this._lw ||= []));
-    for (const key of INKS) {
-      const src = t[key],
-        out = u['u' + key[0].toUpperCase() + key.slice(1)].value.copy(src);
-      if (!w) continue;
-      const L = Math.sqrt(Math.min(1, lum(src) * 1.6)); // perceptual-ish brightness of the ink
+      u = this.uniforms,
+      L = (this._lean ||= MEDIA.map(() => 0)),
+      k = this._leant && dt < 0.5 ? 1 - Math.exp(-dt * 1.4) : 1;
+    this._leant = true;
+    let sum = 0;
+    for (let i = 0; i < L.length; i++) sum += L[i] += ((w ? w[i] || 0 : 0) - L[i]) * k;
+    for (const role in LEAN) {
       _r.setRGB(0, 0, 0);
-      let sum = 0;
-      for (let m = 0; m < MEDIUM_INKS.length; m++) {
-        if (w[m] < 0.01) continue;
-        const M = MEDIUM_INKS[m],
-          night = t.night > 0.6;
-        ramp(_t, night ? M.n : M.d, L);
-        if (key === 'accent') _t.copy(M.spot);
-        else if (key === 'park' || key === 'parkLit' || key === 'water') _t.lerp(src, 0.5); // parks and water still read as themselves
-        _r.r += _t.r * w[m];
-        _r.g += _t.g * w[m];
-        _r.b += _t.b * w[m];
-        sum += w[m];
+      for (let i = 0; i < L.length; i++) {
+        const c = TONES[i][role];
+        _r.r += c.r * L[i];
+        _r.g += c.g * L[i];
+        _r.b += c.b * L[i];
       }
-      if (sum > 0) out.lerp(_r.multiplyScalar(1 / sum), 0.6 * Math.min(1, sum));
+      for (const [ink, amt] of LEAN[role]) {
+        const out = u[UNI[ink]].value.copy(t[ink]);
+        if (sum < 0.004) continue;
+        _t.copy(_r).multiplyScalar(lum(out) / Math.max(lum(_r), 1e-4));
+        out.lerp(_t, amt * Math.min(1, sum) * (1 - 0.35 * t.night));
+      }
     }
   }
 
@@ -453,7 +489,6 @@ export class Environment {
 
   update(dt, camera) {
     this.uniforms.uTime.value += dt;
-    this.uniforms.uBoil.value = Math.floor(this.uniforms.uTime.value * 12); // drawn things redraw on twos
     this.sun.position.copy(camera.position).addScaledVector(this.uniforms.uSunDir.value, 100);
     this.sun.target.position.copy(camera.position);
   }

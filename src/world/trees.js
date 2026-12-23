@@ -1,10 +1,10 @@
-// Modelled trees near the camera.  The ground plan's 147,000 trees are poster cards (src/world/ground.js), which
+// Modelled trees near the camera.  The ground plan's 147,000 trees are flat cards (src/world/ground.js), which
 // read well across a park or down an avenue but flat as stage scenery up close.  Within about a hundred metres of
 // the camera each tree is drawn instead as a modelled tree (tools/blender/trees_kit.py) of its crown shape (round,
-// oval, airy, conifer), scaled by its own crown radius and height, turned by its own seed, lit in the print's two
+// oval, airy, conifer), scaled by its own crown radius and height, turned by its own seed, lit in the hour's two
 // tones with an ink rim, and casting a real shadow on the street.  The nearest few dozen get the detailed model.
 //
-// The hand-over never pops: both the cards and the models fade through the same screen halftone over the last
+// The hand-over never pops: both the cards and the models fade through the same dither over the last
 // fourteen metres of the near radius, the cards keeping the inside of each dot and the models the outside, so
 // across that band every pixel shows exactly one of them.
 import * as THREE from 'three';
@@ -20,7 +20,7 @@ const HI_R = 42; // ... and the detailed model inside this
 const CAP = 300; // at most this many modelled trees; in a dense park the radius shrinks to fit
 const HI_CAP = 64;
 const CELL = 64;
-const FADE = 14; // the halftone hand-over band at the edge of the near radius
+const FADE = 5; // the hand-over band at the edge of the near radius
 
 export class NearTrees {
   /** list: the plan's trees as (x, z, crown radius, height, shape) runs; nearR: the uniform the cards read. */
@@ -62,12 +62,13 @@ export class NearTrees {
       uniforms: { ...u, ...lineUniforms, uNearR: this.nearR, uShape: { value: 0 } },
       vertexShader: /* glsl */ `
         attribute float aRole;
-        varying vec3 vN; varying vec3 vW; varying float vDepth; varying float vRole; varying float vSeed; varying float vNearF; varying vec2 vNdc;
+        varying vec3 vN; varying vec3 vBall; varying vec3 vW; varying float vDepth; varying float vRole; varying float vSeed; varying float vNearF; varying vec2 vNdc;
         uniform float uNearR;
         void main(){
           vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
           vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
           vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+          vBall = mat3(modelMatrix) * mat3(instanceMatrix) * vec3(position.x, (position.y - 6.4) * .9, position.z);
           vW = wp.xyz; vRole = aRole;
           vSeed = fract(sin(dot(root.xz, vec2(12.9898, 78.233))) * 43758.5453);
           vNearF = smoothstep(uNearR - ${FADE.toFixed(1)}, uNearR, length(cameraPosition.xz - root.xz));
@@ -76,12 +77,12 @@ export class NearTrees {
           vNdc = gl_Position.xy / gl_Position.w;
         }`,
       fragmentShader: /* glsl */ `precision highp float;
-        varying vec3 vN; varying vec3 vW; varying float vDepth; varying float vRole; varying float vSeed; varying float vNearF; varying vec2 vNdc;
+        varying vec3 vN; varying vec3 vBall; varying vec3 vW; varying float vDepth; varying float vRole; varying float vSeed; varying float vNearF; varying vec2 vNdc;
         uniform vec2 uRes; uniform float uShape;
         ${INK_GLSL}
         void main(){
-          // the edge of the near radius: the poster cards keep the inside of each halftone dot, the models the rest
-          if (vNearF > 0.0 && halftone(vNearF) > .5) discard;
+          // the edge of the near radius: the cards keep the inside of each dither cell, the models the rest
+          if (vNearF > 0.0 && fade(vNearF) > .5) discard;
           vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
           float l = dot(n, uSunDir);
           vec3 c;
@@ -90,26 +91,25 @@ export class NearTrees {
           } else {
             vec3 lit = uShape > 1.5 && uShape < 2.5 ? mix(uParkLit, uLit, .18) : uParkLit;
             vec3 dark = uShape > 2.5 ? mix(uPark, uDeep, .28) : uPark;
-            float sun = l > .06 ? sunLight(vW, n) : 0.0;
+            // the crown is lit as one mass, a cap of light over a body of shade that only follows its clumps a little;
+            // the shadow asked for is a building's, from clear of the crown, so its own leaves never streak it
+            float cap = dot(normalize(mix(normalize(vBall), n, .42)), normalize(uSunDir + vec3(0.0, .35, 0.0)));
+            float sun = cap > .3 ? sunLight(vW + uSunDir * 7.0, n) : 0.0;
             c = sun > .5 ? lit : dark;
-            // leaf dabs: a few strokes of the other tone in each clump, fixed to the tree
-            vec2 g = vec2(dot(vW.xz, vec2(.8, .6)) + vW.y * .5, vW.y * 1.6 - vW.x * .3) * 1.35 + vSeed * 31.0;
-            float dab = step(.83, hash(floor(g))) * step(length(fract(g) - .5), .3) * step(vDepth, 60.0);
-            c = mix(c, sun > .5 ? uPark : mix(uPark, uParkLit, .55), dab);
             // one tree in five is a darker species or in deeper shade
             c = mix(c, mix(uPark, uDeep, .25), step(.78, fract(vSeed * 7.13)) * .45);
             // the ink rim, where the crown turns away from the eye
             float rim = 1.0 - abs(dot(n, v));
-            c = mix(c, uDeep, step(.8, rim));
+            c = mix(c, mix(uPark, uDeep, .45), step(.9, rim) * .7);
           }
-          // close to the camera a tree dissolves through a halftone instead of filling the screen
-          float near = 1.0 - smoothstep(4.0, 9.0, vDepth);
-          if (near > 0.0 && halftone(1.0 - near) < .5) discard;
+          // close to the camera a tree dissolves through a dither instead of filling the screen
+          float near = 1.0 - smoothstep(4.5, 5.5, vDepth);
+          if (near > 0.0 && fade(1.0 - near) < .5) discard;
           // trees between the camera and the hero open up so the hero is never lost
           vec2 dv = (vNdc - uHero.xy) * vec2(uRes.x / uRes.y, 1.0);
-          float clear = (1.0 - smoothstep(uHero.w * .7, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
-          if (clear > 0.0 && halftone(1.0 - clear) < .5) discard;
-          gl_FragColor = vec4(printGrain(mix(c, uHaze, hazeAmount(vDepth) * .94)), 1.0);
+          float clear = (1.0 - smoothstep(uHero.w * .93, uHero.w, length(dv))) * step(vDepth, uHero.z - 1.0);
+          if (clear > 0.0 && fade(1.0 - clear) < .5) discard;
+          gl_FragColor = vec4(air(c, hazeAmount(vDepth) * .94), 1.0);
           #include <colorspace_fragment>
         }`,
     });
