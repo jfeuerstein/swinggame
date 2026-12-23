@@ -1352,20 +1352,25 @@ export class Game {
       up = 46,
       over = null;
     if (ink && ink.length) {
-      const x = ink.reduce((a, q) => a + q[0], 0) / ink.length - p.x,
-        z = ink.reduce((a, q) => a + q[1], 0) / ink.length - p.z,
-        far = Math.hypot(x, z);
+      // (those near by, if there are any: the middle of all of them can be a place nobody has been)
+      const near = ink.filter((q) => Math.hypot(q[0] - p.x, q[1] - p.z) < 380),
+        of = near.length ? near : ink,
+        x = of.reduce((a, q) => a + q[0], 0) / of.length - p.x,
+        z = of.reduce((a, q) => a + q[1], 0) / of.length - p.z,
+        far = Math.min(700, Math.hypot(x, z));
       if (far > 40) yaw = Math.atan2(-x, -z);
-      over = { reach: clamp(far, 90, 240), down: 20, back: 70 };
+      over = { reach: Math.max(90, far), down: 20, back: 70 - Math.max(0, far - 190) }; // (a long way off, it goes on over there to look)
       up = 150;
+      if (over.back < 0) (rise += 0.7), (last += 0.9);
     }
-    for (let k = -40; k < 260; k += 12)
+    for (let k = -40; k < Math.max(260, over ? over.reach * 0.8 : 0); k += 12)
       for (const s of [-26, 0, 26]) {
         const h0 = this.world.city.heightAt(p.x - Math.sin(yaw) * k + Math.cos(yaw) * s, p.z - Math.cos(yaw) * k - Math.sin(yaw) * s);
         // (looking down on them, it has to be over the top of whatever stands between)
         up = Math.max(up, over ? (k < over.reach * 0.8 ? h0 + 50 - p.y : 0) : h0 + 22 - p.y - Math.max(0, k) * 0.25);
       }
-    this.cam.orbit = { t: yaw, speed: 0.05, radius: 7, height: 3, rise, back: 30, up: Math.min(up, over ? 300 : 170), ...over };
+    // (it turns a little as it looks, and is square on to it half way through the looking)
+    this.cam.orbit = { t: yaw - (0.05 * (rise + last)) / 2, speed: 0.05, radius: 7, height: 3, rise, back: 30, up: Math.min(up, over ? 300 : 170), ...over };
     const el = h('div', { id: 'freed', role: 'status' }, ...lines);
     this.menus.root.append(el);
     this.letters.clear();

@@ -415,7 +415,8 @@ const { open } = require('./harness');
     // ---- a line that finds nothing is said as news a few times, and after that only to somebody who goes on falling
     game.save.data.cues = {};
     const told = [];
-    for (let n = 0; n < 10; n++) {
+    for (let n = 0; n < 11; n++) {
+      if (n === 10) for (let i = 0; i < 26 * 60; i++) game.hud.update(1 / 60); // (and not one fall after another)
       p.reset(0, 900, 0, 0);
       p.mode = 'air';
       p.noAnchorT = -1;
@@ -429,8 +430,8 @@ const { open } = require('./harness');
       told.push(first);
     }
     ok(
-      '"No anchor in reach" is said at once while it is news, and later only to somebody who goes on falling',
-      told[0] !== null && told[0] < 0.6 && told[7] < 0.6 && told[8] > 1.3 && told[9] > 1.3,
+      '"No anchor in reach" is said at once while it is news, and later only to somebody who goes on falling, and now and then',
+      told[0] !== null && told[0] < 0.6 && told[7] < 0.6 && told[8] === null && told[9] === null && told[10] > 1.3,
       { told },
     );
     game.state = 'draft';

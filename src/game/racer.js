@@ -37,6 +37,7 @@ const CRUISE = 30, // metres up, in the canyon, before it settles to the courier
   LOOK = 0.6, // how often it does (seconds),
   FAST = 58, // and the most it will do to get there (m/s)
   HELD = 16, // how fast it goes with a boost coming at it
+  ABOVE = [30, 0.4, 24], // a flagship that has got away from them climbs, over the roofs and into the sky, where it can be seen to be winning: past this far (m), this much a metre, and no more than this
   HURRY = 40; // when it has to do this much to be on time, it stops keeping anybody company
 // The lunge, as it is flown: metres in front of the courier and to the side of them it winds up at, how long it takes to
 // be through (seconds), and how much further out it goes when they were not there to be cut across.
@@ -545,7 +546,11 @@ export class Racer {
       past = smooth(-at / 3), // and once they are past it, down at their shoulder again
       dart = this.dartT > 0 && !up1,
       wind = this.cut > 0 && !up1 ? (this.wide ? LOOM : WIND) : null, // (beside them and a little in front, winding up to cut across)
-      climb = up1 ? clamp(at, -4, 26) : wind ? wind.up : (this.wide || SHOULDER) * (this.wide ? smooth(1 - Math.abs(at) / 22) : by) * (1 - 0.8 * past),
+      climb = up1
+        ? clamp(at, -4, 26)
+        : wind
+          ? wind.up
+          : (this.wide || SHOULDER) * (this.wide ? smooth(1 - Math.abs(at) / 22) : by) * (1 - 0.8 * past) + this._above(at),
       gap = up1 ? -3.5 : Math.min(wind ? wind.at : dart ? (this.wide ? 26 : 9) * this.dartW : at, Math.max(9, this.room - 5)),
       cx = up1 ? f.x : Math.cos(this.way),
       cz = up1 ? f.z : Math.sin(this.way),
@@ -585,6 +590,10 @@ export class Racer {
     this.v = Math.hypot(this.vx, this.vz);
     return true;
   }
+  /** How much higher a flagship flies for being `far` from the courier (ABOVE). */
+  _above(far) {
+    return this.wide ? clamp((far - ABOVE[0]) * ABOVE[1], 0, ABOVE[2]) : 0;
+  }
   /** Out of the courier's air, and off along a path of its own from where it is. */
   _ownWay() {
     this.free = false;
@@ -609,7 +618,8 @@ export class Racer {
       l = Math.hypot(dx, dz) || 1,
       lane = this.lane * k,
       near = p && Math.hypot(this.pos.x - p.x, this.pos.z - p.z) < 170;
-    this.off += ((near ? clamp(p.y + this.over - y, -16, 52) : 0) - this.off) * Math.min(1, dt * 1.2);
+    this.off +=
+      ((near ? clamp(p.y + this.over + this._above(Math.hypot(this.pos.x - p.x, this.pos.z - p.z)) - y, -16, 52) : 0) - this.off) * Math.min(1, dt * 1.2);
     // eased onto its line, so changing lanes at a corner is flown, not jumped
     const ease = Math.min(1, dt * 7);
     this.pos.x += (lerp(a.x, b.x, u) - (dz / l) * lane - this.pos.x) * (p ? ease : 1);

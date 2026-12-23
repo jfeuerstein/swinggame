@@ -24,8 +24,9 @@ const _v = new THREE.Vector3();
 /** How much of the foot of the screen (px) markers at the edge keep off: the street name, and a hint while there is one. */
 const FOOT = 70,
   FOOT_HINT = 124;
-/** "No anchor in reach": how many times it is said as news, and how long a fall with nothing to hold it is said for after that (seconds). */
-const NONE = { told: 8, long: 1.5 };
+/** "No anchor in reach": how many times it is said as news, how long a fall with nothing to hold it is said for after that (seconds), and
+ * how long before it is said again. */
+const NONE = { told: 8, long: 1.5, rest: 25 };
 const BASIC = new Set(['hold', 'steer', 'release']);
 /** Signs whose moment will not wait for a word in the air to clear. */
 const URGENT = new Set(['dodge', 'roll', 'whip', 'bounce']);
@@ -534,7 +535,7 @@ export class Hud {
       this.dsp.hide();
       // a showdown's flagship gets the same mark at the screen edge as a courier drone
       const sd2 = run.showdown && run.state === 'race' && run.showdown.count <= 0 && !run.showdown.done ? run.showdown : null;
-      this.dsp.pointAt(sd2 ? sd2.track : null);
+      this.dsp.pointAt(sd2 ? sd2.track : null, false, true);
     }
     if (!(run.showdown && run.state === 'race')) this.sdRace.classList.add('hide');
 
@@ -659,7 +660,11 @@ export class Hud {
     // the sound of a line that finds nothing says it well enough
     if (none && !this.noneT) known.none = (known.none || 0) + 1;
     this.noneT = none ? (this.noneT || 0) + dt : 0;
-    const alone = none && (known.none <= NONE.told || this.noneT > NONE.long || g.save.data.settings.cues === 'always');
+    this.noneOff = (this.noneOff || 0) - dt;
+    const long = this.noneT > NONE.long && (this.noneLong || this.noneOff <= 0);
+    if (this.noneLong && !long) this.noneOff = NONE.rest;
+    this.noneLong = long;
+    const alone = none && (known.none <= NONE.told || long || g.save.data.settings.cues === 'always');
     if (this.hintT <= 0 && alone && this.hint.textContent !== 'No anchor in reach') this.hint.textContent = 'No anchor in reach';
     const hinted = this.hintT > 0 || alone;
     this.flag('hintOn', this.hint, 'on', hinted);
@@ -776,8 +781,12 @@ export class Hud {
           // clear of whatever is stacked under the top bar (the order card, a lesson): under it, never across it
           // (nor across a headline)
           top = Math.max(H * 0.26, Math.max(this._stackBottom(), this.bannerT > 0 ? this.banBottom : 0) + 12 + (this.cueH || 30)),
-          y = clamp(o.y - 34, Math.min(top, H - 150), H - 150),
-          fresh = !this.cueOn;
+          // (with a drone picked out it goes under the courier: over them it would stand on the drone, and hide the ring closing
+          // on it, which is the one thing there is to watch)
+          under = c.mark === 'drone' && !!c.at,
+          y = clamp(under ? o.y + 62 + (this.cueH || 30) : o.y - 34, Math.min(top, H - 150), H - 150),
+          fresh = !this.cueOn || this.cueLow !== under;
+        this.cueLow = under;
         this.cueX = fresh ? x : this.cueX + (x - this.cueX) * Math.min(1, dt * 16);
         this.cueY = fresh ? y : this.cueY + (y - this.cueY) * Math.min(1, dt * 16);
         this.cueEl.style.transform = `translate(${this.cueX.toFixed(0)}px,${this.cueY.toFixed(0)}px) translate(-50%,-100%)`;

@@ -941,7 +941,7 @@ const ok = (cond, name, info) => {
   ok(fair2.roofs > 12 && fair2.roofs < 1e9, 'on the High line every stop of a showdown is up on a roof', fair2.roofs);
 
   // ---------------------------------------------------------------- the mods that change the rules
-  const md = await page.evaluate(() => {
+  const md = await page.evaluate(async () => {
     const g = game,
       p = g.player,
       out = {};
@@ -981,7 +981,7 @@ const ok = (cond, name, info) => {
     out.rush = [Math.round(D.clock), g.run.mods.coinMult];
     D = shift();
     const c1 = D.clock;
-    g.run.pickMod({ id: 'rush', onPick: (r) => r.dispatch.cutClock(60) });
+    g.run.pickMod((await import('/src/game/mods.js')).MOD_BY_ID.rush); // (the card itself: a stand-in for it hid that it did nothing)
     out.cut = Math.round(c1 - D.clock);
     // Insurance
     D = shift('insurance');
@@ -1052,7 +1052,7 @@ const ok = (cond, name, info) => {
     { ...md.relay, extra: md.extra },
   );
   ok(md.alone === 0.9 && md.two === 2.2, 'Double Up: less alone, far more together', [md.alone, md.two]);
-  ok(md.rush[0] <= 200 && md.rush[0] > 192 && md.rush[1] === 1.33 && md.cut === 60, 'Rush Hour takes forty seconds and pays a third more', {
+  ok(md.rush[0] <= 200 && md.rush[0] > 192 && md.rush[1] === 1.33 && md.cut === 40, 'Rush Hour takes forty seconds and pays a third more', {
     ...md.rush,
     cut: md.cut,
   });
@@ -1993,6 +1993,7 @@ const ok = (cond, name, info) => {
       o.stake = stake;
       o.drone.margin = margin;
       g.save.data.pending = { id: 'midtown', got: 1, ink: [], pay: 100 };
+      g.run.coins = 100; // (what the shift has made is what is paid)
       D.park();
       let paid = 0;
       const copy = { data: JSON.parse(JSON.stringify(g.save.data)), addCoins: (n) => (paid = n), addXp() {} };

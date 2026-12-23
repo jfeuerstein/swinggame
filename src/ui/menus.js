@@ -97,6 +97,9 @@ const with_ = (m, held) => {
   return q ? 'Goes with ' + MOD_BY_ID[q].name : '';
 };
 
+/** A second mod to start a shift with: from which shift on it is offered, the share of the best shift there that it costs, and the least. */
+const SECOND = { after: 3, share: 0.15, least: 150 };
+
 const TITLE = { shift: 'Skyhook', suits: 'Courier', cards: 'City' };
 
 export class Menus {
@@ -335,7 +338,8 @@ export class Menus {
       rookie = this.save.data.stats.shifts < 1;
     const go = (opts) => this.click(() => g.transition(() => g.startShift(i, opts)), 'start');
     // a shift is packed for before it starts: one mod of three (not the first shift of all: it has a lesson in it)
-    const pack = (opts) => (rookie ? go(opts) : this.click(() => this.pack(i, (m) => go(m ? { ...opts, mods: [m.id] } : opts)(), !!opts.showdown, onBack)));
+    const pack = (opts) =>
+      rookie ? go(opts) : this.click(() => this.pack(i, (...ms) => go(ms[0] ? { ...opts, mods: ms.map((m) => m.id) } : opts)(), !!opts.showdown, onBack));
     return { shift: pack(rainOver(this.save) === CHAPTERS[i].id ? { rain: true } : {}), showdown: pack({ showdown: true }) };
   }
 
@@ -399,7 +403,7 @@ export class Menus {
                   fmtFull(RANK.prize * (rank + 1)) +
                   ' tips' +
                   (rank < RANK.max
-                    ? ', pay at ' + timesK(rankPay(m.save, ch.id) + RANK.pay) + ', and another rule, your choice. '
+                    ? ', pay at ' + timesK(rankPay(this.save, ch.id) + RANK.pay) + ', and another rule, your choice. '
                     : harder
                       ? ', and a handicap that pays. '
                       : '. ') +
@@ -528,7 +532,8 @@ export class Menus {
 
   /**
    * Packing for a shift: the first mod of the build, chosen on the ground.  The three on offer stay the same until a
-   * shift has been worked, so backing out does not deal again.
+   * shift has been worked, so backing out does not deal again.  A second of the three can be had for tips (SECOND): what
+   * a courier has made is always worth something to the next shift.
    */
   pack(chapter, onPick, race = false, onBack = null) {
     const d = this.save.data,
@@ -546,13 +551,37 @@ export class Menus {
     if (!kept.length) (packs[key] = deal.map((q) => q.id)), this.save.commit();
     if (!deal.length) return onPick(null);
     const sub = race ? 'One mod, for the race with ' + ch.boss.name + '.' : 'A mod to start the shift with. Deliveries bring more.';
-    this._draft(deal, {}, 'Pack one', sub, onPick, () => (onBack ? onBack() : this.closeOverlay()));
+    const best = district(this.save, ch.id).best || 0,
+      price = d.stats.shifts < SECOND.after || deal.length < 2 ? 0 : Math.max(SECOND.least, Math.round((best * SECOND.share) / 50) * 50);
+    this._draft(deal, {}, 'Pack one', sub, onPick, () => (onBack ? onBack() : this.closeOverlay()), price);
   }
   draft(choices, run, onPick) {
     this._draft(choices, run.held, 'Pick a mod', 'It lasts the shift.', onPick);
   }
-  _draft(choices, held, title, sub, onPick, onBack = null) {
-    const opened = performance.now();
+  /** `price`: what a second of them costs (0: it is not for sale). */
+  _draft(choices, held, title, sub, onPick, onBack = null, price = 0) {
+    const opened = performance.now(),
+      can = this.save.data.coins >= price,
+      both = []; // the two being packed, once a second is being paid for
+    let two = false;
+    const second =
+      price > 0 &&
+      h(
+        'button',
+        {
+          class: 'btn g',
+          disabled: !can,
+          'aria-pressed': 'false',
+          onclick: this.click(() => {
+            two = !two;
+            both.length = 0;
+            second.setAttribute('aria-pressed', String(two));
+            this.root.querySelector('.sheet h2').textContent = two ? 'Pick two' : title;
+            for (const b of this.root.querySelectorAll('.mod')) b.setAttribute('aria-pressed', 'false');
+          }, 'tab'),
+        },
+        h('span', {}, 'Pack two · ', ...tips(price)),
+      );
     this.sheet(
       title,
       sub,
@@ -566,10 +595,21 @@ export class Menus {
             'button',
             {
               class: 'mod r-' + m.rarity,
-              onclick: () => {
+              onclick: (ev) => {
                 if (performance.now() - opened < 480) return;
+                if (two) {
+                  // (the first of the two is only marked; tapped again, it is put back)
+                  const i = both.indexOf(m);
+                  if (i < 0) both.push(m);
+                  else both.splice(i, 1);
+                  ev.currentTarget.setAttribute('aria-pressed', String(i < 0));
+                  this.game.audio.play('tab', 0.5);
+                  if (both.length < 2) return;
+                  this.save.addCoins(-price);
+                  this.save.commit();
+                }
                 this.closeOverlay();
-                onPick(m);
+                onPick(...(two ? both : [m]));
               },
             },
             bullet(m.glyph),
@@ -583,7 +623,7 @@ export class Menus {
           ),
         ),
       ),
-      onBack ? h('button', { class: 'btn g', onclick: this.click(onBack, 'back') }, 'Back') : null,
+      h('div', { class: 'stk' }, second || null, onBack ? h('button', { class: 'btn g', onclick: this.click(onBack, 'back') }, 'Back') : null),
     );
   }
 

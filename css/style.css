@@ -107,7 +107,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .wayto .b em{font-style:normal;color:var(--fg)}
 .wayto .b .got{color:var(--go)}
 .won .wayto .a,.won .wayto .eta{color:var(--go)}.lost .wayto .a,.lost .wayto .eta{color:var(--bad)}.won .needle,.lost .needle{display:none}
-.wayto .hit{display:inline-block;white-space:pre;animation:hit .5s}
+.wayto .hit{display:inline-block;white-space:pre;transform-origin:left;animation:hit .5s}
 @keyframes hit{30%{transform:scale(1.12);color:#fff}}
 .wayto .b .low{color:var(--acc);font-weight:var(--b)}
 .wayto .end{text-align:right;flex:none;line-height:1.2}
@@ -340,6 +340,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .btn.g small{opacity:1;color:var(--fg2);font-weight:var(--w)}
 .btn.bad{background:none;color:var(--bad)}
 .btn:disabled,.btn.no{background:var(--raise2);color:var(--fg3)}
+.btn[aria-pressed=true]{box-shadow:0 0 0 2px var(--acc)}
 .btns{display:flex;gap:10px}.btns .btn{flex:1}
 .stk{display:flex;flex-direction:column;gap:10px}
 .link{min-height:44px;display:inline-flex;align-items:center;gap:6px;font-weight:var(--b)}

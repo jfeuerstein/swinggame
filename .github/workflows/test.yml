@@ -23,9 +23,9 @@ jobs:
           # saves, WebGL loss), offline and updates, shift flow (the board to the report)
           - group: core
             suites: world moves surfaces control facing perf audio platform offline shiftflow
-          # art systems, flat colour, accessibility, the dispatch race, move cues and the corner whip
+          # art systems, flat colour, accessibility, the dispatch race, what went wrong once, move cues and the corner whip
           - group: art
-            suites: art clutter a11y dispatch cues
+            suites: art clutter a11y dispatch again cues
           # district media
           - group: media
             suites: media
@@ -41,6 +41,9 @@ jobs:
       - name: Format (Prettier)
         if: matrix.group == 'core'
         run: npx --yes prettier@3.3.3 --check "src/**/*.js" "tools/test/*.js" "tools/test/*.mjs"
+      - name: Names nothing defines (ESLint)
+        if: matrix.group == 'core'
+        run: npx --yes eslint@9.17.0 -c tools/eslint.config.mjs src
       - name: Stamp build
         run: python3 tools/gen_sw.py
       - name: Unit (gestures and economy, no browser)

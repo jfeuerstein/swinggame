@@ -133,6 +133,9 @@ export class Save extends Emitter {
       suits: { ...f.suits, ...d.suits },
       world: { ...f.world, ...(d.world || {}), v: (d.world && d.world.v) || 1 },
     };
+    // (a save cut about by hand, or by another game's tool: nothing where there was something, words where there was a number)
+    for (const k in f) if ((out[k] === null && f[k] !== null) || (typeof f[k] === 'number' && !Number.isFinite(out[k]))) out[k] = f[k];
+    for (const k of ['streak', 'ease']) if (k in out && !Number.isFinite(out[k])) delete out[k];
     // lost parcels, the summits as collectibles, street requests and the set perks were cut: what a save kept of them goes
     for (const k of ['parcels', 'summits', 'deeds', 'sets']) delete out.world[k];
     if (out.world.milestones) for (const k of ['parcels', 'summits']) delete out.world.milestones[k];

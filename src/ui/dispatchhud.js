@@ -222,9 +222,15 @@ export class DispatchHud {
       // the strip: how much of the way each of you has left, as the crow flies: what you would see from the air
       // (each is as far off as it has seconds left to fly: a drone's dot is at the door when the drone is, and not before,
       // and a courier under a door with a wall still to climb is not there yet)
-      const along = (m) => (100 * clamp(1 - m / Math.max(40, o.dist), 0, 1)).toFixed(1),
-        kMe = along(dr && carried ? Math.max(0, dr.mine * dr.par) : d),
-        kDr = along(dr && carried ? (dr.down + dr.wait + dr.left / dr.load) * dr.par : o.dist);
+      const me = dr && carried ? Math.max(0, dr.mine * dr.par) : d,
+        it = dr && carried ? (dr.down + dr.wait + dr.left / dr.load) * dr.par : o.dist;
+      // (the length of it is the farthest off that either has been: the way round a block can be a good deal longer than the way
+      // across it, and measured by that both would stand at the start for the first half of the race)
+      if (c.span?.id !== o.id || c.span.on !== carried) c.span = { id: o.id, on: carried, m: Math.max(40, o.dist) };
+      c.span.m = Math.max(c.span.m, me, it);
+      const along = (m) => (100 * clamp(1 - m / c.span.m, 0, 1)).toFixed(1),
+        kMe = along(me),
+        kDr = along(it);
       if (c.kMe !== kMe) this.rMe.style.left = (c.kMe = kMe) + '%';
       if (c.kDr !== kDr) this.rDr.style.left = (c.kDr = kDr) + '%';
     }
@@ -383,15 +389,24 @@ export class DispatchHud {
   }
 
   /** A drone (the focused order's, or a showdown's flagship) while it is off the screen: a mark at the edge of
-   *  the screen pointing at it.  `pos` null hides it. */
-  pointAt(pos, chase = false) {
+   *  the screen pointing at it.  `pos` null hides it.  `always`: and over it on the screen, once it is too far off to be
+   *  made out or there is a building in the way (a flagship: the whole race is with that one). */
+  pointAt(pos, chase = false, always = false) {
     let show = false;
     if (pos) {
       const p = this.game.player.pos,
         far = Math.hypot(pos.x - p.x, pos.z - p.z);
       const q = this.hud.screenEdge(pos.x, pos.y + 1.2, pos.z, this._pt, 30);
       const w = this.hud.wayAt;
-      show = q.edge && far < (this.hud.full ? 900 : 260) && !(w && Math.hypot(q.x - w[0], q.y - w[1]) < 52);
+      if (always && !q.edge && (this.hideT = (this.hideT || 0) - 1) <= 0) {
+        const c = this.game.camera.position,
+          l = Math.hypot(pos.x - c.x, pos.y - c.y, pos.z - c.z) || 1;
+        this.hideT = 8; // (frames)
+        this.unseen = far > 90 || this.game.world.city.raycast(c.x, c.y, c.z, (pos.x - c.x) / l, (pos.y - c.y) / l, (pos.z - c.z) / l, l - 6, {}, true);
+      }
+      const over = always && !q.edge && this.unseen;
+      if (over) (q.y -= 24), (q.a = Math.PI / 2);
+      show = (over || q.edge) && far < (this.hud.full || always ? 900 : 260) && !(w && Math.hypot(q.x - w[0], q.y - w[1]) < 52);
       if (show) {
         this.dpt.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;
         this.hud.set('dptM', this.dptM, chase ? Math.round(far / 5) * 5 + ' m' : ''); // (a race is told in seconds, on the sign)

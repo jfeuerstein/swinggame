@@ -75,7 +75,7 @@ export function baseRunMods() {
   };
 }
 
-const mod = (id, name, glyph, tag, rarity, max, desc, apply) => ({ id, name, glyph, tag, rarity, max, desc, apply });
+const mod = (id, name, glyph, tag, rarity, max, desc, apply, more) => ({ id, name, glyph, tag, rarity, max, desc, apply, ...more });
 
 export const MODS = [
   // ---- the swing

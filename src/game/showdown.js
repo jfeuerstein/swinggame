@@ -298,8 +298,7 @@ export class Showdown {
     const st = this.stops[this.live],
       r = this.run,
       g = this.game,
-      b = this.boss,
-      name = r.chapter.boss.name;
+      b = this.boss;
     st.owner = who;
     this.log.push({ who, by: Math.abs(this.racer.gauge(r.player.pos)) }); // (what each stop was won or lost by, for the report)
     this.run.player.doorFor = null;
@@ -319,7 +318,7 @@ export class Showdown {
       g.cam.addShake(0.4);
     } else {
       this.theirs++;
-      r.say(name + ' takes stop ' + (this.live + 1), -1);
+      r.say('Stop ' + (this.live + 1) + ' is theirs', -1); // (whose is on the sign: with its name in it this ran off the edge)
       g.audio.play('deny', 0.6);
     }
     // Compound interest: the flagship banks every stop it takes, and loses a little for each one you take

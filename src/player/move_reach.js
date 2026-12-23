@@ -28,7 +28,8 @@ const WAY = {
   yaw: [0.3, 0.6, 0.95, 1.3, 1.65], // how far round to either side,
   step: [9, 16, 24, 33, 42], // and how far along (m)
   up: 42, // the most it goes up to get over a roof in the way (m), and
-  over: 7, // what that has to save against going round
+  over: 7, // what that has to save against going round,
+  off: [0.9, 2.2, 3.6], // how far out from the face it goes up (m), the nearest that is clear of what juts out of it
   turn: 7, // how much shorter another way has to be before it is offered instead of the last
   max: 2, // how many corners in a row
   near: 45, // how near the foot of a tower (m) its roof can be gone for from,
@@ -254,11 +255,14 @@ export class ReachMoves {
       }
     // over the roof in the way, if it is not far up and not too deep to look down the other side of
     if (city.raycast(ox, oy, oz, Math.sin(to), 0, Math.cos(to), 40, _hit, false) && _hit.prism && _hit.prism.y1 - oy < WAY.up) {
-      const x = _hit.x + _hit.nx * 0.9,
-        z = _hit.z + _hit.nz * 0.9,
+      const { nx, nz, x: hx, z: hz } = _hit,
         up = _hit.prism.y1 + 2.4,
+        // up the face, and out from it as far as clears whatever juts out of it higher up (a cornice, a storey wider than this one)
+        out = WAY.off.find((k) => this._shaft(hx + nx * (k - 0.5), hz + nz * (k - 0.5), oy, up)),
+        x = hx + nx * out,
+        z = hz + nz * out,
         l = long(x, up, z) + WAY.over;
-      if (l < bs && this._sees(ox, oy, oz, x, up, z, 1.5))
+      if (out && !(this.badWay && Math.hypot(x - this.badWay.x, up - this.badWay.y, z - this.badWay.z) < 6) && l < bs && this._sees(ox, oy, oz, x, up, z, 1.5))
         for (const k of [10, 20, 30])
           if (this._sees(x + Math.sin(to) * k, up + WAY.over, z + Math.cos(to) * k, D.x, D.y + 2.2, D.z)) {
             bs = l;
@@ -334,6 +338,11 @@ export class ReachMoves {
     this.emit('launch', true);
   }
 
+  /** Is it open air all the way up from `y0` to `y1` at (x, z)?  (Something that juts out of a wall overhead has only an underside, which a ray up does not see.) */
+  _shaft(x, z, y0, y1) {
+    for (let y = y0; y < y1; y += 0.8) if (this.city.solidAt(x, y, z)) return false;
+    return true;
+  }
   _startZip(perch, launch) {
     if (this.mode === 'swing') this._release(false, true);
     const p = this.pos;
@@ -425,16 +434,21 @@ export class ReachMoves {
     const spd = v.length();
     z.s = Math.max(0, spd + clamp(want - spd, -ZIP.brake * 1.5 * h, ZIP.acc * ramp * h));
     turnToward(v, dx / d, dy / d, dz / d, 1 - Math.exp(-(z.over ? 8 : 7) * (0.25 + 0.75 * ramp) * h), z.s);
+    const wx = p.x,
+      wy = p.y,
+      wz = p.z;
     this._zipMove(h);
     if (this.mode !== 'zip') return;
-    const along = (v.x * dx + v.y * dy + v.z * dz) / d;
+    // (by how far they have got, and not by how hard the line is pulling: up against the underside of something it pulls as hard as ever)
+    const along = ((p.x - wx) * dx + (p.y - wy) * dy + (p.z - wz) * dz) / d / h;
     z.stuck = along < 3 && z.t > 0.25 ? z.stuck + h : 0;
     // there: in over the lip (or at a roof spot), and the fall takes it from here with the speed you have
     const inside = lip && (p.x - lip.x) * lip.nx + (p.z - lip.z) * lip.nz < -0.7 && p.y > lip.y + R;
     if (inside || d < Math.max(0.9, z.s * h * 1.5) || this.modeTime > 2.8)
       return z.way ? this._rounded(z.way, hold) : this._zipOut(!lip && (hold || this.zipLaunch));
     if (z.stuck > 0.2) {
-      // something got in the way after all: let go
+      // something got in the way after all: let go, and not that way again
+      if (z.way) this.badWay = z.way;
       this.mode = 'air';
       this.airTime = 0;
       this.zipShot = 0;

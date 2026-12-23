@@ -8,6 +8,7 @@ const key = (cx, cz) => (cx + 1024) * 4096 + (cz + 1024);
 const said = (n) =>
   n
     .replace(/^.*\b(?:Entrance|Exit|En|Et)\b(?: (?:Nb|Sb|Eb|Wb|Rp))* (?=.*\b(?:St|Street|Ave|Avenue|Av|Blvd|Dr)$)/, '')
+    .replace(/^Ave of the Americas/, '6th Ave') // (what everybody but the street sign calls it, and it leaves room for the cross street)
     .replace(/^Frederick Douglass/, 'F Douglass')
     .replace(/^Adam Clayton Powell Jr/, 'A C Powell');
 

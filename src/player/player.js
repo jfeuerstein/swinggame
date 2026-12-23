@@ -3,7 +3,23 @@
 // Pure simulation — rendering lives in avatar.js.
 import * as THREE from 'three';
 import { clamp, Emitter, angDiff } from '../core/util.js';
-import { G, EXIT_KEEP_LINE, FREE_SPEED, FREE_TEMPO, SWEET_LO, SWEET_HI, MAX_SUBSTEP, R, WIND_END, WHIP_END, trickCurve, _hit, _res } from './physics.js';
+import {
+  G,
+  EXIT_KEEP_LINE,
+  FREE_SPEED,
+  FREE_TEMPO,
+  SWEET_LO,
+  SWEET_HI,
+  MAX_SUBSTEP,
+  INSIDE,
+  HUNG,
+  R,
+  WIND_END,
+  WHIP_END,
+  trickCurve,
+  _hit,
+  _res,
+} from './physics.js';
 import { SwingMoves } from './move_swing.js';
 import { GroundMoves } from './move_ground.js';
 import { WallMoves } from './move_wall.js';
@@ -63,6 +79,8 @@ export class Player extends Emitter {
   }
 
   reset(x, y, z, heading = 0) {
+    this.insideT = this.hungT = 0;
+    this._open = this._at = this.touched = this.badWay = null;
     this.pos.set(x, y, z);
     this.vel.set(0, 0, 0);
     this.heading = heading;
@@ -524,6 +542,8 @@ export class Player extends Emitter {
           break;
       }
     }
+    this._outside(dt);
+    this._hung(dt);
     if (this.mode === 'air') {
       this.airTime += dt;
       if (this.diving) this.diveTime += dt;
@@ -626,10 +646,43 @@ export class Player extends Emitter {
     }
   }
 
+  /**
+   * Swung hard into a gap narrower than they are, a courier can end up inside a building, and the line goes on pulling them
+   * in.  A corner of one gone through is nothing anybody sees; longer than that, and they are back where they were last in
+   * the open, off the line.
+   */
+  _outside(dt) {
+    const p = this.pos,
+      was = (this._open ||= p.clone());
+    if (this.mode === 'zip' || this.mode === 'rail' || !this.city.solidAt(p.x, p.y, p.z)) return void (was.copy(p), (this.insideT = 0));
+    if ((this.insideT += dt) < INSIDE || was.distanceToSquared(p) > 900) return;
+    this.insideT = 0;
+    if (this.mode === 'swing') this._release(false, true);
+    this.mode = 'air';
+    this.airTime = 0;
+    this.swingLock = 0.35;
+    this.wallCooldown = 0.35;
+    p.copy(was);
+    this.vel.set(0, Math.min(0, this.vel.y), 0);
+  }
+  /** On a line that is getting them nowhere (hauled into the pocket between two buildings): with the thumb still down, they climb out. */
+  _hung(dt) {
+    const p = this.pos,
+      at = (this._at ||= p.clone());
+    if (this.mode !== 'swing' || !this.holdNow || at.distanceToSquared(p) > 1) return void (at.copy(p), (this.hungT = 0), (this.touched = null));
+    if ((this.hungT += dt) < HUNG || !this.touched) return;
+    const { pr, nx, nz } = this.touched;
+    this.hungT = 0;
+    this._enterWall(nx, nz, pr, -6);
+    this.wallKind = 'up';
+    this.heading = Math.atan2(nx, nz);
+    this.vel.set(0, this.stats.climbSpeed * 0.8, 0);
+  }
   _contacts(h, prevVy) {
     const v = this.vel,
       p = this.pos;
     this.city.collide(p, R, v.y, _res);
+    if (_res.wall && _res.wallPrism && _res.wallPrism.y1 - p.y > 1.6) this.touched = { pr: _res.wallPrism, nx: _res.nx, nz: _res.nz };
     if (_res.ceil && v.y > 0) v.y = 0;
     if (_res.wall) {
       const vn = v.x * _res.nx + v.z * _res.nz;

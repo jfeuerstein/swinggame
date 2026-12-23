@@ -25,7 +25,7 @@ export const FLOW_TIERS = [0, 20, 40, 60, 80];
 const WARM = 2.4;
 /** What Flow leaks a second, at each tier: the fuller it is, the more it takes to keep it there. */
 const LEAK = [0.8, 1.6, 2.6, 6, 9];
-const FIRST_BLOT = 150; // metres of colour left round the courier when Halcyon takes the rest
+const FIRST_BLOT = 40; // metres of colour left round the courier when Halcyon takes the rest: a street corner, and grey from there to the river
 
 /** The Flow a banked trick chain adds: more for a longer, richer chain (src/player/move_tricks.js values each link). */
 export const bankFlow = (pts) => Math.round(Math.min(20, 2 + pts / 100));
@@ -525,6 +525,7 @@ export class Run {
   abandon() {
     if (this.over || !this.dispatch?.started) return;
     this.dispatch.walkOut();
+    this.dispatch.paid();
     if (this.daily) this.save.data.pending = { daily: this.daily, got: this.callsDone, pay: Math.round(this.coins), calls: this.callsDone }; // (all of it: a knock pays too)
     bankPending(this.save);
     this.save.commit();

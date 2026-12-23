@@ -1,2 +1,2 @@
 // Written by tools/gen_sw.py.  Identifies the build that is running.
-export const BUILD = '586bfb7f';
+export const BUILD = '936cd3d2';

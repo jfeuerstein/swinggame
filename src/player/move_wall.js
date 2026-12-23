@@ -1,6 +1,6 @@
 // On walls: entering a wall, climbing and running along it, topping out and jumping off.
 // Mixed into Player (src/player/player.js): `this` is the hero.
-import { R, _res } from './physics.js';
+import { R, SHIMMY, _res } from './physics.js';
 
 export class WallMoves {
   _wallJump() {
@@ -131,11 +131,30 @@ export class WallMoves {
       v.z = tz * this.wallDir * sp;
       v.y += ((this.modeTime < 1.2 ? 3.5 : -4) - v.y) * (1 - Math.exp(-4 * h));
     }
+    const wasX = p.x,
+      wasZ = p.z;
     p.x += v.x * h - n.x * 0.06;
     p.y += v.y * h;
     p.z += v.z * h - n.z * 0.06;
     const top = pr.y1;
     this.city.collide(p, R, 0, _res);
+    // up against the underside of a storey that sticks out a good way over this one: out along it, hand over hand, to its edge
+    // (the way out of it is all the collider knows, and to be put there at once is to jump sideways by as much as half a street)
+    if (this.wallKind === 'up' && _res.wall && v.y > 0 && (_res.wallPrism.y0 > p.y - v.y * h || this.city.solidAt(wasX, p.y + R + 0.2, wasZ))) {
+      const dx = p.x - wasX,
+        dz = p.z - wasZ,
+        out = Math.hypot(dx, dz);
+      if (out > SHIMMY.least) {
+        const k = (SHIMMY.speed * h) / out;
+        p.x = wasX + dx * k;
+        p.z = wasZ + dz * k;
+        p.y -= v.y * h;
+        this.wallPrism = _res.wallPrism; // (it is this one that is being climbed now)
+        n.x = _res.nx;
+        n.z = _res.nz;
+        return;
+      }
+    }
     if (_res.ground && v.y <= 0) {
       this.mode = 'ground';
       this.groundTime = 0;
