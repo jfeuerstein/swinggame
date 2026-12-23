@@ -41,8 +41,11 @@ const ok = (cond, name, info) => {
         for (let n = 0; n < 60 * 120 && !r.over && g.state === 'play' && D.tally.delivered < want; n++, f.t += dt) {
           if (f.states[f.states.length - 1] !== r.state) f.states.push(r.state);
           if (r.state === 'shift') {
-            if (D.bag.length < 2 && D.board.length && n % 30 === 0) go(D.board[0].pick);
-            else if (D.bag.length && (D.bag.length >= 2 || !D.board.length) && n % 30 === 0) go(D.bag[0].drop);
+            // (an ace is left alone.  It is a bet, only had by stopping at it or flying through it on purpose, and this courier, set
+            // down on it again every half second, did neither: with one at the top of the board it was stuck there for minutes)
+            const next = D.board.find((q) => !q.ace);
+            if (D.bag.length < 2 && next && n % 30 === 0) go(next.pick);
+            else if (D.bag.length && (D.bag.length >= 2 || !next) && n % 30 === 0) go(D.bag[0].drop);
             D.clock = Math.max(D.clock, 60); // the clock is run out on purpose below, not here
           }
           g.step(dt, { hold: false, steer: 0, lift: 0, events: [] });
@@ -88,7 +91,7 @@ const ok = (cond, name, info) => {
         p.mode = 'air';
         for (let i = 0; i < 12 && !r.over; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
       };
-      const o = D.board[0] || D._newOrder();
+      const o = D.board.find((q) => !q.ace) || D.board[0] || D._newOrder();
       p.reset(o.pick.x, o.pick.y + 3, o.pick.z, p.heading);
       p.mode = 'air';
       for (let i = 0; i < 20; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
