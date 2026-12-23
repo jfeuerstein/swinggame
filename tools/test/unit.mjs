@@ -540,9 +540,10 @@ const camp = await import('../../src/game/campaign.js');
     'an old save keeps how far along each district was',
     [camp.district(half, id).got, camp.district(none, id).got],
   );
+  // (three more than it asked for had been handed over by then: they go toward the next time)
   const un = camp.free(sv, id);
   ok(
-    camp.isFreed(sv, id) && camp.share(sv, id) === 0 && camp.unlocked(sv, 1) && sv.data.suits[camp.RECRUIT[id]] === 1,
+    camp.isFreed(sv, id) && camp.district(sv, id).got === 3 && camp.unlocked(sv, 1) && sv.data.suits[camp.RECRUIT[id]] === 1,
     'beating the flagship frees the district, opens the next and a courier joins',
     un,
   );
@@ -558,7 +559,7 @@ const camp = await import('../../src/game/campaign.js');
   );
   ok(camp.free(sv, id).length === 0 && sv.data.chapters[id].clears === 1, 'a district is only freed once');
   // a free district goes on counting: its flagship comes back, and every time it is beaten the district is worth more
-  camp.recordShift(sv, id, camp.AGAIN - 1);
+  camp.recordShift(sv, id, camp.AGAIN - 1 - camp.district(sv, id).got);
   const early = camp.showdownReady(sv, id),
     back = camp.recordShift(sv, id, 1),
     due = camp.showdownReady(sv, id),

@@ -785,13 +785,14 @@ export class Hud {
     const o = (this._cm ||= { x: 0, y: 0 });
     const shown = !!mk && this.project(mk.at.x, mk.at.y, mk.at.z, o) && o.x > -20 && o.x < view.w + 20 && o.y > this._stackBottom() + 8 && o.y < view.h + 20;
     if (shown) {
-      const cls = mk.mark + (mk.side < 0 ? ' left' : '') + (mk.lock ? ' lock' : '');
+      const cls = mk.mark + (mk.side < 0 ? ' left' : '') + (mk.lock || mk.full ? ' lock' : '') + (mk.near !== undefined ? ' aim' : '');
       if (this.cache.cueM !== cls) {
         this.cache.cueM = cls;
         this.cueMark.className = 'on ' + cls;
         this.cueMark.firstChild.replaceChildren(icon(mk.mark));
       }
       this.cueMark.style.transform = `translate(${o.x.toFixed(0)}px,${o.y.toFixed(0)}px)`;
+      if (mk.near !== undefined) this.cueMark.style.setProperty('--aim', (2.1 - 1.1 * mk.near).toFixed(2)); // (a ring that closes on a drone as it is closed on)
     } else if (this.cache.cueM !== '') {
       this.cache.cueM = '';
       this.cueMark.className = '';

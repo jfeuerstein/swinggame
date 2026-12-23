@@ -65,7 +65,7 @@ const TUTORIAL = [
     g: 'release',
     a: 'Let go on the upswing',
     b: 'Release as you rise: a perfect one gives more speed and more Flow.',
-    done: (t) => t.perfect >= 1 || t.release >= 7,
+    done: (t) => t.perfect >= 1 || t.release >= 3,
   },
   { id: 'boost', g: 'up', a: 'Flick up to boost', b: 'A quick upward flick fires an air boost (or a jump on the ground).', done: (t) => t.dash >= 1 },
   {
@@ -611,9 +611,29 @@ export class Game {
       d = Math.hypot(dx, dz) || 1,
       ux = dx / d,
       uz = dz / d,
-      cx = a.x + ux * 17 - uz * 6,
+      q = r.drone || { x: a.x, y: a.y + 8, z: a.z };
+    let cx = a.x + ux * 17 - uz * 6,
       cz = a.z + uz * 17 + ux * 6,
       cy = Math.max(a.y + 7, city.maxHeightNear(cx, cz, 6) + 5, city.maxHeightNear((cx + a.x) / 2, (cz + a.z) / 2, 4) + 4);
+    // ...unless there is a better place at the door's own height: the nearest way round from there that has the door and
+    // the drone in plain sight (over a roof all there was in the picture could be the roof)
+    const clear = (x, y, z, t) => {
+      const ex = t.x - x,
+        ey = t.y - y,
+        ez = t.z - z,
+        l = Math.hypot(ex, ey, ez);
+      return !city.raycast(x, y, z, ex / l, ey / l, ez / l, l - 2, {}, false);
+    };
+    for (let i = 0, from = Math.atan2(uz, ux) + 0.34; i < 16; i++) {
+      const w = from + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.39,
+        x = a.x + Math.cos(w) * 18,
+        z = a.z + Math.sin(w) * 18,
+        y = a.y + 7;
+      if (city.maxHeightNear(x, z, 3) > y - 2 || !clear(x, y, z, q) || !clear(x, y, z, { x: a.x, y: a.y + 3, z: a.z })) continue;
+      [cx, cy, cz] = [x, y, z];
+      break;
+    }
+    if (!clear(cx, cy, cz, q)) return; // (nowhere to see it from: no picture is better than one of a wall)
     // Only as many pixels as the inset has, no further than the blocks behind the door, and into a target of the kind
     // the final pass draws the city in, so every shader it needs is one that is already in use: a second look at the
     // whole city at full size, straight to the screen, was a dropped frame in the middle of a swing (and the first
@@ -625,7 +645,6 @@ export class Game {
     cam.far = 700;
     cam.fov = 44;
     cam.position.set(cx, cy, cz);
-    const q = r.drone || { x: a.x, y: a.y + 8, z: a.z };
     cam.lookAt(q.x, q.y - 2, q.z);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
@@ -645,6 +664,7 @@ export class Game {
       const g = c.getContext('2d'),
         im = g.createImageData(w, h);
       for (let y = 0; y < h; y++) im.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); // the GPU's rows run up
+      for (let i = 3; i < im.data.length; i += 4) im.data[i] = 255; // (what a pin or a glow leaves in the alpha is not a hole in the picture)
       g.putImageData(im, 0, 0);
       const pics = (this._doorPics ||= new Map());
       pics.set(r.key, c);

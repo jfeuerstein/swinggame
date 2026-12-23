@@ -57,7 +57,7 @@ export function baseRunMods() {
     // the race (src/game/dispatch.js, src/world/cityfx.js)
     droneDelay: 0, // seconds later Halcyon's drones leave
     lead: 0, // more pay for every second won by
-    drafting: 0, // a push in a Halcyon drone's wake
+    drafting: 0, // more pull in the wake of a drone in front (wake.js)
     matador: 0, // dodging a drone that cuts across costs it twice as much, and gives a boost back
     bumper: 0, // knocked drones stay down longer
     knock: 5, // tips for knocking one down,
@@ -98,10 +98,19 @@ export const MODS = [
     s.glide = 1;
   }),
   // ---- the Flow
-  mod('hotwire', 'Hot Wire', 'flow', 'flow', 'common', 1, 'Out of boosts, flick up anyway: any boost can burn Flow, and for half as much.', (s, m) => {
-    m.burn = 10;
-    m.hotwire = 1;
-  }),
+  mod(
+    'hotwire',
+    'Hot Wire',
+    'flow',
+    'flow',
+    'common',
+    1,
+    'Out of boosts and jumps, flick up anyway: any boost can burn Flow, and for half as much.',
+    (s, m) => {
+      m.burn = 10;
+      m.hotwire = 1;
+    },
+  ),
   mod('showboat', 'Showboat', 'swipe', 'flow', 'common', 1, 'Every trick you land with a package adds 3% to what it pays, up to ten of them.', (s, m) => {
     m.showboat = 0.03;
   }),
@@ -160,7 +169,7 @@ export const MODS = [
       m.matador = 1;
     },
   ),
-  mod('drafting', 'Drafting', 'drone', 'route', 'common', 1, 'Fly in a drone’s wake: it pulls you along and builds Flow.', (s, m) => {
+  mod('drafting', 'Drafting', 'drone', 'route', 'common', 1, 'The wake of a drone in front pulls you half as hard again, and builds Flow.', (s, m) => {
     m.drafting = 1;
   }),
   mod('goodarm', 'Good Arm', 'throw', 'route', 'rare', 1, 'The line you throw at the door reaches it from half as far again.', (s) => {
@@ -191,7 +200,7 @@ export const MODS = [
     'Forty seconds off the clock, now. Everything after it pays a third more.',
     (s, m) => {
       m.rush = 1;
-      m.coinMult += 0.33;
+      m.coinMult *= 1.33;
     },
     { onPick: (run) => run.dispatch?.cutClock(RUSH) },
   ),
@@ -200,7 +209,7 @@ export const MODS = [
   }),
 ];
 /** Mods with nothing to do in a showdown, which has no orders, no clock and no streak in it. */
-export const NOT_IN_A_RACE = ['insurance', 'special', 'double', 'pocket', 'bounty', 'rush', 'extratime', 'showboat', 'highroller', 'drafting'];
+export const NOT_IN_A_RACE = ['insurance', 'special', 'double', 'pocket', 'bounty', 'rush', 'extratime', 'showboat', 'highroller'];
 /** Seconds Rush Hour takes. */
 export const RUSH = 40;
 export const MOD_BY_ID = Object.fromEntries(MODS.map((m) => [m.id, m]));
@@ -227,12 +236,12 @@ export const MOD_FROM = {
   extratime: ['fidi', 0],
   bounty: ['uptown', 0],
   meteor: ['harlem', 0],
-  rush: ['midtown', 1],
-  highroller: ['downtown', 1],
-  matador: ['uptown', 1],
-  drafting: ['chelsea', 2],
-  afterburner: ['fidi', 2],
-  pocket: ['harlem', 2],
+  rush: ['midtown', 3],
+  highroller: ['downtown', 3],
+  matador: ['uptown', 3],
+  drafting: ['chelsea', 5],
+  afterburner: ['fidi', 5],
+  pocket: ['harlem', 5],
 };
 /** The mods a district gives at a rank (0: as it is freed). */
 export const modsOf = (district, rank) => Object.keys(MOD_FROM).filter((id) => MOD_FROM[id][0] === district && MOD_FROM[id][1] === rank);

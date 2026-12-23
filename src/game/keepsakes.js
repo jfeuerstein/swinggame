@@ -56,7 +56,7 @@ export const CHARMS = [
     plus: 'Everything pays 30% more',
     minus: 'a race you lose is charged to you, at half its pay',
     apply: (s, m) => {
-      m.coinMult += 0.3;
+      m.coinMult *= 1.3;
       m.owe = 0.5;
     },
   },

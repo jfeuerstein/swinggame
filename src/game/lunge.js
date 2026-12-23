@@ -18,6 +18,7 @@ export const LUNGE = {
   to: 0.3,
   near: 45, // metres from the courier
   rest: 6, // seconds between the two an ace has in it
+  sharp: { wind: 0.65, late: 0.3, hit: 3 }, // the same three where the district has sharp elbows (campaign.js TERMS)
   new: 2, // the first few a courier ever meets are met in slow motion
 };
 
@@ -28,17 +29,21 @@ export class Lunge {
     run._hooks.push(run.player.on('flick', (ev) => this._flick(ev)));
   }
 
-  /** `r`: the racer they are up against (null: none), `e`: its body, `most`: how many it has in it for one race. */
-  update(dt, r, e, most = 1) {
+  /** `r`: the racer they are up against (null: none), `e`: its body, `most`: how many it has in it for one race, `sharp`: with less warning, and worse. */
+  update(dt, r, e, most = 1, sharp = false) {
+    this.is = sharp ? LUNGE.sharp : LUNGE;
     if (this.on && (this.on.r !== r || !r.free || !r.racing || r.held > 0)) this._off(); // (out of sight, knocked down or about to be, or the race is over)
     if (this.on) {
       const L = this.on;
       L.t += dt;
-      r.cut = L.t / LUNGE.wind;
+      r.cut = L.t / this.is.wind;
       e.flare = clamp(r.cut, 0.15, 1);
-      if (L.t >= LUNGE.wind) this._through();
+      if (L.t >= this.is.wind) this._through();
     } else if (r && this._ready(r, most)) this._start(r, e);
-    this.run.player.lungeAt = this.on ? r.pos : null; // the move sign (src/player/cues.js)
+    const p = this.run.player;
+    p.lungeAt = this.on ? r.pos : null; // the move sign (src/player/cues.js)
+    p.lungeNear = this.on ? clamp(this.on.t / (this.is.wind - this.is.late), 0, 1) : 0; // how near it is to the moment for a perfect one,
+    p.lungeLate = !!this.on && this.is.wind - this.on.t <= this.is.late; // and whether that is now
   }
 
   _ready(r, most) {
@@ -64,7 +69,7 @@ export class Lunge {
     this.run.stat.lunges = (this.run.stat.lunges || 0) + 1;
     g.audio.play('beep', 0.7, 1.5);
     g.haptic(25);
-    if (seen < LUNGE.new) g.slowmo(0.45, LUNGE.wind * 0.8);
+    if (seen < LUNGE.new) g.slowmo(0.45, this.is.wind * 0.8);
   }
 
   /** Over, one way or the other: `at` seconds until it could come again. */
@@ -85,7 +90,7 @@ export class Lunge {
       { r, t } = this.on;
     // a boost with the drone picked out goes straight at it: that is a knock, and worth more (src/game/knock.js)
     if (ev === 'boost' && run.knocker.lock?.pos === r.pos) return this._off();
-    const late = LUNGE.wind - t <= LUNGE.late,
+    const late = this.is.wind - t <= this.is.late,
       by = (late ? LUNGE.perfect : LUNGE.dodge) * (run.mods.matador ? 2 : 1);
     this._off(-1);
     r.left += by;
@@ -104,9 +109,9 @@ export class Lunge {
       g = run.game,
       { r } = this.on;
     this._off(1);
-    r.left = Math.max(1.5, r.left - LUNGE.hit);
+    r.left = Math.max(1.5, r.left - this.is.hit);
     run.addFlow(-8);
-    run.say('Cut you up −' + LUNGE.hit + ' s', -1);
+    run.say('Cut you up −' + this.is.hit + ' s', -1);
     g.audio.play('deny', 0.7, 0.9);
     g.cam.addShake(0.35);
     g.haptic(40);

@@ -42,7 +42,7 @@ const JOB = [
   [
     'drone',
     'Beat the drone',
-    'A Halcyon drone waits at every pickup. Take the package and it goes too. The sign counts the seconds you are ahead or behind. A boost aimed at it knocks it back three. When it cuts across you, any flick gets clear, and the later the better.',
+    'A Halcyon drone waits at every pickup. Take the package and it goes too. The sign counts the seconds you are ahead or behind. A boost aimed at it knocks it back three from close up, and half that from further off. Behind it, stay off the ground: its wake pulls you along. When it cuts across you, any flick gets clear, and the later the better.',
   ],
   ['pack', 'Do what it asks', 'Every package wants something: tricks, perfect releases, a dive. Do it on the way and it pays up to half as much again.'],
   ['double', 'Carry two', 'An order framed in teal is on your way. With both in the bag, each pays half as much again.'],
@@ -64,17 +64,17 @@ const JOB = [
   [
     'star',
     'Take on an ace',
-    'A red drone is a bet, for the sum on its sign, and the sign gives your chances, by how your last races went. Nobody takes one by flying past: go straight at it. Seven in ten is worth taking, and less than that while your streak is short: the longer it is, the more a loss costs. Beat it and you are paid double, and the win counts twice for the district. Lose, and what is on the sign comes out of your pay: never more than a third of it.',
+    'A red drone is a bet, for the sum on its sign, and the sign gives your chances, by how your last races went. Nobody takes one by flying past: go straight at it. Seven in ten is worth taking, and less than that while your streak is short: the longer it is, the more a loss costs. Beat it and you are paid double, and the win counts twice for the district. Lose, and what is on the sign comes out of your pay: never more than a third of what is not bet already.',
   ],
   [
     'clock',
     'Finish strong',
-    'The last minute pays half as much again. Then comes the last call, and you pick it: an ordinary drone for three times the pay, or their quickest for five.',
+    'The last minute pays half as much again. Then comes the last call, and you pick it: an ordinary drone for four times the pay, or their quickest for five.',
   ],
   [
     'boss',
     'Free the district',
-    'Every delivery counts for good. Make enough and the district’s flagship races you for it. Win, and a new courier joins. Later it comes back for a rematch: better pay, a new mod, and a rule you pick. From the sixth on, what you pick is something harder.',
+    'Every delivery counts for good. Make enough and the district’s flagship races you for it. Win, and a new courier joins. Later it comes back for a rematch: better pay, new mods, and a rule you pick. From the sixth on you win handicaps: they pay for as long as you have them switched on.',
   ],
 ];
 const howRows = (rows) => list(...rows.map(([glyph, n, d]) => row({ mark: bullet(glyph), n, d })));

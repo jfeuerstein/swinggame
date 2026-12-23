@@ -737,8 +737,11 @@ export class Entities extends Emitter {
           back.set(0, 0, 0); // it was put somewhere new, not flown there
         else back.lerp(_v.copy(e.vel).multiplyScalar(-Math.min(1.1, 40 / Math.max(sp, 1)) * k ** 0.5), 1 - Math.exp(-4 * dt));
         u.uHead.value.copy(e.pos);
+        // (with a courier in its wake it reaches back to them, broad and beating: src/game/wake.js)
+        const w = e.wake || 0;
+        if (w > 0) back.lerp(_v.copy(pp).sub(e.pos).multiplyScalar(0.92), w);
         u.uBack.value.copy(back);
-        u.uWide.value = 0.22 * k * Math.min(1, dist / 24);
+        u.uWide.value = 0.22 * k * Math.min(1, dist / 24) * (1 + w * (2.8 + 0.7 * Math.sin(this.time * 16)));
         e.streak.visible = back.length() > 3 && dist > 7; // (one going past your ear is a beam across the screen)
       }
       const face = e.track ? (Math.hypot(e.vel.x, e.vel.z) > 0.5 ? Math.atan2(e.vel.x, e.vel.z) : e.yaw) : Math.atan2(dx, dz);

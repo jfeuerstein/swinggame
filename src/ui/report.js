@@ -11,6 +11,8 @@ import { STREETS } from '../game/dispatch.js';
 
 /** A district's rule, or what has been made harder there, by its key: { name, text }. */
 const ruleOf = (k) => TERMS[k] || STREETS[k];
+/** What a handicap puts on the pay. */
+export const morePay = (k) => '+' + Math.round(TERMS[k].pay * 100) + '% pay';
 import { RULE_ICON } from './menus.js';
 import { PACKAGES } from '../game/packages.js';
 import { fmtNum } from '../core/util.js';
@@ -81,13 +83,13 @@ export function rulePick(m, id, then) {
     until = ', until its next rank.';
   const pick = h(
     'div',
-    { class: 'rules', role: 'group', 'aria-label': hard ? 'Pick what gets harder' : 'Pick a rule' },
-    h('h3', {}, (hard ? 'Pick what gets harder in ' : 'Pick a rule for ') + ranked(DISTRICT_NAME[id], rank)),
+    { class: 'rules', role: 'group', 'aria-label': hard ? 'Pick a handicap' : 'Pick a rule' },
+    h('h3', {}, hard ? 'Win a handicap' : 'Pick a rule for ' + ranked(DISTRICT_NAME[id], rank)),
     h(
       'div',
       { class: 'note' },
       hard
-        ? 'For good, and every order there pays ' + Math.round(RANK.hard * 100) + '% more for it.'
+        ? 'It pays for being flown with, in any free district. It is on here until you switch it off, on the district’s page.'
         : was.length
           ? 'It joins ' + was.map((k) => STREETS[k].name.toLowerCase()).join(' and ') + until
           : 'Every shift there is flown by it' + until,
@@ -107,7 +109,13 @@ export function rulePick(m, id, then) {
           },
         },
         bullet(RULE_ICON[k]),
-        h('span', { class: 'grow' }, h('div', { class: 'n' }, ruleOf(k).name), h('div', { class: 'd' }, ruleOf(k).text)),
+        h(
+          'span',
+          { class: 'grow' },
+          h('div', { class: 'n' }, ruleOf(k).name),
+          h('div', { class: 'd' }, ruleOf(k).text),
+          TERMS[k] ? h('div', { class: 'w' }, morePay(k)) : null,
+        ),
       ),
     ),
   );
@@ -155,6 +163,8 @@ export function shiftReport(m, r, onDone) {
     // how near the last call was: there is no better reason for another go
     D && D.last === 'lost' && D.lastBy ? h('div', { class: 'k near' }, 'Last call lost by ' + D.lastBy + ' s. It was worth ' + fmtNum(D.lastPay)) : null,
     r.newBest ? h('div', { class: 'best' }, 'Your best yet') : D && r.best ? h('div', { class: 'k' }, 'Best ' + fmtNum(Math.round(r.best))) : null,
+    // (seen through well with more against them than ever before: the other thing there is to beat)
+    r.hardest ? h('div', { class: 'best' }, 'Your hardest yet: +' + Math.round(r.hardest * 100) + '%') : null,
   );
 
   // the shift as a line of orders, or the showdown as a line of stops
@@ -211,12 +221,12 @@ export function shiftReport(m, r, onDone) {
 
   // where the district stands now
   const district = [];
-  // (what counted for more than one: aces for two, and the last call, which is one of them, for three)
-  const lastWon = !!D && D.last === 'won',
-    aces = D ? D.aces - (lastWon ? 1 : 0) : 0,
+  // (what counted for more than one: aces for two, and a last call that was one, for three)
+  const big = !!D && D.last === 'won' && D.big,
+    aces = D ? D.aces - (big ? 1 : 0) : 0,
     twice =
       (aces > 1 ? ' Aces count twice' : aces ? ' The ace counted twice' : '') +
-      (lastWon ? (aces ? ', and the last call three times.' : ' The last call counted three times.') : aces ? '.' : '');
+      (big ? (aces ? ', and the last call three times.' : ' The last call counted three times.') : aces ? '.' : '');
   if (k) {
     const inked = (!freed || left) && media.inked ? Math.round(media.inked(r.chapter.id) * 100) : -1,
       from = Math.min(k.need, k.before),

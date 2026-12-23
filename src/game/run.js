@@ -10,10 +10,11 @@ import { rollDraft, MOD_BY_ID, modsOf, RUSH } from './mods.js';
 import { xpForLevel, xpFor, CHAPTERS, CHAPTER_BY_ID } from './chapters.js';
 import { Dispatch, SHIFT_TIME, RAIN, GALE } from './dispatch.js';
 import { Showdown } from './showdown.js';
-import { recordShift, bankPending, free, raise, need, ranked, wonMods, RANK, district, isFreed, tickRaid, ORDER } from './campaign.js';
+import { recordShift, bankPending, free, raise, need, ranked, wonMods, RANK, district, isFreed, tickRaid, ORDER, termsPay } from './campaign.js';
 import { CARRY_NONE } from './packages.js';
 import { Lunge } from './lunge.js';
 import { Knocker } from './knock.js';
+import { Wake } from './wake.js';
 import { TOOLS, TOOL_BY_ID } from './gear.js';
 
 const _UP = new THREE.Vector3(0, 1, 0);
@@ -71,6 +72,7 @@ export class Run {
     this._wire();
     this.knocker = this.roam ? null : new Knocker(this); // Halcyon's machines can be hit (src/game/knock.js)
     this.lunge = this.roam ? null : new Lunge(this); // ...and have something of their own to try (src/game/lunge.js)
+    this.wake = this.roam ? null : new Wake(this); // ...and one in front draws a courier along behind it (src/game/wake.js)
     // what kind of run this is: the open city, a showdown, or (anything else) a dispatch shift
     this.dispatch = !this.roam && !opts.showdown ? new Dispatch(this, opts) : null;
     if (this.daily) {
@@ -102,8 +104,8 @@ export class Run {
   rebuild(full = false) {
     const { stats, mods } = this.save.build(this.held, this.kit);
     const p = this.player;
-    if (this.dispatch?.rain) mods.coinMult += RAIN.pay; // a wet shift pays for itself (whole-shift bonuses add up, they do not multiply)
-    if (this.dispatch?.rule.gale) (mods.coinMult += GALE), (mods.tail *= 1.9), (mods.head *= 1.4); // Storm front, on a dry day
+    if (this.dispatch?.rain) mods.coinMult *= 1 + RAIN.pay; // a wet shift pays for itself (and what says it pays a third more pays a third more, whatever else is on)
+    if (this.dispatch?.rule.gale) (mods.coinMult *= 1 + GALE), (mods.tail *= 1.9), (mods.head *= 1.4); // Storm front, on a dry day
     this.mods = mods;
     p.stats = stats;
     if (full) p.dash = stats.dashCharges;
@@ -308,7 +310,7 @@ export class Run {
    * race was no likelier to be won for it, and paid a tier less.
    */
   _burn() {
-    if (this.flow < this.mods.burn || !(this.knocker.lock || this.mods.hotwire)) return false;
+    if (this.flow < this.mods.burn || this.knocker.home || !(this.knocker.lock || this.mods.hotwire)) return false; // (one at a time: not while the last is still on its way)
     this.addFlow(-this.mods.burn, true);
     this.stat.burns = (this.stat.burns || 0) + 1;
     this.pop('BURN', '#f5b83d');
@@ -428,7 +430,7 @@ export class Run {
       sub: this.kit
         ? [
             mins + ' with ' + this.kit.map((id) => TOOL_BY_ID[id].name).join(' and '),
-            [this.dispatch.rain && 'Rain: quicker drones, a fifth more pay', this.dispatch.rule.name].filter(Boolean).join('. '),
+            [this.dispatch.rain && 'Rain: quicker drones, ' + Math.round(RAIN.pay * 100) + '% more pay', this.dispatch.rule.name].filter(Boolean).join('. '),
             Object.keys(this.held)
               .map((id) => MOD_BY_ID[id].name)
               .join(' and '),
@@ -500,9 +502,8 @@ export class Run {
     return true;
   }
   /** A race lost, or a package broken: said, with what it cost, and it takes some of the Flow with it. */
-  setback(title, sub) {
+  setback() {
     const g = this.game;
-    g.hud.banner(title, sub, 'bad');
     g.audio.play('fail');
     g.haptic(40);
     this.addFlow(-30, true);
@@ -523,18 +524,8 @@ export class Run {
   /** Starting over: a shift under way ends as one quit does: what it delivered counts and is paid (no report shown). */
   abandon() {
     if (this.over || !this.dispatch?.started) return;
-    if (this.daily) {
-      // (the daily has no record of its own to settle from: what it has paid is put down here)
-      this.dispatch.walkOut();
-      const d = this.save.data,
-        pay = Math.round(this.coins);
-      d.daily[this.daily] = Math.max(d.daily[this.daily] || 0, pay);
-      this.save.addCoins(pay);
-      if (pay) this.save.addXp(xpFor(pay, this.callsDone));
-      this.save.commit();
-      return;
-    }
     this.dispatch.walkOut();
+    if (this.daily) this.save.data.pending = { daily: this.daily, got: this.callsDone, pay: Math.round(this.coins), calls: this.callsDone }; // (all of it: a knock pays too)
     bankPending(this.save);
     this.save.commit();
   }
@@ -638,7 +629,7 @@ export class Run {
     // Pump Action: more speed on the line, and leave to keep it off the line
     const more = this.pumpN || 0;
     p.stats.swingSpeed = this.baseSwingSpeed + WARM + more;
-    p.stats.free = more;
+    p.stats.free = more + (this.wake ? 14 * this.wake.k : 0); // (air that is moving with them holds them up less)
     if (this.dispatch) {
       // the bag: how it flies, and how fast it lets the hero pump
       p.carry = this.dispatch.carry;
@@ -662,31 +653,6 @@ export class Run {
         g.hud.hintOnce('Jammed solid: get back on a line', 2.2, 20, 4);
       } else if (!street) this.gridSaid = false;
     }
-
-    // --- Drafting: in a Halcyon drone's wake, it pulls you along
-    if (this.mods.drafting && this.dispatch && (p.mode === 'air' || p.mode === 'swing')) {
-      for (const e of this.dispatch.drones()) {
-        const sp = Math.hypot(e.vel.x, e.vel.z);
-        if (sp < 4) continue;
-        const ux = e.vel.x / sp,
-          uz = e.vel.z / sp,
-          dx = e.pos.x - p.pos.x,
-          dz = e.pos.z - p.pos.z,
-          ahead = dx * ux + dz * uz,
-          side = Math.abs(dx * uz - dz * ux);
-        if (ahead > 1 && ahead < 26 && side < 8 && Math.abs(e.pos.y - p.pos.y) < 12) {
-          p.vel.x += ux * 9 * dt;
-          p.vel.z += uz * 9 * dt;
-          this.addFlow(6 * dt);
-          if ((this.draftT = (this.draftT || 0) + dt) > 0.5 && !this.draftSaid) {
-            this.draftSaid = true;
-            this.pop('DRAFTING', '#7fe8ff');
-          }
-          break;
-        }
-        this.draftT = 0;
-      }
-    } else this.draftSaid = false;
 
     // --- tidy up coin lines left far behind (a long shift used to pile up hundreds of them)
     if (!this.roam && (this.cullT = (this.cullT || 0) - dt) <= 0) {
@@ -831,7 +797,11 @@ export class Run {
       newBest = shift && (this.daily ? pay > (d.daily[this.daily] || 0) : pay > rec.best);
     if (shift) rec.best = Math.max(rec.best, pay);
     rec.stars = Math.max(rec.stars, stars);
-    if (!this.daily) d.chapters[ch.id] = { ...(d.chapters[ch.id] || {}), best: rec.best, stars: rec.stars };
+    // the most a shift of theirs has been made to pay by its handicaps, and still come out well (two stars): the figure to beat
+    const hard = shift && !this.daily && stars > 1 ? termsPay([...this.dispatch.terms]) : 0,
+      hardest = hard > (rec.hard || 0) + 1e-6 ? hard : 0;
+    if (hardest) rec.hard = hard;
+    if (!this.daily) d.chapters[ch.id] = { ...(d.chapters[ch.id] || {}), best: rec.best, stars: rec.stars, ...(rec.hard ? { hard: rec.hard } : {}) };
     else d.daily[this.daily] = Math.max(d.daily[this.daily] || 0, pay);
     this.save.addCoins(coins);
     const unlocked = this.save.addXp(xp);
@@ -858,7 +828,7 @@ export class Run {
     }
     // a flagship that has won gets a little careless about the next time (src/game/showdown.js AGAIN)
     const raced = this.showdown?.done; // (one walked out of is no race)
-    if (!this.daily && raced && !victory) d.chapters[ch.id].tries = (d.chapters[ch.id].tries || 0) + 1;
+    if (!this.daily && raced && !victory && this.showdown.tried) d.chapters[ch.id].tries = (d.chapters[ch.id].tries || 0) + 1;
     unlocked.push(...this.gifts);
     const s = d.stats;
     // (a shift left before anything was delivered is not one worked: the first one's coaching and slack still wait)
@@ -897,6 +867,7 @@ export class Run {
       xp,
       stars,
       newBest,
+      hardest,
       firstClear: freed,
       freed,
       raised,

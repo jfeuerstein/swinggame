@@ -12,9 +12,9 @@
 // courier two seconds to the good has gone past it.  What is seen, what the sign says and what is paid at the door are one
 // number.  One that is well clear stops keeping company and flies its own way there (GONE).
 //
-// The clock itself has half a rubber band on it: it takes it easy when it is well ahead, so a race is still a race at the
-// last corner.  One that is behind finds nothing more on the quiet: it comes for the courier, where they can see it coming
-// and get out of its way (src/game/lunge.js).
+// The clock itself runs as clocks do: a drone never dawdles in front, nor finds anything more on the quiet when it is
+// behind.  What keeps a race a race is out where it can be seen: one in front leaves a wake to be drawn along by
+// (src/game/wake.js), and one that is behind comes for the courier, who can get out of its way (src/game/lunge.js).
 import { clamp, angDiff } from '../core/util.js';
 
 const CRUISE = 30, // metres up, in the canyon, before it settles to the courier's height
@@ -38,10 +38,6 @@ const CRUISE = 30, // metres up, in the canyon, before it settles to the courier
   FAST = 58, // and the most it will do to get there (m/s)
   HELD = 16, // how fast it goes with a boost coming at it
   HURRY = 40; // when it has to do this much to be on time, it stops keeping anybody company
-// The rubber band: for every second it is winning by it takes it this much easier, down to so much of its pace.  (One that
-// is losing finds nothing more on the quiet.  It comes for the courier instead, where they can see it: src/game/lunge.js)
-const EASE = 0.05,
-  AHEAD = 0.8;
 // The lunge, as it is flown: metres in front of the courier and to the side of them it winds up at, how long it takes to
 // be through (seconds), and how much further out it goes when they were not there to be cut across.
 const WIND = { at: 5.5, lane: 3, up: 0.8 },
@@ -297,8 +293,7 @@ export class Racer {
     this.theirs = theirs || this.crow;
     this.wall = this.round = wall; // (and `round`: what of that the courier still has in front of them, as they come in)
     this.retime(time);
-    this.pace = 1; // the rubber band,
-    this.load = 1; // and what a second race at the same time holds it up by
+    this.load = 1; // what a second race at the same time holds it up by
     this.via = null; // the drone of the race that is finished first, when there are two
     this.mine = 0;
     this.phase = 'hover'; // hover (at the pickup) -> start -> race -> leave
@@ -333,15 +328,15 @@ export class Racer {
   }
   /** How long the run should take it. */
   retime(time) {
-    this.time = this.left = Math.max(4, time); // `left`: the seconds it still needs, with nothing helping it or holding it up
-    this.par = this.theirs / Math.max(3, this.time - this.wall); // the rubber band takes the courier to be as good, over the same ground
+    this.time = this.left = Math.max(4, time); // `left`: the seconds it still needs, with nothing holding it up
+    this.par = this.theirs / Math.max(3, this.time - this.wall); // the courier is taken to be as good, over the same ground
   }
   get racing() {
     return this.phase === 'race' || this.phase === 'start';
   }
   /** Seconds until it is at the door, as it is going now. */
   get eta() {
-    return this.down + this.wait + this.left / (this.pace * this.load);
+    return this.down + this.wait + this.left / this.load;
   }
   /** Metres it still has to go to the door, as the crow flies. */
   get away() {
@@ -477,9 +472,7 @@ export class Racer {
   _run(dt, p, v, f) {
     const D = this.drop,
       m = this.gauge(p),
-      want = Math.max(AHEAD, 1 + Math.min(0, m) * EASE);
-    this.pace += (want - this.pace) * Math.min(1, dt * 0.9);
-    const rate = this.pace * this.load,
+      rate = this.load,
       far = Math.hypot(D.x - p.x, D.z - p.z) || 1,
       crow = this.crow / this.time;
     this.near += ((v ? (v.x * (D.x - p.x) + v.z * (D.z - p.z)) / far : 0) - this.near) * Math.min(1, dt * 1.5); // how fast the courier is closing on the door

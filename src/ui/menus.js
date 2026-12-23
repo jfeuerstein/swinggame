@@ -10,11 +10,11 @@
 //   report    how the shift went                (src/ui/report.js)
 import { h } from './hud.js';
 import { icon } from './icons.js';
-import { bullet, face, head, list, row, segments, stars, tips, DISTRICT_NAME, DISTRICT } from './bits.js';
+import { bullet, face, head, list, row, segments, stars, tips, timesK, DISTRICT_NAME, DISTRICT } from './bits.js';
 import { courierTab, leaveCourier } from './courier.js';
 import { cityTab, cityPage } from './album.js';
 import { settingsTab, benchResults } from './settings.js';
-import { shiftReport, rulePick } from './report.js';
+import { shiftReport, rulePick, morePay } from './report.js';
 import { fmtFull, fmtTime } from '../core/util.js';
 import { CHAPTERS } from '../game/chapters.js';
 import { TOOL_BY_ID } from '../game/gear.js';
@@ -29,6 +29,7 @@ import {
   need,
   ranked,
   rulesOf,
+  rankPay,
   wonMods,
   RECRUIT,
   ORDER,
@@ -36,6 +37,12 @@ import {
   RANK,
   TERMS,
   termsOf,
+  termsHad,
+  termsPay,
+  setTerm,
+  rulesSet,
+  rulesFor,
+  setRule,
   beaten,
   raid,
   rainOver,
@@ -52,7 +59,7 @@ export const RULE_ICON = {
   harlem: 'map',
   short: 'cards',
   haul: 'chase',
-  aces: 'star',
+  calm: 'boost',
   steep: 'flame',
   quick: 'clock',
   shell: 'shield',
@@ -254,6 +261,7 @@ export class Menus {
         ),
       );
       // where it stands, in a sentence
+      const harder = termsPay(termsOf(this.save, ch.id)); // (and what the handicaps that are switched on there pay)
       const says = !unlocked
         ? 'Free ' + CHAPTERS[this.chapter - 1].name + ' to open it'
         : raided
@@ -273,7 +281,7 @@ export class Menus {
             'span',
             { class: 'grow' },
             h('h2', { class: ch.name.length > 16 ? 'long' : '' }, ranked(ch.name, rank)),
-            h('div', { class: 's' }, ...[].concat(says), wet === ch.id ? ' · Rain' : ''),
+            h('div', { class: 's' }, ...[].concat(says), wet === ch.id ? ' · Rain' : '', harder > 0 ? ' · Harder, +' + Math.round(harder * 100) + '%' : ''),
           ),
           h('span', { class: 'more' }, 'Details', icon('right')),
         ),
@@ -291,7 +299,7 @@ export class Menus {
             { class: 'btn', onclick: go.shift },
             rookie ? 'First shift' : raided ? 'Defend' : 'Start shift',
             row > 1
-              ? h('small', {}, 'Streak ' + row + ': pay ' + times(row) + ', drones ' + Math.round(row * HEAT.speed * 100) + '% quicker')
+              ? h('small', {}, 'Streak ' + row + ': pay ' + times(row) + ', drones ' + Math.round(Math.min(row, HEAT.max) * HEAT.speed * 100) + '% quicker')
               : d.bestStreak > 3
                 ? h('small', {}, 'Your longest streak is ' + d.bestStreak)
                 : null,
@@ -343,14 +351,12 @@ export class Menus {
       tool = TOOL_BY_ID[ch.reward],
       rank = rec.rank || 0,
       back = showdownReady(this.save, ch.id),
-      rules = [ch.id, ...rulesOf(this.save, ch.id)], // its own, and what it has picked up
-      hard = termsOf(this.save, ch.id), // what has been made harder there
-      harder = hard.length < Object.keys(TERMS).length, // (and whether there is anything left to)
+      rules = [ch.id, ...(rulesSet(this.save, ch.id) && !rec.unpicked ? [] : rulesOf(this.save, ch.id))], // its own, and what it has picked up (where those can be set they are further down: _terms)
+      harder = termsHad(this.save).length < Object.keys(TERMS).length, // (whether there is a handicap left to win)
       won = wonMods(this.save),
       deal = (at) => modsOf(ch.id, at).filter((id) => !won.has(id)),
       name = (ids) => ids.map((id) => MOD_BY_ID[id].name).join(' and '),
-      prize = freed ? deal(rank + 1) : [], // the mod the next rematch brings, or
-      later = freed && !prize.length ? deal(rank + 2) : [], // the one after it
+      brings = freed ? [1, 2, 3, 4, 5].map((n) => rank + n).find((n) => deal(n).length) : 0, // the next rank with a mod in it
       close = this.click(() => this.closeOverlay(), 'back');
     this.sheet(
       ranked(ch.name, rank),
@@ -368,7 +374,6 @@ export class Menus {
           .map((id) =>
             row({ mark: bullet(RULE_ICON[id], 'acc'), n: STREETS[id].name, d: STREETS[id].two && rank ? 'Three districts’ rules at once' : STREETS[id].text }),
           ),
-        ...hard.map((id) => row({ mark: bullet(RULE_ICON[id], 'bad'), n: TERMS[id].name, d: TERMS[id].text })),
         rainOver(this.save) === ch.id
           ? row({
               mark: bullet('rain', 'acc'),
@@ -394,11 +399,11 @@ export class Menus {
                   fmtFull(RANK.prize * (rank + 1)) +
                   ' tips' +
                   (rank < RANK.max
-                    ? ', then ' + Math.round(RANK.pay * 100) + '% more pay and another rule, your choice. '
+                    ? ', pay at ' + timesK(rankPay(m.save, ch.id) + RANK.pay) + ', and another rule, your choice. '
                     : harder
-                      ? ', then ' + Math.round(RANK.hard * 100) + '% more pay for something made harder there, your choice. '
+                      ? ', and a handicap that pays. '
                       : '. ') +
-                  (prize.length ? 'It brings ' + name(prize) + ' to draft.' : later.length ? 'The one after brings ' + name(later) + ' to draft.' : '')
+                  (brings ? (brings === rank + 1 ? 'It brings ' : ranked(ch.name, brings) + ' brings ') + name(deal(brings)) + ' to draft.' : '')
                 : 'Races you for the district after ' + need(ch.id) + ' deliveries.',
             }),
         freed
@@ -411,10 +416,58 @@ export class Menus {
               })
             : null,
       ),
-      rec.unpicked ? rulePick(this, ch.id) : null, // (left before it was)
+      rec.unpicked ? rulePick(this, ch.id, () => (this.closeOverlay(), this._details(i))) : null, // (left before it was)
+      ...(freed && !rec.unpicked ? this._terms(ch.id, rec) : []),
       ...this._viewPick(i),
       h('div', { class: 'stk', style: 'margin-top:16px' }, h('button', { class: 'btn g', onclick: close }, 'Done')),
     );
+  }
+
+  /** How a free district is flown, where that is up to them: which two rules from the last rank that brings one, and any handicap that has been won. */
+  _terms(id, rec) {
+    const s = this.save,
+      had = termsHad(s),
+      out = [];
+    const pick = (k, on, act) =>
+      h(
+        'button',
+        {
+          class: 'mod',
+          'aria-pressed': String(on),
+          'data-k': k,
+          onclick: () => (act(), s.commit(), this.game.audio.play('mod', 0.6), show(), this.showHub()), // (the page underneath says what is on too)
+        },
+        bullet(RULE_ICON[k]),
+        h(
+          'span',
+          { class: 'grow' },
+          h('div', { class: 'n' }, (TERMS[k] || STREETS[k]).name),
+          h('div', { class: 'd' }, (TERMS[k] || STREETS[k]).text),
+          TERMS[k] ? h('div', { class: 'w' }, morePay(k)) : null,
+        ),
+      );
+    if (rulesSet(s, id))
+      out.push(
+        h('div', { class: 'sec' }, 'Flown by two of these'),
+        ...rulesFor(s, id).map((k) => pick(k, rulesOf(s, id).includes(k), () => setRule(s, id, k))),
+      );
+    const sum = h('div', { class: 'note', style: 'margin:-4px 0 12px' });
+    if (had.length)
+      out.push(
+        h('div', { class: 'sec' }, 'Make it harder'),
+        sum,
+        ...had.map((k) => pick(k, termsOf(s, id).includes(k), () => setTerm(s, id, k, !termsOf(s, id).includes(k)))),
+      );
+    const show = () => {
+      const on = termsOf(s, id),
+        rules = rulesOf(s, id);
+      for (const b of out) if (b.dataset.k) b.setAttribute('aria-pressed', String(TERMS[b.dataset.k] ? on.includes(b.dataset.k) : rules.includes(b.dataset.k)));
+      sum.textContent =
+        (on.length ? 'Every order pays ' + Math.round(termsPay(on) * 100) + '% more.' : 'Every one you switch on puts the pay up.') +
+        (rec.hard ? ' The most you have had two stars with: +' + Math.round(rec.hard * 100) + '%.' : '');
+    };
+    show();
+    return out;
   }
 
   /** Once a district's main set is complete, its view behind the menus can be seen at any hour. */

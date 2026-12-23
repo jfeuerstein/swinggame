@@ -44,7 +44,9 @@ const CUE = {
   climb: [['hold', 'HOLD · STRAIGHT UP']],
   trick: [['swipe', 'TRICK']],
   knock: [['up', 'BOOST AT IT']],
-  burn: [['up', 'BURN A BOOST AT IT']],
+  knockfull: [['up', 'NOW: A FULL HIT']],
+  burn: [['up', 'BOOST FOR A STEP OF FLOW']],
+  burnfull: [['up', 'NOW, FOR A STEP OF FLOW']],
   dodge: [['swipe', 'FLICK CLEAR']],
   reel: [['reel', 'REEL']],
 };
@@ -74,6 +76,11 @@ export class MoveCues {
     if (how === 'always') return 2;
     const n = (this.save.data.cues && this.save.data.cues[id]) || 0;
     return n < KNOW.words ? 2 : n < KNOW.sign ? 1 : 0;
+  }
+
+  /** A courier's first shift has enough in it to learn without a corner whip and a reel. */
+  _new() {
+    return !this.save.data.stats.shifts && (this.save.data.settings.cues || 'learn') === 'learn';
   }
 
   update(dt, hold) {
@@ -106,7 +113,8 @@ export class MoveCues {
       m = p.mode;
     if (p.frozen) return null;
     // a drone about to cut across them: nothing else is worth saying for that second (src/game/lunge.js)
-    if (p.lungeAt) return this._cue('dodge', 'dodge', { at: p.lungeAt, mark: 'drone' });
+    // (the same ring closes on it as on one to be hit: yellow is when a flick gets the most out of it)
+    if (p.lungeAt) return this._cue('dodge', 'dodge', { at: p.lungeAt, mark: 'drone', near: p.lungeNear, full: p.lungeLate });
     // hauled up a zip line: the ledge stays marked (locked), and holding as you come over springs you off it
     if (m === 'zip' && p.zipS) {
       const z = p.zipS;
@@ -132,13 +140,13 @@ export class MoveCues {
     }
     const air = m === 'air',
       c = p.whipSeen;
-    if (c && c.along <= WHIP_CUE && (air || m === 'swing'))
-      return this._cue('whip', c.side > 0 ? 'whipR' : 'whipL', { at: { x: c.cx, y: p.pos.y, z: c.cz }, mark: 'corner', side: c.side });
     // a Halcyon drone within a boost's reach (src/game/knock.js), marked for as long as it is
     if (p.knockAt && (air || m === 'swing')) {
-      const q = p.dash > 0 ? 'knock' : 'burn'; // (out of boosts, one comes out of the Flow, and the pay)
-      return this._cue(q, q, { at: p.knockAt, mark: 'drone' });
+      const q = p.dash > 0 && !p.knockDear ? 'knock' : 'burn'; // (out of boosts, or for a second time, it comes out of the Flow, and the pay)
+      return this._cue(q, q + (p.knockFull ? 'full' : ''), { at: p.knockAt, mark: 'drone', full: p.knockFull, near: p.knockNear });
     }
+    if (c && c.along <= WHIP_CUE && (air || m === 'swing') && !this._new())
+      return this._cue('whip', c.side > 0 ? 'whipR' : 'whipL', { at: { x: c.cx, y: p.pos.y, z: c.cz }, mark: 'corner', side: c.side });
     if (air && Math.hypot(p.vel.x, p.vel.z) > 9 && p.rollSoon()) return this._cue('roll', 'roll');
     if (air && p._padSoon()) return this._cue('bounce', 'bounce');
     if (m === 'swing' && p.ride) return this._cue(p.ride.kind === 'jib' ? 'jib' : 'spire', p.ride.kind === 'jib' ? 'jib' : 'spire');
@@ -153,7 +161,7 @@ export class MoveCues {
     // up in the open after letting go: room for a trick
     if (air && !hold && !p.moves.length && p.airTime > 0.12 && p.airTime < 1.3 && p.vel.y > -12 && p.pos.y - p.city.heightAt(p.pos.x, p.pos.z) > 7)
       return this._cue('trick', 'trick');
-    if (m === 'swing' && p.swingTime > 0.9) return this._cue('reel', 'reel');
+    if (m === 'swing' && p.swingTime > 0.9 && !this._new()) return this._cue('reel', 'reel');
     return null;
   }
 }

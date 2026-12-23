@@ -8,6 +8,7 @@ import { streetRoute } from './racer.js';
 
 const NEAR = 230, // metres from the door at which what is really in the way starts to count,
   SURE = 110, // and at which nothing else does
+  CLOSE = 75, // and from which the race has to be told it as it is: the number at the door is the one that counts,
   LOOK = 0.35, // how often it looks (seconds)
   OVER = 30, // how fast a courier gets up something in the way (m/s: a line goes over it for them, near the door), and
   FLY = 27, // round it; and what a corner costs them (seconds)
@@ -66,10 +67,10 @@ export class Approach {
     const far = Math.hypot(to.x - p.x, to.z - p.z),
       k = clamp((NEAR - far) / (NEAR - SURE), 0, 1);
     if ((this.t -= dt) <= 0) {
-      this.t = LOOK;
+      this.t = far < CLOSE ? LOOK / 3 : LOOK;
       this.cost = k > 0 ? inTheWay(this.world, p, to) : wall;
     }
     const goal = wall + (this.cost - wall) * k;
-    return (this.extra = fresh ? wall : this.extra + (goal - this.extra) * Math.min(1, dt * 2.5)); // (from what it was told: it slides from there)
+    return (this.extra = fresh ? wall : this.extra + (goal - this.extra) * Math.min(1, dt * (2.5 + 5 * clamp(1.4 * (1 - far / CLOSE), 0, 1)))); // (from what it was told: it slides from there, and is there by the door)
   }
 }

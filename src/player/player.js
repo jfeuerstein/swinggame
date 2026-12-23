@@ -297,9 +297,10 @@ export class Player extends Emitter {
   _dash() {
     // no charge left: a run may let the hero burn Flow for one (src/game/run.js)
     let more = 9; // what it adds to a hero already going fast (m/s)
-    if (this.dash > 0) this.dash--;
-    else if (this.fuel && this.fuel())
+    // (or for a second go at a drone, which is only to be had out of the Flow: src/game/dispatch.js _targets)
+    if ((this.dash <= 0 || this.knockDear) && this.fuel && this.fuel())
       more = 28; // paid for, so worth it
+    else if (this.dash > 0) this.dash--;
     else {
       this.emit('denied', 'dash');
       return;

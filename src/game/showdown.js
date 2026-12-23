@@ -19,7 +19,7 @@ const STOPS = [5, 5, 5, 7, 7, 7];
 const STOP_PAY = 15,
   WIN_PAY = 50;
 /** Seconds a flagship that has been hit is out of it for. */
-const DOWN = 2.5;
+const DOWN = 3;
 const REACH = 13,
   REACH_H = 34;
 /** What each flagship is good for, as the crow flies (m/s: a courier never stops between stops, so more than a drone);
@@ -29,6 +29,7 @@ const PACE = [23.6, 26.5, 25.1, 24.6, 25.3, 23.6],
   PRESS = 0.12,
   LEAD = 30, // the most a stop won or lost is worth on the way to the next (metres): each is a race of its own
   AGAIN = 0.04,
+  TRIED = 6, // (for having come within this many seconds of it at one stop, or won one)
   STIFFER = [0.024, 0.07]; // ...and how much quicker one comes back for every time it has been beaten: while a rank brings a rule, and past that (campaign.js RANK)
 
 /**
@@ -144,6 +145,11 @@ export class Showdown {
       (1 + STIFFER[0] * Math.min(RANK.max, this.rank) + STIFFER[1] * Math.max(0, this.rank - RANK.max)); // (the rule it picks up is most of what makes it harder)
   }
 
+  /** Whether it was raced for: a stop won, or one lost by little.  (Standing still is no way to get a slower one.) */
+  get tried() {
+    return this.log.some((s) => s.who === 'me' || s.by < TRIED);
+  }
+
   /** Lays out the route from where the courier stands: each stop a few hundred metres on from the last. */
   plan() {
     const r = this.run;
@@ -234,7 +240,7 @@ export class Showdown {
     if (this.done || !this.boss) return;
     this.boards?.update(dt);
     if (this.boss && !this.target)
-      this.target = { key: 'boss', pos: this.boss.pos, r: 5, reach: 46, brace: (s) => this.racer.brace(s), knock: (by) => this._knock(by) };
+      this.target = { key: 'boss', pos: this.boss.pos, r: 5, reach: 46, brace: (s) => this.racer.brace(s), knock: (by, square) => this._knock(by, square) };
     if (this.count > 0) {
       const before = Math.ceil(this.count);
       this.count -= dt;
@@ -260,6 +266,7 @@ export class Showdown {
     const there = this.racer.update(dt, this.run.player.pos, this.run.player.vel, this.face);
     this.boss.spin = Math.max(this.racer.down, this.racer.wobble) * 0.4;
     this.run.lunge.update(dt, this.racer, this.boss);
+    this.run.wake.update(dt, this.racer, this.boss);
     Object.assign(this.track, this.racer.pos);
     this.game.cam.rival = this.racer.phase === 'race' ? this.racer.pos : null;
     if (there) return this._claim('them');
@@ -277,14 +284,14 @@ export class Showdown {
   }
 
   /** Hit with a boost, a flagship loses a few seconds: once for every stop. */
-  _knock(by) {
+  _knock(by, square = true) {
     const r = this.run;
     this.knocked = this.live;
-    const down = DOWN * (r.mods.bumper ? 2 : 1); // Wrecking Ball
+    const down = DOWN * (r.mods.bumper ? 2 : 1) * (square ? 1 : 0.5); // Wrecking Ball; and half of it from far off
     this.racer.knock(down, by && { x: by.x * 0.4, z: by.z * 0.4 }); // (it is a big thing to send anywhere)
     this.boss.flash = 0.3;
     r.addCoins(8);
-    this.game.hud.toast(r.chapter.boss.name + ' knocked back', '+' + down + ' s: go');
+    this.game.hud.toast(r.chapter.boss.name + (square ? ' hit square' : ' clipped'), '+' + down + ' s: go');
   }
 
   _claim(who) {
@@ -394,7 +401,7 @@ export class Showdown {
     this.game.cam.closer = this.game.avatar.ready = false;
     this.game.cam.rival = null;
     const p = this.run.player;
-    p.knockAt = p.lungeAt = p.doorFor = p.doorAt = null;
+    p.knockAt = p.knockFull = p.lungeAt = p.doorFor = p.doorAt = null;
     this.game.audio.drone(0);
     this.boards?.dispose();
     this.boards = null;

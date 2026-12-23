@@ -1,10 +1,12 @@
 // Knocking Halcyon's machines about.  They fly straight, they are light, and they look where they are going rather
-// than at you: a boost fired at one in front of you goes for it, and it tumbles and loses a few seconds.  It takes the
-// boost: brushing past one does nothing, so a drone is only ever down because somebody meant it to be.  A
+// than at you: a boost fired at one in front of you goes for it, and it tumbles and loses a few seconds.  From close up it
+// is hit square, and loses twice what one clipped from far off does: so there is a drone to be closed on (in its own wake,
+// if it is winning: src/game/wake.js) and a moment to go.  It takes the boost: brushing past one does nothing, so a drone is only ever down because somebody meant it to be.  A
 // shift's couriers (dispatch.js), its payroll drone and the showdown's flagships (showdown.js) all come down the same way:
 // each hands over its targets every frame.
 
 const LOCK = 34, // metres: how far off a boost can pick one out
+  FULL = 15, // ...and how far off a full hit can be had from,
   HOME = 1.4, // seconds a boost keeps after its drone,
   BOOST = 0.6, // and that one with no drone picked out can still run into one
   CHASE = 50, // m/s it does it at: a drone cruises at twenty or so.
@@ -19,9 +21,11 @@ export class Knocker {
     this.boostT = 0;
     this.scanT = 0;
     this.hit = {};
+    this.full = false; // whether a boost now would hit it square,
+    this.square = true; // and whether the one under way will
   }
 
-  /** `targets`: a list of { key, pos: {x, y, z}, r: metres, knock(by) }; an entry's `key` is what it is from frame to frame. */
+  /** `targets`: a list of { key, pos: {x, y, z}, r: metres, knock(by, square) }; an entry's `key` is what it is from frame to frame. */
   update(dt, targets) {
     const p = this.run.player,
       fly = p.mode === 'air' || p.mode === 'swing';
@@ -32,6 +36,15 @@ export class Knocker {
     }
     if (this.lock && !targets.some((t) => t.key === this.lock.key)) this.lock = null;
     p.knockAt = this.lock && !this.home ? this.lock.pos : null; // the move sign (src/player/cues.js)
+    const off = p.knockAt ? Math.hypot(p.knockAt.x - p.pos.x, p.knockAt.y - p.pos.y, p.knockAt.z - p.pos.z) - this.lock.r + 2 : 0,
+      full = !!p.knockAt && off < (this.full ? FULL + 2 : FULL);
+    p.knockNear = p.knockAt ? Math.min(1, Math.max(0, (LOCK - off) / (LOCK - FULL))) : 0; // how nearly it is one, for the mark on it
+    if (full && !this.full) {
+      this.run.game.audio.play('tab', 0.5, 1.7);
+      this.run.game.haptic(8);
+    }
+    p.knockFull = this.full = full;
+    p.knockDear = !!p.knockAt && !!this.lock.dear; // one hit once already: only a boost burned out of the Flow will do it (src/player/player.js)
     // a boost that has one to go for bends its flight onto it
     if (this.home) {
       const t = targets.find((q) => q.key === this.home);
@@ -82,7 +95,9 @@ export class Knocker {
     this.boostT = BOOST;
     this.burned = this.run.stat.burns !== this.burns; // (this one came out of the Flow)
     this.burns = this.run.stat.burns;
+    this.square = true; // (one that is run into with nothing picked out was as close as they come)
     if (!this.lock) return;
+    this.square = this.full;
     this.home = this.lock.key;
     this.homeT = HOME;
     this.run.player.homing = true;
@@ -112,8 +127,9 @@ export class Knocker {
     if (p.mode === 'air') p.vel.set(p.vel.x * 0.75, Math.max(p.vel.y * 0.3, 0) + 10, p.vel.z * 0.75);
     if (!this.burned) run.addFlow(10); // (one paid for out of the Flow does not hand half of it back)
     run.hush = 0.8;
-    g.impact(0.9);
-    g.cam.addShake(0.45);
+    const k = this.square ? 1 : 0.55;
+    g.impact(0.9 * k);
+    g.cam.addShake(0.45 * k);
     g.haptic(35);
     g.audio.play('impact', 0.8, 1.15);
     g.audio.play('zap', 0.45, 0.8);
@@ -121,6 +137,6 @@ export class Knocker {
     run.ents.fx.burst(t.pos.x, t.pos.y, t.pos.z, 0xf5b83d, 26, 17, 0.6, 0.7, 6);
     run.stat.knocks = (run.stat.knocks || 0) + 1;
     p.emit('knock', this.burned);
-    t.knock(by);
+    t.knock(by, this.square);
   }
 }

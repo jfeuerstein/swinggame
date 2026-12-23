@@ -5,6 +5,8 @@ import { icon } from './icons.js';
 import { fmtNum } from '../core/util.js';
 
 export const DISTRICT = { fidi: 'FiDi', downtown: 'Downtown', chelsea: 'Chelsea', midtown: 'Midtown', uptown: 'Uptown', harlem: 'Harlem' };
+/** What a district's ranks have brought its pay to: ×1.75. */
+export const timesK = (k) => '×' + +k.toFixed(2);
 export const DISTRICT_NAME = {
   fidi: 'Financial District',
   downtown: 'Downtown Loop',

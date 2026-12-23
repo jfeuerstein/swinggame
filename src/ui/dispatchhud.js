@@ -103,16 +103,17 @@ export class DispatchHud {
     // a delivery just made: the sign says so before it says where to next
     if (c.won !== won) {
       c.won = won;
-      this.card.classList.toggle('won', !!won);
+      this.el.classList.toggle('won', !!won && !won.bad);
+      this.el.classList.toggle('lost', !!won && !!won.bad);
       if (won) {
-        this.fIcon.replaceChildren(icon('check'));
-        this.fIcon.className = 'bul go';
+        this.fIcon.replaceChildren(icon(won.bad ? 'cross' : 'check'));
+        this.fIcon.className = 'bul ' + (won.bad ? 'bad' : 'go');
         this.fAddr.textContent = won.a;
         this.fAddr.classList.remove('long');
         this.fWhat.textContent = won.b;
         this.fDist.textContent = this.fCond.textContent = '';
         this.fEta.textContent = won.heat ? times(won.heat) : '';
-        this.fPay.textContent = won.heat ? 'Streak ' + won.heat : '';
+        this.fPay.textContent = won.heat ? 'Streak ' + (won.from ? won.from + ' to ' : '') + won.heat : '';
         c.noteT = 0;
         this.hud.flag('noteOff', this.fNote, 'hide', true);
       }
@@ -139,7 +140,7 @@ export class DispatchHud {
         c.fid = o.id + o.state;
         this.fIcon.replaceChildren(icon(o.type));
         this.fIcon.className = 'bul ' + (carried ? 'go' : 'acc');
-        this.card.classList.toggle('ace', o.ace);
+        this.card.classList.toggle('ace', o.ace || !!o.grudge);
         this.fAddr.textContent = s.addr;
         this.fAddr.classList.toggle('long', s.addr.length > 20);
         // the customer: a regular's name and the next line of their story, or a one-off's note.  Read once, on the way out
@@ -157,9 +158,10 @@ export class DispatchHud {
       if (c.noteT > 0 && g.state === 'play' && !aside) c.noteT -= dt;
       this.hud.flag('noteOff', this.fNote, 'hide', aside || !(c.noteT > 0));
       // before it is taken, what it is; from then on what it asks for, and the bonus that has earned so far
-      let what = (o.last ? 'Last call · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace · ' : '') + o.def.name,
+      let what = (o.last ? 'Last call · ' : o.grudge ? 'Rematch · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace · ' : '') + o.def.name,
         some = 0;
       const odds = o.ace && !carried && !o.last ? D.odds(o) : null; // (a bet: how the last few races would have gone against it)
+      if (o.grudge && !carried) what = 'Win your streak of ' + o.grudge + ' back';
       if (odds) what = 'Win ' + odds + ' in 10'; // (short: beside both halves of a bet there is room for no more)
       if (carried && o.parcel) {
         const pc = o.parcel;
@@ -218,10 +220,11 @@ export class DispatchHud {
         this.hud.flag('behind', this.fEta, 'behind', !off && !up && !even);
       }
       // the strip: how much of the way each of you has left, as the crow flies: what you would see from the air
-      // (the drone's place is the number above: that many seconds of its flying in front of you, or behind)
+      // (each is as far off as it has seconds left to fly: a drone's dot is at the door when the drone is, and not before,
+      // and a courier under a door with a wall still to climb is not there yet)
       const along = (m) => (100 * clamp(1 - m / Math.max(40, o.dist), 0, 1)).toFixed(1),
-        kMe = along(d),
-        kDr = along(dr && carried ? d + (c.lead || 0) * dr.par : o.dist);
+        kMe = along(dr && carried ? Math.max(0, dr.mine * dr.par) : d),
+        kDr = along(dr && carried ? (dr.down + dr.wait + dr.left / dr.load) * dr.par : o.dist);
       if (c.kMe !== kMe) this.rMe.style.left = (c.kMe = kMe) + '%';
       if (c.kDr !== kDr) this.rDr.style.left = (c.kDr = kDr) + '%';
     }
@@ -247,7 +250,7 @@ export class DispatchHud {
         const b = h(
           'button',
           {
-            class: 'chip' + (q.state === 'carried' ? ' carried' : '') + (q.priority ? ' prio' : '') + (q.ace ? ' ace' : ''),
+            class: 'chip' + (q.state === 'carried' ? ' carried' : '') + (q.priority ? ' prio' : '') + (q.ace || q.grudge ? ' ace' : ''),
             'aria-label': q.def.name + (q.state === 'carried' ? ' in the bag' : ' on the board'),
           },
           icon(q.type),
@@ -290,9 +293,9 @@ export class DispatchHud {
           owe = D.owes(q);
         // (in a race it is one number: what it would pay, or how the other race stands)
         b.children[1].firstChild.textContent = racing && mine ? '' : owe ? bet(sum, owe) : (both ? '+' : '') + sum;
-        b.children[1].lastChild.textContent = mine ? secs(then) : racing ? 'then ' + secs(then) : far + ' m';
+        b.children[1].lastChild.textContent = mine ? (D.dark > 0 ? 'Stuck' : secs(then)) : racing ? 'then ' + secs(then) : far + ' m';
         to.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + g.cam.yaw).toFixed(2) + 'rad)';
-        b.classList.toggle('soon', mine ? then < 0 : way && then < WITHIN);
+        b.classList.toggle('soon', mine ? then < 0 && !(D.dark > 0) : way && then < WITHIN);
         b.classList.toggle('way', way);
         if (way && q === best)
           offers.push({ q, b, up: 'Both ' + (owe ? bet(sum, owe) : '+' + sum), sub: 'then ' + secs(then), bad: then < WITHIN, ring: true });
@@ -315,8 +318,8 @@ export class DispatchHud {
       q,
       b,
       up: bet(Math.round(pay.pay), owe),
-      sub: q.last ? 'Last call' : odds ? 'Win ' + odds + ' in 10' : q.def.name,
-      bad: q.ace && !q.last,
+      sub: q.last ? 'Last call' : q.grudge ? 'Rematch' : odds ? 'Win ' + odds + ' in 10' : q.def.name,
+      bad: (q.ace && !q.last) || !!q.grudge,
     };
   }
   /**
