@@ -52,9 +52,11 @@ const CUE = {
 };
 
 export class MoveCues {
-  constructor(player, save) {
+  /** `racing`: whether a shift is on, and not a wander about the open city (src/game/game.js). */
+  constructor(player, save, racing = () => true) {
     this.p = player;
     this.save = save;
+    this.racing = racing;
     this.cur = null; // what the HUD shows: { id, items, level, at, mark, side, lock }
     this.cand = null;
     this.candT = 0;
@@ -78,9 +80,9 @@ export class MoveCues {
     return n < KNOW.words ? 2 : n < KNOW.sign ? 1 : 0;
   }
 
-  /** A courier's first shift has enough in it to learn without a corner whip and a reel. */
+  /** A courier's first shift has enough in it to learn without a corner whip and a reel.  (Out exploring is the place to.) */
   _new() {
-    return !this.save.data.stats.shifts && (this.save.data.settings.cues || 'learn') === 'learn';
+    return this.racing() && !this.save.data.stats.shifts && (this.save.data.settings.cues || 'learn') === 'learn';
   }
 
   update(dt, hold) {

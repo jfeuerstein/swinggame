@@ -1,7 +1,7 @@
 // On foot: running, power slides, stepping down and mantling low walls.
 // Mixed into Player (src/player/player.js): `this` is the hero.
 import { clamp } from '../core/util.js';
-import { STEP_DOWN, R, WALK, JOG, MANTLE, _res } from './physics.js';
+import { STEP_DOWN, LIP, R, WALK, JOG, MANTLE, _res, _hit } from './physics.js';
 
 export class GroundMoves {
   /** Flick down on the ground: drop into a fast, low slide (jump out of it for a long jump). */
@@ -112,12 +112,33 @@ export class GroundMoves {
     p.x += v.x * h;
     p.z += v.z * h;
     p.y -= 0.25;
+    const px = p.x,
+      pz = p.z;
     this.city.collide(p, R, -1, _res);
     if (_res.wall) {
+      // (in a slot between two buildings no wider than the body, the wall touched may be the one alongside or behind: somebody
+      // who has been pushing for half a second means the one in front)
+      if (
+        hold &&
+        this.pushT > 0.5 &&
+        this.fx * _res.nx + this.fz * _res.nz >= -0.3 &&
+        this.city.raycast(p.x, y0 + 0.5, p.z, this.fx, 0, this.fz, 1.5, _hit, false) &&
+        _hit.prism
+      ) {
+        _res.wallPrism = _hit.prism;
+        _res.nx = _hit.nx;
+        _res.nz = _hit.nz;
+      }
       const pr = _res.wallPrism,
         vn = v.x * _res.nx + v.z * _res.nz;
       const rise = pr ? pr.y1 - (y0 - R) : 0;
-      if (pr && rise < 1.35 && pr.y1 > y0 - R) {
+      // (a step is gone up by walking at it.  One being walked away from, down onto a lower roof, is still touched for a moment:
+      // to be put back on top of it then was to run on the spot for as long as the thumb was down)
+      if (pr && rise < LIP && rise > 0 && vn < 0 && !this.city.solidAt(px - _res.nx * R, pr.y1 + 1, pz - _res.nz * R)) {
+        // (a lip no higher than a kerb, with no wall behind it, is walked over: the body is not stopped at its edge)
+        p.set(px, y0, pz);
+        _res.ground = true;
+      } else if (pr && rise < 1.35 && pr.y1 > y0 - R && vn < 0) {
         p.y = pr.y1 + R;
         p.x -= _res.nx * 0.2;
         p.z -= _res.nz * 0.2;

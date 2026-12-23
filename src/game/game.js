@@ -131,7 +131,7 @@ export class Game {
     this.haptics = new Haptics(save);
     this.player = new Player(world);
     this.avatar = new Avatar(scene, this.player, world);
-    this.cues = new MoveCues(this.player, save);
+    this.cues = new MoveCues(this.player, save, () => !!this.run && !this.run.roam);
     this.entities = new Entities(scene, world, this.player);
     this.entities.eye = this.camera.position;
     this.traffic = new Traffic(scene, world);

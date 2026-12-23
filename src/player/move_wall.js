@@ -38,6 +38,7 @@ export class WallMoves {
     this.wallN.x = nx;
     this.wallN.z = nz;
     this.wallPrism = prism;
+    this.wallCarry = 0; // the speed a wall was met at, where only the edge of its roof was in the way: most of it goes over with you
     this.wallKind = Math.abs(vt) > Math.abs(vn) * 1.1 && Math.abs(vt) > 10 ? 'side' : 'up';
     this.wallDir = vt >= 0 ? 1 : -1;
     v.x -= vn * nx;
@@ -148,12 +149,15 @@ export class WallMoves {
     if (p.y - R > top - 0.5 || (!_res.wall && this.wallKind === 'up' && p.y - R > top - 1.6)) {
       this.mode = 'air';
       this.airTime = 0;
-      this.wallCooldown = 0.3;
+      // (a tower with a setback has its next wall a step behind this one's top: that is caught at once and the climb goes on.
+      // Not to be let catch it for a moment was to be thrown back off a narrow ledge and down to where the climb began)
+      this.wallCooldown = this.wallKind === 'up' ? 0 : 0.3;
       this.swingLock = 0.25;
-      const keep = this.wallKind === 'side' ? Math.hypot(v.x, v.z) : 0;
-      v.x = -n.x * 6 + (this.wallKind === 'side' ? tx * this.wallDir * keep : 0);
-      v.z = -n.z * 6 + (this.wallKind === 'side' ? tz * this.wallDir * keep : 0);
-      v.y = Math.max(7.5, v.y * 0.6);
+      const keep = this.wallKind === 'side' ? Math.hypot(v.x, v.z) : 0,
+        over = this.wallKind === 'side' ? 6 : Math.max(6, this.wallCarry * 0.75);
+      v.x = -n.x * over + (this.wallKind === 'side' ? tx * this.wallDir * keep : 0);
+      v.z = -n.z * over + (this.wallKind === 'side' ? tz * this.wallDir * keep : 0);
+      v.y = this.wallCarry ? 5 : Math.max(7.5, v.y * 0.6);
       p.y = top + R + 0.3;
       this._exitSurface(hold); // a climb that tops out lands you on the roof; a fast run along the wall keeps its line
       this.blockedHinted = true; // and topping out still holding is the climb, not a missed line: no hint
@@ -170,6 +174,9 @@ export class WallMoves {
       this.emit('vault');
       return;
     }
+    // (climbing onto a storey that sticks out over the one below: there is no wall to touch until the body is up past its foot,
+    // which takes a frame or two of the climb and is no reason to fall off)
+    if (!_res.wall && this.wallKind === 'up' && pr.y0 > 1 && p.y <= pr.y0 && p.y + R > pr.y0 - 0.2) return;
     if (!_res.wall) {
       // ran past the corner of the building
       this.mode = 'air';

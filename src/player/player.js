@@ -636,12 +636,21 @@ export class Player extends Emitter {
       if (vn < 0) {
         const pr = _res.wallPrism;
         const tall = pr && pr.y1 - p.y > 1.6;
+        const edge = pr && !tall && this.holdNow; // the last of a wall, with its top in reach: held, that is gone over and not run into
         const hsp = Math.hypot(v.x, v.z);
         // head-on hits become a wall-run; glancing touches just slide past so the flow is not broken
         const into = hsp > 0.5 ? -vn / hsp : 1;
         const minInto = this.mode === 'swing' ? 0.62 : 0.34;
-        if (tall && this.wallCooldown <= 0 && (this.mode === 'air' || this.mode === 'swing') && (hsp > 7 || v.y > 3) && !this.diving && into > minInto) {
+        if (
+          (tall || edge) &&
+          this.wallCooldown <= 0 &&
+          (this.mode === 'air' || this.mode === 'swing') &&
+          (hsp > 7 || v.y > 3) &&
+          !this.diving &&
+          into > minInto
+        ) {
           this._enterWall(_res.nx, _res.nz, pr, vn);
+          if (edge) this.wallCarry = hsp;
           return;
         }
         // a wall taken hard and not caught as a wall-run: a package in the bag feels it (src/game/packages.js)

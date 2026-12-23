@@ -29,7 +29,7 @@ export const SHIFT_TIME = 240;
 export const V_REF = 20;
 /** What a drone is good for with no streak behind it, as the crow flies, district by district (each has its own streets:
  * a courier covers the wide-open ones faster), and how long after the courier it leaves the pickup. */
-export const DRONE = { v: [18.4, 21.2, 20.8, 18.8, 20.8, 22.4], start: 0 };
+export const DRONE = { v: [17.9, 20.7, 20.2, 18.4, 20.3, 21.6], start: 0 };
 /** What an order pays on top of its package's own price: for every metre of the way, for each district further on, and for a door on a supertall. */
 export const FARE = { metre: 0.045, district: 0.05, sky: 1.4 };
 /** A streak: how much quicker the drones are for each win in it, how much more the orders pay (heatPay), where it
@@ -46,7 +46,7 @@ const FORM = 8;
 /** ...and how many races' worth of an ordinary courier's luck is counted in with them: a few races say less than they seem to. */
 const LUCK = { races: 5, won: 0.6 };
 /** Losing with no streak to lose: how much slower the drones are for each one, and the most of them that count. */
-export const EASE = { speed: 0.05, max: 5 };
+export const EASE = { speed: 0.07, max: 5 };
 /** How much quicker the drones are by the end of a shift than at its start. */
 const RISE = 0.08;
 /** The last minute: when it starts (seconds left), and what every order handed over from then on pays. */

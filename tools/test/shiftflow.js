@@ -144,7 +144,7 @@ const ok = (cond, name, info) => {
         text: m.shareText(r),
         size: [c.width, c.height],
         drawn: g[3] === 255,
-        btn: [...document.querySelectorAll('.foot .btn')].map((b) => b.textContent),
+        btn: [...document.querySelectorAll('.foot .btn')].map((b) => b.firstChild.textContent), // (without the line under it: how many more to the flagship)
       };
     });
     ok(
