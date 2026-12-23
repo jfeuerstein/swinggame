@@ -11,6 +11,19 @@ const LOCK = 34, // metres: how far off a boost can pick one out
   BOOST = 0.6, // and that one with no drone picked out can still run into one
   CHASE = 50, // m/s it does it at: a drone cruises at twenty or so.
   FLUNG = 1.25; // how much of the courier's own speed it is knocked on with: it goes tumbling off ahead of them, where it is seen
+/**
+ * Seconds a hit costs a drone, by how much of the race is gone: the nearer the door, the less time it has to make
+ * them up.  It can be had once, so there is something to decide: take it now, while the drone is there to be hit, or hold on
+ * for more and perhaps not get it.  (`AGAIN`: a second one, for a boost burned out of the Flow. It is looking out for that.)
+ * At three whenever it came, the thing to do was always the same one, as soon as it could be done.
+ */
+export const HIT = [2, 3, 4, 5, 6],
+  HIT_BY = 0.8, // (the last of them from this much of the race: after that the drone goes its own way to the door, and is next to never there to be hit)
+  AGAIN = 2,
+  WRECK = 2; // Wrecking Ball: so many more
+/** What a hit on a racing drone is worth just now (seconds), from close up or not. */
+export const hitWorth = (racer, square, more = 0, flat = 0) =>
+  ((flat || (racer.hit ? AGAIN : HIT[Math.min(HIT.length - 1, Math.floor((racer.into / HIT_BY) * HIT.length))])) + more) * (square ? 1 : 0.5);
 
 export class Knocker {
   constructor(run) {
@@ -25,7 +38,7 @@ export class Knocker {
     this.square = true; // and whether the one under way will
   }
 
-  /** `targets`: a list of { key, pos: {x, y, z}, r: metres, knock(by, square) }; an entry's `key` is what it is from frame to frame. */
+  /** `targets`: a list of { key, pos: {x, y, z}, r: metres, knock(by, square), worth(square): seconds }; an entry's `key` is what it is from frame to frame. */
   update(dt, targets) {
     const p = this.run.player,
       fly = p.mode === 'air' || p.mode === 'swing';
@@ -44,6 +57,7 @@ export class Knocker {
       this.run.game.haptic(8);
     }
     p.knockFull = this.full = full;
+    p.knockWorth = p.knockAt && this.lock.worth ? this.lock.worth(full) : 0; // the seconds it would cost it, for the mark
     p.knockDear = !!p.knockAt && !!this.lock.dear; // one hit once already: only a boost burned out of the Flow will do it (src/player/player.js)
     // a boost that has one to go for bends its flight onto it
     if (this.home) {

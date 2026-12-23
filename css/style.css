@@ -104,6 +104,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .wayto .a{font-weight:var(--b);font-size:18px;line-height:1.2;font-stretch:90%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wayto .a.long{font-size:17px;font-stretch:80%}
 .wayto .b{color:var(--fg2);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wayto .b.long{font-stretch:84%}
 .wayto .b em{font-style:normal;color:var(--fg)}
 .wayto .b .got{color:var(--go)}
 .won .wayto .a,.won .wayto .eta{color:var(--go)}.lost .wayto .a,.lost .wayto .eta{color:var(--bad)}.won .needle,.lost .needle{display:none}
@@ -116,6 +117,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 .wayto .pay{color:var(--fg2);line-height:1.3;white-space:nowrap}
 .end.open .eta{display:none}.end.open .pay{color:var(--fg);font-weight:var(--b);font-size:20px}
 .end.open .pay .ic{color:var(--acc)}
+.end.open .pay.two{font-size:18px;line-height:1.15}.pay.two em{display:block;font-style:normal;color:var(--bad)}.end:not(.open) .pay.two em{display:inline;margin-left:.3em}
 .end.flat .pay{display:none}.end.flat .eta{font-size:32px}
 #hud.shift .say{max-width:calc(100% - var(--chips,96px) - 8px)} /* (beside the small signs, however wide a bet makes them: src/ui/dispatchhud.js) */
 #dispatch.won,#dispatch.lost{animation:won .35s}
@@ -272,6 +274,7 @@ h1,h2,h3{font-weight:var(--b);margin:0;letter-spacing:-.01em}
 #cuemark.on{opacity:1}
 #cuemark i{position:absolute;left:-16px;top:-16px;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:var(--sign);box-shadow:0 0 0 2px #fff}
 #cuemark .ic{font-size:20px}
+#cuemark.says i{left:-18px;top:-18px;width:36px;height:36px;font-size:17px;font-style:normal;font-weight:800;line-height:1;letter-spacing:-.02em}#cuemark.says.aim::after{left:-25px;top:-25px;width:50px;height:50px}
 #cuemark.left .ic{transform:scaleX(-1)}
 #cuemark.drone i{background:var(--bad);color:var(--on-acc)}
 #cuemark.lock i{background:var(--acc);color:var(--on-acc)}

@@ -39,7 +39,7 @@ export const TERMS = {
   calm: { name: 'Clean air', text: 'The drones leave no wake to ride', pay: 0.1 },
   steep: { name: 'Steep drop', text: 'A race lost takes all of your streak, not half', pay: 0.15 },
   quick: { name: 'Quick off the mark', text: 'Every drone is away two seconds before you', pay: 0.3 },
-  shell: { name: 'Thick shell', text: 'A knock costs a drone one second, not three', pay: 0.35 },
+  shell: { name: 'Thick shell', text: 'A hit costs a drone one second, however late it comes', pay: 0.35 },
   elbows: { name: 'Sharp elbows', text: 'A drone cuts across you with half the warning, and gains three seconds by it', pay: 0.1 },
 };
 /** The districts whose rule can be had in another (src/game/dispatch.js STREETS), and the rank from which two are. */

@@ -42,7 +42,7 @@ const JOB = [
   [
     'drone',
     'Beat the drone',
-    'A Halcyon drone waits at every pickup. Take the package and it goes too. The sign counts the seconds you are ahead or behind. A boost aimed at it knocks it back three from close up, and half that from further off. Behind it, stay off the ground: its wake pulls you along. When it cuts across you, any flick gets clear, and the later the better.',
+    'A Halcyon drone waits at every pickup. Take the package and it goes too. The sign counts the seconds you are ahead or behind. A boost aimed at it knocks it back, once a race: the ring on it says how many seconds. It is more the nearer the door, and twice as much from close up. Behind it, stay off the ground: its wake pulls you along. When it cuts across you, any flick gets clear, and the later the better.',
   ],
   ['pack', 'Do what it asks', 'Every package wants something: tricks, perfect releases, a dive. Do it on the way and it pays up to half as much again.'],
   ['double', 'Carry two', 'An order framed in teal is on your way. With both in the bag, each pays half as much again.'],
@@ -54,7 +54,7 @@ const JOB = [
   [
     'flame',
     'Keep winning',
-    'Every win in a row pays more than the last, up to more than five times over at sixteen, and brings quicker drones. Win by eight seconds and it counts twice. Your streak carries over to the next shift.',
+    'Every win in a row pays more than the last, up to more than five times over at sixteen, and brings quicker drones. Win by eight seconds and it counts as two, by twelve and it counts as three. Your streak carries over to the next shift.',
   ],
   [
     'cross',
@@ -69,7 +69,7 @@ const JOB = [
   [
     'clock',
     'Finish strong',
-    'The last minute pays half as much again. Then comes the last call, and you pick it: an ordinary drone for four times the pay, or their quickest for five.',
+    'The last minute pays half as much again. Then comes the last call, and you pick it: an ordinary drone for three times the pay, or their quickest for four.',
   ],
   [
     'boss',

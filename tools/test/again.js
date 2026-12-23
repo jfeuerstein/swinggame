@@ -439,6 +439,59 @@ const ok = (cond, name, info) => {
     cam,
   );
 
+  // ---------------------------------------------------------------- what the sign says is not cut short on a narrow phone
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.waitForTimeout(200);
+  const sign = await page.evaluate(async () => {
+    const g = game,
+      { PACKAGES } = await import('/src/game/packages.js'),
+      S = g.hud.dsp,
+      line = S.fWhat.parentNode,
+      frame = window.requestAnimationFrame,
+      out = [];
+    g.save.data.stats.shifts = 9;
+    g.save.data.streak = 16;
+    g.startShift(0, { seed: 5 });
+    for (let i = 0; i < 180 && g.run.state === 'intro'; i++) g.step(1 / 60, { hold: false, steer: 0, lift: 0, events: [] });
+    const D = g.run.dispatch;
+    D.events = [];
+    window.requestAnimationFrame = () => 0; // (nothing moves but what is asked to)
+    g.state = 'play';
+    const look = () => {
+      S.update(1 / 60, g.run);
+      if (line.scrollWidth > line.clientWidth) out.push([line.textContent, line.scrollWidth - line.clientWidth]);
+      return line.textContent;
+    };
+    const said = [];
+    // every way a race can be lost, with sixteen in a row on it
+    for (const stake of [0, 1230]) {
+      const o = D.board[0] || D._newOrder();
+      D.board.splice(D.board.indexOf(o), 1);
+      D._take(o);
+      D.streak = 16;
+      o.grudge = 0;
+      o.stake = stake;
+      g.run.coins = 5000;
+      D.focusId = o.id;
+      D._fail(o, 'late');
+      said.push(look());
+    }
+    D.won = null;
+    // and every order there is, on offer
+    const o = D.board[0] || D._newOrder();
+    D.focusId = o.id;
+    o.pay = 900;
+    for (const def of Object.values(PACKAGES))
+      for (const as of [{ size: 'quick' }, { size: 'rich' }, { priority: true, ace: true }, { grudge: 16 }, { last: true, ace: true }]) {
+        Object.assign(o, { def, size: '', priority: false, ace: false, grudge: 0, last: false }, as);
+        look();
+      }
+    said.push(line.textContent);
+    window.requestAnimationFrame = frame;
+    return { out, said };
+  });
+  ok(/Rematch for your 16/.test(sign.said[0]) && !sign.out.length, 'what the sign says of a loss, or of an order, fits on a narrow phone', sign);
+
   // ---------------------------------------------------------------- a save that has been cut about
   const save = await page.evaluate(async () => {
     const { Save } = await import('/src/game/save.js'),

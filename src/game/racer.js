@@ -433,6 +433,11 @@ export class Racer {
     return this.left <= 0;
   }
 
+  /** How much of the race is gone, 0 to 1, by whoever is nearer the door. */
+  get into() {
+    return clamp(1 - Math.min(this.left, this.mine) / this.time, 0, 1);
+  }
+
   /** Seconds the courier needs to its door, by way of any before it. */
   get whole() {
     return this.mine + (this.via ? this.via.whole : 0);

@@ -420,12 +420,18 @@ export class Entities extends Emitter {
             uBack: { value: new THREE.Vector3() },
             uWide: { value: 0.3 },
             uCol: { value: new THREE.Color(INK.coral) },
+            uWake: { value: 0 },
+            uT: { value: 0 },
           },
-          vertexShader: `uniform vec3 uHead, uBack; uniform float uWide;
-            void main(){ vec3 w = uHead + uBack * position.x;
+          vertexShader: `uniform vec3 uHead, uBack; uniform float uWide; varying float vB;
+            void main(){ vB = position.x; vec3 w = uHead + uBack * position.x;
               w += normalize(cross(uBack + vec3(1e-4), cameraPosition - w)) * position.y * uWide;
               gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
-          fragmentShader: `uniform vec3 uCol; void main(){ gl_FragColor = vec4(uCol, 1.0);
+          fragmentShader: `uniform vec3 uCol; uniform float uWake, uT; varying float vB;
+            void main(){
+              // reaching back to a courier it is moving air and no beam: broken, pale, and running the way it pulls
+              if (uWake > .02 && fract(vB * 7.0 + uT * 2.6) > .5) discard;
+              gl_FragColor = vec4(mix(uCol, vec3(1.0, .97, .9), smoothstep(.0, .25, uWake)), 1.0);
             #include <colorspace_fragment>
           }`,
         }),
@@ -741,6 +747,8 @@ export class Entities extends Emitter {
         const w = e.wake || 0;
         if (w > 0) back.lerp(_v.copy(pp).sub(e.pos).multiplyScalar(0.92), w);
         u.uBack.value.copy(back);
+        u.uWake.value = w;
+        u.uT.value = this.time % 100;
         u.uWide.value = 0.22 * k * Math.min(1, dist / 24) * (1 + w * (2.8 + 0.7 * Math.sin(this.time * 16)));
         e.streak.visible = back.length() > 3 && dist > 7; // (one going past your ear is a beam across the screen)
       }

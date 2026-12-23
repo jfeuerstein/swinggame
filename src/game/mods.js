@@ -154,7 +154,7 @@ export const MODS = [
       m.lead += 0.03 * n;
     },
   ),
-  mod('bumper', 'Wrecking Ball', 'burst', 'route', 'common', 1, 'A drone you knock down stays down twice as long.', (s, m) => {
+  mod('bumper', 'Wrecking Ball', 'burst', 'route', 'common', 1, 'Every hit costs a drone two seconds more.', (s, m) => {
     m.bumper = 1;
   }),
   mod(

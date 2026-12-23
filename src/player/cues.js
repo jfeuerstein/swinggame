@@ -43,10 +43,8 @@ const CUE = {
   over: [['tap', 'OVER THE ROOF']],
   climb: [['hold', 'HOLD · STRAIGHT UP']],
   trick: [['swipe', 'TRICK']],
-  knock: [['up', 'BOOST AT IT']],
-  knockfull: [['up', 'NOW: A FULL HIT']],
-  burn: [['up', 'BOOST FOR A STEP OF FLOW']],
-  burnfull: [['up', 'NOW, FOR A STEP OF FLOW']],
+  knock: [['up', 'BOOST AT IT']], // (these two say what it would come to: _hit)
+  burn: [['up', 'BOOST AT IT']],
   dodge: [['swipe', 'FLICK CLEAR']],
   reel: [['reel', 'REEL']],
 };
@@ -104,6 +102,12 @@ export class MoveCues {
     return this.cur;
   }
 
+  /** What a boost at a drone would come to, in words: the seconds it loses, and what a burned one costs the courier. */
+  _hit(q, s) {
+    if (!s) return null;
+    return { key: q + s, items: [['up', (q === 'burn' ? '' : 'BOOST: ') + 'IT LOSES ' + s + ' S' + (q === 'burn' ? ', YOU 10% PAY' : '')]] };
+  }
+
   _cue(id, key, extra) {
     const level = this.level(id);
     if (level < 0) return null;
@@ -145,7 +149,7 @@ export class MoveCues {
     // a Halcyon drone within a boost's reach (src/game/knock.js), marked for as long as it is
     if (p.knockAt && (air || m === 'swing')) {
       const q = p.dash > 0 && !p.knockDear ? 'knock' : 'burn'; // (out of boosts, or for a second time, it comes out of the Flow, and the pay)
-      return this._cue(q, q + (p.knockFull ? 'full' : ''), { at: p.knockAt, mark: 'drone', full: p.knockFull, near: p.knockNear });
+      return this._cue(q, q, { at: p.knockAt, mark: 'drone', full: p.knockFull, near: p.knockNear, worth: p.knockWorth, ...this._hit(q, p.knockWorth) });
     }
     if (c && c.along <= WHIP_CUE && (air || m === 'swing') && !this._new())
       return this._cue('whip', c.side > 0 ? 'whipR' : 'whipL', { at: { x: c.cx, y: p.pos.y, z: c.cz }, mark: 'corner', side: c.side });

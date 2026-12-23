@@ -12,8 +12,8 @@
 // settle at how good they are, whoever they are.
 //
 // A shift builds.  The drones find a little more all the way through it (RISE), the last minute pays half as much again
-// (FINAL), and when the clock runs out there is one order left, the last call: the quickest drone of the day, for five
-// times the pay, with nothing to lose.  And no two districts are flown alike: each has a rule of its own (STREETS).
+// (FINAL), and when the clock runs out there are two orders left to pick from, the last call: the quickest drone of the day for
+// four times the pay, or an ordinary one for three, with nothing to lose.  And no two districts are flown alike: each has a rule of its own (STREETS).
 //
 // V_REF is how fast a good courier covers the city as the crow flies, in m/s.
 import { TAU, clamp, mulberry32, hashStr } from '../core/util.js';
@@ -24,6 +24,7 @@ import { noteFor, pickRegular } from './customers.js';
 import { Racer, asFlown } from './racer.js';
 import { Approach, wallOn } from './approach.js';
 import { RUSH } from './mods.js';
+import { hitWorth, WRECK } from './knock.js';
 
 export const SHIFT_TIME = 240;
 export const V_REF = 20;
@@ -35,7 +36,7 @@ export const FARE = { metre: 0.045, district: 0.05, sky: 1.4 };
 /** A streak: how much quicker the drones are for each win in it, how much more the orders pay (heatPay), where it
  * stops, pay and pace together (a win past that would only make the next one harder), and the lead at the door (seconds)
  * that makes a win worth two. */
-export const HEAT = { speed: 0.075, pay: 0.05, more: 0.015, max: 16, clear: 8 };
+export const HEAT = { speed: 0.075, pay: 0.05, more: 0.015, max: 16, clear: 8, street: 12 };
 /** What an order pays with `n` wins in a row behind it, over its price.  It climbs steeper as it goes (4: x1.4, 8: x2.4, 12:
  * x3.8, 16: x5.6), so half a long streak is a lot to lose: that is what makes the next race matter, and an ace at eight a second bet. */
 export const heatPay = (n) => 1 + HEAT.pay * Math.min(HEAT.max, n) + HEAT.more * Math.min(HEAT.max, n) ** 2;
@@ -54,7 +55,7 @@ const FINAL = { at: 60, pay: 1.5 };
 /**
  * What a shift is like in each district: something of what its flagship races by (src/game/showdown.js RULES), gentler.
  *   roofs     most doors are up on the roofs, and a roof pays a little more (ROOF)
- *   jam       the street is worse than slow, and an order that never touches it pays more, and one that does less (JAM)
+ *   jam       the street is worse than slow, and an order flown well clear of it all the way pays more, and one that touches it less (JAM)
  *   market    an order is worth most as it comes up, and less every second until it is taken, whatever else is in the bag (MARKET)
  *   storm     every other shift is a wet one: slick walls, quicker drones and more pay (RAIN); the
  *             ones between blow a gale down the one-way streets
@@ -65,8 +66,12 @@ const FINAL = { at: 60, pay: 1.5 };
 export const STREETS = {
   midtown: {},
   chelsea: { name: 'High line', text: 'Most doors are up on the roofs, and a roof pays a tenth more', roofs: true },
-  downtown: { name: 'Gridlock', text: 'The street is jammed. Keep off it and an order pays a fifth more, touch it and a fifth less', jam: true },
-  fidi: { name: 'Market hours', text: 'A new order pays 40% more, and less by the second until you take it, even with one in the bag', market: true },
+  downtown: {
+    name: 'Gridlock',
+    text: 'The street is jammed. Stay above the third floor all the way and an order pays a third more. Touch the street and it pays a fifth less',
+    jam: true,
+  },
+  fidi: { name: 'Market hours', text: 'A new order pays half as much again, and less by the second until you take it, even with one in the bag', market: true },
   uptown: {
     name: 'Storm front',
     text: 'A gale down the one-way streets, and a tenth more pay. Every other shift is a wet one: quicker drones, and 30% more',
@@ -76,9 +81,14 @@ export const STREETS = {
   harlem: { name: 'The whole board', text: 'Two districts’ rules at once', two: true },
 };
 /** Market hours: what an order is worth over its price, how much of that goes for every second it is up, and what is left of it in the end: a dawdler's price is under the usual one. */
-const MARKET = { top: 1.4, rate: 0.02, low: 0.7 };
-/** Gridlock: what an order is worth that never touches the street, and one that has; High line: what one is worth to any roof, and how high the ones it goes looking for are (metres). */
-const JAM = [1.2, 0.8],
+const MARKET = { top: 1.5, rate: 0.03, low: 0.7 };
+/**
+ * Gridlock: an order is worth `clear` flown above the jam all the way, its price if it dipped into it, and `street` if it
+ * touched down.  `high`: where the jam ends (metres: a swing's lowest point has to be picked for it, which is what makes
+ * it more than a bonus for turning up), `secs` to get up there after taking one, and `door`: this near the door, down is where they are going.
+ * High line: what one is worth to any roof, and how high the ones it goes looking for are (metres).
+ */
+const JAM = { clear: 1.35, street: 0.8, high: 10, secs: 5, door: 50 },
   ROOF = { pay: 1.1, high: 32, any: 3 };
 // Which order they are going for is the one they are flying at: a pin held within this much of straight ahead (the cosine
 // of it), this near, for this long, with nothing in the bag.
@@ -109,29 +119,36 @@ const BOARD = 2, // open orders at once
 /** Deliveries that bring up a mod draft: early enough in the shift to get some use out of it. */
 const DRAFTS = new Set([1, 3, 5, 8]),
   FEWER = new Set([1, 5]); // (a district short staffed: campaign.js TERMS)
-/** Seconds a drone hit square is out of the race for (half of it, from far off: src/game/knock.js). */
-const DOWN = 3,
-  SHELL = 1; // (with a thick shell)
+/** Seconds a hit costs a drone with a thick shell, whenever it comes (one without: src/game/knock.js HIT). */
+const SHELL = 1;
 /** An ace: about one order in four once a courier has their eye in, a quicker drone, and a bet.  Beat it for twice the
  * pay; lose, and the same comes out of what the shift has made (see stakeOf). */
 const ACE = { every: 0.26, speed: 1.17, pay: 2, bounty: 1.5 };
+/** The two on the board are two different things to do.  `quick`: a short one for less, with a drone in no hurry: a win to
+ * add to the streak and to the district's count.  `rich`: a long one for over twice as much, and a drone to match.
+ * `far`: how far its door is (metres, and so many more for each district on), and what that does to the pay and the pace.
+ * (Two that go the same way, to be carried together, are neither.)  Alike, whichever was nearer was the one to take. */
+export const SIZES = {
+  quick: { name: 'Quick run', short: 'Quick', far: [250, 340, 18], pay: 0.7, pace: 0.96 },
+  rich: { name: 'Big job', short: 'Big', far: [580, 730, 36], pay: 2.2, pace: 1.06 },
+};
 /** The most of a shift's pay there can be on one race. */
 const MOST_BET = 1 / 3;
 /** A wet shift: how much more it pays, and how much quicker the drones are for it (they do not mind the rain; a courier's walls are slick). */
 export const RAIN = { pay: 0.3, speed: 1.12 };
 /** ...and what a gale adds, on a dry day of the storm. */
 export const GALE = 0.1;
-/** How gently the drones go with a new courier: their first shift, their second and their third. */
-const ROOKIE = [0.74, 0.85, 0.93],
+/** How gently the drones go with a new courier: their first shift, their second, and so on until they do not. */
+const ROOKIE = [0.74, 0.82, 0.88, 0.93, 0.97],
   AT_IT = -1.4; // ...and how long before them the drone in their second race sets off (seconds)
 /** In a first shift nobody knows yet how quick this courier is, so each drone is as quick as the races before say they are: a
  * race that is won by a street with the drone out of sight teaches nothing, and nor does one that was never on.  `by`: how
  * many seconds they would beat it by if they flew just as they have so far; `less`: how much closer each win of the streak
  * makes it, and `least`: how close that gets.  `slow`, `quick`: never less than this of the district's own pace, or more. */
 const MEET = { by: 2.7, less: 0.3, least: 1.4, slow: 0.6, quick: 1.5, first: 0.8, keep: 0.55 };
-/** The last orders of a shift, one or the other: an ace with five times the pay on it, which is worth three deliveries to
- * the district, or an ordinary drone for four times it.  `wait`: how long there is to choose (seconds). */
-const LAST = { speed: 1.22, pay: 5, wait: 25, counts: 3, safe: 4 };
+/** The last orders of a shift, one or the other: an ace with four times the pay on it, which is worth three deliveries to
+ * the district, or an ordinary drone for three times it.  (At five and four one race with nothing to lose was a third of the shift.)  `wait`: how long there is to choose (seconds). */
+export const LAST = { speed: 1.22, pay: 4, wait: 25, counts: 3, safe: 3 };
 /** A door is in front of whoever takes its order: no further round than this from the way they came to it (its cosine). */
 const ONWARD = 0.25;
 /** ...and the order throws them at it as it is taken: how fast (m/s: at least, at most), how high, and how much clear air a way has to have. */
@@ -379,7 +396,12 @@ export class Dispatch {
     const r = this.run;
     if (this.lead)
       return this._place(this.player.pos, this.rnd, r.rnd, 30, () => false, { set: FIRST }) || this._place(this.player.pos, this.rnd, r.rnd, 8, () => false);
-    if (!this.deal) return this._place(this._from, this.rnd, r.rnd, 16, (q) => this._crowded(q), { by: this.board[0], ahead: this._ahead });
+    if (!this.deal)
+      return this._place(this._from, this.rnd, r.rnd, 16, (q) => this._crowded(q), {
+        by: this.board[0],
+        ahead: this._ahead,
+        sized: !r.daily && !this.coaching,
+      });
     // The daily is one deck, dealt the same to everyone: each order has dice of its own and starts from where the
     // order two before it ended (the first two from the start), never from where this courier happens to be.
     for (let guard = 0; guard < 6; guard++) {
@@ -404,14 +426,16 @@ export class Dispatch {
    * another order that is up; more often than not this one goes the same way, so the two can be taken together.
    * `ahead`: the way the courier will be going (an angle), for a pickup in front of them.
    */
-  _place(p, rnd, spot, most, crowded, { set = null, by = null, ahead = null, ace, plain = false, far = 1, near = NEAR } = {}) {
+  _place(p, rnd, spot, most, crowded, { set = null, by = null, ahead = null, ace, plain = false, far = 1, near = NEAR, sized = false, same = '' } = {}) {
     const r = this.run,
       L = this.L;
-    const type = set ? set.type : pickPackage(this.coaching ? FIRST_POOL[this.tally.strip.length < 3 ? 0 : 1] : this.pool, rnd),
+    const type = set ? set.type : same || pickPackage(this.coaching ? FIRST_POOL[this.tally.strip.length < 3 ? 0 : 1] : this.pool, rnd),
       [p0, p1] = set ? set.pick : near,
-      [d0, d1] = set ? set.drop : [(330 + 30 * L) * far, (540 + 45 * L) * far],
       where = set ? 'street' : 'any',
       together = !!by && rnd() < 0.55,
+      size = !sized || together ? '' : by?.size ? (by.size === 'quick' ? 'rich' : 'quick') : rnd() < 0.5 ? 'quick' : 'rich',
+      z = size && SIZES[size].far,
+      [d0, d1] = set ? set.drop : z ? [z[0] + z[2] * L, z[1] + z[2] * L] : [(330 + 30 * L) * far, (540 + 45 * L) * far],
       up = !this.bag.length && !r.daily ? clamp(this.player.pos.y + CLIMB, 14, 45) : 45; // nobody wants to start with a climb
     if (ace === undefined) ace = !set && !this.coaching && this.tally.delivered >= 1 && rnd() < ACE.every; // (nobody bets in their first shift)
     // hot food and coffee come out of a street-level shop door; the rest from wherever
@@ -471,7 +495,7 @@ export class Dispatch {
       if (drop && way !== null && !stain && !onward(p, pick, drop)) drop = null; // (no race opens by turning round)
       if (set && drop && !this.game.world.media.isHeld(drop.x, drop.z)) drop = null; // somewhere it will make a difference
     }
-    return pick && drop ? { type, pick, drop, sky, stain, ace: !!ace } : null;
+    return pick && drop ? { type, pick, drop, sky, stain, ace: !!ace, size: stain || sky ? '' : size } : null;
   }
   /** Whether there is open air between somebody at `p` (on their way up or down from it) and a pin at `q`. */
   _inSight(p, q) {
@@ -512,6 +536,7 @@ export class Dispatch {
         ? this._place(this._from, dice, dice, 24, crowded, {
             ahead: this._ahead,
             ace: special !== 'safe',
+            same: special === 'safe' && this.last ? this.last.type : '',
             plain: special === 'priority',
             far: special === 'last' ? 1.1 : 1,
             near: special === 'priority' ? NEAR : LAST_NEAR,
@@ -524,7 +549,7 @@ export class Dispatch {
     this.miss = 0;
     const grudge = special || this.lead || roll.ace ? 0 : this.grudge;
     if (grudge) this.grudge = 0;
-    const { type, pick, drop, sky, stain, ace } = roll,
+    const { type, pick, drop, sky, stain, ace, size = '' } = roll,
       def = PACKAGES[type],
       streets = this.world.streets;
     const o = {
@@ -533,6 +558,7 @@ export class Dispatch {
       def,
       sky,
       ace,
+      size, // 'quick', 'rich' or neither (SIZES)
       pick: { x: pick.x, y: pick.y, z: pick.z, addr: streets.describe(pick.x, pick.z) || 'Somewhere near here' },
       drop: { x: drop.x, y: drop.y, z: drop.z, addr: streets.describe(drop.x, drop.z) || 'Somewhere near here' },
       state: 'open',
@@ -557,10 +583,14 @@ export class Dispatch {
         free = isFreed(this.run.save, this.district);
       o.regular = pickRegular(this.district, (save.regulars ||= {}), free, this.crnd, busy, free ? 0.4 : 0.25);
     }
+    // (the two of a last call are one package and one fare, three times over or four: drawn apart, the bet could pay less than the sure thing)
+    const fare = def.pay + FARE.metre * o.dist;
+    if (o.last) this.lastFare ??= fare;
     o.pay =
-      (def.pay + FARE.metre * o.dist) *
+      (o.last ? this.lastFare : fare) *
       (1 + FARE.district * (L - 1)) *
       (sky ? FARE.sky : 1) *
+      (size ? SIZES[size].pay : 1) *
       this.rankPay *
       (o.safe ? LAST.safe : o.last ? LAST.pay : o.priority ? PRIORITY : ace ? ACE.pay : 1) *
       (this.raid?.stains.length ? RAID.pay : 1);
@@ -600,7 +630,16 @@ export class Dispatch {
     const easy = this.lead ? LEAD.pace : (ROOKIE[this.rookie] ?? 1),
       heat = 1 + HEAT.speed * Math.min(HEAT.max, Math.max(this.streak, o.grudge || 0)) - EASE.speed * (o.last ? Math.min(this.ease, this.ease0) : this.ease),
       late = 1 + RISE * (this.terms.has('haul') ? 3 : 1) * (1 - clamp(this.clock / SHIFT_TIME, 0, 1));
-    return DRONE.v[this.L - 1] * easy * heat * late * (this.rain ? RAIN.speed : 1) * o.def.drone * (o.last && o.ace ? LAST.speed : o.ace ? ACE.speed : 1);
+    return (
+      DRONE.v[this.L - 1] *
+      easy *
+      heat *
+      late *
+      (this.rain ? RAIN.speed : 1) *
+      o.def.drone *
+      (o.size ? SIZES[o.size].pace : 1) *
+      (o.last && o.ace ? LAST.speed : o.ace ? ACE.speed : 1)
+    );
   }
   /** ...and in a first shift: as quick as makes a race of it (MEET). */
   _meet(o) {
@@ -721,11 +760,17 @@ export class Dispatch {
     const f = this.focused;
     // (one thing to learn in a race: the drone in the second, as it is there to be flown at; the line to a door in the third)
     if (this.player.knockFull && this.tally.strip.length)
-      this._coach('ram', 'Flick up now: you go straight at the drone, and from this close it loses three seconds', 0, true, () => !!this.player.knockAt);
+      this._coach(
+        'ram',
+        'Flick up to hit it. The ring says how many seconds that costs it: once a race, and more the nearer the door',
+        0,
+        true,
+        () => !!this.player.knockAt,
+      );
     this.approach.update(dt, p.pos, f && f.state === 'carried' ? f.drop : null, f ? f.wall : 0);
     // a line can be thrown at the pin they are going for, once it is near.  (An order is only ever taken by going to it: a
     // press on the way past one, or away from it, is for the next wall)
-    p.doorFor = f ? (f.state === 'carried' ? f.drop : this._toward(f.pick, f.ace ? AIM.cos : AIM.near) ? f.pick : null) : null;
+    p.doorFor = f ? (f.state === 'carried' ? f.drop : !(f.ace && !f.last) && this._toward(f.pick, AIM.near) ? f.pick : null) : null; // (never at an ace's: a thumb held down for the next wall is no way to make a bet)
     if (p.doorAt && this.said.drop && this.tally.strip.length > 1)
       this._coach('door', 'Close to a pin, a press throws your line at it, round a corner if it has to', 0, true);
     // whose door is on the way to whose is settled for all of them before any is asked how far behind it is
@@ -763,8 +808,8 @@ export class Dispatch {
   }
 
   /**
-   * The bag is empty and the clock has run out: the last call.  Two orders go up, an ace's for five times the pay and an
-   * ordinary one for four, and taking either is the end of the other; with it over so is the shift.
+   * The bag is empty and the clock has run out: the last call.  Two orders go up, an ace's for four times the pay and an
+   * ordinary one for three, and taking either is the end of the other; with it over so is the shift.
    */
   _lastCall(dt) {
     const r = this.run;
@@ -776,7 +821,8 @@ export class Dispatch {
         const safe = this._newOrder('safe') || this._newOrder('safe');
         this.focusId = (safe || this.last).id;
         this.lastT = LAST.wait;
-        this.game.hud.banner('Last call', safe ? 'Take one: four times the pay, or five against an ace' : 'One more, for five times the pay', 'warn');
+        this.game.hud.hintT = 0; // (whatever was being said was about another order)
+        this.game.hud.banner('Last call', safe ? 'Take one: three times the pay, or four against an ace' : 'One more, for four times the pay', 'warn');
         this.game.audio.play('ring', 0.9);
         this.game.haptic(30);
         return;
@@ -843,6 +889,14 @@ export class Dispatch {
     if (o.state === 'carried' && m === 'ground' && !o.street && (o.flown || o.raced > 3) && !this.player.onRoof) {
       o.street = true;
       if (this.rule.jam && !o.last) this.run.pop('THE STREET: PAY CUT', '#ff705c');
+    }
+    if (o.state === 'carried' && !o.low) {
+      const p = this.player.pos;
+      if (p.y >= JAM.high) o.up = true;
+      else if ((o.up || o.raced > JAM.secs) && flat(p, o.drop) > JAM.door) {
+        o.low = true;
+        if (this.rule.jam && !o.last && !o.street) this.run.pop('TOO LOW: BONUS GONE', '#ff705c');
+      }
     }
     if (this.dark > 0) return; // its network is down: every one of them hangs where it was, and its time with it
     o.t += dt;
@@ -967,19 +1021,31 @@ export class Dispatch {
       const d = o.drone;
       if (!d || !d.e || d.e.dead || !d.racing) continue;
       if (d.hit && !(d.down <= 0 && d.downs < 2 && burns && !(free && d.margin > WON))) continue;
-      out.push((d.target ||= { key: o.id, pos: d.pos, r: 2.2, knock: (by, square) => this._knock(o, by, square), brace: (s) => d.brace(s) }));
+      out.push(
+        (d.target ||= {
+          key: o.id,
+          pos: d.pos,
+          r: 2.2,
+          knock: (by, square) => this._knock(o, by, square),
+          worth: (square) => this._worth(o, square),
+          brace: (s) => d.brace(s),
+        }),
+      );
       d.target.dear = !!d.hit; // (whatever boosts there are)
     }
     if (this.payroll && !this.payroll.leaving) out.push(this.payroll.target);
     return out;
   }
 
+  /** The seconds a hit would cost an order's drone, as it stands. */
+  _worth(o, square) {
+    return hitWorth(o.drone, square, this.run.mods.bumper ? WRECK : 0, this.terms.has('shell') ? SHELL : 0);
+  }
   /** A drone has been hit: out of the race for a few seconds, once each (and once more for a burned boost). */
   _knock(o, by, square = true) {
     const d = o.drone,
       r = this.run,
-      more = r.mods.bumper, // Wrecking Ball
-      down = (this.terms.has('shell') ? SHELL : DOWN) * (more ? 2 : 1) * (square ? 1 : 0.5);
+      down = this._worth(o, square);
     d.knock(down, by);
     d.downs = (d.downs || 0) + 1;
     d.e.flash = 0.25;
@@ -1238,7 +1304,7 @@ export class Dispatch {
     r.callsDone++;
     t.strip.push(o.last && o.ace ? 'a' : photo ? 'p' : 'd');
     if (!this.lead) {
-      this.streak = Math.min(HEAT.max, Math.max(this.streak, o.grudge) + 1 + (lead >= HEAT.clear && !this.coaching ? 1 : 0)); // (a first shift is for finding out how it goes, not for running up a streak the second has to live with)
+      this.streak = Math.min(HEAT.max, Math.max(this.streak, o.grudge) + this._wins(lead)); // (a first shift is for finding out how it goes, not for running up a streak the second has to live with)
       this.ease = Math.max(0, this.ease - 1);
       t.streak = Math.max(t.streak, this.streak);
     }
@@ -1253,11 +1319,23 @@ export class Dispatch {
     // the win, in two places and each thing said once: what it paid and by how much in the middle of the screen, and on
     // the sign, where the race was, what kind of a win it was and what the next one is worth for it
     const by = (lead < 9.95 ? lead.toFixed(1) : Math.round(lead)) + ' s ahead',
-      twice = lead >= HEAT.clear && !this.coaching && !o.last;
+      wins = o.last ? 1 : this._wins(lead);
     this.won = {
       t: o.last ? 2.4 : 1.6,
-      a: o.last ? (o.ace ? 'Beat the ace' : 'Last call won') : o.grudge ? 'Streak won back' : photo ? 'Photo finish' : twice ? 'Clear win' : 'Delivered',
-      b: twice ? 'Counts as two' : did || cond ? (did || cond)[0].toUpperCase() + (did || cond).slice(1) : o.drop.addr,
+      a: o.last
+        ? o.ace
+          ? 'Beat the ace'
+          : 'Last call won'
+        : o.grudge
+          ? 'Streak won back'
+          : photo
+            ? 'Photo finish'
+            : wins > 2
+              ? 'Runaway win'
+              : wins > 1
+                ? 'Clear win'
+                : 'Delivered',
+      b: wins > 1 ? 'Counts as ' + (wins > 2 ? 'three' : 'two') : did || cond ? (did || cond)[0].toUpperCase() + (did || cond).slice(1) : o.drop.addr,
       by,
       pay: Math.round(paid),
       heat: !this.lead && this.streak > 1 && !o.last ? this.streak : 0,
@@ -1448,7 +1526,7 @@ export class Dispatch {
   _ruleK(o) {
     if (o.last) return 1;
     const market = this.rule.market ? (o.value ?? Math.max(MARKET.low, MARKET.top - MARKET.rate * o.faded)) : 1;
-    return market * (this.rule.jam ? JAM[o.street ? 1 : 0] : 1) * (this.rule.roofs && o.drop.y > ROOF.any ? ROOF.pay : 1);
+    return market * (this.rule.jam ? (o.street ? JAM.street : o.low ? 1 : JAM.clear) : 1) * (this.rule.roofs && o.drop.y > ROOF.any ? ROOF.pay : 1);
   }
   /** What the race mods add to its pay, as a share of what it pays with the streak on it; `lead`: how far ahead of the drone it is handed over. */
   _modK(o, lead = 0) {
@@ -1653,10 +1731,7 @@ export class Dispatch {
       bad: true,
       t: 2,
       a: what,
-      b:
-        [paid ? '−' + paid + ' tips' : '', again ? (paid ? 'a rematch is coming' : 'Rematch coming: win your ' + had + ' back') : how]
-          .filter(Boolean)
-          .join(' · ') || o.drop.addr,
+      b: [paid ? '−' + paid + ' tips' : '', again ? (paid ? 'rematch' : 'Rematch for your ' + had) : how].filter(Boolean).join(' · ') || o.drop.addr,
       heat: had > 1 ? this.streak : 0,
       from: had > 1 ? had : 0,
     };
@@ -1664,6 +1739,10 @@ export class Dispatch {
     if (again) this.grudge = Math.max(this.grudge, had); // (it will be back; and with two lost together, for what there was before the first)
     this._keep();
     this._clear(this.player.pos);
+  }
+  /** How many wins one by so many seconds is worth to the streak: the further out of the drones' reach, the sooner they are quicker. */
+  _wins(lead) {
+    return this.coaching || lead < HEAT.clear ? 1 : lead < HEAT.street ? 2 : 3;
   }
   /** How a race was lost: by how many seconds, and what the time went on. */
   _why(o) {

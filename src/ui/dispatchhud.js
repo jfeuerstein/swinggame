@@ -11,7 +11,7 @@ import { icon } from './icons.js';
 import { fmtTime, clamp } from '../core/util.js';
 import { view } from '../core/viewport.js';
 import { CONDITION } from '../game/packages.js';
-import { times } from '../game/dispatch.js';
+import { times, LAST, SIZES } from '../game/dispatch.js';
 
 /** A lead, in whole seconds, as the sign has it. */
 const secs = (s) => (Math.round(s) ? (s > 0 ? '+' : '−') + Math.abs(Math.round(s)) + ' s' : 'level');
@@ -113,6 +113,7 @@ export class DispatchHud {
         this.fWhat.textContent = won.b;
         this.fDist.textContent = this.fCond.textContent = '';
         this.fEta.textContent = won.heat ? times(won.heat) : '';
+        this.fPay.classList.remove('two');
         this.fPay.textContent = won.heat ? 'Streak ' + (won.from ? won.from + ' to ' : '') + won.heat : '';
         c.noteT = 0;
         this.hud.flag('noteOff', this.fNote, 'hide', true);
@@ -158,11 +159,22 @@ export class DispatchHud {
       if (c.noteT > 0 && g.state === 'play' && !aside) c.noteT -= dt;
       this.hud.flag('noteOff', this.fNote, 'hide', aside || !(c.noteT > 0));
       // before it is taken, what it is; from then on what it asks for, and the bonus that has earned so far
-      let what = (o.last ? 'Last call · ' : o.grudge ? 'Rematch · ' : o.priority ? 'Priority · ' : o.ace ? 'Ace · ' : '') + o.def.name,
+      let what =
+          (o.last
+            ? 'Last call · '
+            : o.grudge
+              ? 'Rematch · '
+              : o.priority
+                ? 'Priority · '
+                : o.ace
+                  ? 'Ace · '
+                  : o.size && !carried
+                    ? SIZES[o.size].short + ' · '
+                    : '') + o.def.name,
         some = 0;
-      const odds = o.ace && !carried && !o.last ? D.odds(o) : null; // (a bet: how the last few races would have gone against it)
-      if (o.grudge && !carried) what = 'Win your streak of ' + o.grudge + ' back';
-      if (odds) what = 'Win ' + odds + ' in 10'; // (short: beside both halves of a bet there is room for no more)
+      const odds = (o.ace || o.last) && !carried ? D.odds(o) : null; // (a bet: how the last few races would have gone against it)
+      if (o.grudge && !carried) what = 'Win back your ' + o.grudge;
+      if (odds) what = 'Win ' + odds + ' in 10' + (o.last && o.ace ? ' · counts ' + LAST.counts : ''); // (short: beside both halves of a bet there is room for no more)
       if (carried && o.parcel) {
         const pc = o.parcel;
         some = pc.bonus;
@@ -173,6 +185,7 @@ export class DispatchHud {
       if (c.what !== what) {
         c.what = what;
         this.fWhat.textContent = what + ' · ';
+        this.fWhat.parentNode.classList.toggle('long', what.length > 17); // (drawn narrower: cut short, it is the distance that goes)
         // something done that it asked for: the line says so
         if (some > (c.some || 0) + 0.02) {
           this.fWhat.classList.remove('hit');
@@ -187,7 +200,11 @@ export class DispatchHud {
         pk = bet(Math.round(q.pay) + (q.extra >= 1 ? ' +' + Math.round(q.extra) : ''), D.owes(o));
       if (c.fpay !== pk) {
         c.fpay = pk;
-        this.fPay.replaceChildren(icon('coin'), ' ' + pk);
+        // (a bet is what there is to win over what there is to lose: side by side they left no room for how far it is)
+        const two = D.owes(o) && pk.includes(' ') ? pk.split(' ') : null;
+        this.fPay.classList.toggle('two', !!two);
+        if (two) this.fPay.replaceChildren(two[0], h('em', {}, two[1]));
+        else this.fPay.replaceChildren(icon('coin'), ' ' + pk);
       }
       const dx = s.x - p.pos.x,
         dz = s.z - p.pos.z,
@@ -299,7 +316,13 @@ export class DispatchHud {
           owe = D.owes(q);
         // (in a race it is one number: what it would pay, or how the other race stands)
         b.children[1].firstChild.textContent = racing && mine ? '' : owe ? bet(sum, owe) : (both ? '+' : '') + sum;
-        b.children[1].lastChild.textContent = mine ? (D.dark > 0 ? 'Stuck' : secs(then)) : racing ? 'then ' + secs(then) : far + ' m';
+        b.children[1].lastChild.textContent = mine
+          ? D.dark > 0
+            ? 'Stuck'
+            : secs(then)
+          : racing
+            ? 'then ' + secs(then)
+            : (q.size ? SIZES[q.size].short + ' · ' : '') + far + ' m';
         to.style.transform = 'rotate(' + (Math.atan2(dx, -dz) + g.cam.yaw).toFixed(2) + 'rad)';
         b.classList.toggle('soon', mine ? then < 0 && !(D.dark > 0) : way && then < WITHIN);
         b.classList.toggle('way', way);
@@ -319,12 +342,20 @@ export class DispatchHud {
   _offer(D, q, b) {
     const pay = D.quote(q),
       owe = D.owes(q),
-      odds = q.ace && !q.last ? D.odds(q) : null;
+      odds = q.ace || q.last ? D.odds(q) : null;
     return {
       q,
       b,
       up: bet(Math.round(pay.pay), owe),
-      sub: q.last ? 'Last call' : q.grudge ? 'Rematch' : odds ? 'Win ' + odds + ' in 10' : q.def.name,
+      sub: q.grudge
+        ? 'Rematch'
+        : odds
+          ? 'Win ' + odds + ' in 10' + (q.last && q.ace ? ' · counts ' + LAST.counts : '')
+          : q.last
+            ? 'Last call'
+            : q.size
+              ? SIZES[q.size].name
+              : q.def.name,
       bad: (q.ace && !q.last) || !!q.grudge,
     };
   }
@@ -334,7 +365,9 @@ export class DispatchHud {
    * ring in the street (entities.js).
    */
   _price(list, D, o) {
-    const w = this.hud.banTop;
+    const w = this.hud.banTop,
+      p = this.game.player.pos,
+      me = (this._me ||= { x: 0, y: 0 });
     let n = 0,
       ring = null,
       at = null;
@@ -349,6 +382,8 @@ export class DispatchHud {
         for (let i = 0; i < n; i++) if (Math.abs(this.tags[i].x - q.x) < 96 && Math.abs(this.tags[i].y - q.y) < 46) q.y = this.tags[i].y - 46;
         show = !q.edge && !(this.hud.bannerT > 0 && w && q.y < this.hud.banBottom + 40);
         // (nor over what is being said in the middle: what a win paid is read before what the next one would)
+        // (nor on the courier: the one being flown at has it on the sign, and the other on its chip)
+        if (show && this.hud.project(p.x, p.y + 1, p.z, me) && Math.abs(q.x - me.x) < 80 && q.y > me.y - 40 && q.y < me.y + 75) show = false;
         if (show && this.game.run.sayT > 0) under = Math.abs(q.x - view.w / 2) < 170 && q.y > view.h * 0.33 - 50 && q.y < view.h * 0.41 + 70;
         if (show && !under) {
           t.el.style.transform = `translate(${q.x.toFixed(0)}px,${q.y.toFixed(0)}px)`;

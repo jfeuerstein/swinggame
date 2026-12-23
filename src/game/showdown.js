@@ -12,14 +12,13 @@ import { clamp } from '../core/util.js';
 import { Boards } from './boards.js';
 import { ORDER, RANK, district, isFreed, rulesOf } from './campaign.js';
 import { Racer, asFlown } from './racer.js';
+import { hitWorth, WRECK } from './knock.js';
 import { Approach, wallOn } from './approach.js';
 
 const STOPS = [5, 5, 5, 7, 7, 7];
 /** What a stop taken from the flagship pays, and winning the race (each a little more in the later districts). */
 const STOP_PAY = 15,
   WIN_PAY = 50;
-/** Seconds a flagship that has been hit is out of it for. */
-const DOWN = 3;
 const REACH = 13,
   REACH_H = 34;
 /** What each flagship is good for, as the crow flies (m/s: a courier never stops between stops, so more than a drone);
@@ -47,7 +46,7 @@ export const RULES = {
   midtown: { name: 'Opening night', text: 'A straight race. Knock it and it loses its place' },
   chelsea: { name: 'High line', text: 'Every stop is up on a roof', high: true },
   downtown: { name: 'Gridlock', text: 'The streets are jammed. Stay off them', jam: true },
-  fidi: { name: 'Compound interest', text: 'Each stop it takes makes it quicker', interest: true },
+  fidi: { name: 'Compound interest', text: 'Each stop it takes makes it quicker', interest: true, press: 0.08 },
   uptown: { name: 'Storm front', text: 'Rain, and no marker. Follow the searchlight', rain: true, dark: true },
   harlem: { name: 'The whole board', text: 'Jammed streets, rain, and it gets quicker', jam: true, rain: true, rise: 0.03, press: 0.2 },
 };
@@ -217,7 +216,7 @@ export class Showdown {
       mine = asFlown(p, st),
       crow = clamp(asFlown(from, st), mine - LEAD, mine + LEAD),
       wall = wallOn(this.game.world, p, st),
-      press = this.rule.interest ? 0 : (this.rule.press || PRESS) * (this.mine - this.theirs);
+      press = (this.rule.press || PRESS) * (this.mine - this.theirs);
     this.racer = new Racer(this.game.world, from, st, crow / (this.v * (1 + press)) + 0.6 + wall, {
       from,
       grid: 0,
@@ -240,7 +239,15 @@ export class Showdown {
     if (this.done || !this.boss) return;
     this.boards?.update(dt);
     if (this.boss && !this.target)
-      this.target = { key: 'boss', pos: this.boss.pos, r: 5, reach: 46, brace: (s) => this.racer.brace(s), knock: (by, square) => this._knock(by, square) };
+      this.target = {
+        key: 'boss',
+        pos: this.boss.pos,
+        r: 5,
+        reach: 46,
+        brace: (s) => this.racer.brace(s),
+        knock: (by, square) => this._knock(by, square),
+        worth: (square) => this._worth(square),
+      };
     if (this.count > 0) {
       const before = Math.ceil(this.count);
       this.count -= dt;
@@ -283,11 +290,14 @@ export class Showdown {
     if (dx * dx + dz * dz < REACH * REACH && dy > -4 && dy < REACH_H) this._claim('me');
   }
 
+  _worth(square) {
+    return hitWorth(this.racer, square, this.run.mods.bumper ? WRECK : 0);
+  }
   /** Hit with a boost, a flagship loses a few seconds: once for every stop. */
   _knock(by, square = true) {
     const r = this.run;
     this.knocked = this.live;
-    const down = DOWN * (r.mods.bumper ? 2 : 1) * (square ? 1 : 0.5); // Wrecking Ball; and half of it from far off
+    const down = this._worth(square);
     this.racer.knock(down, by && { x: by.x * 0.4, z: by.z * 0.4 }); // (it is a big thing to send anywhere)
     this.boss.flash = 0.3;
     r.addCoins(8);
@@ -322,7 +332,7 @@ export class Showdown {
       g.audio.play('deny', 0.6);
     }
     // Compound interest: the flagship banks every stop it takes, and loses a little for each one you take
-    if (this.rule.interest) this.v *= who === 'me' ? 0.97 : 1.07;
+    if (this.rule.interest) this.v *= who === 'me' ? 0.97 : 1.04; // (and it still eases off when it is ahead: at more than that, the first two stops decided the rest)
     if (this.rule.rise) this.v *= 1 + this.rule.rise;
     this.live++;
     if (this.mine >= this.need) return this._finish(true);
