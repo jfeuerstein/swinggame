@@ -49,7 +49,8 @@ python3 -m http.server 8080        # then open http://localhost:8080
 | **Flick up** | Air boost · jump from ground or wall |
 | **Flick down** | Drop straight down onto a pin (hold on the way down to catch a line for a speed burst) · on the ground, a power slide (jump out of it for a long jump) |
 | **Swipe sideways** (in the air, quick stroke and lift) | A trick: a corkscrew that way, a switch flip the other way (swiped off a line, it lets go into the trick). Chain them, then catch a line, a wall or the ground to bank the chain; land mid-whip and you bail |
-| **Tap** | Zip to a ledge (the line flies out, hauls you up and over onto the roof; hold on the way and you spring off it, the way you were flying and as fast) · on the ground, jump · just before touching down, roll out of the landing with your speed (it saves a fragile package too) · on a washing line, hop off |
+| **Tap** | Zip to a ledge (the line flies out, hauls you up and over onto the roof; tap again as its mark goes gold and you launch off it, faster and higher, the way you steer; a thumb left down launches too, untimed) · with no ledge about, a short pull forward on a line · on the ground, jump · just before touching down, roll out of the landing with your speed (it saves a fragile package too) · on a washing line, hop off |
+| **Swipe or flick on the way up a zip** | Heard: a swipe launches you off the ledge into the trick, a flick up launches, a flick down lets go and dives |
 | **Drag up / down on a held line** | Reel in (a tighter, faster arc) / let out (lower, down to cab-roof height) |
 | **Steer toward a marked corner** (holding, at speed) | Corner whip: your line goes onto the corner and slings you round it onto the cross street |
 | **Drag down on a wall** | Cling where you are · then swipe to kick off that way |
@@ -330,6 +331,7 @@ node tools/test/clutter.js              # no frame is ever mostly one flat colou
 node tools/test/visual.js [outDir]      # the same 34 camera set-ups every run (every district by day and night too) (ONLY=hub,trick to pick some): PNGs, a contact sheet, draw calls and triangles
 node tools/test/world.js                # the open city: content counts and placement, discovery, every job type, the ring races' start gate, the Summit Runs, cab surfing, the City tab's district pages, fast travel, map, clock
 node tools/test/cues.js                 # move cues: each shows while its move works (a tap on the roll cue rolls, a press on the awning cue sinks in, a tap on the zip cue zips to the marked ledge), fading as you learn; the zip hauls smoothly onto the roof it was aimed at, and holding launches, only at the ledge and with the speed you came with; the ledge stays marked; the corner whip marked, then smooth round onto the cross street, with no camera cut
+node tools/test/chain.js                # one move handed on to the next: a launch timed on the gold and steered, what is asked for in the middle of a zip or a whip, a fresh press answered at once, a pull where there is no ledge, wall runs that keep their pace, leaps off walls and roofs, and swinging still the quickest way about
 node tools/test/surfaces.js             # the city's surfaces: washing lines, awnings, crowns, jibs, spires, corner whips, reeling, clinging and kicking, rolls, the tempo, steam, the courses (Summit Runs included) and their ghosts
 node tools/test/moves.js                # movement regressions: overhangs, step-downs, landings, taps, pauses, frame-rate independence, wall climbs to the roof, slides, trick chains and bails, real gestures
 node tools/test/perf.js                 # shaders all compiled at load, nothing drawn behind opaque screens, traffic uploads, auto-quality vs a 30 Hz cap, the scene budget over Bryant Park, a second of the performance test
@@ -341,7 +343,7 @@ node tools/test/media.js                # the district map covers every neighbou
 node tools/test/art.js                  # streets only at grade, junction setbacks, building variety, SoHo lofts, pedestrians fading in and out, pigeons, wall art, every crew model, lettering kept clear of banners, the play camera's aspect
 ```
 
-`.github/workflows/test.yml` runs unit, world, moves, surfaces, control, facing, perf, audio, platform, offline, art, media, shiftflow, dispatch, again, cues, clutter and a11y on every pull request, as three jobs side by side (core, art and media), since some hosted runners draw software WebGL several times slower than others. The bots are blunt (the shift autopilot steers straight at the pin, so `shiftflow.js` scripts the courier and `dispatch.js` races a kinematic one instead), so read them as regression checks, not balance verdicts.
+`.github/workflows/test.yml` runs unit, world, moves, chain, surfaces, control, facing, perf, audio, platform, offline, art, media, shiftflow, dispatch, again, cues, clutter and a11y on every pull request, as three jobs side by side (core, art and media), since some hosted runners draw software WebGL several times slower than others. The bots are blunt (the shift autopilot steers straight at the pin, so `shiftflow.js` scripts the courier and `dispatch.js` races a kinematic one instead), so read them as regression checks, not balance verdicts.
 
 ### Formatting
 

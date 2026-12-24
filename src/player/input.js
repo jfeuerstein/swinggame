@@ -15,6 +15,7 @@ export class Input {
     this.steer = 0; // -1..1
     this.lift = 0; // -1..1 vertical stick (up = +1), used for wall running / camera
     this.events = []; // queued one-shot intents: 'tap' | 'boost' | 'dive'
+    this.down = false; // a thumb has just been put down (what it turns out to be takes a moment more, and a jump is timed by this)
     this.enabled = true;
     this.onGesture = null; // (kind: 'down' | 'up' | 'flick') called inside the real touch event, so haptics are allowed
     this.touch = null; // active pointer state (for the on-screen stick visual)
@@ -56,6 +57,7 @@ export class Input {
       } catch (_) {
         /* synthetic events */
       }
+      this.down = true;
       if (this.onGesture) this.onGesture('down');
       e.preventDefault();
     };
@@ -143,6 +145,7 @@ export class Input {
       if (e.repeat) return;
       this._keys[e.code] = true;
       if (!this.enabled) return;
+      if (['Space', 'KeyW', 'ArrowUp', 'KeyE', 'Enter'].includes(e.code)) this.down = true;
       if (e.code === 'KeyW' || e.code === 'ArrowUp') this.events.push('boost');
       if (e.code === 'KeyS' || e.code === 'ArrowDown') this.events.push('dive');
       if (e.code === 'KeyE' || e.code === 'Enter') this.events.push('tap');
@@ -207,11 +210,13 @@ export class Input {
     this.events = this._spare || [];
     this.events.length = 0;
     this._spare = e;
+    this.down = false;
     return e;
   }
   reset() {
     this.events.length = 0;
     this.touch = null;
+    this.down = false;
     this.hold = false;
     this.steer = 0;
   }

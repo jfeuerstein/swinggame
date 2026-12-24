@@ -362,21 +362,39 @@ export class ChaseCamera {
       tz += p.wallN.z * out;
     }
     // the acceleration lag must never push the aim point inside a building
-    if (this.city.solidAt(tx, ty, tz)) {
+    // (nor past the end of a wall they were just beside, from where it looks back at the wall's end from a step away)
+    if (
+      this.city.solidAt(tx, ty, tz) ||
+      (this.city.raycast(tx, ty, tz, -fx, -fy, -fz, 3, _hit, true) &&
+        !this.city.raycast(this.focus.x, this.focus.y + lift, this.focus.z, -fx, -fy, -fz, 3, _hit, true))
+    ) {
       tx = this.focus.x;
       ty = this.focus.y + lift;
       tz = this.focus.z;
     }
     if (sp > 40 && motion > 0.5) this.shake = Math.max(this.shake, (sp - 40) * 0.006); // wind buffet at speed
-    let d = this.dist;
+    let d = this.dist,
+      mid = d; // (what the ray down the middle leaves it)
     // keep the camera out of buildings: three rays (centre and either side) so corners ease the camera in instead of popping it
     const rx = cy,
       rz = -sy;
     for (const o of [0, -0.7, 0.7]) {
-      if (o && this.city.solidAt(tx + rx * o, ty, tz + rz * o)) continue; // (beside a wall: a ray that starts in it says nothing)
+      if (o) {
+        // Beside a wall, a ray that starts in it says nothing; nor does one from just past the end of it, which looks back at
+        // the wall's end from a step away (off the end of a wall run, that threw the camera ten metres in at once)
+        const at = (this.beside ||= {})[o];
+        if (this.city.solidAt(tx + rx * o, ty, tz + rz * o)) {
+          this.beside[o] = { x: tx, z: tz };
+          continue;
+        }
+        if (at && Math.hypot(tx - at.x, tz - at.z) < d + 2) continue;
+        this.beside[o] = null;
+      }
       if (this.city.raycast(tx + rx * o, ty, tz + rz * o, -fx, -fy, -fz, d + 0.6, _hit, true)) d = Math.max(1.2, Math.min(d, _hit.t - 0.5));
+      if (!o) mid = d;
     }
-    this.dcur = this.dcur === undefined ? d : d < this.dcur ? (d < this.dcur - 2 ? d : damp(this.dcur, d, 18, dt)) : damp(this.dcur, d, 4, dt);
+    // (only a wall straight behind them brings it in at once: there is no easing through a building)
+    this.dcur = this.dcur === undefined ? d : d < this.dcur ? (mid < this.dcur - 2 ? mid : damp(this.dcur, d, 18, dt)) : damp(this.dcur, d, 4, dt);
     d = this.dcur;
     cam.position.set(tx - fx * d, ty - fy * d, tz - fz * d);
     // ...and the hero must be visible from there: a ray from the hero's chest catches roof edges the aim-point ray misses

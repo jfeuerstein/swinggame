@@ -108,6 +108,7 @@ export class SurfaceMoves {
     this.swingLock = 0.16;
     this.railCd = 0.4;
     this.lineBlocked = false;
+    this._keepBeat();
     this.emit('railOff', how, r.t);
   }
 
@@ -195,6 +196,7 @@ export class SurfaceMoves {
     this.swingLock = 0.2;
     this.lineBlocked = !!this.holdNow; // the press went into the bounce: lift and press again for a line
     const n = this.bounceN || 1;
+    this._keepBeat();
     this._link('bounce', BOUNCE_NAMES[Math.min(n, BOUNCE_NAMES.length) - 1]);
     this.emit('bounce', ph.pd, ph.deep, n, up);
     this.padHit = null;
@@ -433,6 +435,7 @@ export class SurfaceMoves {
       this.floatT = 0.35;
       this.swingLock = 0.3;
       this._link('whip');
+      this._keepBeat();
       this.emit('whip', w.side);
     } else {
       this.swingLock = 0.1;

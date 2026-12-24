@@ -34,7 +34,7 @@ const HOW = [
   ['release', 'Let go on the upswing', 'A well-timed release is a perfect: more speed, and more Flow.'],
   ['up', 'Flick up', 'Boost in the air. Jump from the ground or off a wall.'],
   ['down', 'Flick down', 'Dive onto a pin. Hold on the way down to catch a line out of the fall.'],
-  ['tap', 'Tap', 'Zip to a ledge. On the street, tap to jump, then hold to swing.'],
+  ['tap', 'Tap', 'Zip to a ledge, and tap again as its mark goes gold to launch off it. With no ledge about, a pull forward. On the street, jump.'],
   ['corner', 'Steer at a marked corner', 'Your line goes onto the corner and slings you round it, onto the cross street.'],
 ];
 const JOB = [

@@ -3,6 +3,15 @@
 import { clamp } from '../core/util.js';
 import { STEP_DOWN, LIP, R, WALK, JOG, MANTLE, _res, _hit } from './physics.js';
 
+/** Off the edge of a roof at a run: a leap, and not a fall.  (It went over like anything pushed off a table.) */
+const LEAP = {
+  from: 11, // at least this fast (m/s),
+  drop: 6, // with at least this far down in front of them (m: down onto the next roof they only step),
+  up: 7.5, // up (m/s), and
+  on: 2, // on, by this much more than they were running
+  rest: 0.28, // and a thumb left down takes no line before this (seconds): it is a leap first, and then a swing
+};
+
 export class GroundMoves {
   /** Flick down on the ground: drop into a fast, low slide (jump out of it for a long jump). */
   _powerSlide() {
@@ -183,12 +192,19 @@ export class GroundMoves {
       this.mode = 'air';
       this.airTime = 0;
       this.modeTime = 0;
-      v.y = 1.5;
-      this.swingLock = 0.1;
+      const run = Math.hypot(v.x, v.z),
+        leap = hold && !this.sliding && run > LEAP.from && drop > LEAP.drop && inp.lift > -0.4;
+      v.y = leap ? LEAP.up : 1.5;
+      if (leap) {
+        v.x *= 1 + LEAP.on / run;
+        v.z *= 1 + LEAP.on / run;
+        this.floatT = 0.3;
+      }
+      this.swingLock = leap ? LEAP.rest : 0.1;
       // Stepping off an edge is not a request to swing.  Only a committed run
       // off a roof carries the hold into a line; otherwise press again.
       this._exitSurface(hold);
-      this.emit('ledge');
+      this.emit('ledge', leap);
     } else this.onRoof = _res.roof;
   }
 

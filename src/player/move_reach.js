@@ -75,6 +75,14 @@ const LAUNCH = {
   slow: 20, // (down to this, m/s), and
   haul: 30, // the line for it hauls no faster than this, or than they were going (m/s)
   rest: 0.5, // a thumb left down takes no line before this (seconds): the top of the launch is theirs
+  // Timed: a thumb put down as they get to the ledge, and not one that has been down all along (src/player/move_chain.js)
+  early: 0.2, // from this long before they are there (seconds; the line goes gold for it),
+  late: 0.18, // to this long after
+  best: 8, // it is this much faster than they came (m/s),
+  bestLeast: 30, // no slower than this, and
+  bestMost: 44, // no faster,
+  bestUp: 17.5, // it goes higher, and
+  bestTire: 0.85, // one after another they tire less
 };
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
@@ -454,7 +462,15 @@ export class ReachMoves {
       inz: this.vel.z,
       off: -1, // how long they have been springing off for (seconds; not yet)
       lx: 0, // and the velocity they are off at
+      ly: 0,
       lz: 0,
+      // jumping off it (src/player/move_chain.js)
+      now: false, // whether this is the moment for it: the line is gold
+      pressed: false, // whether the thumb has been put down on the way,
+      go: false, // whether they are to be sprung off whether it stays down or not,
+      timed: false, // and whether it was put down at the right moment
+      turned: 0, // how far round they have turned on the way (radians)
+      thereT: -1, // how long ago they got to the ledge (seconds; not yet)
     };
     this.offer = null;
     this.zipShot = 0;
@@ -475,7 +491,7 @@ export class ReachMoves {
     z.t += h;
     // holding, it is a launch they are after, and they go on facing the way they were flying; or else
     // face where you are going over (the landing spot), once it is not straight above or below
-    const spring = (hold || this.zipLaunch) && !z.door,
+    const spring = (hold || this.zipLaunch || z.go) && !z.door,
       hx = t.x - p.x,
       hz = t.z - p.z;
     if (hx * hx + hz * hz > 2 && !spring) this.heading += angDiff(this.heading, Math.atan2(-hx, -hz)) * Math.min(1, 8 * h);
@@ -500,7 +516,12 @@ export class ReachMoves {
     // (At the ledge, that is, and not anywhere that is higher than it: a ledge below was sprung off from fifty metres away)
     const near = Math.hypot(z.ax - p.x, z.az - p.z),
       there = near < LAUNCH.near && (lip ? p.y > z.ay - 0.3 || Math.hypot(near, z.ay - p.y) < 2.2 : Math.abs(z.ay - p.y) < LAUNCH.near);
-    if (there && spring) return this._spring();
+    if (z.thereT >= 0) z.thereT += h;
+    else if (there) z.thereT = 0;
+    // the moment to jump off it: from just before they get there, at the speed they are coming in at, to just after
+    const lack = Math.max(0, Math.hypot(near, z.ay - p.y) - LAUNCH.near) / Math.max(8, v.length());
+    z.now = !z.door && z.off < 0 && (z.thereT >= 0 ? z.thereT < LAUNCH.late : lack < LAUNCH.early);
+    if (spring && (there || (z.go && z.over))) return this._spring();
     if (there && lip) z.over = true;
     const ax = z.over ? t.x : z.ax,
       ay = z.over ? t.y + 0.9 : z.ay + (spring && !lip ? 1.6 : 0), // (off an open roof it is sprung from just over it)
@@ -573,9 +594,11 @@ export class ReachMoves {
     const z = this.zipS,
       lip = z.lip,
       came = Math.hypot(z.inx, z.inz),
-      fly = came > 8 ? LAUNCH.fly / came : 0; // (hanging in the air they were going nowhere: it is where they face)
-    let x = z.inx * fly + this.fx * LAUNCH.face,
-      y = z.inz * fly + this.fz * LAUNCH.face,
+      fly = came > 8 ? LAUNCH.fly / came : 0, // (hanging in the air they were going nowhere: it is where they face)
+      c = Math.cos(z.turned), // (and turned on the way up, the way they were flying turns with them)
+      s = Math.sin(z.turned);
+    let x = (z.inx * c + z.inz * s) * fly + this.fx * LAUNCH.face,
+      y = (z.inz * c - z.inx * s) * fly + this.fz * LAUNCH.face,
       l = Math.hypot(x, y) || 1;
     x /= l;
     y /= l;
@@ -588,10 +611,17 @@ export class ReachMoves {
       y /= l;
     }
     const n = this.sprung++,
-      out = n ? Math.max(LAUNCH.slow, Math.min(came, LAUNCH.most) * LAUNCH.tire) : clamp(came + LAUNCH.more, LAUNCH.least, LAUNCH.most);
+      t = z.timed,
+      out = n
+        ? Math.max(LAUNCH.slow, Math.min(came, LAUNCH.most) * (t ? LAUNCH.bestTire : LAUNCH.tire))
+        : t
+          ? clamp(came + LAUNCH.best, LAUNCH.bestLeast, LAUNCH.bestMost)
+          : clamp(came + LAUNCH.more, LAUNCH.least, LAUNCH.most);
     z.lx = x * out;
+    z.ly = t ? LAUNCH.bestUp : LAUNCH.up;
     z.lz = y * out;
     z.off = 0;
+    z.now = false;
   }
   /** Springing off: the haul bent up and on into the launch, and then they are away. */
   _springing(h) {
@@ -599,13 +629,19 @@ export class ReachMoves {
       v = this.vel,
       k = 1 - Math.exp(-LAUNCH.bend * h);
     v.x += (z.lx - v.x) * k;
-    v.y += (LAUNCH.up - v.y) * k;
+    v.y += (z.ly - v.y) * k;
     v.z += (z.lz - v.z) * k;
     this._zipMove(h);
     if (this.mode !== 'zip' || (z.off += h) < LAUNCH.secs) return;
     this._offLine(LAUNCH.rest);
     this.heading += angDiff(this.heading, Math.atan2(-v.x, -v.z)) * 0.5;
-    this.emit('launch');
+    this.floatT = z.timed ? 0.6 : 0.4; // a beat of hang time at the top of it, as off a line
+    // it is a beat like any other: timed, it counts as a release that was
+    if (z.timed) {
+      this._beat(true, false);
+      this._link('launch');
+    } else this._keepBeat();
+    this.emit('launch', false, z.timed);
   }
   /** Off a zip's line and into the air; no other line for `rest` seconds. */
   _offLine(rest) {

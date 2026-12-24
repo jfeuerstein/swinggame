@@ -782,8 +782,8 @@ export class Hud {
           // (nor across a headline)
           top = Math.max(H * 0.26, Math.max(this._stackBottom(), this.bannerT > 0 ? this.banBottom : 0) + 12 + (this.cueH || 30)),
           // (with a drone picked out it goes under the courier: over them it would stand on the drone, and hide the ring closing
-          // on it, which is the one thing there is to watch)
-          under = c.mark === 'drone' && !!c.at,
+          // on it, which is the one thing there is to watch.  And the same hauled up to a ledge, where that is the ledge)
+          under = (c.mark === 'drone' && !!c.at) || c.id === 'launch',
           y = clamp(under ? o.y + 62 + (this.cueH || 30) : o.y - 34, Math.min(top, H - 150), H - 150),
           fresh = !this.cueOn || this.cueLow !== under;
         this.cueLow = under;
@@ -803,7 +803,7 @@ export class Hud {
     const shown = !!mk && this.project(mk.at.x, mk.at.y, mk.at.z, o) && o.x > -20 && o.x < view.w + 20 && o.y > this._stackBottom() + 8 && o.y < view.h + 20;
     if (shown) {
       const cls =
-        mk.mark + (mk.side < 0 ? ' left' : '') + (mk.lock || mk.full ? ' lock' : '') + (mk.quiet ? ' quiet' : '') + (mk.near !== undefined ? ' aim' : '');
+        mk.mark + (mk.side < 0 ? ' left' : '') + ((mk.full ?? mk.lock) ? ' lock' : '') + (mk.quiet ? ' quiet' : '') + (mk.near !== undefined ? ' aim' : '');
       // (on a drone to be hit, the seconds it would cost it: a number to watch, and to decide by)
       const says = mk.worth ? '+' + mk.worth : '';
       if (this.cache.cueM !== cls + says) {

@@ -86,7 +86,7 @@ const TUTORIAL = [
     id: 'tap',
     g: 'tap',
     a: 'Tap to zip',
-    b: 'Look at a ledge and tap: your line zips you straight up to it.',
+    b: 'Look at a ledge and tap: your line zips you up to it. Tap again as its mark goes gold to leap off it.',
     done: (t) => t.zip >= 1 || t.time > 12,
   },
 ];
@@ -326,10 +326,30 @@ export class Game {
       this.cam.punch(1.6);
       this.speedLines.burst = Math.max(this.speedLines.burst, 0.3);
     });
-    p.on('launch', () => {
+    p.on('launch', (door, timed) => {
       a.play('dash', 0.7, 1.2);
       this.cam.kick = 8;
+      if (!timed) return;
+      // jumped off right as they got there: the same beat as letting go of a line at the right moment
+      a.beat('perfect');
+      this.impact(0.55);
+      this.cam.punch(4);
+      this.letters.sfx('release', p.pos);
     });
+    // a pull on a line, a leap off a wall or the edge of a roof: small, and quick to be over
+    p.on('tug', (at) => {
+      a.play('zip', 0.4, 1.35);
+      hp.tick('light');
+      this.decals.star(at, 0.8);
+      this.cam.punch(1.4);
+      this.speedLines.burst = Math.max(this.speedLines.burst, 0.3);
+    });
+    p.on('wallLeap', () => {
+      a.play('jump', 0.45, 1.15);
+      hp.tick('light');
+      this.cam.punch(1.4);
+    });
+    p.on('ledge', (leap) => leap && a.play('jump', 0.45, 1.1));
     p.on('wallrun', () => {
       a.play('land', 0.4, 1.3);
       t.wall++;
@@ -1593,7 +1613,7 @@ export class Game {
       this.entities.fx.update(dt);
     } else if (playing) {
       this.input.update();
-      this.step(dt, { hold: this.input.hold, steer: this.input.steer, lift: this.input.lift, events: this.input.take() });
+      this.step(dt, { hold: this.input.hold, steer: this.input.steer, lift: this.input.lift, down: this.input.down, events: this.input.take() });
       this.cues.update(dt, this.input.hold);
       if (this.state === 'play' || this.state === 'summary') {
         this._landmarks(dt);

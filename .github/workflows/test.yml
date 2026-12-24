@@ -19,10 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # world data and jobs, movement regressions, controls, facing, performance guards, audio, platform (errors,
+          # world data and jobs, movement regressions, one move into the next, controls, facing, performance guards, audio, platform (errors,
           # saves, WebGL loss), offline and updates, shift flow (the board to the report)
           - group: core
-            suites: world moves surfaces control facing perf audio platform offline shiftflow
+            suites: world moves chain surfaces control facing perf audio platform offline shiftflow
           # art systems, flat colour, accessibility, the dispatch race, what went wrong once, move cues and the corner whip
           - group: art
             suites: art clutter a11y dispatch again cues

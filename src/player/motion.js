@@ -67,6 +67,16 @@ export function turnWorld(bone, r) {
   bone.quaternion.premultiply(_q3).normalize();
 }
 const smooth = (x) => x * x * (3 - 2 * x);
+/** Part of the way (0..1) from one quaternion to another, into the first: by the way they are written, be it the longer. */
+function arc(q, to, k) {
+  const c = q.dot(to);
+  if (c > 0.999 || c < -0.95) return q.slerp(to, k); // (next to nothing between them; or all but a whole turn, which is nothing too)
+  const a = Math.acos(c),
+    s = Math.sin(a),
+    u = Math.sin((1 - k) * a) / s,
+    v = Math.sin(k * a) / s;
+  return q.set(q.x * u + to.x * v, q.y * u + to.y * v, q.z * u + to.z * v, q.w * u + to.w * v).normalize();
+}
 
 /**
  * Per-bone spring settings: w natural frequency (rad/s), z damping ratio, spin how much the bone lags the body's
@@ -142,6 +152,8 @@ export class BodyMotion {
     this.base = new Float64Array(n * 4); // the clip's pose (after the dead blend), local rotations
     this.prev = new Float64Array(n * 4); // ...the pose before it
     this.src = new Float64Array(n * 4); // a dead blend: the pose it started from
+    this.dest = new Float64Array(n * 4); // ...the one it is going to, as it was last frame
+    this.fresh = true; // (none yet)
     this.vel = new Float64Array(n * 3); // ...and how fast each bone was turning (rad/s, rotation vectors)
     this.pos = this.list.map((o) => (o.name === 'pelvis' || o.name === 'root' ? o : null)); // the bones a clip moves
     this.mixPos = this.list.map(() => new THREE.Vector3());
@@ -258,6 +270,7 @@ export class BodyMotion {
     }
     this.t = 0;
     this.T = T;
+    this.fresh = true;
   }
 
   /** After the mixer has posed the new clip: the old pose, carried on and slowing, eased into it. */
@@ -280,12 +293,22 @@ export class BodyMotion {
         v = i * 3;
       expQ(this.vel[v] * f, this.vel[v + 1] * f, this.vel[v + 2] * f, _q);
       _q.multiply(_q2.set(this.src[o], this.src[o + 1], this.src[o + 2], this.src[o + 3]));
-      L[i].quaternion.copy(_q.slerp(L[i].quaternion, w));
+      // the way round is chosen once: with the two poses near half a turn apart, the shorter way changes from one frame to
+      // the next, and the limb would snap across with it
+      const to = _q2.copy(L[i].quaternion),
+        D = this.dest;
+      if ((this.fresh ? _q.dot(to) : D[o] * to.x + D[o + 1] * to.y + D[o + 2] * to.z + D[o + 3] * to.w) < 0) to.set(-to.x, -to.y, -to.z, -to.w);
+      D[o] = to.x;
+      D[o + 1] = to.y;
+      D[o + 2] = to.z;
+      D[o + 3] = to.w;
+      L[i].quaternion.copy(arc(_q, to, w));
       if (this.pos[i]) {
         _v.copy(this.srcPos[i]).addScaledVector(this.velPos[i], f);
         L[i].position.lerpVectors(_v, L[i].position, w);
       }
     }
+    this.fresh = false;
   }
 
   // ------------------------------------------------------------------ the layers
@@ -403,7 +426,18 @@ export class BodyMotion {
     c.getWorldPosition(_C);
     const l1 = _A.distanceTo(_B),
       l2 = _B.distanceTo(_C);
-    _T.copy(_C).lerp(target, clamp(w, 0, 1));
+    // round from where the clip has it to the target, about the shoulder (or hip): straight across, with the two on opposite
+    // sides, it would go through the joint, and the limb would snap from one side to the other
+    _u1.copy(_C).sub(_A);
+    _u2.copy(target).sub(_A);
+    const near = _u1.length() || 1e-4,
+      far = _u2.length() || 1e-4,
+      k = clamp(w, 0, 1);
+    _q.identity().slerp(_q2.setFromUnitVectors(_u1.divideScalar(near), _u2.divideScalar(far)), k);
+    _T.copy(_u1)
+      .applyQuaternion(_q)
+      .multiplyScalar(near + (far - near) * k)
+      .add(_A);
     _n.copy(_T).sub(_A);
     let d = _n.length();
     if (d < 1e-4) return;

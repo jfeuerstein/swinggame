@@ -165,11 +165,16 @@ export class Run {
       g.hud.pop('CLOSE', '#f6ead0', true);
     });
     on(p, 'vault', () => this.addFlow(3)); // a vault is part of a run: it counts, quietly
-    on(p, 'launch', (door) => {
+    on(p, 'launch', (door, timed) => {
       if (door) return; // (off the line to a door: the delivery is the news)
-      this.addFlow(5);
-      g.hud.pop('POINT LAUNCH', '#f6ead0', true);
+      this.addFlow(timed ? 8 : 4);
+      if (timed) {
+        this.dispatch?.did('perfect'); // (what asks for perfect releases asks for timing, and this is that)
+        g.audio.play('perfect', 0.7);
+      }
+      g.hud.pop(timed ? 'PERFECT LAUNCH' : 'POINT LAUNCH', timed ? '#39c9bd' : '#f6ead0', true);
     });
+    on(p, 'wallLeap', () => this.addFlow(2));
     on(p, 'mantle', () => this.addFlow(1.5));
     on(p, 'bounce', () => this.mods.lift && (p.dash = Math.min(p.stats.dashCharges, p.dash + 1))); // High Bounce
     // the city's own surfaces: they ride on the trick chain, and each keeps the Flow up

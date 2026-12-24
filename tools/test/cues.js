@@ -300,7 +300,7 @@ const { open } = require('./harness');
       { zips: zips.map((r) => ({ shots: r.shots, p95: r.p95, over: r.over })) },
     );
     ok(
-      'hauled up, the cue shows HOLD · LAUNCH, and it goes the moment the zip ends',
+      'hauled up, the cue shows TAP · LAUNCH ON GOLD, and it goes the moment the zip ends',
       zips.every((r) => r.launchCue && !r.cueAfter),
       { zips: zips.map((r) => ({ cue: r.launchCue, after: r.cueAfter })) },
     );

@@ -36,7 +36,7 @@ const CUE = {
   jib: [['release', 'LET GO · SLING']],
   spire: [['release', 'LET GO · SLING']],
   zip: [['tap', 'ZIP UP']],
-  launch: [['hold', 'HOLD · LAUNCH']],
+  launch: [['tap', 'LAUNCH ON GOLD']],
   door: [['tap', 'LINE TO IT']],
   doorgo: [['release', 'LET GO, THEN PRESS']],
   round: [['tap', 'ROUND THE CORNER']],
@@ -121,11 +121,20 @@ export class MoveCues {
     // a drone about to cut across them: nothing else is worth saying for that second (src/game/lunge.js)
     // (the same ring closes on it as on one to be hit: yellow is when a flick gets the most out of it)
     if (p.lungeAt) return this._cue('dodge', 'dodge', { at: p.lungeAt, mark: 'drone', near: p.lungeNear, full: p.lungeLate });
-    // hauled up a zip line: the ledge stays marked (locked), and holding as you come over springs you off it
+    // hauled up a zip line: the ledge stays marked (locked), and a tap springs you off it, best as the line and the mark go gold
     if (m === 'zip' && p.zipS) {
       const z = p.zipS;
       if (z.door) return null;
-      return z.bit ? this._cue('launch', 'launch', { at: ledgeAt(z.lip || p.zipTarget), mark: 'ledge', lock: true, quiet: !this.level('launch') }) : null;
+      return z.bit
+        ? this._cue('launch', 'launch', {
+            at: ledgeAt(z.lip || p.zipTarget),
+            mark: 'ledge',
+            lock: true,
+            full: p.sweet,
+            quiet: !this.level('launch'),
+            ...(z.pressed && { items: [] }),
+          })
+        : null;
     }
     if (m === 'rail') return this._cue('rail', 'rail');
     // the door being raced for, within a line's throw: nothing else matters

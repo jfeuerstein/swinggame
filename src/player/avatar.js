@@ -817,6 +817,9 @@ export class Avatar {
       this.swingA0 = Math.min(-0.2, this._arcAngle());
       this.swingPhase = 0;
       this.grip = p.lastSide > 0 ? 'R' : 'L';
+      // (knees in and dropping toward a line is the last of the swing's clip, and catching one the first of it: the same clip,
+      // so nothing eased the one into the other)
+      if (this.rig && /^Swing_[RL]$/.test(this.currentName)) this.rig.motion.start(0.14);
     });
     p.on('release', (perfect) => {
       if (perfect && !p.trickRelease && this.has('Swing_Release_Flip')) {
@@ -824,7 +827,19 @@ export class Avatar {
         this.flipT = this.flipDur;
       }
     });
-    p.on('launch', () => this.once('Point_Launch', 0.5, 0.04));
+    p.on('launch', (door, timed) => {
+      this.once('Point_Launch', 0.5, 0.08);
+      if (timed) this._trail();
+    });
+    p.on('wallLeap', () => this.once('NinjaJump_Start', 0.34, 0.07));
+    p.on('ledge', (leap) => leap && this.once('NinjaJump_Start', 0.34, 0.07));
+    p.on('tug', () => {
+      this.oneShot = 0;
+      this.flipT = 0;
+      this.ring = 0.5;
+      this.ringT = 0;
+      this.grip = p.lastSide > 0 ? 'L' : 'R';
+    });
     p.on('zipBite', () => {
       this.ring = 0.6;
       this.ringT = 0;
@@ -844,13 +859,7 @@ export class Avatar {
       if (impact > 22) this.freeze = Math.max(this.freeze, 0.06);
     });
     // a good swing leaves a short trail of after-images off the line
-    p.on('release', (perfect) => {
-      if (!perfect) return;
-      this.ghostT = 0.18;
-      this.ghostEvery = 0;
-      this.ghostGap = 0.05;
-      this.ghostLife = 0.26;
-    });
+    p.on('release', (perfect) => perfect && this._trail());
     p.on('dash', () => {
       this.once('NinjaJump_Start', 0.3, 0.05);
       this.ghostT = 0.24;
@@ -863,6 +872,14 @@ export class Avatar {
       this.oneShot = 0;
       this.flipT = 0;
     });
+  }
+
+  /** A short trail of after-images: a line let go of, or a ledge jumped off, at the right moment. */
+  _trail() {
+    this.ghostT = 0.18;
+    this.ghostEvery = 0;
+    this.ghostGap = 0.05;
+    this.ghostLife = 0.26;
   }
 
   /** Turns the body toward q on a critically damped angular spring (stiffness w, in 1/s). */
@@ -1181,7 +1198,7 @@ export class Avatar {
     // the free hand reaches ahead and up for the next line as the swing comes round to letting go
     const [fa, fb, fc] = arm(!R);
     const reachT = swing && this.oneShot <= 0 ? 0.7 * clamp((this.swingPhase - 0.62) / 0.2, 0, 1) : 0;
-    this.reachW = damp(this.reachW, reachT, swing ? 8 : p.spin ? 12 : 4, h);
+    this.reachW = damp(this.reachW, reachT, swing ? 8 : p.spin || p.mode === 'wall' ? 12 : 4, h);
     if (this.reachW > 0.01 && fa && fb && fc && ga) {
       const l = len(fa, fb, fc);
       ga.getWorldPosition(_B);
@@ -1302,6 +1319,7 @@ export class Avatar {
             this.trickHold = 0.16;
           } else if (this.trickHold > 0 && this.hitPose && !p.diving)
             this.play(this.hitPose, 0.08); // ...and held a beat
+          else if (p.tug) this.play(this.has('Zip_Loop') ? 'Zip_Loop' : 'NinjaJump_Idle_Loop', 0.07);
           else if (p.diving) this.play(this.has('Dive_Loop') ? 'Dive_Loop' : 'NinjaJump_Idle_Loop', 0.22);
           else if (p.tucking && this.has('Swing_' + this.grip)) {
             this.play('Swing_' + this.grip, 0.2, 0);
@@ -1469,10 +1487,13 @@ export class Avatar {
       if (lip) this.ropeTo.set(lip.x, lip.y + 0.15, lip.z);
       else this.ropeTo.copy(p.zipTarget);
       show = true;
+    } else if (p.tug) {
+      this.ropeTo.set(p.tug.x, p.tug.y, p.tug.z);
+      show = true;
     }
     if (show) {
       this.ropeFade = 1;
-      this.ropeShow = p.mode === 'zip' ? p.zipShot : Math.min(1, this.ropeShow + dt * 14);
+      this.ropeShow = p.mode === 'zip' ? p.zipShot : Math.min(1, this.ropeShow + dt * (p.tug ? 24 : 14));
     } else {
       this.ropeFade -= dt * 7;
     }

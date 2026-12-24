@@ -53,6 +53,7 @@ export const TRICKS = {
   skim: { name: 'SKIM', pts: 90, opens: true },
   roll: { name: 'ROLL', pts: 80 },
   steam: { name: 'STEAM LIFT', pts: 60, opens: true },
+  launch: { name: 'POINT LAUNCH', pts: 120, opens: true }, // (a timed one: src/player/move_chain.js)
 };
 export const CORK_NAMES = ['CORKSCREW', 'DOUBLE CORK', 'TRIPLE CORK', 'QUAD CORK'];
 // The timing of a trick, as a fraction of its duration: a wind-up against the turn, a whip through it that is fastest

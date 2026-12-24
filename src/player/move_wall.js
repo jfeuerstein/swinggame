@@ -1,8 +1,53 @@
 // On walls: entering a wall, climbing and running along it, topping out and jumping off.
 // Mixed into Player (src/player/player.js): `this` is the hero.
-import { R, SHIMMY, _res } from './physics.js';
+import { clamp } from '../core/util.js';
+import { R, SHIMMY, _hit, _res } from './physics.js';
+
+/** What a wall does with the pace they came at it with.  It used to take nearly all of it: they stopped, and climbed. */
+const RUN = {
+  up: 0.8, // run into head on, this much of it goes up the face,
+  most: 30, // up to this (m/s), and
+  ease: 1.1, // eases to a climb this quickly (1/s)
+  over: 0.7, // and this much of it is still there to go over the top with,
+  hold: 0.5, // for this long (seconds), and then
+  fade: 0.9, // less of it by this rate (1/s)
+  door: 60, // (racing for a door this near, m, they go over at a walk: it is as likely as not on this roof)
+  along: 36, // a run along a wall keeps up to this (m/s)
+  out: 6, // a leap off the end of one: out from the wall (m/s), and
+  leap: 8, // up, when the thumb lets go of it (or steers away),
+  tired: 5.5, // or when the wall has been run for as long as it can be
+  brush: 0.2, // on it for less than this (seconds) it was only brushed: pushed off, with next to no height in it
+  away: 0.5, // steered away from the wall this hard,
+  awayT: 0.08, // for this long (seconds), they leap off it
+};
 
 export class WallMoves {
+  /** Off a run along a wall: a leap out and on, all the pace of the run in it, and ready for a line. */
+  _wallLeap(up) {
+    const n = this.wallN,
+      v = this.vel,
+      hs = Math.hypot(v.x, v.z),
+      brushed = this.modeTime < RUN.brush;
+    v.x += n.x * RUN.out;
+    v.z += n.z * RUN.out;
+    const k = hs / (Math.hypot(v.x, v.z) || 1);
+    v.x *= k;
+    v.z *= k;
+    v.y = Math.max(v.y, brushed ? 2 : up);
+    // (they go on facing along it: turned to face out, the camera swings into the wall behind them, and jumps in close)
+    this.mode = 'air';
+    this.airTime = 0;
+    this.modeTime = 0;
+    this.wallCooldown = 0.45;
+    this.swingLock = 0.12;
+    this.lineBlocked = false;
+    this.nearCd = 0.9; // (they were on it, and not skimming past it: src/player/player.js _feel)
+    if (brushed) return;
+    this.floatT = 0.3;
+    this._keepBeat();
+    this.emit('wallLeap');
+  }
+
   _wallJump() {
     this.lineBlocked = false;
     const n = this.wallN,
@@ -38,6 +83,8 @@ export class WallMoves {
     this.wallN.x = nx;
     this.wallN.z = nz;
     this.wallPrism = prism;
+    this.wallCame = Math.hypot(v.x, v.z); // how fast they came at it
+    this.wallOff = 0; // how long they have been steering away from it (seconds)
     this.wallCarry = 0; // the speed a wall was met at, where only the edge of its roof was in the way: most of it goes over with you
     this.wallKind = Math.abs(vt) > Math.abs(vn) * 1.1 && Math.abs(vt) > 10 ? 'side' : 'up';
     this.wallDir = vt >= 0 ? 1 : -1;
@@ -55,7 +102,7 @@ export class WallMoves {
       this.heading = Math.atan2(nx, nz);
       v.x = 0;
       v.z = 0;
-      v.y = Math.max(v.y, Math.min(this.stats.climbSpeed, this.speed * 0.7));
+      v.y = Math.max(v.y, Math.min(Math.max(this.stats.climbSpeed, RUN.most), this.speed * RUN.up));
     } else this.heading = Math.atan2(-tx * this.wallDir, -tz * this.wallDir);
     this.emit('wallrun', this.wallKind);
   }
@@ -94,7 +141,8 @@ export class WallMoves {
         const k = 1 - Math.exp(-6 * h),
           c = this.climb,
           up = st.climbSpeed * (c ? 1.75 : 1) * (1 - 0.25 * wet);
-        v.y += (up - v.y) * k;
+        // (run at, it is run up: the pace they came with eases to a climb)
+        v.y += (up - v.y) * (v.y > up ? 1 - Math.exp(-RUN.ease * (1 + wet) * h) : k);
         let lat = -inp.steer * 7; // steer right moves to the climber's right
         if (c) {
           // up the flights: a zig-zag across the ladder, and never off its side
@@ -118,15 +166,11 @@ export class WallMoves {
         }
       }
     } else {
-      if (!hold || this.modeTime > 2.2 - 0.9 * wet) {
-        this.mode = 'air';
-        this.airTime = 0;
-        this.wallCooldown = 0.45;
-        v.x += n.x * 4;
-        v.z += n.z * 4;
-        return;
-      }
-      const sp = Math.max(13, Math.min(this.speed, 30));
+      // let go of, steered away from, or run for as long as it can be: a leap off it, and on
+      this.wallOff = inp.steer * (this.fx * n.z - this.fz * n.x) > RUN.away ? this.wallOff + h : 0;
+      if (!hold || this.wallOff > RUN.awayT) return this._wallLeap(RUN.leap);
+      if (this.modeTime > 2.2 - 0.9 * wet) return this._wallLeap(RUN.tired);
+      const sp = clamp(this.wallCame, 13, RUN.along);
       v.x = tx * this.wallDir * sp;
       v.z = tz * this.wallDir * sp;
       v.y += ((this.modeTime < 1.2 ? 3.5 : -4) - v.y) * (1 - Math.exp(-4 * h));
@@ -155,6 +199,15 @@ export class WallMoves {
         return;
       }
     }
+    // run along one wall into another that stands across the way (an inside corner, the wing of a building): on up that one,
+    // with the pace of the run (they used to run on the spot in the corner till they tired of it)
+    if (this.wallKind === 'side' && _res.wall) {
+      const sp = Math.hypot(v.x, v.z) || 1,
+        dx = v.x / sp,
+        dz = v.z / sp;
+      if ((p.x - wasX) * dx + (p.z - wasZ) * dz < sp * h * 0.5 && this.city.raycast(p.x, p.y, p.z, dx, 0, dz, R + 1, _hit, false) && _hit.prism)
+        return this._enterWall(_hit.nx, _hit.nz, _hit.prism, v.x * _hit.nx + v.z * _hit.nz);
+    }
     if (_res.ground && v.y <= 0) {
       this.mode = 'ground';
       this.groundTime = 0;
@@ -173,10 +226,12 @@ export class WallMoves {
       this.wallCooldown = this.wallKind === 'up' ? 0 : 0.3;
       this.swingLock = 0.25;
       const keep = this.wallKind === 'side' ? Math.hypot(v.x, v.z) : 0,
-        over = this.wallKind === 'side' ? 6 : Math.max(6, this.wallCarry * 0.75);
+        D = this.doorFor,
+        came = D && Math.hypot(D.x - p.x, D.z - p.z) < RUN.door ? 0 : this.wallCame * RUN.over * Math.exp(-RUN.fade * Math.max(0, this.modeTime - RUN.hold)),
+        over = this.wallKind === 'side' ? 6 : Math.max(6, this.wallCarry * 0.75, came);
       v.x = -n.x * over + (this.wallKind === 'side' ? tx * this.wallDir * keep : 0);
       v.z = -n.z * over + (this.wallKind === 'side' ? tz * this.wallDir * keep : 0);
-      v.y = this.wallCarry ? 5 : Math.max(7.5, v.y * 0.6);
+      v.y = this.wallCarry ? 5 : clamp(v.y * 0.6, 7.5, 10);
       p.y = top + R + 0.3;
       this._exitSurface(hold); // a climb that tops out lands you on the roof; a fast run along the wall keeps its line
       this.blockedHinted = true; // and topping out still holding is the climb, not a missed line: no hint
@@ -205,7 +260,7 @@ export class WallMoves {
       if (this.wallKind === 'up') {
         v.x += n.x * 2;
         v.z += n.z * 2;
-      }
+      } else v.y = Math.max(v.y, 4); // (off the end of a wall at a run: a step out into the air, and not a fall)
       this._exitSurface(hold);
       this.wallFromGround = false;
       this.emit('ledge');
